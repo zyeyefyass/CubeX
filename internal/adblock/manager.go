@@ -118,6 +118,8 @@ type Manager struct {
 	topBlocked   []TopBlockedItem
 	dataDir      string
 	filterConfig FilterConfig
+	stopCh       chan struct{}
+	stopOnce     sync.Once
 
 	// 🛡️ 战场三：极轻量无锁原子计数器 (0 内存开销、0 锁竞争)
 	catAds       uint64
@@ -142,6 +144,7 @@ func NewManager(mihomoAPI string) *Manager {
 		blockedCount: 0,
 		startTime:    time.Now(),
 		topBlocked:   make([]TopBlockedItem, 0),
+		stopCh:       make(chan struct{}),
 		filterConfig: FilterConfig{
 			Enabled: true,
 			RuleSources: []RuleSource{
@@ -447,29 +450,53 @@ func (m *Manager) RefreshRuleSource(id string) (int, error) {
 
 // StartScheduler starts background cron scheduler for auto-updating rule sources at specified time.
 func (m *Manager) StartScheduler(onUpdate func(msg string)) {
+	m.mu.Lock()
+	if m.stopCh == nil {
+		m.stopCh = make(chan struct{})
+	}
+	stopCh := m.stopCh
+	m.mu.Unlock()
+
 	go func() {
 		ticker := time.NewTicker(1 * time.Minute)
 		defer ticker.Stop()
-		for range ticker.C {
-			cfg := m.GetFilterConfig()
-			if !cfg.AutoUpdate.Enabled || cfg.AutoUpdate.UpdateTime == "" {
-				continue
-			}
-			now := time.Now()
-			curHHMM := now.Format("15:04")
-			if curHHMM == cfg.AutoUpdate.UpdateTime {
-				// Execute scheduled refresh on enabled sources
-				for _, src := range cfg.RuleSources {
-					if src.Enabled {
-						count, err := m.RefreshRuleSource(src.ID)
-						if err == nil && onUpdate != nil {
-							onUpdate(fmt.Sprintf("域名过滤自动更新计划: 规则源 [%s] 已更新至 %d 条规则", src.Name, count))
+		for {
+			select {
+			case <-stopCh:
+				return
+			case <-ticker.C:
+				cfg := m.GetFilterConfig()
+				if !cfg.AutoUpdate.Enabled || cfg.AutoUpdate.UpdateTime == "" {
+					continue
+				}
+				now := time.Now()
+				curHHMM := now.Format("15:04")
+				if curHHMM == cfg.AutoUpdate.UpdateTime {
+					// Execute scheduled refresh on enabled sources
+					for _, src := range cfg.RuleSources {
+						if src.Enabled {
+							count, err := m.RefreshRuleSource(src.ID)
+							if err == nil && onUpdate != nil {
+								onUpdate(fmt.Sprintf("域名过滤自动更新计划: 规则源 [%s] 已更新至 %d 条规则", src.Name, count))
+							}
 						}
 					}
 				}
 			}
 		}
 	}()
+}
+
+// Close stops the background scheduler goroutine idempotently.
+func (m *Manager) Close() {
+	if m == nil {
+		return
+	}
+	m.stopOnce.Do(func() {
+		if m.stopCh != nil {
+			close(m.stopCh)
+		}
+	})
 }
 
 // ClassifyRule categorizes a blocked rule into Ads, Privacy, Malicious or Other.
@@ -543,15 +570,21 @@ func (m *Manager) ClearRecords() {
 
 // FetchLiveRuleCount queries Mihomo's /providers/rules to get the exact rule counts.
 func (m *Manager) FetchLiveRuleCount() int {
+	getCached := func() int {
+		m.mu.RLock()
+		defer m.mu.RUnlock()
+		return m.cachedRules
+	}
+
 	client := &http.Client{Timeout: 2 * time.Second}
 	resp, err := client.Get(m.mihomoAPI + "/providers/rules")
 	if err != nil {
-		return m.cachedRules
+		return getCached()
 	}
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
-		return m.cachedRules
+		return getCached()
 	}
 
 	var data struct {
@@ -561,23 +594,17 @@ func (m *Manager) FetchLiveRuleCount() int {
 	}
 
 	if err := json.NewDecoder(resp.Body).Decode(&data); err != nil {
-		return m.cachedRules
+		return getCached()
 	}
 
 	total := 0
-	if ads, ok := data.Providers["ads_domain"]; ok {
-		total += ads.RuleCount
-	}
-	if ads, ok := data.Providers["217heidai_ads"]; ok {
-		total += ads.RuleCount
-	}
-	if priv, ok := data.Providers["privacy_domain"]; ok {
-		total += priv.RuleCount
-	}
-	for _, p := range data.Providers {
-		if p.RuleCount > 0 {
-			total += p.RuleCount
+	seen := make(map[string]bool, len(data.Providers))
+	for name, p := range data.Providers {
+		if seen[name] || p.RuleCount <= 0 {
+			continue
 		}
+		seen[name] = true
+		total += p.RuleCount
 	}
 
 	if total > 0 {
@@ -588,7 +615,7 @@ func (m *Manager) FetchLiveRuleCount() int {
 		return total
 	}
 
-	return m.cachedRules
+	return getCached()
 }
 
 // SetCachedRules explicitly updates the total rule count (e.g. from 217heidai updater)
@@ -604,13 +631,14 @@ func (m *Manager) SetCachedRules(total int) {
 
 // GetStats returns the current statistics and recent blocked list.
 func (m *Manager) GetStats(enabled bool, customRuleCount int) Stats {
-	// Refresh rule count if cached for over 60 seconds
-	if time.Since(m.lastCheck) > 60*time.Second {
-		go m.FetchLiveRuleCount()
-	}
-
 	m.mu.Lock()
 	defer m.mu.Unlock()
+
+	// Refresh rule count if cached for over 60 seconds
+	if time.Since(m.lastCheck) > 60*time.Second {
+		m.lastCheck = time.Now()
+		go m.FetchLiveRuleCount()
+	}
 
 	now := time.Now()
 	liveQueries := m.queryCount

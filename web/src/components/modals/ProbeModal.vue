@@ -1,7 +1,7 @@
 <template>
     <div v-if="app.showProbeModal" class="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/60 animate-in fade-in" @click.self="app.showProbeModal = false">
 
-      <div class="cbx-modal-shell rounded-3xl p-5 sm:p-7 max-w-4xl w-full max-h-[90vh] flex flex-col relative space-y-5">
+      <div class="cbx-modal-shell p-5 sm:p-7 max-w-4xl w-full max-h-[90vh] flex flex-col relative space-y-5">
 
         <!-- Header -->
 
@@ -45,7 +45,7 @@
 
           <!-- 维度 1: CubeX 主控守护进程 -->
 
-          <div class="p-4 rounded-2xl cbx-sub-card space-y-3 flex flex-col justify-between">
+          <div class="p-4 cbx-sub-card space-y-3 flex flex-col justify-between">
 
             <div class="flex justify-between items-center gap-2">
 
@@ -57,19 +57,19 @@
 
               </span>
 
-              <span v-if="app.systemOverview.panel_update_avail" class="text-[10px] font-mono px-2 py-0.5 rounded cbx-badge-warn shrink-0 font-bold">发现新版 {{ app.systemOverview.panel_latest_version }}</span>
+              <span v-if="app.systemOverview.panel_update_avail" class="text-[10px] font-mono px-2 py-0.5 rounded cbx-badge-warn shrink-0 font-bold tabular-nums">发现新版 {{ app.systemOverview.panel_latest_version }}</span>
 
               <span v-else class="text-[10px] font-mono px-2 py-0.5 rounded cbx-badge-ok shrink-0 font-bold">✓ 已是最新</span>
 
             </div>
 
-            <div class="text-xs font-mono cbx-card !rounded-xl p-2.5 space-y-1">
+            <div class="text-xs font-mono cbx-card p-2.5 space-y-1">
 
               <div class="flex justify-between cbx-text-muted">
 
                 <span>当前运行:</span>
 
-                <strong class="font-tabular" style="color: var(--cbx-ok-fg);">{{ app.systemOverview.cubex_version || '—' }}</strong>
+                <strong class="tabular-nums" style="color: var(--cbx-ok-fg);">{{ app.systemOverview.cubex_version || '—' }}</strong>
 
               </div>
 
@@ -77,13 +77,13 @@
 
                 <span>云端 Release:</span>
 
-                <span class="cbx-text-main font-semibold font-tabular">{{ app.systemOverview.panel_latest_version || app.systemOverview.cubex_version || '—' }}</span>
+                <span class="cbx-text-main font-semibold tabular-nums">{{ app.systemOverview.panel_latest_version || app.systemOverview.cubex_version || '—' }}</span>
 
               </div>
 
             </div>
 
-            <button v-if="app.systemOverview.panel_update_avail" @click="app.openUpgradeModal" :disabled="app.upgradingPanel" class="w-full py-2 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-bold transition cursor-pointer">
+            <button v-if="app.systemOverview.panel_update_avail" @click="app.openUpgradeModal" :disabled="app.upgradingPanel" class="w-full py-2 rounded-xl cbx-btn-primary text-xs font-bold transition cursor-pointer">
 
               {{ app.upgradingPanel ? '正在热更...' : '一键平滑热更 CubeX' }}
 
@@ -95,7 +95,7 @@
 
           <!-- 维度 2: 双核驱动引擎 -->
 
-          <div class="p-4 rounded-2xl cbx-sub-card space-y-3 flex flex-col justify-between">
+          <div class="p-4 cbx-sub-card space-y-3 flex flex-col justify-between">
 
             <div class="flex justify-between items-center gap-2">
 
@@ -117,13 +117,13 @@
 
             </div>
 
-            <div class="text-xs font-mono cbx-card !rounded-xl p-2.5 space-y-1">
+            <div class="text-xs font-mono cbx-card p-2.5 space-y-1">
 
               <div class="flex justify-between cbx-text-muted">
 
                 <span>Mihomo 核心:</span>
 
-                <span class="cbx-text-main font-semibold font-tabular">{{ app.systemOverview.mihomo_curr_version || '--' }}</span>
+                <span class="cbx-text-main font-semibold tabular-nums">{{ app.systemOverview.mihomo_curr_version || '--' }}</span>
 
               </div>
 
@@ -131,7 +131,7 @@
 
                 <span>sing-box 核心:</span>
 
-                <span class="cbx-text-main font-semibold font-tabular">{{ app.systemOverview.singbox_curr_version || '--' }}</span>
+                <span class="cbx-text-main font-semibold tabular-nums">{{ app.systemOverview.singbox_curr_version || '--' }}</span>
 
               </div>
 
@@ -143,7 +143,7 @@
 
           <!-- 维度 3: 217heidai 规则库 -->
 
-          <div class="p-4 rounded-2xl cbx-sub-card space-y-3 flex flex-col justify-between">
+          <div class="p-4 cbx-sub-card space-y-3 flex flex-col justify-between">
 
             <div class="flex justify-between items-center gap-2">
 
@@ -155,17 +155,17 @@
 
               </span>
 
-              <span class="text-[10px] font-mono px-2 py-0.5 rounded cbx-badge-ok shrink-0 font-bold">✓ {{ (app.geodataStatus.total_rules || 0).toLocaleString() }} 条规则</span>
+              <span class="text-[10px] font-mono px-2 py-0.5 rounded cbx-badge-ok shrink-0 font-bold tabular-nums">✓ {{ (app.geodataStatus.total_rules || 0).toLocaleString() }} 条规则</span>
 
             </div>
 
-            <div class="text-xs font-mono cbx-card !rounded-xl p-2.5 space-y-1">
+            <div class="text-xs font-mono cbx-card p-2.5 space-y-1">
 
               <div class="flex justify-between cbx-text-muted">
 
                 <span>版本标识:</span>
 
-                <span class="cbx-text-main font-semibold">{{ app.geodataStatus.version || '--' }}</span>
+                <span class="cbx-text-main font-semibold tabular-nums">{{ app.geodataStatus.version || '--' }}</span>
 
               </div>
 
@@ -173,7 +173,7 @@
 
                 <span>规则文件:</span>
 
-                <span class="font-bold" style="color: var(--cbx-ok-fg);">{{ app.geodataStatus.rules_count || 0 }} 套 MRS/SRS 二进制规则</span>
+                <span class="font-bold tabular-nums" style="color: var(--cbx-ok-fg);">{{ app.geodataStatus.rules_count || 0 }} 套 MRS/SRS 二进制规则</span>
 
               </div>
 
@@ -189,7 +189,7 @@
 
           <!-- 维度 4: 宿主底座与固件 -->
 
-          <div class="p-4 rounded-2xl cbx-sub-card space-y-3 flex flex-col justify-between">
+          <div class="p-4 cbx-sub-card space-y-3 flex flex-col justify-between">
 
             <div class="flex justify-between items-center gap-2">
 
@@ -201,19 +201,19 @@
 
               </span>
 
-              <span v-if="app.hostUpgradeDetails.hasUpdate" class="text-[10px] font-mono px-2 py-0.5 rounded cbx-badge-purple shrink-0 font-bold">可升级 {{ app.hostUpgradeDetails.latestVersion }}</span>
+              <span v-if="app.hostUpgradeDetails.hasUpdate" class="text-[10px] font-mono px-2 py-0.5 rounded cbx-badge-purple shrink-0 font-bold tabular-nums">可升级 {{ app.hostUpgradeDetails.latestVersion }}</span>
 
               <span v-else class="text-[10px] font-mono px-2 py-0.5 rounded cbx-badge-ok shrink-0 font-bold">✓ 系统健康</span>
 
             </div>
 
-            <div class="text-xs font-mono cbx-card !rounded-xl p-2.5 space-y-1">
+            <div class="text-xs font-mono cbx-card p-2.5 space-y-1">
 
               <div class="flex justify-between cbx-text-muted">
 
                 <span>宿主版本:</span>
 
-                <span class="cbx-text-main font-semibold">{{ app.hostInfo.os_version || '--' }} ({{ app.hostInfo.arch || 'amd64' }})</span>
+                <span class="cbx-text-main font-semibold tabular-nums">{{ app.hostInfo.os_version || '--' }} ({{ app.hostInfo.arch || 'amd64' }})</span>
 
               </div>
 
@@ -245,7 +245,7 @@
 
           <div class="text-xs cbx-text-muted">
 
-            上次体检时间: <span class="font-mono font-bold" style="color: var(--cbx-ok-fg);">{{ app.probeLastTime || '刚刚' }}</span>
+            上次体检时间: <span class="font-mono font-bold tabular-nums" style="color: var(--cbx-ok-fg);">{{ app.probeLastTime || '刚刚' }}</span>
 
           </div>
 

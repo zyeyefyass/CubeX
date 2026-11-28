@@ -329,30 +329,38 @@ func (s *Server) handleTelemetryTraffic(w http.ResponseWriter, r *http.Request) 
 	memMB, coreMem, totalOverhead := s.getLiveMemoryMetrics()
 
 	clashPort := 9090
-
-	if ir := s.engMgr.GetIR(); ir != nil && ir.Network.ClashAPIPort > 0 {
-
-		clashPort = ir.Network.ClashAPIPort
-
+	clashSecret := ""
+	if ir := s.engMgr.GetIR(); ir != nil {
+		if ir.Network.ClashAPIPort > 0 {
+			clashPort = ir.Network.ClashAPIPort
+		}
+		clashSecret = ir.Network.ClashSecret
 	}
 
 	connCount := 0
 	var uploadTotal, downloadTotal int64 = 0, 0
 	var upSpeed, downSpeed int64 = 0, 0
 
-	resp, err := s.httpClient.Get(fmt.Sprintf("http://127.0.0.1:%d/connections", clashPort))
-	if err == nil && resp.StatusCode == http.StatusOK {
-		var connResp struct {
-			DownloadTotal int64      `json:"downloadTotal"`
-			UploadTotal   int64      `json:"uploadTotal"`
-			Connections   []struct{} `json:"connections"`
+	if req, reqErr := http.NewRequestWithContext(r.Context(), http.MethodGet, fmt.Sprintf("http://127.0.0.1:%d/connections", clashPort), nil); reqErr == nil {
+		if clashSecret != "" {
+			req.Header.Set("Authorization", "Bearer "+clashSecret)
 		}
-		if json.NewDecoder(resp.Body).Decode(&connResp) == nil {
-			connCount = len(connResp.Connections)
-			downloadTotal = connResp.DownloadTotal
-			uploadTotal = connResp.UploadTotal
+		resp, err := s.httpClient.Do(req)
+		if err == nil && resp != nil {
+			if resp.StatusCode == http.StatusOK {
+				var connResp struct {
+					DownloadTotal int64      `json:"downloadTotal"`
+					UploadTotal   int64      `json:"uploadTotal"`
+					Connections   []struct{} `json:"connections"`
+				}
+				if json.NewDecoder(resp.Body).Decode(&connResp) == nil {
+					connCount = len(connResp.Connections)
+					downloadTotal = connResp.DownloadTotal
+					uploadTotal = connResp.UploadTotal
+				}
+			}
+			netutil.DrainAndCloseBody(resp)
 		}
-		netutil.DrainAndCloseBody(resp)
 	}
 
 	monthOutBytes, monthInBytes := s.recordTrafficSample(uploadTotal, downloadTotal)
@@ -390,17 +398,6 @@ func (s *Server) handleTelemetryTraffic(w http.ResponseWriter, r *http.Request) 
 		"month_inbound_mb": float64(monthInBytes) / (1024 * 1024),
 
 		"month_total_gb": math.Round((float64(monthOutBytes)/(1024*1024*1024))*100) / 100,
-
-		"probes": map[string]int{
-
-			"bilibili": 143,
-
-			"youtube": 307,
-
-			"github": 95,
-
-			"gemini": 351,
-		},
 	})
 
 }
@@ -450,12 +447,13 @@ func (s *Server) startTrafficCollector() {
 			}
 
 			clashPort := 9090
-
+			clashSecret := ""
 			if s.engMgr != nil {
-				if ir := s.engMgr.GetIR(); ir != nil && ir.Network.ClashAPIPort > 0 {
-
-					clashPort = ir.Network.ClashAPIPort
-
+				if ir := s.engMgr.GetIR(); ir != nil {
+					if ir.Network.ClashAPIPort > 0 {
+						clashPort = ir.Network.ClashAPIPort
+					}
+					clashSecret = ir.Network.ClashSecret
 				}
 			}
 
@@ -467,6 +465,9 @@ func (s *Server) startTrafficCollector() {
 					return
 				}
 				continue
+			}
+			if clashSecret != "" {
+				req.Header.Set("Authorization", "Bearer "+clashSecret)
 			}
 
 			resp, err := streamClient.Do(req)
@@ -515,27 +516,40 @@ func (s *Server) startTrafficCollector() {
 							continue
 						}
 						cp := 9090
-						if ir := s.engMgr.GetIR(); ir != nil && ir.Network.ClashAPIPort > 0 {
-							cp = ir.Network.ClashAPIPort
+						cs := ""
+						if s.engMgr != nil {
+							if ir := s.engMgr.GetIR(); ir != nil {
+								if ir.Network.ClashAPIPort > 0 {
+									cp = ir.Network.ClashAPIPort
+								}
+								cs = ir.Network.ClashSecret
+							}
 						}
-						r, err := s.httpClient.Get(fmt.Sprintf("http://127.0.0.1:%d/connections", cp))
-						if err == nil && r.StatusCode == http.StatusOK {
-							var cr struct {
-								DownloadTotal int64                    `json:"downloadTotal"`
-								UploadTotal   int64                    `json:"uploadTotal"`
-								Connections   []traffic.ConnectionMeta `json:"connections"`
+						if cReq, reqErr := http.NewRequest(http.MethodGet, fmt.Sprintf("http://127.0.0.1:%d/connections", cp), nil); reqErr == nil {
+							if cs != "" {
+								cReq.Header.Set("Authorization", "Bearer "+cs)
 							}
-							if json.NewDecoder(r.Body).Decode(&cr) == nil {
-								s.recordTrafficSample(cr.UploadTotal, cr.DownloadTotal)
-								s.liveConnCount.Store(int32(len(cr.Connections)))
-								if s.monthlyLedger != nil && len(cr.Connections) > 0 {
-									s.monthlyLedger.ProcessConnections(cr.Connections)
+							r, err := s.httpClient.Do(cReq)
+							if err == nil && r != nil {
+								if r.StatusCode == http.StatusOK {
+									var cr struct {
+										DownloadTotal int64                    `json:"downloadTotal"`
+										UploadTotal   int64                    `json:"uploadTotal"`
+										Connections   []traffic.ConnectionMeta `json:"connections"`
+									}
+									if json.NewDecoder(r.Body).Decode(&cr) == nil {
+										s.recordTrafficSample(cr.UploadTotal, cr.DownloadTotal)
+										s.liveConnCount.Store(int32(len(cr.Connections)))
+										if s.monthlyLedger != nil && len(cr.Connections) > 0 {
+											s.monthlyLedger.ProcessConnections(cr.Connections)
+										}
+										if s.adblockMgr != nil && len(cr.Connections) > 0 {
+											s.processBlockedConnections(cr.Connections)
+										}
+									}
 								}
-								if s.adblockMgr != nil && len(cr.Connections) > 0 {
-									s.processBlockedConnections(cr.Connections)
-								}
+								netutil.DrainAndCloseBody(r)
 							}
-							netutil.DrainAndCloseBody(r)
 						}
 					}
 				})
@@ -970,75 +984,61 @@ func (s *Server) handleDualCoreDiagnose(w http.ResponseWriter, r *http.Request) 
 
 
 func (s *Server) handleSystemLatency(w http.ResponseWriter, r *http.Request) {
-
 	client := &http.Client{
-
 		Timeout: 2 * time.Second,
 	}
 
 	directTarget := "connectivitycheck.platform.hicloud.com"
-
 	proxyTarget := "cp.cloudflare.com"
 
 	// Measure direct latency (China mainland probe)
-
 	startDirect := time.Now()
-
-	directMs := 24
-
+	directMs := 0
+	directOK := false
 	reqD, err := http.NewRequestWithContext(r.Context(), "GET", "http://"+directTarget+"/generate_204", nil)
-
 	if err == nil {
-
 		respD, errD := client.Do(reqD)
-
-		if errD == nil {
-
-			directMs = int(time.Since(startDirect).Milliseconds())
-
+		if errD == nil && respD != nil {
+			if respD.StatusCode >= 200 && respD.StatusCode < 400 {
+				directMs = int(time.Since(startDirect).Milliseconds())
+				if directMs == 0 {
+					directMs = 1
+				}
+				directOK = true
+			}
 			netutil.DrainAndCloseBody(respD)
-
 		}
-
 	}
 
 	// Measure proxy/overseas latency
-
 	startProxy := time.Now()
-
-	proxyMs := 68
-
+	proxyMs := 0
+	proxyOK := false
 	reqP, err := http.NewRequestWithContext(r.Context(), "GET", "https://"+proxyTarget+"/generate_204", nil)
-
 	if err == nil {
-
 		respP, errP := client.Do(reqP)
-
-		if errP == nil {
-
-			proxyMs = int(time.Since(startProxy).Milliseconds())
-
+		if errP == nil && respP != nil {
+			if respP.StatusCode >= 200 && respP.StatusCode < 400 {
+				proxyMs = int(time.Since(startProxy).Milliseconds())
+				if proxyMs == 0 {
+					proxyMs = 1
+				}
+				proxyOK = true
+			}
 			netutil.DrainAndCloseBody(respP)
-
 		}
-
 	}
 
 	sendJSON(w, map[string]any{
-
-		"ok": true,
-
-		"direct_ms": directMs,
-
+		"ok":            directOK && proxyOK,
+		"direct_ok":     directOK,
+		"proxy_ok":      proxyOK,
+		"direct_ms":     directMs,
 		"direct_target": directTarget,
-
-		"proxy_ms": proxyMs,
-
-		"proxy_target": proxyTarget,
-
-		"timestamp": time.Now().Format(time.RFC3339),
+		"proxy_ms":      proxyMs,
+		"proxy_target":  proxyTarget,
+		"timestamp":     time.Now().Format(time.RFC3339),
 	})
-
 }
 
 

@@ -28,7 +28,7 @@
         <linearGradient id="geminiGrad" x1="0" y1="0" x2="24" y2="24" gradientUnits="userSpaceOnUse">
           <stop stop-color="#1BA1E2"/>
           <stop offset="0.5" stop-color="#7B2CBF"/>
-          <stop offset="1" stop-color="#00F5D4"/>
+          <stop offset="1" stop-color="#10B981"/>
         </linearGradient>
       </defs>
     </svg>
@@ -94,7 +94,7 @@
     </svg>
 
     <!-- Emby -->
-    <svg v-else-if="logoKey === 'emby'" class="w-full h-full text-emerald-400" viewBox="0 0 24 24" fill="currentColor">
+    <svg v-else-if="logoKey === 'emby'" class="w-full h-full" style="color: var(--cbx-ok-fg);" viewBox="0 0 24 24" fill="currentColor">
       <path d="M11 2L2 7v10l9 5 9-5V7l-9-5zm1 14.5l-5-3V9.5l5 3.2 5-3.2v4l-5 3z"/>
     </svg>
 
@@ -125,9 +125,9 @@
     </svg>
 
     <!-- Speedtest -->
-    <svg v-else-if="logoKey === 'speedtest'" class="w-full h-full text-cyan-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+    <svg v-else-if="logoKey === 'speedtest'" class="w-full h-full" style="color: var(--cbx-accent-fg);" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
       <circle cx="12" cy="12" r="9"/>
-      <path d="M12 7v5l3 3" stroke="#00D2FF" stroke-width="2.5" stroke-linecap="round"/>
+      <path d="M12 7v5l3 3" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/>
     </svg>
 
     <!-- Reddit -->
@@ -201,7 +201,7 @@
     <svg v-else-if="logoKey === 'baidu'" class="w-full h-full" viewBox="0 0 24 24" fill="#2932E1"><path d="M9.154 0C7.71 0 6.54 1.658 6.54 3.707c0 2.051 1.171 3.71 2.615 3.71 1.446 0 2.614-1.659 2.614-3.71C11.768 1.658 10.6 0 9.154 0zm7.025.594C14.86.58 13.347 2.589 13.2 3.927c-.187 1.745.25 3.487 2.179 3.735 1.933.25 3.175-1.806 3.422-3.364.252-1.555-.995-3.364-2.362-3.674a1.218 1.218 0 0 0-.261-.03zM3.582 5.535a2.811 2.811 0 0 0-.156.008c-2.118.19-2.428 3.24-2.428 3.24-.287 1.41.686 4.425 3.297 3.864 2.617-.561 2.262-3.68 2.183-4.362-.125-1.018-1.292-2.773-2.896-2.75zm16.534 1.753c-2.308 0-2.617 2.119-2.617 3.616 0 1.43.121 3.425 2.988 3.362 2.867-.063 2.553-3.238 2.553-3.988 0-.745-.62-2.99-2.924-2.99zm-8.264 2.478c-1.424.014-2.708.925-3.323 1.947-1.118 1.868-2.863 3.05-3.112 3.363-.25.309-3.61 2.116-2.864 5.42.746 3.301 3.365 3.237 3.365 3.237s1.93.19 4.171-.31c2.24-.495 4.17.123 4.17.123s5.233 1.748 6.665-1.616c1.43-3.364-.808-5.109-.808-5.109s-2.99-2.306-4.736-4.798c-1.072-1.665-2.348-2.268-3.528-2.257zm-2.234 3.84l1.542.024v8.197H7.758c-1.47-.291-2.055-1.292-2.13-1.462-.072-.173-.488-.976-.268-2.343.635-2.049 2.447-2.196 2.447-2.196h1.81zm3.964 2.39v3.881c.096.413.612.488.612.488h1.614v-4.343h1.689v5.782h-3.915c-1.517-.39-1.59-1.465-1.59-1.465v-4.317zm-5.458 1.147c-.66.197-.978.708-1.05.928-.076.22-.247.78-.1 1.269.294 1.095 1.248 1.144 1.248 1.144h1.37v-3.34z"/></svg>
 
     <!-- Blizzard (暴雪战网 Battle.net 官方漩涡) -->
-    <svg v-else-if="logoKey === 'blizzard'" class="w-full h-full text-cyan-400" viewBox="0 0 24 24" fill="currentColor">
+    <svg v-else-if="logoKey === 'blizzard'" class="w-full h-full" style="color: var(--cbx-accent-fg);" viewBox="0 0 24 24" fill="currentColor">
       <path d="M12 0C5.373 0 0 5.373 0 12s5.373 12 12 12 12-5.373 12-12S18.627 0 12 0zm5.83 14.85l-1.63-1.33c.48-.86.75-1.85.75-2.89 0-.32-.03-.63-.07-.93H9.27c.3 2.32 2.27 4.1 4.7 4.1.72 0 1.41-.17 2.02-.47l.95 1.16c-.92.45-1.94.7-3.02.7-1.84 0-3.54-.73-4.81-1.97l-.38.35c2.05 2.13 4.96 3.47 8.18 3.47 1.83 0 3.53-.45 5.02-1.25l-4.1-3.13zM6.9 10.7c.07-.63.26-1.22.56-1.74l1.45 1.18c-.14.26-.23.54-.26.85L6.9 10.7zm4.27-3.48c.84-.5 1.82-.78 2.86-.78 1.94 0 3.68.86 4.88 2.22l-.4.36c-1.08-1.22-2.64-1.99-4.38-1.99-.95 0-1.84.23-2.63.65l-.33-2.46z"/>
     </svg>
 
@@ -276,33 +276,33 @@
     </svg>
 
     <!-- CN_NOT (国外加速专线小火箭) -->
-    <svg v-else-if="logoKey === 'cn_not'" class="w-full h-full text-cyan-400" viewBox="0 0 24 24" fill="currentColor">
+    <svg v-else-if="logoKey === 'cn_not'" class="w-full h-full" style="color: var(--cbx-accent-fg);" viewBox="0 0 24 24" fill="currentColor">
       <path d="M12 2.5s-4.5 4.5-4.5 9.5c0 2 .7 3.8 1.8 5.2L7 20.5l2.5-1c.8.4 1.6.5 2.5.5s1.7-.1 2.5-.5l2.5 1-2.3-3.3c1.1-1.4 1.8-3.2 1.8-5.2 0-5-4.5-9.5-4.5-9.5zm0 7c-1.1 0-2-.9-2-2s.9-2 2-2 2 .9 2 2-.9 2-2 2z"/>
     </svg>
 
     <!-- GFW (GFW 拦截穿透盾牌) -->
-    <svg v-else-if="logoKey === 'gfw'" class="w-full h-full text-amber-400" viewBox="0 0 24 24" fill="currentColor">
+    <svg v-else-if="logoKey === 'gfw'" class="w-full h-full" style="color: var(--cbx-warn-fg);" viewBox="0 0 24 24" fill="currentColor">
       <path d="M12 1L3 5v6c0 5.55 3.84 10.74 9 12 5.16-1.26 9-6.45 9-12V5l-9-4zm-1 6h2v3h-2V7zm0 5h2v6h-2v-6z"/>
     </svg>
 
     <!-- Privacy (局域网隐私与反追踪护盾) -->
-    <svg v-else-if="logoKey === 'privacy'" class="w-full h-full text-emerald-400" viewBox="0 0 24 24" fill="currentColor">
+    <svg v-else-if="logoKey === 'privacy'" class="w-full h-full" style="color: var(--cbx-ok-fg);" viewBox="0 0 24 24" fill="currentColor">
       <path d="M12 1L3 5v6c0 5.55 3.84 10.74 9 12 5.16-1.26 9-6.45 9-12V5l-9-4zm0 4a3 3 0 1 1 0 6 3 3 0 0 1 0-6zm0 8c2.67 0 5 1.33 5 3.5v1.2c-1.5 1.3-3.2 2.1-5 2.3-1.8-.2-3.5-1-5-2.3v-1.2c0-2.17 2.33-3.5 5-3.5z"/>
     </svg>
 
     <!-- Direct (直连) -->
-    <svg v-else-if="logoKey === 'direct'" class="w-full h-full text-emerald-400" viewBox="0 0 24 24" fill="currentColor">
+    <svg v-else-if="logoKey === 'direct'" class="w-full h-full" style="color: var(--cbx-ok-fg);" viewBox="0 0 24 24" fill="currentColor">
       <path d="M13 2L3 14h7v8l10-12h-7z"/>
     </svg>
 
     <!-- 漏网之鱼 (兜底分流星芒) -->
-    <svg v-else-if="logoKey === 'fish'" class="w-full h-full text-amber-600 dark:text-amber-300" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+    <svg v-else-if="logoKey === 'fish'" class="w-full h-full" style="color: var(--cbx-warn-fg);" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
       <circle cx="12" cy="12" r="9"/>
       <polygon points="12 3 14 10 21 12 14 14 12 21 10 14 3 12 10 10 12 3" fill="#FBBF24"/>
     </svg>
 
     <!-- Cyber Gateway Ring Fallback (No Crude Emoji) -->
-    <svg v-else class="w-full h-full text-cyan-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+    <svg v-else class="w-full h-full" style="color: var(--cbx-accent-fg);" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
       <circle cx="12" cy="12" r="9"/>
       <path d="M12 3a15 15 0 0 1 0 18M12 3a15 15 0 0 0 0 18M3 12h18"/>
     </svg>

@@ -3,6 +3,7 @@ package compiler_test
 import (
 	"encoding/json"
 	"os"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
@@ -1166,5 +1167,26 @@ func TestRealitySpiderXDualCoreIsolationAndFakeIPCIDR(t *testing.T) {
 	mhROpts, _ := mhReality["reality-opts"].(map[string]any)
 	if mhROpts["spider-x"] != "/news" {
 		t.Fatalf("expected mihomo reality-opts.spider-x=/news preserved, got %+v", mhROpts)
+	}
+}
+
+func TestIsRuleSetAvailable_Paths(t *testing.T) {
+	// Verify that isRuleSetAvailable returns false for non-existent files without panic
+	if compiler.IsRuleSetAvailable("non_existent_rule_set.mrs", 100) {
+		t.Fatal("expected non-existent rule set to be unavailable")
+	}
+
+	// Create a temp rule file in a temp dir and verify discovery
+	tmpDir := t.TempDir()
+	testRule := filepath.Join(tmpDir, "test_rule.mrs")
+	if err := os.WriteFile(testRule, []byte("dummy-rule-content-larger-than-10-bytes"), 0644); err != nil {
+		t.Fatalf("failed to write test rule: %v", err)
+	}
+
+	if !compiler.IsRuleSetAvailable(testRule, 10) {
+		t.Fatalf("expected %s to be available", testRule)
+	}
+	if compiler.IsRuleSetAvailable(testRule, 1000) {
+		t.Fatalf("expected minSize 1000 to reject file of size %d", len("dummy-rule-content-larger-than-10-bytes"))
 	}
 }

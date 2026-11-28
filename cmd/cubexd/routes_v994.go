@@ -134,8 +134,7 @@ func (s *Server) handleConfigFakeIPFilter(w http.ResponseWriter, r *http.Request
 			sendJSON(w, map[string]any{"error": "failed to persist IR: " + err.Error()})
 			return
 		}
-		s.ir = s.engMgr.GetIR()
-		s.UpdateIRAndReload(s.ir, 50*time.Millisecond)
+		s.UpdateIRAndReload(ir, 50*time.Millisecond)
 
 		if s.logBuffer != nil {
 			s.logBuffer.Add("INFO", "DNS", fmt.Sprintf("Fake-IP 兼容白名单已更新 (builtin=%v, builtin_count=%d, custom=%d)",
@@ -582,8 +581,7 @@ func (s *Server) handleSystemBackupImport(w http.ResponseWriter, r *http.Request
 				restoredIR.NormalizeDefaults()
 				schema.SyncAllStrategyGroups(&restoredIR)
 				if uErr := s.engMgr.UpdateIRWithErr(&restoredIR); uErr == nil {
-					s.ir = s.engMgr.GetIR()
-					s.UpdateIRAndReload(s.ir, 50*time.Millisecond)
+					s.UpdateIRAndReload(s.engMgr.GetIR(), 50*time.Millisecond)
 				}
 			}
 		}

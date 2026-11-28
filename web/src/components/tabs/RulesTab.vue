@@ -2,7 +2,7 @@
   <div class="space-y-6 animate-in fade-in">
 
     <!-- 1. 全维度安全防泄露体检雷达与自愈中枢 Header -->
-    <div class="p-5 sm:p-6 rounded-3xl cbx-card shadow-lg flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+    <div class="p-5 sm:p-6 cbx-card shadow-lg flex flex-col lg:flex-row lg:items-center justify-between gap-4">
       <div class="space-y-1">
         <div class="flex items-center gap-2">
           <span class="text-xl">🛡️</span>
@@ -18,24 +18,24 @@
       <!-- Action Controls -->
       <div class="flex flex-wrap items-center gap-3">
         <button @click="app.runSecurityAudit" :disabled="app.securityAudit.loading"
-          class="px-4 py-2 rounded-xl bg-gradient-to-r from-sky-600 via-sky-500 to-cyan-500 hover:from-sky-500 hover:to-cyan-400 text-white text-xs font-extrabold shadow-lg shadow-sky-500/25 active:scale-95 transition flex items-center gap-1.5 cursor-pointer">
+          class="px-4 py-2 rounded-xl cbx-btn-primary text-xs font-extrabold active:scale-95 transition flex items-center gap-1.5 cursor-pointer">
           <span v-if="app.securityAudit.loading" class="inline-block animate-spin">↻</span>
           <span v-else>⚡</span>
           <span>一键全维度体检</span>
         </button>
 
-        <div class="px-3 py-1.5 rounded-xl cbx-sub-card cbx-text-sub text-xs flex items-center gap-1.5 shadow-sm font-medium">
-          <span class="text-emerald-600 dark:text-emerald-400">💡</span>
+        <div class="px-3 py-1.5 cbx-sub-card cbx-text-sub text-xs flex items-center gap-1.5 shadow-sm font-medium">
+          <span style="color: var(--cbx-ok-fg);">💡</span>
           <span>核心安全规则自愈已全量合入【宿主共生】一体化全链路自愈总线</span>
         </div>
       </div>
     </div>
 
     <!-- 1.5 一句话网站分流 (Quick Custom Domain Override) -->
-    <div class="p-5 sm:p-6 rounded-3xl cbx-card shadow-lg relative overflow-hidden space-y-4">
+    <div class="p-5 sm:p-6 cbx-card shadow-lg relative overflow-hidden space-y-4">
       <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div class="flex items-center gap-3 min-w-0">
-          <div class="w-10 h-10 rounded-2xl cbx-badge-info border flex items-center justify-center text-xl shrink-0 shadow-sm">
+          <div class="w-10 h-10 rounded-xl cbx-badge-info border flex items-center justify-center text-xl shrink-0 shadow-sm">
             ➕
           </div>
           <div class="min-w-0">
@@ -49,7 +49,7 @@
           </div>
         </div>
         <div class="text-xs font-mono cbx-text-sub self-start sm:self-center shrink-0">
-          已自定义: <strong class="text-sky-600 dark:text-cyan-300 font-black font-tabular">{{ totalCustomDomainCount }}</strong> 个网址
+          已自定义: <strong class="font-black tabular-nums" style="color: var(--cbx-accent-fg);">{{ totalCustomDomainCount }}</strong> 个网址
         </div>
       </div>
 
@@ -69,19 +69,19 @@
 
         <div class="flex flex-wrap sm:flex-nowrap items-center gap-2 shrink-0">
           <button @click="handleQuickAdd('PROXIES')" :disabled="quickAdding || !quickDomainInput.trim()"
-            class="flex-1 sm:flex-none h-11 px-4 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs sm:text-[13px] font-extrabold flex items-center justify-center gap-1.5 shadow-md shadow-sky-600/20 active:scale-95 transition disabled:opacity-40 cursor-pointer">
+            class="flex-1 sm:flex-none h-11 px-4 rounded-xl cbx-btn-primary text-xs sm:text-[13px] font-extrabold flex items-center justify-center gap-1.5 active:scale-95 transition disabled:opacity-40 cursor-pointer">
             <span>⚡</span>
             <span>强制走加速</span>
           </button>
 
           <button @click="handleQuickAdd('DIRECT')" :disabled="quickAdding || !quickDomainInput.trim()"
-            class="flex-1 sm:flex-none h-11 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-[13px] font-extrabold flex items-center justify-center gap-1.5 shadow-md shadow-emerald-600/20 active:scale-95 transition disabled:opacity-40 cursor-pointer">
+            class="flex-1 sm:flex-none h-11 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-[13px] font-extrabold flex items-center justify-center gap-1.5 active:scale-95 transition disabled:opacity-40 cursor-pointer">
             <span>🏠</span>
             <span>强制走直连</span>
           </button>
 
           <button @click="handleQuickAdd('REJECT')" :disabled="quickAdding || !quickDomainInput.trim()"
-            class="flex-1 sm:flex-none h-11 px-3.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs sm:text-[13px] font-extrabold flex items-center justify-center gap-1.5 shadow-md shadow-rose-600/20 active:scale-95 transition disabled:opacity-40 cursor-pointer">
+            class="flex-1 sm:flex-none h-11 px-3.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs sm:text-[13px] font-extrabold flex items-center justify-center gap-1.5 active:scale-95 transition disabled:opacity-40 cursor-pointer">
             <span>🛑</span>
             <span>屏蔽该网站</span>
           </button>
@@ -122,13 +122,13 @@
     </div>
 
     <!-- 2. 安全总评与能量光环看板 (Security Radar Scorecard) -->
-    <div class="p-5 sm:p-6 rounded-3xl cbx-card shadow-lg relative overflow-hidden">
+    <div class="p-5 sm:p-6 cbx-card shadow-lg relative overflow-hidden">
       <div class="flex flex-col lg:flex-row items-start lg:items-center justify-between gap-6 relative z-10">
         <!-- Left: Circular Score Gauge -->
         <div class="flex items-center gap-4 sm:gap-5">
           <div class="relative w-20 h-20 sm:w-24 sm:h-24 flex items-center justify-center shrink-0">
             <div class="w-20 h-20 rounded-full cbx-sub-card border-2 border-emerald-500/50 flex flex-col items-center justify-center shadow-sm">
-              <span class="text-2xl font-black font-mono text-emerald-600 dark:text-emerald-400 tracking-tighter font-tabular">
+              <span class="text-2xl font-black font-mono tracking-tighter tabular-nums" style="color: var(--cbx-ok-fg);">
                 {{ app.securityAudit.report?.total_score || 100 }}
               </span>
               <span class="text-[10px] font-mono cbx-text-muted uppercase tracking-widest font-bold">/ 100 分</span>
@@ -149,7 +149,7 @@
             <p class="text-xs cbx-text-sub max-w-xl leading-relaxed font-medium">
               {{ app.securityAudit.report?.summary || '所有 6 大硬核防泄露测试全量通过！DNS 0 明文回退、WebRTC Fake-IP 隔离已就绪。' }}
             </p>
-            <div class="text-[10px] cbx-text-muted font-mono font-medium">
+            <div class="text-[10px] cbx-text-muted font-mono font-medium tabular-nums">
               最新渗透测试时间: {{ new Date(app.securityAudit.report?.tested_at || Date.now()).toLocaleTimeString() }}
             </div>
           </div>
@@ -157,20 +157,20 @@
 
         <!-- Right: Hardcore Pillars Mini-Chips -->
         <div class="grid grid-cols-1 sm:grid-cols-3 lg:grid-cols-1 gap-2.5 w-full lg:w-auto shrink-0">
-          <div class="px-3.5 py-2 rounded-xl cbx-sub-card shadow-sm flex items-center gap-2.5 text-xs font-mono">
+          <div class="px-3.5 py-2 cbx-sub-card shadow-sm flex items-center gap-2.5 text-xs font-mono">
             <span class="w-2 h-2 rounded-full bg-emerald-500 shadow-sm shrink-0"></span>
             <span class="cbx-text-sub font-medium">DNS 0 明文回退:</span>
-            <span class="text-emerald-700 dark:text-emerald-300 font-black">100% 熔断阻断</span>
+            <span class="font-black" style="color: var(--cbx-ok-fg);">100% 熔断阻断</span>
           </div>
-          <div class="px-3.5 py-2 rounded-xl cbx-sub-card shadow-sm flex items-center gap-2.5 text-xs font-mono">
+          <div class="px-3.5 py-2 cbx-sub-card shadow-sm flex items-center gap-2.5 text-xs font-mono">
             <span class="w-2 h-2 rounded-full bg-sky-500 shadow-sm shrink-0"></span>
             <span class="cbx-text-sub font-medium">WebRTC 境外隔离:</span>
-            <span class="text-sky-700 dark:text-cyan-300 font-black">Fake-IP 保密</span>
+            <span class="font-black" style="color: var(--cbx-accent-fg);">Fake-IP 保密</span>
           </div>
-          <div class="px-3.5 py-2 rounded-xl cbx-sub-card shadow-sm flex items-center gap-2.5 text-xs font-mono">
+          <div class="px-3.5 py-2 cbx-sub-card shadow-sm flex items-center gap-2.5 text-xs font-mono">
             <span class="w-2 h-2 rounded-full bg-teal-500 shadow-sm shrink-0"></span>
             <span class="cbx-text-sub font-medium">Apple Type 65:</span>
-            <span class="text-teal-700 dark:text-teal-300 font-black">100% 清洗拦截</span>
+            <span class="font-black" style="color: var(--cbx-ok-fg);">100% 清洗拦截</span>
           </div>
         </div>
       </div>
@@ -179,7 +179,7 @@
     <!-- 3. 六大硬核安全测试 (6-Vector Hardcore Test Matrix) -->
     <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
       <div v-for="item in (app.securityAudit.report?.items || [])" :key="item.id"
-        class="p-4 rounded-2xl cbx-sub-card shadow-sm transition-all duration-300 hover:border-sky-400 flex flex-col justify-between space-y-3"
+        class="p-4 cbx-sub-card shadow-sm transition-all duration-300 flex flex-col justify-between space-y-3"
         :class="item.status === 'PASS' ? '' : (item.status === 'WARN' ? 'border-amber-400/60' : 'border-rose-400/60')">
         <!-- Card Top -->
         <div class="space-y-2">
@@ -212,18 +212,18 @@
         <div class="pt-2 border-t space-y-2" style="border-color: var(--cbx-border-soft);">
           <div class="flex items-center justify-between text-[11px] font-mono">
             <span class="cbx-text-sub font-medium">单项防御得分</span>
-            <span class="font-black font-tabular" :class="item.score >= 90 ? 'text-emerald-700 dark:text-emerald-300' : (item.score >= 70 ? 'text-amber-700 dark:text-amber-300' : 'text-rose-700 dark:text-rose-300')">
+            <span class="font-black tabular-nums" :style="{ color: item.score >= 90 ? 'var(--cbx-ok-fg)' : (item.score >= 70 ? 'var(--cbx-warn-fg)' : 'var(--cbx-danger-fg)') }">
               {{ item.score }} / 100
             </span>
           </div>
           <div class="w-full h-1.5 rounded-full cbx-progress-track overflow-hidden">
             <div class="h-full rounded-full transition-all duration-500"
-              :class="item.score >= 90 ? 'bg-gradient-to-r from-teal-500 to-emerald-500' : (item.score >= 70 ? 'bg-gradient-to-r from-amber-500 to-yellow-500' : 'bg-rose-500')"
+              :class="item.score >= 90 ? 'bg-emerald-600' : (item.score >= 70 ? 'bg-amber-500' : 'bg-rose-600')"
               :style="{ width: item.score + '%' }"></div>
           </div>
           <div class="text-[10px] cbx-text-muted font-mono font-medium flex items-center justify-between">
             <span>{{ item.recommendation }}</span>
-            <span v-if="item.remediated" class="text-emerald-700 dark:text-emerald-300 font-bold">🛡️ 已加固</span>
+            <span v-if="item.remediated" class="font-bold" style="color: var(--cbx-ok-fg);">🛡️ 已加固</span>
           </div>
         </div>
       </div>
@@ -231,10 +231,10 @@
 
     <!-- 4. 217heidai 去广告&隐私追踪拦截 (AdBlock & Threat Interception) -->
     <div class="space-y-4">
-      <div class="p-5 sm:p-6 rounded-3xl cbx-card shadow-lg flex items-center justify-between flex-wrap gap-3">
+      <div class="p-5 sm:p-6 cbx-card shadow-lg flex items-center justify-between flex-wrap gap-3">
         <div>
           <h2 class="text-base sm:text-lg font-black cbx-text-main tracking-wide flex items-center gap-2">
-            <span class="flex items-center gap-2"><ZootopiaIcon name="rules" :size="22" class="shrink-0" /><span>217heidai 去广告&隐私追踪拦截</span></span>
+            <span class="flex items-center gap-2"><CbxIcon name="rules" :size="20" class="shrink-0" style="color: var(--cbx-ok-fg);" /><span>217heidai 去广告&隐私追踪拦截</span></span>
           </h2>
           <p class="text-xs cbx-text-sub mt-1 font-medium font-sans">
             基于 217heidai MRS 规则库的高精度广告与隐私追踪拦截 · 最近 24 小时 DNS 耗时、查询吞吐与恶意威胁拦截遥测
@@ -242,17 +242,17 @@
         </div>
 
         <div class="flex items-center gap-2 flex-wrap font-mono">
-          <span class="text-xs cbx-badge-ok px-3 py-1 rounded-full border font-bold shadow-sm font-tabular">
+          <span class="text-xs cbx-badge-ok px-3 py-1 rounded-full border font-bold shadow-sm tabular-nums">
             规则库: {{ app.adblockStats.total_rules || 233481 }} 条
           </span>
-          <span class="text-xs cbx-badge-info px-3 py-1 rounded-full border font-bold shadow-sm font-tabular">
+          <span class="text-xs cbx-badge-info px-3 py-1 rounded-full border font-bold shadow-sm tabular-nums">
             拦截率: {{ app.dnsFilterStats.blockedPercentage }}%
           </span>
         </div>
       </div>
 
       <!-- 域名过滤与广告拦截中枢 -->
-      <div class="rounded-3xl cbx-card hover:border-sky-400/40 transition-all duration-300 p-5 space-y-4 shadow-lg">
+      <div class="cbx-card transition-all duration-300 p-5 space-y-4 shadow-lg">
         <div class="flex items-center justify-between flex-wrap gap-3 pb-3 border-b" style="border-color: var(--cbx-border-soft);">
           <div class="flex items-center gap-3 flex-wrap">
             <h3 class="text-base font-black cbx-text-main tracking-wide flex items-center gap-2">
@@ -260,7 +260,7 @@
             </h3>
             <label class="relative inline-flex items-center cursor-pointer">
               <input type="checkbox" v-model="app.filterConfig.enabled" @change="app.toggleFilterMaster" class="sr-only peer">
-              <div class="w-11 h-6 bg-slate-300 dark:bg-slate-700 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-emerald-500 shadow-inner"></div>
+              <div class="w-11 h-6 bg-zinc-400/50 dark:bg-zinc-700 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-zinc-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-emerald-600 shadow-inner"></div>
             </label>
             <span :class="['text-xs px-2.5 py-0.5 rounded-full font-bold border transition shadow-sm', app.filterConfig.enabled ? 'cbx-badge-ok' : 'cbx-btn-ghost']">
               {{ app.filterConfig.enabled ? '已生效' : '已暂停' }}
@@ -271,7 +271,7 @@
             <button @click="app.fetchDnsFilterStats" title="刷新状态" class="p-2 rounded-xl cbx-btn-ghost active:scale-95 transition cursor-pointer shadow-sm">
               <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
             </button>
-            <button @click="app.openAddSourceModal" class="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs flex items-center gap-1.5 shadow-md shadow-emerald-600/20 active:scale-95 transition cursor-pointer">
+            <button @click="app.openAddSourceModal" class="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs flex items-center gap-1.5 active:scale-95 transition cursor-pointer">
               <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M12 4v16m8-8H4"/></svg>
               <span>添加规则源</span>
             </button>
@@ -285,11 +285,11 @@
         <!-- Rule Sources List -->
         <div class="space-y-2.5">
           <div v-for="src in app.filterConfig.rule_sources" :key="src.id"
-               class="rounded-2xl cbx-sub-card hover:border-sky-400/50 shadow-sm transition-all p-3.5 flex flex-col md:flex-row md:items-center justify-between gap-3">
+               class="cbx-sub-card shadow-sm transition-all p-3.5 flex flex-col md:flex-row md:items-center justify-between gap-3">
             <div class="flex items-center gap-3 min-w-0 flex-1">
               <label class="relative inline-flex items-center cursor-pointer shrink-0">
                 <input type="checkbox" v-model="src.enabled" @change="app.toggleSourceItem(src)" class="sr-only peer">
-                <div class="w-9 h-5 bg-slate-300 dark:bg-slate-700 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-emerald-500 shadow-inner"></div>
+                <div class="w-9 h-5 bg-zinc-400/50 dark:bg-zinc-700 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-zinc-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-emerald-600 shadow-inner"></div>
               </label>
 
               <div class="min-w-0 flex-1">
@@ -298,8 +298,8 @@
                   <span class="text-[11px] font-mono cbx-text-muted truncate max-w-xs sm:max-w-md block" :title="src.url">{{ src.url }}</span>
                 </div>
                 <div class="flex items-center gap-3 mt-1 text-[11px] font-mono flex-wrap">
-                  <span class="text-emerald-700 dark:text-emerald-400 font-bold font-tabular">规则数 {{ (src.rules_count || 0).toLocaleString() }}</span>
-                  <span class="cbx-text-sub font-medium">上次更新 {{ src.updated_at || '刚刚' }}</span>
+                  <span class="font-bold tabular-nums" style="color: var(--cbx-ok-fg);">规则数 {{ (src.rules_count || 0).toLocaleString() }}</span>
+                  <span class="cbx-text-sub font-medium tabular-nums">上次更新 {{ src.updated_at || '刚刚' }}</span>
                 </div>
               </div>
             </div>
@@ -310,7 +310,7 @@
                 <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"/></svg>
               </button>
               <button @click="app.refreshSourceItem(src)" :disabled="app.isUpdatingSource" title="立即更新" class="p-2 rounded-lg cbx-btn-ghost shadow-sm transition cursor-pointer disabled:opacity-50">
-                <svg :class="['w-3.5 h-3.5', app.isUpdatingSource ? 'animate-spin text-emerald-600' : '']" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
+                <svg :class="['w-3.5 h-3.5', app.isUpdatingSource ? 'animate-spin' : '']" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
               </button>
               <button @click="app.openEditSourceModal(src)" title="编辑规则源" class="p-2 rounded-lg cbx-btn-ghost shadow-sm transition cursor-pointer">
                 <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z"/></svg>
@@ -323,13 +323,13 @@
         </div>
 
         <!-- Auto Update Scheduler Bar -->
-        <div class="rounded-2xl cbx-sub-card p-3.5 flex flex-wrap items-center gap-3 text-xs cbx-text-sub font-medium shadow-sm">
+        <div class="cbx-sub-card p-3.5 flex flex-wrap items-center gap-3 text-xs cbx-text-sub font-medium shadow-sm">
           <span class="font-bold cbx-text-main flex items-center gap-1.5">
             <span>自动更新</span>
           </span>
           <label class="relative inline-flex items-center cursor-pointer shrink-0">
             <input type="checkbox" v-model="app.filterConfig.auto_update.enabled" @change="app.saveFilterAutoUpdate" class="sr-only peer">
-            <div class="w-8 h-4 bg-slate-300 dark:bg-slate-700 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[1px] after:left-[1px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-3.5 after:w-3.5 after:transition-all peer-checked:bg-emerald-500 shadow-inner"></div>
+            <div class="w-8 h-4 bg-zinc-400/50 dark:bg-zinc-700 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[1px] after:left-[1px] after:bg-white after:border-zinc-300 after:border after:rounded-full after:h-3.5 after:w-3.5 after:transition-all peer-checked:bg-emerald-600 shadow-inner"></div>
           </label>
           <div class="flex items-center gap-2 flex-wrap">
             <span>每</span>
@@ -384,16 +384,16 @@
       </div>
 
       <!-- DNS 重写 -->
-      <div class="rounded-3xl cbx-card shadow-lg p-5 sm:p-6 space-y-4">
+      <div class="cbx-card shadow-lg p-5 sm:p-6 space-y-4">
         <div class="flex items-center justify-between flex-wrap gap-3 pb-3 border-b" style="border-color: var(--cbx-border-soft);">
           <div class="flex items-center gap-3 flex-wrap">
             <h3 class="text-base font-black cbx-text-main tracking-wide flex items-center gap-2">
-              <span class="text-emerald-600 dark:text-emerald-400">🔀</span>
+              <span style="color: var(--cbx-ok-fg);">🔀</span>
               <span>DNS 重写和 局域网A 记录静态映射</span>
             </h3>
             <label class="relative inline-flex items-center cursor-pointer">
               <input type="checkbox" v-model="app.dnsRewriteConfig.enabled" @change="app.toggleDnsRewriteMaster" class="sr-only peer">
-              <div class="w-11 h-6 bg-slate-300 dark:bg-slate-700 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-sky-500 shadow-inner"></div>
+              <div class="w-11 h-6 bg-zinc-400/50 dark:bg-zinc-700 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-zinc-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-sky-600 shadow-inner"></div>
             </label>
             <span :class="['text-xs px-2.5 py-0.5 rounded-full font-bold border transition', app.dnsRewriteConfig.enabled ? 'cbx-badge-ok' : 'cbx-btn-ghost']">
               {{ app.dnsRewriteConfig.enabled ? '已生效' : '已暂停' }}
@@ -401,11 +401,11 @@
           </div>
 
           <div class="flex items-center gap-2 flex-wrap">
-            <button @click="app.resetDnsRewriteDefaults" title="恢复默认 DNS 重写与 局域网A 记录静态映射规则" class="px-3 py-1.5 rounded-xl cbx-btn-ghost font-bold active:scale-95 transition cursor-pointer text-xs flex items-center gap-1.5 shadow-sm">
+            <button @click="app.resetDnsRewriteDefaults" title="还原基础 DNS 重写与 局域网A 记录静态映射条目" class="px-3 py-1.5 rounded-xl cbx-btn-ghost font-bold active:scale-95 transition cursor-pointer text-xs flex items-center gap-1.5 shadow-sm">
               <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
-              <span>重置默认</span>
+              <span>还原基础条目</span>
             </button>
-            <button @click="app.openAddDnsRewriteModal" class="px-3.5 py-1.5 rounded-xl bg-gradient-to-r from-sky-500 to-cyan-500 hover:from-sky-400 hover:to-cyan-400 text-white font-bold text-xs flex items-center gap-1.5 shadow-md shadow-sky-500/20 active:scale-95 transition cursor-pointer">
+            <button @click="app.openAddDnsRewriteModal" class="px-3.5 py-1.5 rounded-xl cbx-btn-primary font-bold text-xs flex items-center gap-1.5 active:scale-95 transition cursor-pointer">
               <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M12 4v16m8-8H4"/></svg>
               <span>添加重写</span>
             </button>
@@ -418,11 +418,11 @@
 
         <div class="space-y-2.5">
           <div v-for="rule in app.dnsRewriteConfig.rules" :key="rule.id"
-               class="rounded-2xl cbx-sub-card hover:border-sky-400/50 transition-all p-3.5 flex flex-col md:flex-row md:items-center justify-between gap-3 shadow-sm">
+               class="cbx-sub-card transition-all p-3.5 flex flex-col md:flex-row md:items-center justify-between gap-3 shadow-sm">
             <div class="flex-1 min-w-0 space-y-1">
               <div class="flex items-center gap-2 flex-wrap">
                 <span class="font-mono text-xs font-bold cbx-btn-ghost px-2 py-0.5 rounded">{{ rule.domain }}</span>
-                <span class="text-sky-600 dark:text-cyan-300 text-xs">➔</span>
+                <span class="text-xs" style="color: var(--cbx-accent-fg);">➔</span>
                 <span class="font-mono text-xs font-bold cbx-badge-info px-2 py-0.5 rounded border">{{ rule.target }}</span>
                 <span :class="['text-[10px] font-bold px-2 py-0.5 rounded uppercase tracking-wider border', rule.type === 'CNAME' ? 'cbx-badge-info' : 'cbx-badge-purple']">
                   {{ rule.type === 'CNAME' ? 'CNAME 别名' : 'A 静态记录' }}
@@ -437,7 +437,7 @@
             <div class="flex items-center gap-2.5 self-end md:self-auto shrink-0">
               <label class="relative inline-flex items-center cursor-pointer" title="启用/停用单条规则">
                 <input type="checkbox" v-model="rule.enabled" @change="app.toggleDnsRewriteRule(rule)" class="sr-only peer">
-                <div class="w-9 h-5 bg-slate-300 dark:bg-slate-700 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-sky-500 shadow-inner"></div>
+                <div class="w-9 h-5 bg-zinc-400/50 dark:bg-zinc-700 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-zinc-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-sky-600 shadow-inner"></div>
               </label>
               <button @click="app.openEditDnsRewriteModal(rule)" title="编辑规则" class="p-2 rounded-lg cbx-btn-ghost shadow-sm transition cursor-pointer">
                 <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z"/></svg>
@@ -448,8 +448,8 @@
             </div>
           </div>
 
-          <div v-if="!app.dnsRewriteConfig.rules || app.dnsRewriteConfig.rules.length === 0" class="text-center py-6 text-xs cbx-text-muted font-medium italic cbx-sub-card rounded-2xl border border-dashed">
-            暂无规则，点击右上角【添加重写】或【重置默认】快速恢复官方加速重写与 局域网A 记录静态映射示例
+          <div v-if="!app.dnsRewriteConfig.rules || app.dnsRewriteConfig.rules.length === 0" class="text-center py-6 text-xs cbx-text-muted font-medium italic cbx-sub-card border border-dashed">
+            暂无规则，点击右上角【添加重写】或【还原基础条目】快速恢复加速重写与 局域网A 记录静态映射示例
           </div>
         </div>
       </div>
@@ -457,7 +457,7 @@
       <!-- 4-Card 2x2 Grid with 24h Area Charts and Rank -->
       <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
         <!-- Card 1: 平均解析耗时 -->
-        <div class="p-4 rounded-2xl cbx-card shadow-lg space-y-2 relative overflow-hidden">
+        <div class="p-4 cbx-card shadow-lg space-y-2 relative overflow-hidden">
           <div class="flex items-center justify-between text-xs cbx-text-sub font-medium gap-2">
             <span>平均解析耗时 (24h 遥测)</span>
             <span class="text-[10px] cbx-badge-ok px-2 py-0.5 rounded-full border font-mono font-bold flex items-center gap-1 shadow-sm">
@@ -465,7 +465,7 @@
               0 泄露极速响应
             </span>
           </div>
-          <div class="text-2xl font-bold font-mono cbx-text-main flex items-baseline gap-1 font-tabular">
+          <div class="text-2xl font-bold font-mono cbx-text-main flex items-baseline gap-1 tabular-nums">
             <span>{{ app.dnsFilterStats.avgLatencyMs }}</span>
             <span class="text-xs cbx-text-muted font-sans font-medium">ms</span>
           </div>
@@ -486,7 +486,7 @@
         </div>
 
         <!-- Card 2: DNS 查询量 -->
-        <div class="p-4 rounded-2xl cbx-card shadow-lg space-y-2 relative overflow-hidden">
+        <div class="p-4 cbx-card shadow-lg space-y-2 relative overflow-hidden">
           <div class="flex items-center justify-between text-xs cbx-text-sub font-medium gap-2">
             <span>DNS 查询量 (24h 吞吐)</span>
             <span class="text-[10px] cbx-badge-info px-2 py-0.5 rounded-full border font-mono font-bold flex items-center gap-1 shadow-sm">
@@ -494,7 +494,7 @@
               国内直连 + Fake-IP
             </span>
           </div>
-          <div class="text-2xl font-bold font-mono cbx-text-main font-tabular">
+          <div class="text-2xl font-bold font-mono cbx-text-main tabular-nums">
             {{ app.dnsFilterStats.queryCount.toLocaleString() }}
           </div>
           <div class="h-16 w-full pt-1">
@@ -514,15 +514,15 @@
         </div>
 
         <!-- Card 3: 今日阻断与拦截 -->
-        <div class="p-4 rounded-2xl cbx-card shadow-lg space-y-2 relative overflow-hidden flex flex-col justify-between">
+        <div class="p-4 cbx-card shadow-lg space-y-2 relative overflow-hidden flex flex-col justify-between">
           <div>
             <div class="flex items-center justify-between text-xs gap-2">
               <span class="cbx-text-sub font-medium">今日阻断与拦截</span>
-              <span class="text-xs font-bold font-mono cbx-badge-warn px-2 py-0.5 rounded-lg border shadow-sm font-tabular">
+              <span class="text-xs font-bold font-mono cbx-badge-warn px-2 py-0.5 rounded-lg border shadow-sm tabular-nums">
                 拦截率 {{ app.dnsFilterStats.blockedPercentage }}%
               </span>
             </div>
-            <div class="text-2xl font-bold font-mono text-amber-600 dark:text-amber-400 font-tabular mt-1">
+            <div class="text-2xl font-bold font-mono tabular-nums mt-1" style="color: var(--cbx-warn-fg);">
               {{ app.dnsFilterStats.blockedCount.toLocaleString() }}
             </div>
             <div class="h-16 w-full pt-1">
@@ -552,21 +552,21 @@
           <div class="grid grid-cols-3 gap-1.5 pt-1 text-[11px] font-mono select-none">
             <div class="flex flex-col items-center justify-center p-1.5 rounded-xl cbx-badge-warn border" title="广告弹窗规则拦截">
               <span class="text-[10px] cbx-text-sub font-sans font-medium">广告弹窗</span>
-              <span class="font-bold font-tabular">{{ app.dnsFilterStats.categoryStats ? app.dnsFilterStats.categoryStats.ads.toLocaleString() : '—' }}</span>
+              <span class="font-bold tabular-nums">{{ app.dnsFilterStats.categoryStats ? app.dnsFilterStats.categoryStats.ads.toLocaleString() : '—' }}</span>
             </div>
             <div class="flex flex-col items-center justify-center p-1.5 rounded-xl cbx-badge-purple border" title="隐私与遥测追踪拦截">
               <span class="text-[10px] cbx-text-sub font-sans font-medium">隐私追踪</span>
-              <span class="font-bold font-tabular">{{ app.dnsFilterStats.categoryStats ? app.dnsFilterStats.categoryStats.privacy.toLocaleString() : '—' }}</span>
+              <span class="font-bold tabular-nums">{{ app.dnsFilterStats.categoryStats ? app.dnsFilterStats.categoryStats.privacy.toLocaleString() : '—' }}</span>
             </div>
             <div class="flex flex-col items-center justify-center p-1.5 rounded-xl cbx-badge-danger border" title="恶意域名与劫持阻断">
               <span class="text-[10px] cbx-text-sub font-sans font-medium">恶意劫持</span>
-              <span class="font-bold font-tabular">{{ app.dnsFilterStats.categoryStats ? app.dnsFilterStats.categoryStats.malicious.toLocaleString() : '—' }}</span>
+              <span class="font-bold tabular-nums">{{ app.dnsFilterStats.categoryStats ? app.dnsFilterStats.categoryStats.malicious.toLocaleString() : '—' }}</span>
             </div>
           </div>
         </div>
 
         <!-- Card 4: 被拦截域名排行 -->
-        <div class="p-4 rounded-2xl cbx-card shadow-lg space-y-3 relative overflow-hidden flex flex-col justify-between">
+        <div class="p-4 cbx-card shadow-lg space-y-3 relative overflow-hidden flex flex-col justify-between">
           <div>
             <div class="flex items-center justify-between text-xs cbx-text-sub font-medium gap-2">
               <span>被拦截广告与恶意域名排行</span>
@@ -577,10 +577,10 @@
               <div v-for="item in app.dnsFilterStats.topBlocked" :key="item.domain" class="space-y-1">
                 <div class="flex items-center justify-between text-[11px] font-mono">
                   <span class="cbx-text-main font-medium truncate max-w-[240px]" :title="item.domain">{{ item.domain }}</span>
-                  <span class="cbx-text-sub font-semibold font-tabular">{{ item.count.toLocaleString() }}</span>
+                  <span class="cbx-text-sub font-semibold tabular-nums">{{ item.count.toLocaleString() }}</span>
                 </div>
                 <div class="w-full cbx-progress-track h-1.5 rounded-full overflow-hidden">
-                  <div class="bg-gradient-to-r from-amber-500 to-orange-500 h-full rounded-full transition-all duration-500"
+                  <div class="bg-amber-500 h-full rounded-full transition-all duration-500"
                     :style="{ width: item.percent + '%' }"></div>
                 </div>
               </div>
@@ -597,7 +597,7 @@
     </div>
 
     <!-- 6. Fake-IP 白名单与真实 IP 直连解析中枢 -->
-    <div class="rounded-3xl p-5 sm:p-6 cbx-card shadow-lg space-y-4">
+    <div class="p-5 sm:p-6 cbx-card shadow-lg space-y-4">
       <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div class="space-y-1">
           <div class="flex items-center gap-2 flex-wrap">
@@ -621,7 +621,7 @@
           type="text" placeholder="输入需直连解析的域名 (例如: *.zspace.com 或 nas.myhome.local)"
           class="flex-1 px-3.5 py-2.5 sm:py-2 rounded-xl text-xs font-mono shadow-sm focus:outline-none transition" />
         <button @click="app.addFakeIpFilter" :disabled="app.fakeIpLoading || !app.newFakeIpInput.trim()"
-          class="px-4 py-2.5 sm:py-2 rounded-xl bg-gradient-to-r from-sky-500 to-emerald-500 hover:from-sky-400 hover:to-emerald-400 disabled:opacity-40 text-white text-xs font-bold transition flex items-center justify-center gap-1.5 cursor-pointer shrink-0 shadow-md shadow-sky-500/20 active:scale-95">
+          class="px-4 py-2.5 sm:py-2 rounded-xl cbx-btn-primary disabled:opacity-40 text-xs font-bold transition flex items-center justify-center gap-1.5 cursor-pointer shrink-0 active:scale-95">
           <span v-if="app.fakeIpLoading" class="animate-spin">↻</span>
           <span v-else>➕</span>
           <span>添加直连白名单</span>
@@ -681,7 +681,7 @@
 
 <script setup>
 import { inject, ref, computed, onMounted } from 'vue'
-import ZootopiaIcon from '../ZootopiaIcon.vue'
+import CbxIcon from '../CbxIcon.vue'
 import { apiFetch } from '../../utils/apiFetch'
 const app = inject('cubexApp')
 const showWhitelistSection = ref(false)
@@ -742,7 +742,7 @@ async function handleQuickClear(domain) {
     const data = await res.json()
     if (data.ok) {
       await fetchUserOverrides()
-      if (app && app.showToast) app.showToast(`🗑️ [${domain}] 已清除自定义分流，恢复默认规则`)
+      if (app && app.showToast) app.showToast(`🗑️ [${domain}] 已清除自定义分流，还原基础规则`)
     } else {
       if (app && app.showToast) app.showToast('⚠️ 清除失败: ' + (data.error || '未知错误'), true)
     }

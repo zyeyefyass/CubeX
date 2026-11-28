@@ -6,7 +6,7 @@
       @click.self="handleCancel"
     >
       <div
-        class="w-full max-w-md rounded-3xl cbx-modal-shell p-6 space-y-5 relative overflow-hidden"
+        class="w-full max-w-md cbx-modal-shell p-6 space-y-5 relative overflow-hidden"
         :style="{ borderColor: variantBorderColor }"
       >
         <!-- Header -->

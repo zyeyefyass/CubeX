@@ -42,6 +42,7 @@ def build_install_sh() -> str:
     fnos = read_mod("platform_fnos.sh")
     ow = read_mod("platform_openwrt_docker.sh")
     linux = read_mod("platform_linux.sh")
+    pve_host = read_mod("platform_pve_host.sh")
 
     body = f"""#!/bin/sh
 {AUTO_HEADER_SH}# ═════════════════════════════════════════════════════════════════════════════
@@ -55,6 +56,7 @@ set -e
 {fnos}
 {ow}
 {linux}
+{pve_host}
 
 # ─────────────────────────────────────────────────────────────────────────────
 # 统一命令行入口与多平台分发
@@ -64,6 +66,38 @@ DEPLOY_MODE=""
 PLATFORM_OVERRIDE="auto"
 CUSTOM_DIR=""
 CUSTOM_VER=""
+CUSTOM_IP=""
+CUSTOM_VMID=""
+CUSTOM_GW=""
+CUSTOM_BRIDGE=""
+CUSTOM_PKG=""
+OFFLINE_MODE=0
+UNINSTALL_MODE=0
+PURGE_MODE=0
+PORT="${{PORT:-}}"
+
+print_install_usage() {{
+    cat << 'USAGE_EOF'
+CubeX Universal Installer ({ver})
+Usage: sh install.sh [options]
+  --platform=<type>   auto | linux | pve | fnos | openwrt-docker (default: auto)
+  --docker            Use Docker deployment mode (Linux/OpenWrt)
+  --native            Use native binary daemon mode
+  --dir=<path>        Custom install / data directory
+  --version=<tag>     Target release tag (e.g. {ver})
+  --pkg=<path>        Local offline .zip or docker .tar.gz package path
+  --offline           Offline mode (do not fetch from remote registries/mirrors)
+  --port=<port>       Web console listen port (default: 2026)
+  --ip=<cidr>         PVE CT static IP/CIDR (e.g. 192.168.1.107/24)
+  --vmid=<id>         PVE CT VMID (e.g. 110)
+  --gw=<ip>           PVE CT gateway IP
+  --bridge=<name>     PVE bridge name (default: auto / vmbr0)
+  --uninstall         Cleanly uninstall CubeX
+  --purge             With --uninstall, also remove persistent config/data
+  -y | --yes          Non-interactive mode
+  -h | --help         Show this help message
+USAGE_EOF
+}}
 
 for _arg in "$@"; do
     case "$_arg" in
@@ -85,11 +119,57 @@ for _arg in "$@"; do
         --version=*|-v=*)
             CUSTOM_VER="${{_arg#*=}}"
             ;;
+        --ip=*)
+            CUSTOM_IP="${{_arg#*=}}"
+            ;;
+        --vmid=*)
+            CUSTOM_VMID="${{_arg#*=}}"
+            ;;
+        --gw=*)
+            CUSTOM_GW="${{_arg#*=}}"
+            ;;
+        --bridge=*)
+            CUSTOM_BRIDGE="${{_arg#*=}}"
+            ;;
+        --port=*)
+            PORT="${{_arg#*=}}"
+            ;;
+        --pkg=*)
+            CUSTOM_PKG="${{_arg#*=}}"
+            ;;
+        --offline)
+            OFFLINE_MODE=1
+            ;;
+        --uninstall)
+            UNINSTALL_MODE=1
+            ;;
+        --purge)
+            PURGE_MODE=1
+            ;;
+        -h|--help)
+            print_install_usage
+            exit 0
+            ;;
     esac
 done
 
 [ -z "$CUSTOM_VER" ] && CUSTOM_VER="${{CUBEX_VERSION:-}}"
 REL_TAG="{ver}"
+CURRENT_SCRIPT_DIR="$(cd "$(dirname "$0")" 2>/dev/null && pwd || pwd)"
+
+if [ "$UNINSTALL_MODE" -eq 1 ]; then
+    if [ "$PLATFORM_OVERRIDE" = "auto" ] || [ -z "$PLATFORM_OVERRIDE" ]; then
+        detect_host_topology_and_platform
+        case "$DETECTED_HOST" in
+            pve) PLATFORM_OVERRIDE="pve" ;;
+            openwrt) PLATFORM_OVERRIDE="openwrt-docker" ;;
+            fnos) PLATFORM_OVERRIDE="fnos" ;;
+            *) PLATFORM_OVERRIDE="linux" ;;
+        esac
+    fi
+    cubex_run_uninstall "$PLATFORM_OVERRIDE" "${{CUSTOM_DIR:-}}" "${{PURGE_MODE:-0}}"
+    exit 0
+fi
 
 case "$PLATFORM_OVERRIDE" in
     fnos)
@@ -98,11 +178,39 @@ case "$PLATFORM_OVERRIDE" in
     openwrt-docker|openwrt)
         run_platform_openwrt_docker
         ;;
-    auto|linux|pve|"")
+    pve)
+        run_platform_pve_host
+        ;;
+    linux)
         run_platform_linux
         ;;
+    auto|"")
+        detect_host_topology_and_platform
+        case "$DETECTED_HOST" in
+            pve)
+                run_platform_pve_host
+                ;;
+            fnos)
+                if [ "$DEPLOY_MODE" = "native" ]; then
+                    run_platform_linux
+                else
+                    run_platform_fnos
+                fi
+                ;;
+            openwrt)
+                if [ "$DEPLOY_MODE" = "native" ]; then
+                    msg "${{YELLOW}}💡 OpenWrt / iStoreOS 原生模式请使用 Releases 中的离线 .run 自包含安装包: cubex_istoreos_<ver>_<arch>.run${{NC}}"
+                    exit 0
+                fi
+                run_platform_openwrt_docker
+                ;;
+            *)
+                run_platform_linux
+                ;;
+        esac
+        ;;
     *)
-        msg "${{RED}}❌ 未知平台参数: $PLATFORM_OVERRIDE (支持 auto/linux/fnos/openwrt-docker)${{NC}}"
+        msg "${{RED}}❌ 未知平台参数: $PLATFORM_OVERRIDE (支持 auto/linux/pve/fnos/openwrt-docker)${{NC}}"
         exit 1
         ;;
 esac
@@ -110,68 +218,15 @@ esac
     return body
 
 
-def build_pve_lxc_sh() -> str:
-    ver = extract_common_version()
-    common = read_mod("common.sh")
-    pve_host = read_mod("platform_pve_host.sh")
-    body = f"""#!/usr/bin/env bash
-{AUTO_HEADER_SH}# ==============================================================================
-# 🌌 CubeX - PVE LXC (CT) 容器极致轻量一键全自动极速安装程序 (实测强化版)
-# Target Version: {ver}
-# 适用环境: Proxmox VE 7.x / 8.x / 9.x (x86_64 / arm64)
-# ==============================================================================
-set -e
-
-{common}
-REL_TAG="{ver}"
-{pve_host}
-"""
-    return body
-
-
-def build_forwarding_wrapper(name: str, desc: str, target_flag: str, local_sibling: str = "../install.sh") -> str:
-    ver = extract_common_version()
-    return f"""#!/bin/sh
-{AUTO_HEADER_SH}# ═════════════════════════════════════════════════════════════════════════════
-# 🌌 CubeX 向后兼容转发入口 ({name})
-# {desc}
-# Target Version: {ver}
-# ═════════════════════════════════════════════════════════════════════════════
-set -e
-
-_WRAP_DIR=$(cd "$(dirname "$0")" && pwd)
-if [ -f "${{_WRAP_DIR}}/{local_sibling}" ]; then
-    exec sh "${{_WRAP_DIR}}/{local_sibling}" {target_flag} "$@"
-fi
-if [ -f "${{_WRAP_DIR}}/install.sh" ]; then
-    exec sh "${{_WRAP_DIR}}/install.sh" {target_flag} "$@"
-fi
-if [ -s "/tmp/cubex_install.sh" ] && head -n 1 /tmp/cubex_install.sh 2>/dev/null | grep -q "^#!/bin/sh"; then
-    exec sh /tmp/cubex_install.sh {target_flag} "$@"
-fi
-
-_TMP_INST="/tmp/cubex_install.sh"
-_DL_INST="/tmp/cubex_install.sh.dl.$$"
-for _MIRROR in "https://ghfast.top" "https://ghproxy.net" "https://gh-proxy.com" "https://gh.ddlc.top" ""; do
-    _URL="${{_MIRROR}}/https://raw.githubusercontent.com/zyeyefyass/CubeX/main/install.sh"
-    [ -z "$_MIRROR" ] && _URL="https://raw.githubusercontent.com/zyeyefyass/CubeX/main/install.sh"
-    rm -f "$_DL_INST"
-    if command -v curl >/dev/null 2>&1; then
-        curl -4 -fsSL --connect-timeout 5 -m 20 -o "$_DL_INST" "$_URL" 2>/dev/null || true
-    elif command -v wget >/dev/null 2>&1; then
-        wget -q -T 20 -O "$_DL_INST" "$_URL" 2>/dev/null || true
-    fi
-    if [ -s "$_DL_INST" ] && head -n 1 "$_DL_INST" 2>/dev/null | grep -q "^#!/bin/sh"; then
-        mv -f "$_DL_INST" "$_TMP_INST"
-        chmod +x "$_TMP_INST"
-        exec sh "$_TMP_INST" {target_flag} "$@"
-    fi
-    rm -f "$_DL_INST"
-done
-
-echo "❌ 无法拉取 CubeX 主安装脚本 install.sh，请检查网络连接！"
-exit 1
-"""
+def build_forwarding_wrapper(old_name: str, platform: str) -> str:
+    lines = [
+        "#!/bin/sh",
+        f"# DEPRECATED: {old_name} will be removed in the next release; forwarding to install.sh --platform={platform}.",
+        f"printf '%s\\n' '[DEPRECATED] {old_name} 已弃用（下个版本彻底删除），正转发至 install.sh --platform={platform}...' >&2",
+        f'_D=$(dirname "$0" 2>/dev/null || echo .); for _p in "$_D/install.sh" "$_D/../install.sh" "$_D/../../install.sh" ./install.sh; do [ -f "$_p" ] && exec sh "$_p" --platform={platform} "$@"; done',
+        f'_T="/tmp/cubex_inst_$$.sh"; for _m in https://gh-proxy.com/ https://ghfast.top/ https://ghproxy.net/ https://gh.ddlc.top/ ""; do _u="${{_m}}https://raw.githubusercontent.com/zyeyefyass/CubeX/main/install.sh"; rm -f "$_T"; (curl -4 -fsSL --connect-timeout 5 -m 20 -o "$_T" "$_u" 2>/dev/null || wget -q -T 20 -O "$_T" "$_u" 2>/dev/null) && head -n1 "$_T" 2>/dev/null | grep -q \'^#!/bin/sh\' && {{ sh "$_T" --platform={platform} "$@"; _r=$?; rm -f "$_T"; exit "$_r"; }}; done; rm -f "$_T"; echo "❌ 无法拉取 install.sh" >&2; exit 1',
+    ]
+    return "\n".join(lines) + "\n"
 
 
 def build_rsc(template_rel: str) -> str:
@@ -207,30 +262,24 @@ def build_istoreos_run_header(
 {rendered}"""
 
 
+DEPRECATED_SHIM_PATHS = (
+    "install_pve_lxc.sh",
+    "scripts/install_pve_lxc.sh",
+    "scripts/openwrt/setup-openwrt.sh",
+    "scripts/install_openwrt_docker.sh",
+    "scripts/fnos/install-fnos.sh",
+)
+
+
 def expected_outputs() -> dict[str, str]:
     install_sh = build_install_sh()
-    pve_sh = build_pve_lxc_sh()
+    pve_sh = build_forwarding_wrapper("install_pve_lxc.sh", "pve")
     ros_container = build_rsc("ros/container.rsc")
     ros_bypass = build_rsc("ros/bypass.rsc")
     istoreos_header = build_istoreos_run_header()
-    ow_setup = build_forwarding_wrapper(
-        "scripts/openwrt/setup-openwrt.sh",
-        "适用底座: OpenWrt / iStoreOS Docker Macvlan (自动转发至 install.sh --platform=openwrt-docker)",
-        "--platform=openwrt-docker",
-        "../install.sh",
-    )
-    ow_docker = build_forwarding_wrapper(
-        "scripts/install_openwrt_docker.sh",
-        "适用底座: OpenWrt / iStoreOS Docker 一键兼容入口",
-        "--platform=openwrt-docker",
-        "./install.sh",
-    )
-    fnos_wrap = build_forwarding_wrapper(
-        "scripts/fnos/install-fnos.sh",
-        "适用底座: 飞牛 fnOS Docker 专属一键兼容入口",
-        "--platform=fnos",
-        "../install.sh",
-    )
+    ow_setup = build_forwarding_wrapper("setup-openwrt.sh", "openwrt-docker")
+    ow_docker = build_forwarding_wrapper("install_openwrt_docker.sh", "openwrt-docker")
+    fnos_wrap = build_forwarding_wrapper("install-fnos.sh", "fnos")
     return {
         "scripts/install.sh": install_sh,
         "install.sh": install_sh,
@@ -253,6 +302,12 @@ POSIX_BASHISM_PATTERNS = [
     (r"(^|[;&|\s])source\s+", "source (use '.')"),
     (r"&>\s*\S", "&> redirect"),
     (r"<<<", "<<< herestring"),
+    (r"(^|[;&|\s])echo\s+-[a-zA-Z]*e\b", "echo -e (use printf)"),
+    (r"(^|[;&|\s])read\s+(?:-[a-zA-Z]*\s+)*-[a-zA-Z]*[pt]", "read -p/-t"),
+    (r"(^|[;&|\s])grep\s+(?:-[a-zA-Z]*\s+)*-[a-zA-Z]*P", "grep -P (PCRE unsupported in BusyBox)"),
+    (r"(^|[;&|\s])sort\s+(?:-[a-zA-Z]*\s+)*-[a-zA-Z]*V", "sort -V (unsupported in BusyBox)"),
+    (r"(^|[;&|\s])wget\s+(?:-[a-zA-Z]*\s+)*(?:-4|--spider)\b", "wget -4/--spider (unsupported in BusyBox)"),
+    (r"(^|[;&|\s])which\s+", "which (use command -v)"),
 ]
 
 
@@ -458,10 +513,17 @@ def main():
                 disk = f.read().decode("utf-8", errors="replace").replace("\r\n", "\n")
             if disk != content:
                 mismatches.append(rel)
+            if rel in DEPRECATED_SHIM_PATHS:
+                line_cnt = len(disk.splitlines())
+                if line_cnt != 5:
+                    mismatches.append(f"{rel} (expected strictly 5 lines, got {line_cnt})")
+            if rel.endswith(".sh"):
+                verify_posix_shell_script(disk, rel)
+        verify_posix_shell_script(read_mod("istoreos_uninstall.sh"), "scripts/modules/istoreos_uninstall.sh")
         if mismatches:
-            print(f"❌ Installer parity check FAILED! Out-of-sync generated files: {mismatches}")
+            print(f"❌ Installer parity check FAILED! Out-of-sync or invalid generated files: {mismatches}")
             sys.exit(1)
-        print(f"✓ Modular installer parity check PASSED ({len(outputs)} files in sync with scripts/modules/)")
+        print(f"✓ Modular installer parity & POSIX/5-line shim check PASSED ({len(outputs)} files in sync with scripts/modules/)")
         return
 
     if args.build_istoreos_run:

@@ -653,3 +653,43 @@ func TestIKuaiV4_ApplyBypassIncludesStreamIPAndRemoveBypass(t *testing.T) {
 		t.Fatalf("expected RemoveBypass to delete both static_rt (%v) and stream_ip (%v)", rtDelCalled, streamDelCalled)
 	}
 }
+
+func TestRemoveBypass_ScansAllOptionTables(t *testing.T) {
+	tablesChecked := make(map[string]bool)
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/Action/login" {
+			http.SetCookie(w, &http.Cookie{Name: "sess_key", Value: "test_sess"})
+			_ = json.NewEncoder(w).Encode(RPCResponse{Result: 10000, Code: 0})
+			return
+		}
+		var req RPCRequest
+		_ = json.NewDecoder(r.Body).Decode(&req)
+		if req.FuncName == "dhcp_server" {
+			b, _ := json.Marshal(map[string]any{"data": []map[string]any{{"id": 1, "interface": "lan1", "dns1": "223.5.5.5", "gateway": "192.168.1.1"}}})
+			_ = json.NewEncoder(w).Encode(RPCResponse{Code: 0, Results: b})
+			return
+		}
+		if req.FuncName == "dhcp_option" || req.FuncName == "dhcp_opts" || req.FuncName == "dhcp_custom" {
+			tablesChecked[req.FuncName] = true
+			b, _ := json.Marshal(map[string]any{"data": []map[string]any{}})
+			_ = json.NewEncoder(w).Encode(RPCResponse{Code: 0, Results: b})
+			return
+		}
+		_ = json.NewEncoder(w).Encode(RPCResponse{Code: 0})
+	}))
+	defer ts.Close()
+
+	u, _ := url.Parse(ts.URL)
+	port, _ := strconv.Atoi(u.Port())
+	client := NewClient(Config{Host: u.Hostname(), Port: port, User: "admin", Password: "pwd"})
+	_, err := client.RemoveBypass("192.168.1.100", "223.5.5.5")
+	if err != nil {
+		t.Fatalf("RemoveBypass failed: %v", err)
+	}
+
+	for _, expectedTable := range []string{"dhcp_option", "dhcp_opts", "dhcp_custom"} {
+		if !tablesChecked[expectedTable] {
+			t.Fatalf("expected RemoveBypass to check %s, tables checked: %v", expectedTable, tablesChecked)
+		}
+	}
+}

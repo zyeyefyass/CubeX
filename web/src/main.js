@@ -11,16 +11,18 @@ window.addEventListener('error', (event) => {
 })
 
 async function bootstrap() {
-  const isDemoMode =
-    window.location.hostname.includes('github.io') ||
-    window.location.search.includes('demo=1') ||
-    window.location.protocol === 'file:' ||
-    import.meta.env.VITE_DEMO_MODE === 'true'
+  // 仅在开发/显式 Demo 模式下按需加载 mock.js，确保生产包完全剥离 mock-*.js
+  if (import.meta.env.DEV || import.meta.env.VITE_DEMO_MODE === 'true') {
+    const isDemoMode =
+      import.meta.env.VITE_DEMO_MODE === 'true' ||
+      window.location.hostname.includes('github.io') ||
+      window.location.search.includes('demo=1') ||
+      window.location.protocol === 'file:'
 
-  // 仅在 Demo 模式下按需动态加载仿真拦截器，避免污染生产主包体积
-  if (isDemoMode) {
-    const { initDemoMock } = await import('./mock.js')
-    initDemoMock()
+    if (isDemoMode) {
+      const { initDemoMock } = await import('./mock.js')
+      initDemoMock()
+    }
   }
 
   const app = createApp(App)

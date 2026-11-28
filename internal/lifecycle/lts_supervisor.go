@@ -3,6 +3,7 @@ package lifecycle
 import (
 	"context"
 	"fmt"
+	"os/exec"
 	"runtime"
 	"runtime/debug"
 	"sync"
@@ -122,6 +123,14 @@ func (s *LTSDaemonSupervisor) EnableKernelFastPathSafely(ctx context.Context, sp
 				"Kernel nftables fastpath unavailable, degraded to user-space routing: "+err.Error(),
 				time.Since(start).Milliseconds())
 		}
+		// 缺 nft 时降级为 iptables/ip6tables 拦截 53/853 端口防 DNS 侧漏
+		fallbackCmd := "iptables -C OUTPUT -p tcp --dport 853 -j REJECT 2>/dev/null || iptables -A OUTPUT -p tcp --dport 853 -j REJECT 2>/dev/null || true; " +
+			"iptables -C OUTPUT -p udp --dport 853 -j REJECT 2>/dev/null || iptables -A OUTPUT -p udp --dport 853 -j REJECT 2>/dev/null || true; " +
+			"ip6tables -C OUTPUT -p tcp --dport 853 -j REJECT 2>/dev/null || ip6tables -A OUTPUT -p tcp --dport 853 -j REJECT 2>/dev/null || true; " +
+			"ip6tables -C OUTPUT -p udp --dport 853 -j REJECT 2>/dev/null || ip6tables -A OUTPUT -p udp --dport 853 -j REJECT 2>/dev/null || true; " +
+			"ip6tables -C OUTPUT -p udp --dport 53 -j REJECT 2>/dev/null || ip6tables -A OUTPUT -p udp --dport 53 -j REJECT 2>/dev/null || true; " +
+			"ip6tables -C OUTPUT -p tcp --dport 53 -j REJECT 2>/dev/null || ip6tables -A OUTPUT -p tcp --dport 53 -j REJECT 2>/dev/null || true;"
+		_ = exec.CommandContext(ctx, "sh", "-c", fallbackCmd).Run()
 		return
 	}
 
@@ -155,6 +164,13 @@ func (s *LTSDaemonSupervisor) DeterministicShutdown(
 	if s.nftActive.Swap(false) {
 		_ = dataplane.TeardownAtomicNftRules(ctx)
 	}
+	cleanupCmd := "iptables -D OUTPUT -p tcp --dport 853 -j REJECT 2>/dev/null || true; " +
+		"iptables -D OUTPUT -p udp --dport 853 -j REJECT 2>/dev/null || true; " +
+		"ip6tables -D OUTPUT -p tcp --dport 853 -j REJECT 2>/dev/null || true; " +
+		"ip6tables -D OUTPUT -p udp --dport 853 -j REJECT 2>/dev/null || true; " +
+		"ip6tables -D OUTPUT -p udp --dport 53 -j REJECT 2>/dev/null || true; " +
+		"ip6tables -D OUTPUT -p tcp --dport 53 -j REJECT 2>/dev/null || true;"
+	_ = exec.CommandContext(ctx, "sh", "-c", cleanupCmd).Run()
 
 	// Step 4: 停止双擎子进程组 (SIGTERM -> SIGKILL)
 	if stopEngineFn != nil {

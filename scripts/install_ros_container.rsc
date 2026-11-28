@@ -129,8 +129,9 @@ $printMsg "📦 [4/5 存储与环境就绪] 正在定位可用磁盘分区...";
     }
 }
 $printMsg ("✨ [5/5 部署完毕] 微子网已就绪: 宿主 172.17.0.1 ⇄ 容器 172.17.0.2");
-$printMsg ("👉 若尚未下载镜像，请先上传 " . $tarName . " 或通过在线镜像 fyasshole/cubex:latest 拉取，然后执行:");
+$printMsg ("👉 离线部署（无代理首选）: 将 Releases 中的 " . $tarName . " 上传至 RouterOS Files (" . $diskRoot . ") 后执行:");
 $printMsg ("/container add file=" . $foundTar . " interface=veth-cubex root-dir=" . $installDir . " start-on-boot=yes logging=yes");
+$printMsg ("👉 或在线拉取（国内需配置 /container config set registry-url=<国内镜像源> 后使用 remote-image=fyasshole/cubex:latest）:");
 $printMsg ("/container start [find root-dir=\"" . $installDir . "\"]");
 $printMsg "=========================================================================";
 $printMsg "🎉 CubeX RouterOS v7 容器单机自闭环脚本执行完毕！";

@@ -5,7 +5,7 @@
       v-if="mode === 'login' && visible"
       class="fixed inset-0 z-[11000] flex items-center justify-center p-4 bg-black/80 animate-in fade-in"
     >
-      <div class="w-full max-w-md rounded-3xl cbx-modal-shell p-6 sm:p-7 space-y-6 relative overflow-hidden">
+      <div class="w-full max-w-md cbx-modal-shell p-6 sm:p-7 space-y-6 relative overflow-hidden">
         <div class="flex flex-col items-center text-center space-y-3">
           <img src="/logo-cubex.svg" class="w-14 h-14 object-contain" alt="CubeX" />
           <div>
@@ -57,7 +57,7 @@
       class="fixed inset-0 z-[10400] flex items-center justify-center p-4 bg-black/70 animate-in fade-in"
       @click.self="$emit('close')"
     >
-      <div class="w-full max-w-md rounded-3xl cbx-modal-shell p-6 space-y-5 relative overflow-hidden">
+      <div class="w-full max-w-md cbx-modal-shell p-6 space-y-5 relative overflow-hidden">
         <div class="flex items-center justify-between border-b pb-3.5" style="border-color: var(--cbx-border-sub);">
           <div class="flex items-center gap-2.5">
             <span class="text-xl">🔐</span>

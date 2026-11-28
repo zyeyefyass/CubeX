@@ -1271,8 +1271,14 @@ func (s *Server) handleRosScript(w http.ResponseWriter, r *http.Request) {
 		s.rosClient.SetCubeXIP(targetIP)
 	}
 
-	script := s.rosClient.GenerateWinBoxScript()
-	clean := s.rosClient.CleanWinBoxScript()
+	var script, clean string
+	if s.rosMgr != nil {
+		script = s.rosMgr.GenerateWinBoxScript(targetIP)
+		clean = s.rosMgr.CleanWinBoxScript()
+	} else if s.rosClient != nil {
+		script = s.rosClient.GenerateWinBoxScript()
+		clean = s.rosClient.CleanWinBoxScript()
+	}
 	sendJSON(w, map[string]string{
 		"script":       script,
 		"clean_script": clean,

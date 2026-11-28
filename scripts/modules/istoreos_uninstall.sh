@@ -26,6 +26,14 @@ _SELF_DIR=$(cd "$(dirname "$0")" && pwd)
 INSTALL_DIR="$_SELF_DIR"
 MANIFEST_FILE="${INSTALL_DIR}/install.manifest"
 
+if [ ! -f "$MANIFEST_FILE" ] && [ -f /etc/init.d/cubex ]; then
+    _INIT_WORKDIR=$(awk -F= '/^WORKDIR=/{print $2; exit}' /etc/init.d/cubex 2>/dev/null | tr -d "\"'\r" || true)
+    if [ -n "$_INIT_WORKDIR" ] && [ -f "${_INIT_WORKDIR}/install.manifest" ]; then
+        INSTALL_DIR="$_INIT_WORKDIR"
+        MANIFEST_FILE="${_INIT_WORKDIR}/install.manifest"
+    fi
+fi
+
 if [ ! -f "$MANIFEST_FILE" ] && [ -f "/opt/cubex/install.manifest" ]; then
     INSTALL_DIR="/opt/cubex"
     MANIFEST_FILE="/opt/cubex/install.manifest"
@@ -73,6 +81,11 @@ if [ -f "$MANIFEST_FILE" ]; then
     done < "$MANIFEST_FILE"
 fi
 
+_NFT_REMOVED=0
+if [ -f /etc/nftables.d/10-cubex-offload-exempt.nft ]; then
+    _NFT_REMOVED=1
+fi
+
 rm -f /usr/share/luci/menu.d/luci-app-cubex.json \
       /usr/share/rpcd/acl.d/luci-app-cubex.json \
       /www/luci-static/resources/view/cubex/dashboard.js \
@@ -93,6 +106,8 @@ if command -v uci >/dev/null 2>&1; then
     done
     if [ "$_UCI_FW_CHANGED" -eq 1 ]; then
         uci commit firewall >/dev/null 2>&1 || true
+    fi
+    if [ "$_UCI_FW_CHANGED" -eq 1 ] || [ "$_NFT_REMOVED" -eq 1 ]; then
         /etc/init.d/firewall reload >/dev/null 2>&1 || true
     fi
 
@@ -115,6 +130,9 @@ fi
 
 if command -v nft >/dev/null 2>&1; then
     nft delete chain inet fw4 cubex_flow_exempt 2>/dev/null || true
+    for _nft_h in $(nft -a list chain inet fw4 forward 2>/dev/null | awk '/198\.18\.0\.0\/15/ && /return/ {for(i=1;i<=NF;i++) if($i=="handle") print $(i+1)}'); do
+        nft delete rule inet fw4 forward handle "$_nft_h" 2>/dev/null || true
+    done
 fi
 
 if command -v iptables >/dev/null 2>&1; then
@@ -129,12 +147,17 @@ fi
 printf '%s\n' "[CubeX] Cleaning /etc/sysupgrade.conf..."
 if [ -f /etc/sysupgrade.conf ]; then
     _SYSUP_TMP="/tmp/sysupgrade.conf.cubex.$$"
-    awk '
+    awk -v idir="$INSTALL_DIR" '
         /^# BEGIN CUBEX$/ { skip=1; next }
         /^# END CUBEX$/ { skip=0; next }
         skip { next }
+        index($0, idir) > 0 { next }
+        index($0, "luci-app-cubex") > 0 { next }
+        index($0, "/etc/init.d/cubex") > 0 { next }
+        index($0, "/etc/sysctl.d/99-cubex.conf") > 0 { next }
+        index($0, "/etc/nftables.d/10-cubex") > 0 { next }
         { print }
-    ' /etc/sysupgrade.conf | grep -v -E "(${INSTALL_DIR}|luci-app-cubex|/etc/init\.d/cubex|/etc/sysctl\.d/99-cubex\.conf|/etc/nftables\.d/10-cubex)" > "$_SYSUP_TMP" 2>/dev/null || true
+    ' /etc/sysupgrade.conf > "$_SYSUP_TMP" 2>/dev/null || true
     mv -f "$_SYSUP_TMP" /etc/sysupgrade.conf
 fi
 

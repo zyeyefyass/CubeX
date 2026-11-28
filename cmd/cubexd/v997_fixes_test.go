@@ -28,7 +28,6 @@ func TestExecutePanelRestart_ContainerDoesNotSelfSpawn(t *testing.T) {
 	srv := &Server{
 		workDir:   tmpDir,
 		engMgr:    engMgr,
-		ir:        engMgr.GetIR(),
 		logBuffer: NewRingLogBuffer(20),
 	}
 
@@ -257,7 +256,6 @@ func TestHandleProxyBurstSpeedtest_RealPayloadAndDeadNodeZero(t *testing.T) {
 	srv := &Server{
 		workDir:      tmpDir,
 		engMgr:       engMgr,
-		ir:           ir,
 		logBuffer:    NewRingLogBuffer(50),
 		delayCache:   make(map[string]delayCacheEntry),
 		delaySFGroup: make(map[string]*delayFlightCall),

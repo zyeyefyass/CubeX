@@ -36,6 +36,10 @@ jobs:
         with:
           python-version: '3.11'
 
+      - name: Verify Modular Installer & 5-Line Shim Parity
+        run: |
+          python3 scripts/build_installers.py --check
+
       - name: Prepare Multi-Arch Cores & Geodata
         run: |
           mkdir -p bin/amd64 bin/arm64 etc/rules dist/docker dist/release

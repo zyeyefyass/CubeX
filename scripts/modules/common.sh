@@ -67,12 +67,55 @@ ensure_linux_base_tools() {
         elif command -v apk >/dev/null 2>&1; then
             pkg_run_timeout 10 apk update
             pkg_run_timeout 20 apk add --no-cache curl ca-certificates unzip iptables iproute2 procps
+        elif command -v opkg >/dev/null 2>&1; then
+            pkg_run_timeout 10 opkg update
+            pkg_run_timeout 20 opkg install curl ca-certificates ca-bundle unzip iptables ip-full procps-ng-pgrep
         elif command -v dnf >/dev/null 2>&1; then
             pkg_run_timeout 20 dnf install -y curl ca-certificates unzip iptables iproute procps-ng
         elif command -v yum >/dev/null 2>&1; then
             pkg_run_timeout 20 yum install -y curl ca-certificates unzip iptables iproute procps-ng
         fi
     fi
+}
+
+cubex_pick_latest_file() {
+    _cplf_list=""
+    for _cplf_f in "$@"; do
+        [ -n "$_cplf_f" ] && [ -f "$_cplf_f" ] || continue
+        _cplf_key=$(printf '%s\n' "$_cplf_f" | awk '
+        {
+            s = $0
+            if (match(s, /[vV]?[0-9]+\.[0-9]+(\.[0-9]+)?/)) {
+                v = substr(s, RSTART, RLENGTH)
+                gsub(/^[vV]/, "", v)
+                n = split(v, a, ".")
+                printf "%06d.%06d.%06d %s\n", (n>=1?a[1]:0), (n>=2?a[2]:0), (n>=3?a[3]:0), s
+            } else {
+                printf "000000.000000.000000 %s\n", s
+            }
+        }')
+        if [ -z "$_cplf_list" ]; then
+            _cplf_list="$_cplf_key"
+        else
+            _cplf_list="${_cplf_list}
+${_cplf_key}"
+        fi
+    done
+    [ -n "$_cplf_list" ] || return 0
+    printf '%s\n' "$_cplf_list" | sort | tail -n 1 | cut -d' ' -f2-
+}
+
+_cubex_http_get() {
+    _chg_url="$1"
+    _chg_timeout="${2:-8}"
+    if command -v curl >/dev/null 2>&1; then
+        curl -4 --http1.1 -fsSL --connect-timeout 4 -m "$_chg_timeout" "$_chg_url" 2>/dev/null || return 1
+        return 0
+    elif command -v wget >/dev/null 2>&1; then
+        wget -q -T "$_chg_timeout" -O - "$_chg_url" 2>/dev/null || return 1
+        return 0
+    fi
+    return 1
 }
 
 zip_is_valid() {
@@ -137,17 +180,17 @@ cubex_probe_fastest_mirror() {
     fi
     for _pfm_m in $CUBEX_GH_MIRRORS; do
         if [ "$_pfm_m" = "DIRECT" ]; then
-            _pfm_probe="https://github.com/zyeyefyass/CubeX/releases/latest"
+            _pfm_probe="https://raw.githubusercontent.com/zyeyefyass/CubeX/main/meta.json"
         else
-            _pfm_probe="${_pfm_m}/https://github.com/zyeyefyass/CubeX/releases/latest"
+            _pfm_probe="${_pfm_m}/https://raw.githubusercontent.com/zyeyefyass/CubeX/main/meta.json"
         fi
         if command -v curl >/dev/null 2>&1; then
-            if curl -4 --http1.1 -fsSLI --connect-timeout 3 -m 4 "$_pfm_probe" >/dev/null 2>&1; then
+            if curl -4 --http1.1 -fsSL --connect-timeout 3 -m 4 "$_pfm_probe" >/dev/null 2>&1; then
                 CUBEX_FASTEST_MIRROR="$_pfm_m"
                 return 0
             fi
         elif command -v wget >/dev/null 2>&1; then
-            if wget -4 -q --spider -T 4 "$_pfm_probe" >/dev/null 2>&1; then
+            if wget -q -T 4 -O /dev/null "$_pfm_probe" >/dev/null 2>&1; then
                 CUBEX_FASTEST_MIRROR="$_pfm_m"
                 return 0
             fi
@@ -183,13 +226,32 @@ cubex_resolve_latest_tag() {
         if [ "$_rlt_m" != "DIRECT" ]; then
             _rlt_prefix="${_rlt_m}/"
         fi
-        if command -v curl >/dev/null 2>&1; then
-            _rlt_json=$(curl -4 --http1.1 -sSL --connect-timeout 4 -m 8 "${_rlt_prefix}https://api.github.com/repos/zyeyefyass/CubeX/releases/latest" 2>/dev/null || true)
-            _rlt_cand=$(echo "$_rlt_json" | grep -o '"tag_name": *"[^"]*"' | head -n1 | cut -d'"' -f4 | grep -E '^v[0-9]+' || true)
+
+        # 1. Preferred: raw meta.json via domestic mirrors (works with curl or BusyBox wget, avoids api.github.com blocking)
+        _rlt_meta=$(_cubex_http_get "${_rlt_prefix}https://raw.githubusercontent.com/zyeyefyass/CubeX/main/meta.json" 6 || true)
+        if [ -n "$_rlt_meta" ]; then
+            _rlt_cand=$(printf '%s\n' "$_rlt_meta" | grep -o '"version": *"[^"]*"' | head -n1 | cut -d'"' -f4 | grep -E '^v?[0-9]+' || true)
+            if [ -n "$_rlt_cand" ]; then
+                case "$_rlt_cand" in
+                    v*) REL_TAG="$_rlt_cand" ;;
+                    *) REL_TAG="v${_rlt_cand}" ;;
+                esac
+                return 0
+            fi
+        fi
+
+        # 2. Fallback: GitHub API releases/latest (curl or wget)
+        _rlt_json=$(_cubex_http_get "${_rlt_prefix}https://api.github.com/repos/zyeyefyass/CubeX/releases/latest" 8 || true)
+        if [ -n "$_rlt_json" ]; then
+            _rlt_cand=$(printf '%s\n' "$_rlt_json" | grep -o '"tag_name": *"[^"]*"' | head -n1 | cut -d'"' -f4 | grep -E '^v[0-9]+' || true)
             if [ -n "$_rlt_cand" ]; then
                 REL_TAG="$_rlt_cand"
                 return 0
             fi
+        fi
+
+        # 3. Fallback: GitHub releases/latest redirect Location header (curl)
+        if command -v curl >/dev/null 2>&1; then
             _rlt_cand=$(curl -4 --http1.1 -sSL --connect-timeout 3 -m 5 -I "${_rlt_prefix}https://github.com/zyeyefyass/CubeX/releases/latest" 2>/dev/null | grep -i "^location:" | grep -oE 'tag/v[0-9][^/ \r\n]*' | cut -d/ -f2 | tr -d '\r\n' | grep -E '^v[0-9]+' || true)
             if [ -n "$_rlt_cand" ]; then
                 REL_TAG="$_rlt_cand"
@@ -225,7 +287,7 @@ cubex_download_with_mirrors() {
                 curl -4 --http1.1 -fsSL --connect-timeout 6 -m "$_dwm_max_time" -o "$_dwm_tmp" "$_dwm_link" 2>/dev/null || true
             fi
         elif command -v wget >/dev/null 2>&1; then
-            wget -4 -q -T 20 -O "$_dwm_tmp" "$_dwm_link" 2>/dev/null || true
+            wget -q -T 30 -O "$_dwm_tmp" "$_dwm_link" 2>/dev/null || true
         fi
 
         _dwm_valid=0
@@ -247,26 +309,286 @@ cubex_download_with_mirrors() {
     return 1
 }
 
+cubex_resolve_fnos_dir() {
+    if [ -d "/vol1/@appdata/cubex" ]; then
+        printf '%s\n' "/vol1/@appdata/cubex"
+    elif [ -d "/vol1/1000/docker/cubex" ]; then
+        printf '%s\n' "/vol1/1000/docker/cubex"
+    elif [ -d "/vol1/1000/cubex" ]; then
+        printf '%s\n' "/vol1/1000/cubex"
+    elif [ -d "/vol1/1000" ]; then
+        printf '%s\n' "/vol1/1000/docker/cubex"
+    elif [ -d "/vol1" ]; then
+        printf '%s\n' "/vol1/docker/cubex"
+    elif [ -d "/vol2" ]; then
+        printf '%s\n' "/vol2/docker/cubex"
+    else
+        printf '%s\n' "/var/lib/cubex"
+    fi
+}
+
+cubex_pull_or_load_docker_image() {
+    _cpdi_arch="$1"
+    _cpdi_pkg="${2:-}"
+    _cpdi_ver="${3:-}"
+    _cpdi_offline="${4:-0}"
+    _cpdi_target="${5:-fyasshole/cubex:latest}"
+    _cpdi_loaded=0
+
+    # 1. Explicit --pkg tarball or local offline docker archive
+    _cpdi_tar=""
+    if [ -n "$_cpdi_pkg" ] && [ -f "$_cpdi_pkg" ] && gzip_is_valid "$_cpdi_pkg"; then
+        _cpdi_tar="$_cpdi_pkg"
+    else
+        _cpdi_sd="${CURRENT_SCRIPT_DIR:-.}"
+        _cpdi_tar=$(cubex_pick_latest_file \
+            ./CubeX-*-docker-"${_cpdi_arch}".tar.gz \
+            "${_cpdi_sd}/CubeX-"*"-docker-${_cpdi_arch}.tar.gz" \
+            "${_cpdi_sd}/../dist/release/CubeX-"*"-docker-${_cpdi_arch}.tar.gz" \
+            /tmp/CubeX-*-docker-"${_cpdi_arch}".tar.gz \
+            /root/CubeX-*-docker-"${_cpdi_arch}".tar.gz)
+    fi
+
+    if [ -n "$_cpdi_tar" ] && [ -f "$_cpdi_tar" ] && gzip_is_valid "$_cpdi_tar"; then
+        msg "${GREEN}📦 [离线镜像] 发现本地 Docker 归档 (${_cpdi_tar})，正在校验并载入...${NC}"
+        if docker load -i "$_cpdi_tar"; then
+            _cpdi_tag=$(docker images --format '{{.Repository}}:{{.Tag}}' | grep -E '^(cubex|fyasshole/cubex|ghcr\.io/zyeyefyass/cubex):' | head -n 1 || true)
+            if [ -n "$_cpdi_tag" ]; then
+                docker tag "$_cpdi_tag" "fyasshole/cubex:latest" 2>/dev/null || true
+                docker tag "$_cpdi_tag" "cubex:latest" 2>/dev/null || true
+                docker tag "$_cpdi_tag" "$_cpdi_target" 2>/dev/null || true
+            fi
+            docker image inspect "$_cpdi_target" >/dev/null 2>&1 && _cpdi_loaded=1
+        fi
+    fi
+
+    # 2. Domestic Docker Registry Mirrors -> Official Registry
+    if [ "$_cpdi_loaded" -eq 0 ] && [ "$_cpdi_offline" -ne 1 ]; then
+        for _cpdi_reg in \
+            "docker.1ms.green/fyasshole/cubex:latest" \
+            "docker.xuanyuan.me/fyasshole/cubex:latest" \
+            "m.daocloud.io/docker.io/fyasshole/cubex:latest" \
+            "fyasshole/cubex:latest" \
+            "ghcr.io/zyeyefyass/cubex:latest"
+        do
+            msg "${CYAN}   -> 尝试拉取镜像: ${_cpdi_reg} ...${NC}"
+            _cpdi_pull_ok=0
+            if command -v timeout >/dev/null 2>&1; then
+                if timeout 1 true >/dev/null 2>&1; then
+                    timeout 45 docker pull "$_cpdi_reg" >/dev/null 2>&1 && _cpdi_pull_ok=1
+                else
+                    timeout -t 45 docker pull "$_cpdi_reg" >/dev/null 2>&1 && _cpdi_pull_ok=1
+                fi
+            else
+                docker pull "$_cpdi_reg" >/dev/null 2>&1 && _cpdi_pull_ok=1
+            fi
+            if [ "$_cpdi_pull_ok" -eq 1 ]; then
+                docker tag "$_cpdi_reg" "fyasshole/cubex:latest" 2>/dev/null || true
+                docker tag "$_cpdi_reg" "cubex:latest" 2>/dev/null || true
+                docker tag "$_cpdi_reg" "$_cpdi_target" 2>/dev/null || true
+                if docker image inspect "$_cpdi_target" >/dev/null 2>&1; then
+                    msg "${GREEN}   ✓ 镜像拉取就绪: ${_cpdi_reg}${NC}"
+                    _cpdi_loaded=1
+                    break
+                fi
+            fi
+        done
+    fi
+
+    # 3. GitHub Release .tar.gz via domestic mirrors
+    if [ "$_cpdi_loaded" -eq 0 ] && [ "$_cpdi_offline" -ne 1 ]; then
+        msg "${YELLOW}   -> 在线 Registry 拉取受阻，切换为 GitHub Release 离线压缩包镜像下载...${NC}"
+        cubex_resolve_latest_tag "$_cpdi_ver"
+        _cpdi_tmp_tar="/tmp/cubex-docker-${_cpdi_arch}.tar.gz"
+        _cpdi_raw_url="https://github.com/zyeyefyass/CubeX/releases/download/${REL_TAG}/CubeX-${REL_TAG}-docker-${_cpdi_arch}.tar.gz"
+        if cubex_download_with_mirrors "$_cpdi_raw_url" "$_cpdi_tmp_tar" "gzip_is_valid" "360" "1"; then
+            if docker load -i "$_cpdi_tmp_tar"; then
+                rm -f "$_cpdi_tmp_tar"
+                _cpdi_tag=$(docker images --format '{{.Repository}}:{{.Tag}}' | grep -E '^(cubex|fyasshole/cubex|ghcr\.io/zyeyefyass/cubex):' | head -n 1 || true)
+                if [ -n "$_cpdi_tag" ]; then
+                    docker tag "$_cpdi_tag" "fyasshole/cubex:latest" 2>/dev/null || true
+                    docker tag "$_cpdi_tag" "cubex:latest" 2>/dev/null || true
+                    docker tag "$_cpdi_tag" "$_cpdi_target" 2>/dev/null || true
+                fi
+                docker image inspect "$_cpdi_target" >/dev/null 2>&1 && _cpdi_loaded=1
+            fi
+        fi
+        rm -f "$_cpdi_tmp_tar" 2>/dev/null || true
+    fi
+
+    # 4. Offline mode fallback: reuse preloaded local image if already present
+    if [ "$_cpdi_loaded" -eq 0 ] && [ "$_cpdi_offline" -eq 1 ]; then
+        if docker image inspect "$_cpdi_target" >/dev/null 2>&1 || docker image inspect "fyasshole/cubex:latest" >/dev/null 2>&1 || docker image inspect "cubex:latest" >/dev/null 2>&1; then
+            _cpdi_tag=$(docker images --format '{{.Repository}}:{{.Tag}}' | grep -E '^(cubex|fyasshole/cubex|ghcr\.io/zyeyefyass/cubex):' | head -n 1 || true)
+            if [ -n "$_cpdi_tag" ]; then
+                docker tag "$_cpdi_tag" "fyasshole/cubex:latest" 2>/dev/null || true
+                docker tag "$_cpdi_tag" "cubex:latest" 2>/dev/null || true
+                docker tag "$_cpdi_tag" "$_cpdi_target" 2>/dev/null || true
+            fi
+            docker image inspect "$_cpdi_target" >/dev/null 2>&1 && _cpdi_loaded=1
+        fi
+    fi
+
+    [ "$_cpdi_loaded" -eq 1 ]
+}
+
+cubex_write_unix_uninstaller() {
+    _cwuu_dir="$1"
+    _cwuu_mode="${2:-native}"
+    _cwuu_cname="${3:-cubex}"
+    [ -n "$_cwuu_dir" ] || return 1
+    mkdir -p "$_cwuu_dir"
+    cat <<EOF > "${_cwuu_dir}/uninstall.sh"
+#!/bin/sh
+set -e
+PURGE_DATA=0
+for _ua in "\$@"; do
+    case "\$_ua" in
+        --purge) PURGE_DATA=1 ;;
+        -h|--help)
+            printf '%s\n' "Usage: sh uninstall.sh [--purge]"
+            exit 0
+            ;;
+    esac
+done
+[ "\$(id -u)" -eq 0 ] || { printf '%s\n' "Error: uninstall.sh must be run as root." >&2; exit 1; }
+INSTALL_DIR="${_cwuu_dir}"
+DEPLOY_MODE="${_cwuu_mode}"
+CONTAINER_NAME="${_cwuu_cname}"
+EOF
+    cat <<'EOF' >> "${_cwuu_dir}/uninstall.sh"
+if command -v docker >/dev/null 2>&1; then
+    if [ -f "${INSTALL_DIR}/docker-compose.yml" ]; then
+        (cd "$INSTALL_DIR" && (docker compose down >/dev/null 2>&1 || docker-compose down >/dev/null 2>&1 || true))
+    fi
+    docker stop "$CONTAINER_NAME" >/dev/null 2>&1 || true
+    docker rm "$CONTAINER_NAME" >/dev/null 2>&1 || true
+fi
+if command -v systemctl >/dev/null 2>&1; then
+    systemctl stop cubex >/dev/null 2>&1 || true
+    systemctl disable cubex >/dev/null 2>&1 || true
+    rm -f /etc/systemd/system/cubex.service 2>/dev/null || true
+    systemctl daemon-reload >/dev/null 2>&1 || true
+fi
+if command -v rc-service >/dev/null 2>&1 || [ -f /etc/init.d/cubex ] || [ -f /etc/init.d/cubexd ]; then
+    rc-service cubex stop >/dev/null 2>&1 || true
+    rc-service cubexd stop >/dev/null 2>&1 || true
+    rc-update del cubex default >/dev/null 2>&1 || true
+    rc-update del cubexd default >/dev/null 2>&1 || true
+    rm -f /etc/init.d/cubex /etc/init.d/cubexd 2>/dev/null || true
+fi
+pkill -x cubexd >/dev/null 2>&1 || true
+pkill -x mihomo >/dev/null 2>&1 || true
+pkill -x sing-box >/dev/null 2>&1 || true
+rm -f /usr/local/bin/cubex /usr/bin/cubex 2>/dev/null || true
+if command -v nft >/dev/null 2>&1; then
+    nft delete table inet cubex >/dev/null 2>&1 || true
+fi
+rm -rf "${INSTALL_DIR}/bin" 2>/dev/null || true
+rm -f "${INSTALL_DIR}/meta.json" "${INSTALL_DIR}/uninstall.sh" 2>/dev/null || true
+if [ "$PURGE_DATA" -eq 1 ]; then
+    rm -rf "${INSTALL_DIR}/data" "${INSTALL_DIR}/etc" "${INSTALL_DIR}/docker-compose.yml" 2>/dev/null || true
+    rmdir "${INSTALL_DIR}" 2>/dev/null || true
+    printf '%s\n' "[CubeX] Uninstall complete (persistent config and data purged)."
+else
+    rmdir "${INSTALL_DIR}" 2>/dev/null || true
+    printf '%s\n' "[CubeX] Uninstall complete. Persistent config/data preserved in ${INSTALL_DIR} (pass --purge to delete)."
+fi
+EOF
+    chmod 755 "${_cwuu_dir}/uninstall.sh" 2>/dev/null || true
+}
+
+cubex_run_uninstall() {
+    _cru_plat="$1"
+    _cru_dir="${2:-}"
+    _cru_purge="${3:-0}"
+
+    if [ "$(id -u)" -ne 0 ]; then
+        msg "${RED}❌ 错误: 卸载操作需要 root 超级用户权限。${NC}"
+        exit 1
+    fi
+
+    if [ -n "$_cru_dir" ] && [ -f "${_cru_dir}/uninstall.sh" ]; then
+        if [ "$_cru_purge" -eq 1 ]; then
+            exec sh "${_cru_dir}/uninstall.sh" --purge
+        else
+            exec sh "${_cru_dir}/uninstall.sh"
+        fi
+    fi
+
+    case "$_cru_plat" in
+        pve)
+            run_platform_pve_uninstall
+            return 0
+            ;;
+        openwrt-docker|openwrt)
+            if [ -f "/etc/cubex/uninstall.sh" ]; then
+                [ "$_cru_purge" -eq 1 ] && exec sh "/etc/cubex/uninstall.sh" --purge
+                exec sh "/etc/cubex/uninstall.sh"
+            fi
+            ;;
+        fnos)
+            _cru_fnos_dir=$(cubex_resolve_fnos_dir)
+            if [ -f "${_cru_fnos_dir}/uninstall.sh" ]; then
+                [ "$_cru_purge" -eq 1 ] && exec sh "${_cru_fnos_dir}/uninstall.sh" --purge
+                exec sh "${_cru_fnos_dir}/uninstall.sh"
+            fi
+            ;;
+    esac
+
+    for _cru_cand in /opt/cubex/uninstall.sh /opt/CubeX/uninstall.sh /etc/cubex/uninstall.sh "$(cubex_resolve_fnos_dir)/uninstall.sh"; do
+        if [ -f "$_cru_cand" ]; then
+            [ "$_cru_purge" -eq 1 ] && exec sh "$_cru_cand" --purge
+            exec sh "$_cru_cand"
+        fi
+    done
+
+    # Fallback idempotent cleanup if uninstall.sh was not previously written
+    _cru_fallback_dir="${_cru_dir:-/opt/cubex}"
+    cubex_write_unix_uninstaller "$_cru_fallback_dir" "native" "cubex"
+    if [ "$_cru_purge" -eq 1 ]; then
+        exec sh "${_cru_fallback_dir}/uninstall.sh" --purge
+    else
+        exec sh "${_cru_fallback_dir}/uninstall.sh"
+    fi
+}
+
 detect_host_topology_and_platform() {
     DETECTED_HOST="linux"
     DETECTED_HOST_NAME="Linux 通用宿主环境"
     DEFAULT_INSTALL_DIR="/opt/cubex"
 
-    if [ -f "/etc/fnos-release" ] || [ -d "/vol1" ] || grep -qi "fnos" /etc/os-release 2>/dev/null || [ -d "/usr/trim" ]; then
+    IS_CONTAINER=0
+    if [ -f "/.dockerenv" ] || [ -f "/run/.containerenv" ]; then
+        IS_CONTAINER=1
+    elif command -v systemd-detect-virt >/dev/null 2>&1; then
+        _dht_virt=$(systemd-detect-virt 2>/dev/null || true)
+        case "$_dht_virt" in
+            lxc|docker|podman|openvz|container) IS_CONTAINER=1 ;;
+        esac
+    elif grep -qaE 'container=(lxc|docker|podman)' /proc/1/environ 2>/dev/null || grep -qE '/(lxc|docker)/' /proc/1/cgroup 2>/dev/null; then
+        IS_CONTAINER=1
+    fi
+
+    if [ -f "/etc/fnos-release" ] || [ -d "/usr/trim" ] || grep -qi "fnos" /etc/os-release 2>/dev/null; then
         DETECTED_HOST="fnos"
         DETECTED_HOST_NAME="飞牛 fnOS 专属 NAS 环境"
-        DEFAULT_INSTALL_DIR="/vol1/1000/cubex"
+        DEFAULT_INSTALL_DIR=$(cubex_resolve_fnos_dir)
     elif [ -n "${ROUTEROS:-}" ] || [ -d "/nova" ] || grep -qi "routeros" /etc/os-release 2>/dev/null; then
         DETECTED_HOST="routeros"
         DETECTED_HOST_NAME="MikroTik RouterOS v7.x 容器沙盒"
         DEFAULT_INSTALL_DIR="/app"
-    elif [ -d "/etc/pve" ] || command -v pveversion >/dev/null 2>&1; then
+    elif [ "$IS_CONTAINER" -eq 0 ] && { [ -d "/etc/pve" ] || command -v pveversion >/dev/null 2>&1; }; then
         DETECTED_HOST="pve"
-        DETECTED_HOST_NAME="Proxmox VE (PVE) 宿主/LXC 环境"
+        DETECTED_HOST_NAME="Proxmox VE (PVE) 物理宿主机"
         DEFAULT_INSTALL_DIR="/opt/cubex"
-    elif [ -f "/etc/openwrt_release" ]; then
+    elif [ -f "/etc/istoreos_version" ] || [ -f "/etc/openwrt_release" ]; then
         DETECTED_HOST="openwrt"
-        DETECTED_HOST_NAME="OpenWrt 软路由环境"
+        if [ -f "/etc/istoreos_version" ]; then
+            DETECTED_HOST_NAME="iStoreOS 软路由环境"
+        else
+            DETECTED_HOST_NAME="OpenWrt 软路由环境"
+        fi
         DEFAULT_INSTALL_DIR="/opt/cubex"
     fi
 
@@ -274,10 +596,16 @@ detect_host_topology_and_platform() {
     IS_IKUAI_GATEWAY=0
     IS_IKUAI_HOST=0
 
-    if [ -n "$DEFAULT_GW" ] && command -v curl >/dev/null 2>&1; then
-        GW_PROBE=$(curl -s -m 2 -I "http://$DEFAULT_GW/" 2>/dev/null || true)
-        GW_BODY=$(curl -s -m 2 "http://$DEFAULT_GW/" 2>/dev/null || true)
-        if echo "$GW_PROBE $GW_BODY" | grep -qi "ikuai"; then
+    if [ -n "$DEFAULT_GW" ]; then
+        GW_PROBE=""
+        GW_BODY=""
+        if command -v curl >/dev/null 2>&1; then
+            GW_PROBE=$(curl -s -m 2 -I "http://$DEFAULT_GW/" 2>/dev/null || true)
+            GW_BODY=$(curl -s -m 2 "http://$DEFAULT_GW/" 2>/dev/null || true)
+        elif command -v wget >/dev/null 2>&1; then
+            GW_BODY=$(wget -q -T 2 -O - "http://$DEFAULT_GW/" 2>/dev/null || true)
+        fi
+        if printf '%s %s\n' "$GW_PROBE" "$GW_BODY" | grep -qi "ikuai"; then
             IS_IKUAI_GATEWAY=1
         fi
     fi
@@ -405,20 +733,34 @@ cubex_verify_panel_alive() {
     _cvpa_host="${1:-127.0.0.1}"
     _cvpa_port="${2:-2026}"
     _cvpa_max="${3:-15}"
+    _cvpa_exec_prefix="${4:-}"
     _cvpa_i=0
     while [ "$_cvpa_i" -lt "$_cvpa_max" ]; do
-        if command -v curl >/dev/null 2>&1; then
-            if curl -fsS -m 2 "http://127.0.0.1:${_cvpa_port}/api/health" >/dev/null 2>&1 || \
-               curl -fsS -m 2 "http://${_cvpa_host}:${_cvpa_port}/api/health" >/dev/null 2>&1; then
-                return 0
+        if [ -z "$_cvpa_exec_prefix" ]; then
+            if command -v curl >/dev/null 2>&1; then
+                if curl -fsS -m 2 "http://127.0.0.1:${_cvpa_port}/api/health" >/dev/null 2>&1 || \
+                   curl -fsS -m 2 "http://${_cvpa_host}:${_cvpa_port}/api/health" >/dev/null 2>&1; then
+                    return 0
+                fi
+            elif command -v wget >/dev/null 2>&1; then
+                if wget -q -T 2 -O - "http://127.0.0.1:${_cvpa_port}/api/health" >/dev/null 2>&1 || \
+                   wget -q -T 2 -O - "http://${_cvpa_host}:${_cvpa_port}/api/health" >/dev/null 2>&1; then
+                    return 0
+                fi
+            elif command -v nc >/dev/null 2>&1; then
+                if nc -z -w 1 127.0.0.1 "$_cvpa_port" >/dev/null 2>&1; then
+                    return 0
+                fi
             fi
-        elif command -v wget >/dev/null 2>&1; then
-            if wget -q -T 2 -O - "http://127.0.0.1:${_cvpa_port}/api/health" >/dev/null 2>&1 || \
-               wget -q -T 2 -O - "http://${_cvpa_host}:${_cvpa_port}/api/health" >/dev/null 2>&1; then
-                return 0
+        else
+            if [ "$_cvpa_host" != "127.0.0.1" ] && [ -n "$_cvpa_host" ]; then
+                if command -v curl >/dev/null 2>&1 && curl -fsS -m 2 "http://${_cvpa_host}:${_cvpa_port}/api/health" >/dev/null 2>&1; then
+                    return 0
+                elif command -v wget >/dev/null 2>&1 && wget -q -T 2 -O - "http://${_cvpa_host}:${_cvpa_port}/api/health" >/dev/null 2>&1; then
+                    return 0
+                fi
             fi
-        elif command -v nc >/dev/null 2>&1; then
-            if nc -z -w 1 127.0.0.1 "$_cvpa_port" >/dev/null 2>&1; then
+            if $_cvpa_exec_prefix sh -c 'if command -v curl >/dev/null 2>&1; then curl -fsS -m 2 http://127.0.0.1:'"$_cvpa_port"'/api/health >/dev/null 2>&1; elif command -v wget >/dev/null 2>&1; then wget -q -T 2 -O - http://127.0.0.1:'"$_cvpa_port"'/api/health >/dev/null 2>&1; elif command -v nc >/dev/null 2>&1; then nc -z -w 1 127.0.0.1 '"$_cvpa_port"' >/dev/null 2>&1; else exit 1; fi' >/dev/null 2>&1; then
                 return 0
             fi
         fi

@@ -11,11 +11,13 @@ CUBEX_PAYLOAD_SHA256="@@CUBEX_PAYLOAD_SHA256@@"
 CUBEX_PAYLOAD_SIZE="@@CUBEX_PAYLOAD_SIZE@@"
 
 INSTALL_DIR="/opt/cubex"
+DIR_SPECIFIED=0
 APP_PORT="2026"
 ACTION_MODE="install"
 EXTRACT_DIR=""
 FORCE_ARCH=0
 AUTO_CONFIRM=1
+PURGE_DATA=0
 
 istore_msg() {
     printf '%s\n' "$*"
@@ -33,6 +35,7 @@ istore_usage() {
     istore_msg "  --check | --info   Verify embedded SHA256 and architecture without installing"
     istore_msg "  --extract=<dir>    Extract payload archive contents to <dir> only"
     istore_msg "  --uninstall        Run uninstall.sh to cleanly remove CubeX"
+    istore_msg "  --purge            With --uninstall, also remove persistent config/data"
     istore_msg "  --force-arch       Bypass CPU architecture mismatch check"
     istore_msg "  -y | --yes         Non-interactive installation (default)"
     istore_msg "  -h | --help        Show this help message"
@@ -42,6 +45,7 @@ for _ir_arg in "$@"; do
     case "$_ir_arg" in
         --dir=*)
             INSTALL_DIR="${_ir_arg#*=}"
+            DIR_SPECIFIED=1
             ;;
         --port=*)
             APP_PORT="${_ir_arg#*=}"
@@ -55,6 +59,9 @@ for _ir_arg in "$@"; do
             ;;
         --uninstall)
             ACTION_MODE="uninstall"
+            ;;
+        --purge)
+            PURGE_DATA=1
             ;;
         --force-arch)
             FORCE_ARCH=1
@@ -79,10 +86,22 @@ if [ "$ACTION_MODE" = "uninstall" ]; then
         istore_err "Error: uninstall requires root privileges."
         exit 1
     fi
-    if [ -x "${INSTALL_DIR}/uninstall.sh" ]; then
-        exec sh "${INSTALL_DIR}/uninstall.sh"
-    elif [ -x "/opt/cubex/uninstall.sh" ]; then
-        exec sh "/opt/cubex/uninstall.sh"
+    if [ "$DIR_SPECIFIED" -eq 0 ] && [ -f /etc/init.d/cubex ]; then
+        _INIT_WORKDIR=$(awk -F= '/^WORKDIR=/{print $2; exit}' /etc/init.d/cubex 2>/dev/null | tr -d "\"'\r" || true)
+        [ -n "$_INIT_WORKDIR" ] && INSTALL_DIR="$_INIT_WORKDIR"
+    fi
+    _UNINST_SH=""
+    if [ -f "${INSTALL_DIR}/uninstall.sh" ]; then
+        _UNINST_SH="${INSTALL_DIR}/uninstall.sh"
+    elif [ -f "/opt/cubex/uninstall.sh" ]; then
+        _UNINST_SH="/opt/cubex/uninstall.sh"
+    fi
+    if [ -n "$_UNINST_SH" ]; then
+        if [ "$PURGE_DATA" -eq 1 ]; then
+            exec sh "$_UNINST_SH" --purge
+        else
+            exec sh "$_UNINST_SH"
+        fi
     else
         istore_err "Error: uninstall.sh not found in ${INSTALL_DIR} or /opt/cubex."
         exit 1
@@ -517,14 +536,20 @@ done
 istore_msg "========================================================================"
 if [ "$_WAIT_ALIVE" -eq 1 ]; then
     istore_msg "CubeX ${CUBEX_RUN_VERSION} installed and running on :${APP_PORT}"
+    istore_msg "  Install Dir : ${INSTALL_DIR}"
+    istore_msg "  procd Init  : /etc/init.d/cubex (enabled, respawn active)"
+    istore_msg "  LuCI Menu   : /usr/share/luci/menu.d/luci-app-cubex.json"
+    istore_msg "  Sysupgrade  : /etc/sysupgrade.conf updated"
+    istore_msg "  Uninstaller : sh ${INSTALL_DIR}/uninstall.sh"
+    istore_msg "========================================================================"
+    exit 0
 else
-    istore_msg "CubeX ${CUBEX_RUN_VERSION} installed (service starting via procd on :${APP_PORT})"
+    istore_err "ERROR: CubeX ${CUBEX_RUN_VERSION} failed health probe on :${APP_PORT}/api/health after 15s!"
+    istore_err "--- logread (cubex) ---"
+    logread -e cubex 2>/dev/null | tail -n 30 >&2 || logread 2>/dev/null | tail -n 30 >&2 || true
+    istore_err "--- process list (ps) ---"
+    ps w 2>/dev/null >&2 || ps 2>/dev/null >&2 || true
+    istore_err "========================================================================"
+    exit 1
 fi
-istore_msg "  Install Dir : ${INSTALL_DIR}"
-istore_msg "  procd Init  : /etc/init.d/cubex (enabled, respawn active)"
-istore_msg "  LuCI Menu   : /usr/share/luci/menu.d/luci-app-cubex.json"
-istore_msg "  Sysupgrade  : /etc/sysupgrade.conf updated"
-istore_msg "  Uninstaller : sh ${INSTALL_DIR}/uninstall.sh"
-istore_msg "========================================================================"
-exit 0
 __ARCHIVE_BELOW__

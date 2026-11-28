@@ -18,6 +18,14 @@
                 }
             },
             {
+                "name": "cubex/etc",
+                "permission": {
+                    "rw": [
+                        "docker-cubex"
+                    ]
+                }
+            },
+            {
                 "name": "cubex/data",
                 "permission": {
                     "rw": [

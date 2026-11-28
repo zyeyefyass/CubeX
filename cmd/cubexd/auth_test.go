@@ -162,7 +162,7 @@ func TestConsoleAuth_CorruptConfigFailsClosedAndEngineModeValidation(t *testing.
 
 	engMgr := engine.NewManager(tmpDir, schema.NewDefaultIR())
 	defer engMgr.Stop()
-	srv := &Server{workDir: tmpDir, engMgr: engMgr, ir: engMgr.GetIR()}
+	srv := &Server{workDir: tmpDir, engMgr: engMgr}
 
 	badReq := httptest.NewRequest(http.MethodPost, "/api/v1/engine/mode", strings.NewReader(`{"mode":"invalid-mode"}`))
 	badRec := httptest.NewRecorder()

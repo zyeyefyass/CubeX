@@ -1,5 +1,5 @@
 <template>
-  <div class="cbx-card rounded-2xl p-4 sm:p-5 mb-5 shadow-lg relative overflow-hidden transition-all duration-300">
+  <div class="cbx-card p-4 sm:p-5 mb-5 shadow-lg relative overflow-hidden transition-all duration-300">
     <!-- Header Section / Collapsed Capsule -->
     <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 relative z-10" :class="{ 'mb-4': isExpanded }">
       <div class="flex items-center space-x-3 cursor-pointer select-none min-w-0" @click="isExpanded = !isExpanded">
@@ -56,7 +56,7 @@
         <div
           v-for="sub in enhancedReports"
           :key="sub.subscription_id"
-          class="cbx-sub-card rounded-xl p-4 transition-all duration-300 hover:shadow-lg flex flex-col justify-between"
+          class="cbx-sub-card p-4 transition-all duration-300 hover:shadow-lg flex flex-col justify-between"
         >
           <div>
             <!-- Sub Title & Grade -->
@@ -76,7 +76,7 @@
             <div class="mb-3">
               <div class="flex justify-between text-xs mb-1">
                 <span class="cbx-text-sub">可用率 (SLA)</span>
-                <span class="font-mono font-bold text-sky-600 dark:text-cyan-300 font-tabular">{{ sub.displayState.rateText }}</span>
+                <span class="font-mono font-bold tabular-nums" style="color: var(--cbx-accent-fg);">{{ sub.displayState.rateText }}</span>
               </div>
               <div class="w-full h-1.5 cbx-progress-track rounded-full overflow-hidden">
                 <div
@@ -88,38 +88,38 @@
             </div>
 
             <!-- Stats Grid -->
-            <div class="grid grid-cols-3 gap-2 text-center cbx-sub-card rounded-lg p-2">
+            <div class="grid grid-cols-3 gap-2 text-center cbx-sub-card p-2">
               <div>
                 <div class="text-[10px] cbx-text-muted">健康节点</div>
-                <div class="text-xs font-mono font-bold text-emerald-600 dark:text-emerald-400 mt-0.5 font-tabular">
+                <div class="text-xs font-mono font-bold mt-0.5 tabular-nums" style="color: var(--cbx-ok-fg);">
                   {{ sub.online_nodes }} / {{ sub.total_nodes }}
                 </div>
               </div>
               <div>
                 <div class="text-[10px] cbx-text-muted">中位延迟</div>
-                <div class="text-xs font-mono font-bold text-sky-600 dark:text-cyan-300 mt-0.5 font-tabular">
+                <div class="text-xs font-mono font-bold mt-0.5 tabular-nums" style="color: var(--cbx-accent-fg);">
                   {{ sub.median_latency_ms > 0 ? `${sub.median_latency_ms}ms` : '--' }}
                 </div>
               </div>
               <div>
                 <div class="text-[10px] cbx-text-muted">失联节点</div>
-                <div class="text-xs font-mono font-bold mt-0.5 font-tabular" :class="sub.offline_nodes > 0 && sub.displayState.state !== 'STANDBY' ? 'text-amber-600 dark:text-amber-400' : 'cbx-text-sub'">
+                <div class="text-xs font-mono font-bold mt-0.5 tabular-nums" :style="{ color: sub.offline_nodes > 0 && sub.displayState.state !== 'STANDBY' ? 'var(--cbx-warn-fg)' : 'var(--cbx-text-secondary)' }">
                   {{ sub.displayState.state === 'STANDBY' ? 0 : sub.offline_nodes }}
                 </div>
               </div>
             </div>
           </div>
 
-          <div v-if="sub.displayState.state === 'STANDBY'" class="mt-3 pt-2 border-t text-[11px] text-sky-600 dark:text-cyan-300 flex items-center justify-between" style="border-color: var(--cbx-border-soft);">
-            <span>✨ 待命就绪</span>
+          <div v-if="sub.displayState.state === 'STANDBY'" class="mt-3 pt-2 border-t text-[11px] flex items-center justify-between" style="border-color: var(--cbx-border-soft); color: var(--cbx-accent-fg);">
+            <span>待命就绪</span>
             <span class="text-[10px] cbx-text-muted font-mono">按需发起测速评估</span>
           </div>
-          <div v-else-if="sub.offline_nodes > 0" class="mt-3 pt-2 border-t text-[11px] text-amber-600 dark:text-amber-300 flex items-center justify-between" style="border-color: var(--cbx-border-soft);">
-            <span>⚠️ 存在 {{ sub.offline_nodes }} 个失联节点</span>
+          <div v-else-if="sub.offline_nodes > 0" class="mt-3 pt-2 border-t text-[11px] flex items-center justify-between" style="border-color: var(--cbx-border-soft); color: var(--cbx-warn-fg);">
+            <span>存在 {{ sub.offline_nodes }} 个失联节点</span>
             <span class="text-[10px] cbx-text-muted">已智能旁路隔离</span>
           </div>
-          <div v-else class="mt-3 pt-2 border-t text-[11px] text-emerald-600 dark:text-emerald-400 flex items-center gap-1" style="border-color: var(--cbx-border-soft);">
-            <span>✨ 全节点 100% 满分可用</span>
+          <div v-else class="mt-3 pt-2 border-t text-[11px] flex items-center gap-1" style="border-color: var(--cbx-border-soft); color: var(--cbx-ok-fg);">
+            <span>全节点 100% 满分可用</span>
           </div>
         </div>
       </div>
@@ -143,7 +143,7 @@ function resolveSlaDisplayState(totalProbes, successProbes, avgRttMs, rawState, 
       badgeText: '已就绪 · 待测速',
       rateText: '待命自适应',
       toneClass: 'cbx-badge-info',
-      barClass: 'bg-gradient-to-r from-sky-500 to-cyan-400',
+      barClass: 'bg-sky-600',
       progressWidth: 100
     }
   }
@@ -155,7 +155,7 @@ function resolveSlaDisplayState(totalProbes, successProbes, avgRttMs, rawState, 
       badgeText: `健康 (${avgRttMs || 0}ms)`,
       rateText: `${ratio.toFixed(1)}%`,
       toneClass: 'cbx-badge-ok',
-      barClass: 'bg-gradient-to-r from-cyan-500 to-emerald-400',
+      barClass: 'bg-emerald-600',
       progressWidth: Math.min(ratio, 100)
     }
   }
@@ -165,7 +165,7 @@ function resolveSlaDisplayState(totalProbes, successProbes, avgRttMs, rawState, 
       badgeText: '部分节点波动',
       rateText: `${ratio.toFixed(1)}%`,
       toneClass: 'cbx-badge-warn',
-      barClass: 'bg-gradient-to-r from-amber-500 to-yellow-400',
+      barClass: 'bg-amber-500',
       progressWidth: Math.min(ratio, 100)
     }
   }
@@ -174,7 +174,7 @@ function resolveSlaDisplayState(totalProbes, successProbes, avgRttMs, rawState, 
     badgeText: '节点不可达',
     rateText: `${ratio.toFixed(1)}%`,
     toneClass: 'cbx-badge-danger',
-    barClass: 'bg-gradient-to-r from-rose-500 to-red-400',
+    barClass: 'bg-rose-600',
     progressWidth: Math.min(ratio, 100)
   }
 }

@@ -9,6 +9,25 @@ import (
 	"strings"
 )
 
+// matchROSGateway compares gateway against targetIP exactly, supporting comma-separated gateway lists or interface suffix (%bridge).
+func matchROSGateway(gw, targetIP string) bool {
+	gw = strings.TrimSpace(gw)
+	targetIP = strings.TrimSpace(targetIP)
+	if gw == "" || targetIP == "" {
+		return false
+	}
+	for _, p := range strings.Split(gw, ",") {
+		p = strings.TrimSpace(p)
+		if idx := strings.Index(p, "%"); idx >= 0 {
+			p = p[:idx]
+		}
+		if p == targetIP {
+			return true
+		}
+	}
+	return false
+}
+
 // CheckItem represents one diagnostic check item in RouterOS.
 type CheckItem struct {
 	Key     string `json:"key"`
@@ -183,12 +202,12 @@ func (m *Manager) InspectRouting() (*InspectionReport, error) {
 					continue
 				}
 				fakeIPRouteCount++
-				if (gw == cubexIP || strings.Contains(gw, cubexIP)) && dst == "198.18.0.0/15" {
+				if matchROSGateway(gw, cubexIP) && dst == "198.18.0.0/15" {
 					fakeIPCorrect = true
 				} else if gw == cubexIP && dst == "198.18.0.0/16" {
 					// Sub-optimal /16 instead of full /15
 					staleFakeIPGateways = append(staleFakeIPGateways, fmt.Sprintf("%s (建议升级为 /15)", dst))
-				} else if gw != "" && gw != cubexIP {
+				} else if gw != "" && !matchROSGateway(gw, cubexIP) {
 					staleFakeIPGateways = append(staleFakeIPGateways, gw)
 				}
 			}
@@ -921,7 +940,7 @@ func (m *Manager) ApplyRouting(targetIP string) (*ApplyResult, error) {
 			continue
 		}
 		if (table == "" || table == "main") && (dst == "198.18.0.0/15" || dst == "198.18.0.0/16" || dst == "198.19.0.0/16") {
-			if (gw == targetIP || strings.Contains(gw, targetIP)) && dst == "198.18.0.0/15" {
+			if matchROSGateway(gw, targetIP) && dst == "198.18.0.0/15" {
 				hasCorrectFakeIPRoute = true
 			} else if id != "" {
 				// Delete stale / conflicting ECMP route or old /16 route!
@@ -948,7 +967,7 @@ func (m *Manager) ApplyRouting(targetIP string) (*ApplyResult, error) {
 			gw := fmt.Sprintf("%v", r["gateway"])
 			id, _ := r[".id"].(string)
 			cg, _ := r["check-gateway"].(string)
-			if (gw == targetIP || strings.Contains(gw, targetIP)) && dst == "198.18.0.0/15" && id != "" {
+			if matchROSGateway(gw, targetIP) && dst == "198.18.0.0/15" && id != "" {
 				if cg != "ping" {
 					_ = m.PatchROS("/ip/route/"+id, map[string]any{
 						"check-gateway": "ping",
@@ -1892,7 +1911,7 @@ func (m *Manager) RemoveBypass(targetIP, backupDNS string) ([]string, error) {
 			isCubexComment := strings.Contains(comm, "CubeX") || strings.Contains(comm, "MiCube")
 			isFakeIPRoute := (table == "" || table == "main") &&
 				(dst == "198.18.0.0/15" || dst == "198.18.0.0/16" || dst == "198.19.0.0/16") &&
-				(isCubexComment || targetIP == "" || gw == targetIP || strings.Contains(gw, targetIP))
+				(isCubexComment || targetIP == "" || matchROSGateway(gw, targetIP))
 
 			if isCubexTable || isCubexComment || isFakeIPRoute {
 				if m.DeleteROS("/ip/route/"+id) == nil {
@@ -2075,6 +2094,12 @@ func (m *Manager) RemoveBypass(targetIP, backupDNS string) ([]string, error) {
 		if dhcpData, err := m.QueryROS("/ip/dhcp-server/network"); err == nil {
 			var dhcpNets []map[string]any
 			if json.Unmarshal(dhcpData, &dhcpNets) == nil {
+				// Query /ip/address to detect actual router interface IP instead of hardcoding .1
+				var rosAddrs []map[string]any
+				if addrData, aErr := m.QueryROS("/ip/address"); aErr == nil {
+					_ = json.Unmarshal(addrData, &rosAddrs)
+				}
+
 				for _, dn := range dhcpNets {
 					dnID, _ := dn[".id"].(string)
 					currDNS, _ := dn["dns-server"].(string)
@@ -2089,7 +2114,19 @@ func (m *Manager) RemoveBypass(targetIP, backupDNS string) ([]string, error) {
 					}
 					if currGW == targetIP {
 						if _, sub, err := net.ParseCIDR(dnAddr); err == nil && sub != nil {
-							if ip4 := sub.IP.To4(); ip4 != nil {
+							detectedGW := ""
+							for _, ra := range rosAddrs {
+								addrStr, _ := ra["address"].(string)
+								if ifIP, _, err := net.ParseCIDR(addrStr); err == nil && ifIP != nil {
+									if ifIP4 := ifIP.To4(); ifIP4 != nil && sub.Contains(ifIP4) {
+										detectedGW = ifIP4.String()
+										break
+									}
+								}
+							}
+							if detectedGW != "" {
+								patchMap["gateway"] = detectedGW
+							} else if ip4 := sub.IP.To4(); ip4 != nil {
 								patchMap["gateway"] = net.IPv4(ip4[0], ip4[1], ip4[2], 1).String()
 							}
 						}
@@ -2145,7 +2182,7 @@ func (m *Manager) PurgeConflictingFakeIPRoutes(targetIP string) int {
 			continue
 		}
 		if (table == "" || table == "main") && (dst == "198.18.0.0/15" || dst == "198.18.0.0/16" || dst == "198.19.0.0/16") {
-			if gw == targetIP || strings.Contains(gw, targetIP) {
+			if matchROSGateway(gw, targetIP) {
 				continue
 			}
 			if id != "" {
@@ -2365,6 +2402,20 @@ func (m *Manager) GenerateWinBoxScript(targetIP string) string {
 	return sb.String()
 }
 
+// CleanWinBoxScript returns clean-up commands to revert RouterOS to pure direct mode.
+func (m *Manager) CleanWinBoxScript() string {
+	return strings.TrimSpace(`
+# ── 清除 CubeX 策略路由、Mangle 标记与 Netwatch ──
+/tool/netwatch remove [find comment~"CubeX"]
+/ip/firewall/mangle remove [find comment~"CubeX"]
+/ip/firewall/address-list remove [find list=CUBEX_BYPASS]
+/ip/firewall/address-list remove [find list=LAN_SUBNET and comment="Local LAN Subnet"]
+/ip/firewall/filter remove [find comment~"CubeX"]
+/ip/route remove [find comment~"CubeX"]
+/routing/table remove [find name=cubex]
+`)
+}
+
 // SetupIPv6DualStack automatically configures IPv6 forward, DHCP-PD client on WAN, bridge address from pool, and anti-leak rules on RouterOS.
 func (m *Manager) SetupIPv6DualStack(wanInterface string) (*ApplyResult, error) {
 	res := &ApplyResult{
@@ -2473,6 +2524,21 @@ func (m *Manager) SetupIPv6DualStack(wanInterface string) (*ApplyResult, error) 
 	}
 
 	// 4. Configure /ipv6/address from pool on bridge
+	bridgeName := "bridge"
+	if bData, err := m.QueryROS("/interface/bridge"); err == nil {
+		var bList []map[string]any
+		if json.Unmarshal(bData, &bList) == nil {
+			for _, b := range bList {
+				name, _ := b["name"].(string)
+				disabled, _ := b["disabled"].(bool)
+				if name != "" && !disabled {
+					bridgeName = name
+					break
+				}
+			}
+		}
+	}
+
 	hasBridgeAddr := false
 	if addrData, err := m.QueryROS("/ipv6/address"); err == nil {
 		var addrList []map[string]any
@@ -2489,17 +2555,17 @@ func (m *Manager) SetupIPv6DualStack(wanInterface string) (*ApplyResult, error) 
 	if !hasBridgeAddr {
 		addrPayload := map[string]any{
 			"from-pool": poolName,
-			"interface": "bridge",
+			"interface": bridgeName,
 			"advertise": "true",
 			"comment":   "CubeX LAN IPv6",
 		}
 		if _, err := m.PutROS("/ipv6/address", addrPayload); err != nil {
-			res.Errors = append(res.Errors, fmt.Sprintf("为局域网 bridge 分配 IPv6 地址池失败: %v", err))
+			res.Errors = append(res.Errors, fmt.Sprintf("为局域网 %s 分配 IPv6 地址池失败: %v", bridgeName, err))
 		} else {
-			res.Actions = append(res.Actions, fmt.Sprintf("已为局域网 bridge 自动分配 IPv6 地址池 (%s)", poolName))
+			res.Actions = append(res.Actions, fmt.Sprintf("已为局域网 %s 自动分配 IPv6 地址池 (%s)", bridgeName, poolName))
 		}
 	} else {
-		res.Actions = append(res.Actions, "局域网 bridge IPv6 地址池分配正常")
+		res.Actions = append(res.Actions, fmt.Sprintf("局域网 %s IPv6 地址池分配正常", bridgeName))
 	}
 
 	// 5. Lock /ipv6/nd: advertise-dns=no
@@ -2522,6 +2588,7 @@ func (m *Manager) SetupIPv6DualStack(wanInterface string) (*ApplyResult, error) 
 	if fData, err := m.QueryROS("/ipv6/firewall/filter"); err == nil {
 		var fList []map[string]any
 		if json.Unmarshal(fData, &fList) == nil {
+			deletedOld := false
 			for _, f := range fList {
 				id, _ := f[".id"].(string)
 				dst := fmt.Sprintf("%v", f["dst-address"])
@@ -2530,8 +2597,16 @@ func (m *Manager) SetupIPv6DualStack(wanInterface string) (*ApplyResult, error) 
 				if (dst == "2000::/3" || strings.HasPrefix(dst, "2000::") || strings.Contains(comment, "2000::/3") || strings.Contains(comment, "CubeX Anti-Block IPv6")) && (action == "reject" || action == "drop") {
 					if id != "" {
 						_ = m.DeleteROS("/ipv6/firewall/filter/" + id)
+						deletedOld = true
 						res.Actions = append(res.Actions, "已自动清理历史 2000::/3 全局 IPv6 阻断规则，全面恢复局域网原生 IPv6 互联网访问")
 					}
+				}
+			}
+
+			// 并在删旧规则后重查 /ipv6/firewall/filter
+			if deletedOld {
+				if refData, refErr := m.QueryROS("/ipv6/firewall/filter"); refErr == nil {
+					_ = json.Unmarshal(refData, &fList)
 				}
 			}
 
@@ -2660,7 +2735,7 @@ func (m *Manager) TriggerPreShutdownFailover() error {
 			}
 		}
 	}
-	// 2. Disable Fake-IP route
+	// 2. Disable Fake-IP route: 保留 CubeX-FakeIP-Blackhole 仅禁 Backtrack
 	rData, rErr := m.QueryROS("/ip/route")
 	if rErr != nil {
 		recordErr(rErr)
@@ -2672,13 +2747,19 @@ func (m *Manager) TriggerPreShutdownFailover() error {
 			for _, r := range routes {
 				dst, _ := r["dst-address"].(string)
 				id, _ := r[".id"].(string)
-				if dst == "198.18.0.0/15" && id != "" {
+				comm, _ := r["comment"].(string)
+				blackhole, _ := r["blackhole"].(bool)
+				if comm == "CubeX-FakeIP-Blackhole" || blackhole || strings.Contains(comm, "Blackhole") {
+					continue // 过滤保留 CubeX-FakeIP-Blackhole
+				}
+				if (strings.Contains(comm, "CubeX-FakeIP-Backtrack") || dst == "198.18.0.0/15") && id != "" {
 					recordErr(m.PatchROS("/ip/route/"+id, map[string]any{"disabled": "true"}))
 				}
 			}
 		}
 	}
-	// 3. Flush RouterOS DNS cache
+	// 3. 回退 /ip/dns 至备用 DNS 并刷新 RouterOS DNS cache
+	recordErr(m.PatchROS("/ip/dns", map[string]any{"servers": "223.5.5.5,119.29.29.29"}))
 	_, fErr := m.PostROS("/ip/dns/cache/flush", nil)
 	recordErr(fErr)
 	return firstErr
@@ -2771,7 +2852,7 @@ func (m *Manager) EnsureFakeIPRoute(targetIP string) bool {
 		id, _ := r[".id"].(string)
 		disabledStr := fmt.Sprintf("%v", r["disabled"])
 		if (table == "" || table == "main") && dst == "198.18.0.0/15" {
-			if (gw == targetIP || strings.Contains(gw, targetIP)) && disabledStr != "true" {
+			if matchROSGateway(gw, targetIP) && disabledStr != "true" {
 				return false // Already active and intact
 			}
 			if id != "" {

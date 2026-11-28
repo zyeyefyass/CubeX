@@ -86,12 +86,12 @@ func TestThemesManager_Import_ValidAndActivate(t *testing.T) {
 	mgr, _ := NewManager(tempBase, tempWallpapers)
 
 	meta := ThemeMeta{
-		ID:          "dark-skull-luxury",
-		Name:        "暗夜曜金 · 奢华骷髅",
+		ID:          "obsidian-gold",
+		Name:        "暮光曜金 · 极简测试",
 		Version:     "1.0.0",
 		Type:        "video",
 		Tier:        "free-fan",
-		Description: "黑金奢华动态主题",
+		Description: "极简曜金动态主题",
 		Accent:      "#E5B95C",
 		Assets: map[string]string{
 			"video":   "bg.mp4",
@@ -117,18 +117,18 @@ func TestThemesManager_Import_ValidAndActivate(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ImportTheme failed on valid zip: %v", err)
 	}
-	if imported.ID != "dark-skull-luxury" {
-		t.Errorf("expected imported ID dark-skull-luxury, got %s", imported.ID)
+	if imported.ID != "obsidian-gold" {
+		t.Errorf("expected imported ID obsidian-gold, got %s", imported.ID)
 	}
 
 	// Verify it auto-activated
 	resp := mgr.ListThemes()
-	if resp.ActiveThemeID != "dark-skull-luxury" {
-		t.Errorf("expected active theme dark-skull-luxury, got %s", resp.ActiveThemeID)
+	if resp.ActiveThemeID != "obsidian-gold" {
+		t.Errorf("expected active theme obsidian-gold, got %s", resp.ActiveThemeID)
 	}
 
 	// Test activation & mode update
-	if err := mgr.ActivateTheme("dark-skull-luxury", "always"); err != nil {
+	if err := mgr.ActivateTheme("obsidian-gold", "always"); err != nil {
 		t.Fatalf("ActivateTheme failed: %v", err)
 	}
 	resp = mgr.ListThemes()
@@ -137,7 +137,7 @@ func TestThemesManager_Import_ValidAndActivate(t *testing.T) {
 	}
 
 	// Test invalid playback mode
-	if err := mgr.ActivateTheme("dark-skull-luxury", "invalid_mode"); err == nil {
+	if err := mgr.ActivateTheme("obsidian-gold", "invalid_mode"); err == nil {
 		t.Errorf("expected error on invalid playback mode, got nil")
 	}
 }

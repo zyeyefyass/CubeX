@@ -393,6 +393,7 @@ $printMsg ("✅ [3/5 网段与IP分配] 主路由IP: " . $bridgeIP . " | 局域�
 } on-error={};
 
 /container config
+# 无代理/国内网络如拉取 registry-1.docker.io 受阻，可将 CubeX-*-ros-<arch>.tar 上传至磁盘后离线部署，或调整 registry-url 为国内镜像源
 set memory-high=256M registry-url="https://registry-1.docker.io" tmpdir=$pullDir
 
 # 创建隔离策略路由表 cubex (防死锁，并平滑清理存量 table-cubex-8228)

@@ -175,17 +175,21 @@ if os.path.exists(app_vue):
 
 # Check npm build
 print("  • Verifying production bundle compilation with Vite...")
-code, out = run_cmd("npm.cmd run build", cwd=os.path.join(ROOT, "web"))
-if code == 0:
-    print("  ✓ Vite production build succeeded.")
-    # Run precompression immediately to eliminate raw uncompressed assets
-    run_cmd(f'python "{os.path.join(ROOT, "scripts", "precompress_dist.py")}"')
-    results["checks"]["frontend_build"] = {"status": "PASS"}
-    results["passed"] += 1
+if not os.path.exists(os.path.join(ROOT, "web", "node_modules")):
+    print("  • web/node_modules not found, skipping Vite build in lightweight worktree.")
+    results["checks"]["frontend_build"] = {"status": "SKIP", "reason": "node_modules not found"}
 else:
-    print(f"  ✗ Vite build failed:\n{out}")
-    results["checks"]["frontend_build"] = {"status": "FAIL", "output": out}
-    results["failures"] += 1
+    code, out = run_cmd("npm.cmd run build", cwd=os.path.join(ROOT, "web"))
+    if code == 0:
+        print("  ✓ Vite production build succeeded.")
+        # Run precompression immediately to eliminate raw uncompressed assets
+        run_cmd(f'python "{os.path.join(ROOT, "scripts", "precompress_dist.py")}"')
+        results["checks"]["frontend_build"] = {"status": "PASS"}
+        results["passed"] += 1
+    else:
+        print(f"  ✗ Vite build failed:\n{out}")
+        results["checks"]["frontend_build"] = {"status": "FAIL", "output": out}
+        results["failures"] += 1
 
 # Check for Zero-Flag-Emoji Compliance (Rule 5 & Rule 13)
 flag_pattern = re.compile(r'[\U0001F1E6-\U0001F1FF]{2}')
@@ -334,12 +338,8 @@ files_to_verify = {
     'internal/ros/updater.go': r'return\s*"(?:Test\s+)?v?([0-9]+\.[0-9]+(?:\.[0-9]+)?)"',
     'meta.json': r'"version":\s*"(?:Test\s+)?v?([0-9]+\.[0-9]+(?:\.[0-9]+)?)"',
     'web/package.json': r'"version":\s*"([0-9]+\.[0-9]+(?:\.[0-9]+)?)"',
-    'scripts/package_release.ps1': r'\$Version\s*=\s*"(?:Test-)?v?([0-9]+\.[0-9]+(?:\.[0-9]+)?)"',
-    'scripts/package_release.sh': r'VERSION="(?:Test-)?v?([0-9]+\.[0-9]+(?:\.[0-9]+)?)"',
     'scripts/install.sh': r'REL_TAG="(?:Test-)?v?([0-9]+\.[0-9]+(?:\.[0-9]+)?)"',
     'install.sh': r'REL_TAG="(?:Test-)?v?([0-9]+\.[0-9]+(?:\.[0-9]+)?)"',
-    'scripts/install_pve_lxc.sh': r'REL_TAG="(?:Test-)?v?([0-9]+\.[0-9]+(?:\.[0-9]+)?)"',
-    'install_pve_lxc.sh': r'REL_TAG="(?:Test-)?v?([0-9]+\.[0-9]+(?:\.[0-9]+)?)"',
 }
 
 detected_versions = {}
@@ -367,7 +367,7 @@ unique_versions = set(detected_versions.values())
 if len(unique_versions) == 1 and 'NOT_FOUND' not in unique_versions and not script_sync_errors:
     v_num = list(unique_versions)[0]
     display_tag = f"v{v_num}" if not v_num.startswith("v") else v_num
-    print(f"  ✓ 100% Atomic Consistency PASS: All 10 core files strictly aligned at {display_tag} (Tag: {display_tag})")
+    print(f"  ✓ 100% Atomic Consistency PASS: All {len(files_to_verify)} core files strictly aligned at {display_tag} (Tag: {display_tag})")
     print(f"  ✓ Single-Source-of-Truth SHA256 PASSED (install.sh, install_pve_lxc.sh & install_ros_container.rsc)")
     results["checks"]["version_consistency"] = {"status": "PASS", "version": display_tag}
     results["passed"] += 1
@@ -446,20 +446,27 @@ sh_bin = find_shell_bin("sh")
 bash_bin = find_shell_bin("bash")
 posix_scripts = [
     "scripts/install.sh",
+    "scripts/install_pve_lxc.sh",
+    "install_pve_lxc.sh",
     "scripts/openwrt/setup-openwrt.sh",
     "scripts/install_openwrt_docker.sh",
     "scripts/fnos/install-fnos.sh",
     "scripts/docker/entrypoint.sh",
+    "scripts/modules/istoreos_uninstall.sh",
 ]
-bash_scripts = [
-    "scripts/install_pve_lxc.sh",
-]
+bash_scripts = []
 strict_bashism_patterns = [
     (r'(^|[;&|(\s])\[\[(\s|$)', "[["),
     (r'(^|[;&|\s])declare\s+', "declare"),
     (r'(^|[;&|\s])source\s+', "source (use '.')"),
     (r'&>\s*\S', "&> redirect"),
     (r'<<<', "<<< herestring"),
+    (r'(^|[;&|\s])echo\s+-[a-zA-Z]*e\b', "echo -e (use printf)"),
+    (r'(^|[;&|\s])read\s+(?:-[a-zA-Z]*\s+)*-[a-zA-Z]*[pt]', "read -p/-t"),
+    (r'(^|[;&|\s])grep\s+(?:-[a-zA-Z]*\s+)*-[a-zA-Z]*P', "grep -P (PCRE unsupported in BusyBox)"),
+    (r'(^|[;&|\s])sort\s+(?:-[a-zA-Z]*\s+)*-[a-zA-Z]*V', "sort -V (unsupported in BusyBox)"),
+    (r'(^|[;&|\s])wget\s+(?:-[a-zA-Z]*\s+)*(?:-4|--spider)\b', "wget -4/--spider (unsupported in BusyBox)"),
+    (r'(^|[;&|\s])which\s+', "which (use command -v)"),
 ]
 
 for rel in posix_scripts:
@@ -586,6 +593,7 @@ if results["recommendations"]:
         print(f"  {i}. {rec}")
 
 report_file = os.path.join(ROOT, "scratch", "health_audit_report.json")
+os.makedirs(os.path.dirname(report_file), exist_ok=True)
 with open(report_file, "w", encoding="utf-8") as f:
     json.dump(results, f, indent=2, ensure_ascii=False)
 print(f"\nSaved structured audit report to: {report_file}")

@@ -54,8 +54,8 @@ EOF
             fi
         fi
 
-        if [ "$DETECTED_HOST" = "fnos" ] && [ "$INSTALL_DIR" = "/vol1/1000/cubex" ]; then
-            msg "${GREEN}✨ 已应用飞牛官方推荐持久化目录: /vol1/1000/cubex${NC}"
+        if [ "$DETECTED_HOST" = "fnos" ]; then
+            msg "${GREEN}✨ 已应用飞牛推荐持久化目录: ${INSTALL_DIR}${NC}"
         fi
 
         if [ -z "$DEPLOY_MODE" ]; then
@@ -137,10 +137,16 @@ EOF
     fi
 
     if [ "$DEPLOY_MODE" = "docker" ]; then
+        msg "${CYAN}💡 正在准备最新版 Docker 镜像 (本地离线包 -> 国内 Registry -> GitHub Release)...${NC}"
+        if ! cubex_pull_or_load_docker_image "$TARGET_ARCH" "${CUSTOM_PKG:-}" "${CUSTOM_VER:-}" "${OFFLINE_MODE:-0}" "fyasshole/cubex:latest"; then
+            msg "${RED}❌ 无法获取 CubeX Docker 运行镜像！(已保留现有运行容器不变)${NC}"
+            msg "${YELLOW}💡 建议: 请检查网络或下载 CubeX-*-docker-${TARGET_ARCH}.tar.gz 后通过 --pkg= 指定离线安装。${NC}"
+            exit 1
+        fi
         cat <<EOF > "$INSTALL_DIR/docker-compose.yml"
 services:
   cubex:
-    image: docker.io/fyasshole/cubex:latest
+    image: fyasshole/cubex:latest
     container_name: cubex
     restart: unless-stopped
     network_mode: host
@@ -177,9 +183,6 @@ EOF
             docker compose down 2>/dev/null || true
             docker compose up -d
         else
-            DOCKER_IMG="docker.io/fyasshole/cubex:latest"
-            msg "${CYAN}💡 正在拉取最新版 Docker 镜像 (${DOCKER_IMG})...${NC}"
-            docker pull "$DOCKER_IMG" 2>/dev/null || true
             docker stop cubex 2>/dev/null || true
             docker rm cubex 2>/dev/null || true
             docker run -d \
@@ -197,16 +200,28 @@ EOF
               -e CUBEX_HOST_PLATFORM=${DETECTED_HOST} \
               -e GOMEMLIMIT=${HOST_GOMEMLIMIT} \
               -e GOGC=${HOST_GOGC} \
-              "$DOCKER_IMG" || true
+              "fyasshole/cubex:latest" || true
         fi
     else
         msg "${PURPLE}⚡ [3/4] 正在配置原生单二进制 Systemd/OpenRC 守护进程...${NC}"
         NEED_DOWNLOAD=1
-        LOCAL_ZIP=$(ls "$CURRENT_SCRIPT_DIR/../dist/release/CubeX-"*"-linux-$TARGET_ARCH.zip" "$CURRENT_SCRIPT_DIR/../dist/CubeX-"*"-linux-$TARGET_ARCH.zip" "./dist/release/CubeX-"*"-linux-$TARGET_ARCH.zip" "./dist/CubeX-"*"-linux-$TARGET_ARCH.zip" "/root/CubeX-"*"-linux-$TARGET_ARCH.zip" "/tmp/CubeX-"*"-linux-$TARGET_ARCH.zip" 2>/dev/null | sort -V | tail -n1 || true)
+        LOCAL_ZIP=""
+        if [ -n "${CUSTOM_PKG:-}" ] && [ -f "$CUSTOM_PKG" ] && zip_is_valid "$CUSTOM_PKG"; then
+            LOCAL_ZIP="$CUSTOM_PKG"
+        else
+            LOCAL_ZIP=$(cubex_pick_latest_file \
+                "$CURRENT_SCRIPT_DIR/../dist/release/CubeX-"*"-linux-$TARGET_ARCH.zip" \
+                "$CURRENT_SCRIPT_DIR/../dist/CubeX-"*"-linux-$TARGET_ARCH.zip" \
+                "./dist/release/CubeX-"*"-linux-$TARGET_ARCH.zip" \
+                "./dist/CubeX-"*"-linux-$TARGET_ARCH.zip" \
+                "/root/CubeX-"*"-linux-$TARGET_ARCH.zip" \
+                "/tmp/CubeX-"*"-linux-$TARGET_ARCH.zip")
+        fi
         if [ -n "$LOCAL_ZIP" ] && [ -f "$LOCAL_ZIP" ] && zip_is_valid "$LOCAL_ZIP"; then
             msg "${GREEN}📦 发现本地发行归档包 (${LOCAL_ZIP})，直接 0 秒解压部署...${NC}"
             if command -v systemctl >/dev/null 2>&1; then systemctl stop cubex 2>/dev/null || true; fi
-            if command -v rc-service >/dev/null 2>&1; then rc-service cubex stop 2>/dev/null || true; fi
+            if command -v rc-service >/dev/null 2>&1; then rc-service cubex stop 2>/dev/null || rc-service cubexd stop 2>/dev/null || true; fi
+            pkill -x cubexd 2>/dev/null || true
             if [ -s "$INSTALL_DIR/data/config.ir.json" ]; then
                 zip_extract_pkg "$LOCAL_ZIP" "$INSTALL_DIR" "1"
             else
@@ -215,13 +230,14 @@ EOF
             NEED_DOWNLOAD=0
         elif [ -f "$CURRENT_SCRIPT_DIR/../dist/cubexd-linux-$TARGET_ARCH" ]; then
             if command -v systemctl >/dev/null 2>&1; then systemctl stop cubex 2>/dev/null || true; fi
-            if command -v rc-service >/dev/null 2>&1; then rc-service cubex stop 2>/dev/null || true; fi
+            if command -v rc-service >/dev/null 2>&1; then rc-service cubex stop 2>/dev/null || rc-service cubexd stop 2>/dev/null || true; fi
+            pkill -x cubexd 2>/dev/null || true
             cp "$CURRENT_SCRIPT_DIR/../dist/cubexd-linux-$TARGET_ARCH" "$INSTALL_DIR/bin/cubexd"
             NEED_DOWNLOAD=0
         fi
 
-        if [ "$NEED_DOWNLOAD" -eq 1 ] && [ ! -f "$INSTALL_DIR/bin/cubexd" ]; then
-            msg "${CYAN}🌐 正在从 GitHub Releases 加速源拉取最新完整发布包 (双内核 + 105套规则集 + 控制面)...${NC}"
+        if [ "$NEED_DOWNLOAD" -eq 1 ] && [ "${OFFLINE_MODE:-0}" -ne 1 ]; then
+            msg "${CYAN}🌐 正在从 GitHub Releases 加速源拉取最新完整发布包 (保留 data/ 与 etc/config.* 幂等升级)...${NC}"
             cubex_resolve_latest_tag "${CUSTOM_VER:-}"
             ZIP_NAME="CubeX-${REL_TAG}-linux-${TARGET_ARCH}.zip"
             ZIP_URL="https://github.com/zyeyefyass/CubeX/releases/download/${REL_TAG}/${ZIP_NAME}"
@@ -235,6 +251,9 @@ EOF
             fi
 
             if [ -s "$TMP_ZIP" ] && zip_is_valid "$TMP_ZIP"; then
+                if command -v systemctl >/dev/null 2>&1; then systemctl stop cubex 2>/dev/null || true; fi
+                if command -v rc-service >/dev/null 2>&1; then rc-service cubex stop 2>/dev/null || rc-service cubexd stop 2>/dev/null || true; fi
+                pkill -x cubexd 2>/dev/null || true
                 if [ -s "$INSTALL_DIR/data/config.ir.json" ]; then
                     zip_extract_pkg "$TMP_ZIP" "$INSTALL_DIR" "1"
                 else
@@ -243,15 +262,12 @@ EOF
                 msg "${GREEN}✅ 完整归档已成功释放至 ${INSTALL_DIR} (包含 Mihomo + sing-box 双核及全量规则)${NC}"
             else
                 msg "${YELLOW}⚠️ 完整归档拉取失败，尝试独立拉取控制面与双引擎独立内核...${NC}"
+                if command -v systemctl >/dev/null 2>&1; then systemctl stop cubex 2>/dev/null || true; fi
+                if command -v rc-service >/dev/null 2>&1; then rc-service cubex stop 2>/dev/null || rc-service cubexd stop 2>/dev/null || true; fi
+                pkill -x cubexd 2>/dev/null || true
                 cubex_download_with_mirrors "https://github.com/zyeyefyass/CubeX/releases/download/${REL_TAG}/cubexd-linux-${TARGET_ARCH}" "$INSTALL_DIR/bin/cubexd" "elf_is_valid" "120" "0" || true
-                if [ ! -f "$INSTALL_DIR/bin/sing-box" ]; then
-                    msg "${CYAN}   -> 正在独立拉取 sing-box 核心...${NC}"
-                    cubex_download_with_mirrors "https://github.com/zyeyefyass/CubeX/releases/download/${REL_TAG}/sing-box-linux-${TARGET_ARCH}" "$INSTALL_DIR/bin/sing-box" "elf_is_valid" "120" "0" || true
-                fi
-                if [ ! -f "$INSTALL_DIR/bin/mihomo" ]; then
-                    msg "${CYAN}   -> 正在独立拉取 mihomo 核心...${NC}"
-                    cubex_download_with_mirrors "https://github.com/zyeyefyass/CubeX/releases/download/${REL_TAG}/mihomo-linux-${TARGET_ARCH}" "$INSTALL_DIR/bin/mihomo" "elf_is_valid" "120" "0" || true
-                fi
+                cubex_download_with_mirrors "https://github.com/zyeyefyass/CubeX/releases/download/${REL_TAG}/sing-box-linux-${TARGET_ARCH}" "$INSTALL_DIR/bin/sing-box" "elf_is_valid" "120" "0" || true
+                cubex_download_with_mirrors "https://github.com/zyeyefyass/CubeX/releases/download/${REL_TAG}/mihomo-linux-${TARGET_ARCH}" "$INSTALL_DIR/bin/mihomo" "elf_is_valid" "120" "0" || true
             fi
         fi
 
@@ -404,6 +420,8 @@ EOF
     LOCAL_IP=$(ip route get 1.1.1.1 2>/dev/null | awk '{for(i=1;i<=NF;i++)if($i=="src")print $(i+1)}' || hostname -i 2>/dev/null | awk '{print $1}' || echo "127.0.0.1")
     check_resolv_self_loop
 
+    cubex_write_unix_uninstaller "$INSTALL_DIR" "$DEPLOY_MODE" "cubex"
+
     if ! cubex_verify_panel_alive "$LOCAL_IP" "${APP_PORT:-2026}" "15"; then
         echo ""
         msg "${RED}═════════════════════════════════════════════════════════════════════════${NC}"
@@ -438,6 +456,7 @@ EOF
     msg "  • 追踪实时日志:   ${YELLOW}cubex log${NC}"
     msg "  • 重启网关服务:   ${YELLOW}cubex restart${NC}"
     msg "  • 热重载分流配置: ${YELLOW}cubex reload${NC}"
+    msg "  • 干净卸载命令:   ${YELLOW}sh ${INSTALL_DIR}/uninstall.sh [--purge]${NC}"
     if [ "$IS_IKUAI_GATEWAY" -eq 1 ]; then
         echo ""
         msg "${PURPLE}═════════════════════════════════════════════════════════════════════════${NC}"

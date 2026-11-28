@@ -15,6 +15,9 @@ run_platform_fnos() {
         exit 1
     fi
 
+    detect_target_arch
+    _fnos_port="${PORT:-${CUBEX_PORT:-2026}}"
+
     _fnos_def_route=$(ip route show default 2>/dev/null | head -n 1 || true)
     _fnos_gw=$(printf '%s\n' "$_fnos_def_route" | awk '{print $3}' || true)
     _fnos_iface=$(printf '%s\n' "$_fnos_def_route" | awk '{print $5}' || true)
@@ -31,13 +34,10 @@ run_platform_fnos() {
     msg "  * 主路由网关 IP : ${YELLOW}${_fnos_gw:-自动获取}${NC}"
     msg "  * 物理网络接口  : ${YELLOW}${_fnos_iface:-默认}${NC}"
 
-    _fnos_storage="/var/lib/cubex"
-    if [ -d "/vol1/1000" ]; then
-        _fnos_storage="/vol1/1000/docker/cubex"
-    elif [ -d "/vol1" ]; then
-        _fnos_storage="/vol1/docker/cubex"
-    elif [ -d "/vol2" ]; then
-        _fnos_storage="/vol2/docker/cubex"
+    if [ -n "${CUSTOM_DIR:-}" ]; then
+        _fnos_storage="$CUSTOM_DIR"
+    else
+        _fnos_storage=$(cubex_resolve_fnos_dir)
     fi
 
     msg "  * 数据持久化路径: ${YELLOW}${_fnos_storage}${NC}"
@@ -51,14 +51,18 @@ run_platform_fnos() {
     fi
     modprobe tun 2>/dev/null || true
 
+    msg "${GREEN}🚀 正在准备运行镜像 (离线包 -> 国内 Registry -> GitHub 镜像)...${NC}"
+    if ! cubex_pull_or_load_docker_image "$TARGET_ARCH" "${CUSTOM_PKG:-}" "${CUSTOM_VER:-}" "${OFFLINE_MODE:-0}" "fyasshole/cubex:latest"; then
+        msg "${RED}❌ 无法获取 CubeX 运行镜像！(已保留现有运行容器不变)${NC}"
+        msg "${YELLOW}💡 建议: 请上传 CubeX-*-docker-${TARGET_ARCH}.tar.gz 至 /tmp 后通过 --pkg=... 或 --offline 安装。${NC}"
+        exit 1
+    fi
+
     if docker ps -a --format '{{.Names}}' | grep -Eq '^cubex$'; then
-        msg "${YELLOW}🔄 正在更新现有 CubeX 容器...${NC}"
+        msg "${YELLOW}🔄 新镜像已就绪，正在平滑替换现有 CubeX 容器...${NC}"
         docker stop cubex >/dev/null 2>&1 || true
         docker rm cubex >/dev/null 2>&1 || true
     fi
-
-    msg "${GREEN}🚀 正在拉取官方最新镜像 (fyasshole/cubex:latest)...${NC}"
-    docker pull fyasshole/cubex:latest
 
     msg "${GREEN}🚀 正在启动 CubeX 宿主共生容器...${NC}"
     docker run -d \
@@ -75,13 +79,15 @@ run_platform_fnos() {
       -e TZ=Asia/Shanghai \
       -e CUBEX_ENV=production \
       -e GOMEMLIMIT=128MiB \
-      -e CUBEX_PORT=2026 \
-      -e CUBEX_LISTEN=:2026 \
+      -e CUBEX_PORT=${_fnos_port} \
+      -e CUBEX_LISTEN=:${_fnos_port} \
       fyasshole/cubex:latest
 
-    if ! cubex_verify_panel_alive "${_fnos_host_ip:-127.0.0.1}" "2026" "15"; then
+    cubex_write_unix_uninstaller "$_fnos_storage" "docker" "cubex"
+
+    if ! cubex_verify_panel_alive "${_fnos_host_ip:-127.0.0.1}" "$_fnos_port" "15" "docker exec cubex"; then
         msg "${RED}=================================================================${NC}"
-        msg "${RED}❌ [存活校验失败] 飞牛 fnOS 容器已启动但 2026 端口未就绪！${NC}"
+        msg "${RED}❌ [存活校验失败] 飞牛 fnOS 容器已启动但 ${_fnos_port} 端口未就绪！${NC}"
         msg "${YELLOW}--- 最近 20 行容器日志 ---${NC}"
         docker logs --tail 20 cubex 2>&1 || true
         msg "${RED}=================================================================${NC}"
@@ -91,8 +97,9 @@ run_platform_fnos() {
     msg "\n${GREEN}=================================================================${NC}"
     msg "${GREEN}  🎉 恭喜！CubeX ${CUBEX_DEFAULT_TAG} 在飞牛 fnOS 上启动成功！${NC}"
     msg "${GREEN}=================================================================${NC}"
-    msg "👉 Web 控制台访问入口: ${CYAN}http://${_fnos_host_ip:-127.0.0.1}:2026${NC}"
+    msg "👉 Web 控制台访问入口: ${CYAN}http://${_fnos_host_ip:-127.0.0.1}:${_fnos_port}${NC}"
+    msg "👉 干净卸载器已落盘  : ${YELLOW}sh ${_fnos_storage}/uninstall.sh [--purge]${NC}"
     msg "👉 主路由联动两步法:"
-    msg "   1. 登录控制台【宿主共生】输入 RouterOS / 爱快 凭据，点击一键自愈；"
+    msg "   1. 登录控制台【宿主共生】输入 RouterOS / 爱快凭据，点击一键自愈；"
     msg "   2. 全屋终端保持默认 DHCP，网关+DNS全指主路由，永不断线！"
 }

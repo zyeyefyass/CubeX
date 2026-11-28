@@ -15,7 +15,20 @@ import hashlib
 import subprocess
 from PIL import Image
 
-VERSION = "9.994"
+ROOT_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+
+
+def resolve_meta_version() -> str:
+    meta_path = os.path.join(ROOT_DIR, "meta.json")
+    with open(meta_path, "r", encoding="utf-8") as mf:
+        raw = str(json.load(mf).get("version", "")).strip()
+    ver = raw.lstrip("vV")
+    if not ver:
+        raise RuntimeError("meta.json missing 'version' field")
+    return ver
+
+
+VERSION = resolve_meta_version()
 APP_NAME = "cubex"
 DISPLAY_NAME = "CubeX 网络与影音中枢"
 DESC = "15MB 极轻量全屋网络拓扑管理、NAS 影视刮削加速与 DNS 防抖自愈网关"
@@ -188,6 +201,12 @@ services:
                     }
                 },
                 {
+                    "name": f"{APP_NAME}/etc",
+                    "permission": {
+                        "rw": [f"docker-{APP_NAME}"]
+                    }
+                },
+                {
                     "name": f"{APP_NAME}/data",
                     "permission": {
                         "rw": [f"docker-{APP_NAME}"]
@@ -200,27 +219,27 @@ services:
         json.dump(resource_json, f, indent=4)
 
     # 8. cmd/main 生命周期总控脚本
-    main_sh = f"""#!/bin/bash
+    main_sh = f"""#!/bin/sh
 
 FILE_PATH="${{TRIM_APPDEST}}/docker/docker-compose.yaml"
 
 is_docker_running () {{
     DOCKER_NAME=""
     if [ -f "$FILE_PATH" ]; then
-        DOCKER_NAME=$(cat $FILE_PATH | grep "container_name" | awk -F ':' '{{print $2}}' | xargs)
+        DOCKER_NAME=$(grep "container_name" "$FILE_PATH" | awk -F ':' '{{print $2}}' | tr -d ' \r\n')
     fi
     if [ -z "$DOCKER_NAME" ]; then
         DOCKER_NAME="{APP_NAME}"
     fi
 
     if [ -n "$DOCKER_NAME" ]; then
-        docker inspect $DOCKER_NAME 2>/dev/null | grep -q "\\"Status\\": \\"running\\"," || return 1
+        docker inspect "$DOCKER_NAME" 2>/dev/null | grep -q "\\"Status\\": \\"running\\"," || return 1
         return 0
     fi
     return 1
 }}
 
-case $1 in
+case "$1" in
 start)
     exit 0
     ;;
@@ -255,7 +274,7 @@ esac
     for cb in dummy_callbacks:
         cb_path = os.path.join(pkg_dir, "cmd", cb)
         with open(cb_path, "w", encoding="utf-8", newline="\n") as f:
-            f.write("#!/bin/bash\nexit 0\n")
+            f.write("#!/bin/sh\nexit 0\n")
 
     return pkg_dir
 
@@ -345,6 +364,11 @@ def main():
     print(f"📦 CubeX · 飞牛 fnOS 原生应用套件打包构建器 (v{VERSION})")
     print("   遵循官方双层归档校验契约 (manifest + MD5 checksum + app.tgz)")
     print("=" * 68)
+
+    dist_fpk_dir = os.path.join(ROOT_DIR, "dist-fpk")
+    if os.path.exists(dist_fpk_dir):
+        shutil.rmtree(dist_fpk_dir, ignore_errors=True)
+    os.makedirs(dist_fpk_dir, exist_ok=True)
 
     # 依次构建 amd64 (x86_64) 与 arm64 (aarch64) 套件包
     build_fpk_package("amd64", "x86_64")

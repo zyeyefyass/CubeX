@@ -1,7 +1,7 @@
 <template>
     <div v-if="app.showAISettingsModal" class="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-3 sm:p-4 overflow-y-auto animate-in fade-in" @click.self="app.showAISettingsModal = false">
 
-      <div class="cbx-modal-shell rounded-3xl p-5 sm:p-7 max-w-2xl w-full space-y-5 my-auto">
+      <div class="cbx-modal-shell p-5 sm:p-7 max-w-2xl w-full space-y-5 my-auto">
 
         <!-- 模态框标题 -->
 

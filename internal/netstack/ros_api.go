@@ -78,48 +78,47 @@ func (r *RosClient) Ping() (bool, string, error) {
 }
 
 // GenerateWinBoxScript generates an idempotent RouterOS v7 script with Netwatch 0-second failover.
+// Deprecated: prefer internal/ros.Manager.GenerateWinBoxScript for the authoritative full script.
 func (r *RosClient) GenerateWinBoxScript() string {
 	ip := r.cfg.CubeXIP
 	if ip == "" {
 		ip = "127.0.0.1"
-	}
-	prefix := ip
-	if idx := strings.LastIndex(ip, "."); idx > 0 {
-		prefix = ip[:idx]
 	}
 
 	return fmt.Sprintf(`# ════════════════════════════════════════════════════════════════════
 # 🌌 CubeX 官方 RouterOS v7 高可用策略路由与 Netwatch 0秒逃生脚本
 # ════════════════════════════════════════════════════════════════════
 
-# 1. 创建专用路由表 table cubex-bypass
-/routing table add fib name=cubex-bypass comment="CubeX Secondary Gateway Table"
+# 1. 创建专用路由表 table cubex
+/routing table add fib name=cubex comment="CubeX Secondary Gateway Table"
 
 # 2. 指向 CubeX 旁路网关 IP
-/ip route add dst-address=0.0.0.0/0 gateway=%s routing-table=cubex-bypass comment="CubeX Gateway Route"
+/ip route add dst-address=0.0.0.0/0 gateway=%s routing-table=cubex comment="CubeX Gateway Route"
+/ip route add dst-address=198.18.0.0/15 gateway=%s check-gateway=ping distance=1 comment="CubeX-FakeIP-Backtrack"
 
-# 3. 局域网分流地址列表 (可按需将指定设备 IP 加入)
-/ip firewall address-list add list=CUBEX_CLIENTS address=%s.100-%s.250 comment="Devices routed to CubeX"
+# 3. 局域网分流地址列表
+/ip firewall address-list add list=CUBEX_BYPASS address=%s comment="CubeX Self Outbound Bypass"
 
 # 4. Mangle 策略标记 (DNS 劫持放行与数据分流重定向)
-/ip firewall mangle add chain=prerouting action=mark-routing new-routing-mark=cubex-bypass src-address-list=CUBEX_CLIENTS dst-address-type=!local comment="Redirect LAN traffic to CubeX"
+/ip firewall mangle add chain=prerouting action=mark-routing new-routing-mark=cubex src-address-list=!CUBEX_BYPASS dst-address-type=!local comment="CubeX Policy Routing"
 
 # 5. Netwatch 毫秒级心跳高可用逃生 (旁路由重启时全网自动 0秒直连)
 /tool netwatch add host=%s interval=3s timeout=900ms \
-  up-script="/ip firewall mangle enable [find comment=\"Redirect LAN traffic to CubeX\"]" \
-  down-script="/ip firewall mangle disable [find comment=\"Redirect LAN traffic to CubeX\"]" \
+  up-script="/ip firewall mangle enable [find comment=\"CubeX Policy Routing\"]" \
+  down-script="/ip firewall mangle disable [find comment=\"CubeX Policy Routing\"]" \
   comment="CubeX HA Auto-Failover"
-`, ip, prefix, prefix, ip)
+`, ip, ip, ip, ip)
 }
 
 // CleanWinBoxScript returns clean-up commands to revert RouterOS to pure direct mode.
+// Deprecated: prefer internal/ros.Manager.CleanWinBoxScript.
 func (r *RosClient) CleanWinBoxScript() string {
 	return strings.TrimSpace(`
 # ── 清除 CubeX 策略路由与 Mangle 标记 ──
-/tool netwatch remove [find comment="CubeX HA Auto-Failover"]
-/ip firewall mangle remove [find comment="Redirect LAN traffic to CubeX"]
-/ip firewall address-list remove [find list=CUBEX_CLIENTS]
-/ip route remove [find comment="CubeX Gateway Route"]
-/routing table remove [find name=cubex-bypass]
+/tool netwatch remove [find comment~"CubeX"]
+/ip firewall mangle remove [find comment~"CubeX"]
+/ip firewall address-list remove [find list=CUBEX_BYPASS]
+/ip route remove [find comment~"CubeX"]
+/routing table remove [find name=cubex]
 `)
 }

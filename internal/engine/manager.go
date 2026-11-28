@@ -585,34 +585,32 @@ func (m *Manager) snapshotClashStateWithMeta(clashAPI, clashSecret string, group
 }
 
 // RestoreClashState injects cached state into the newly launched core's Clash API concurrently.
-
 func (m *Manager) RestoreClashState(snapshot map[string]string) int {
-
 	if len(snapshot) == 0 {
-
 		return 0
+	}
+	clashAPI, clashSecret, _ := m.snapshotNetMeta()
+	return m.restoreClashStateWithMeta(clashAPI, clashSecret, snapshot)
+}
 
+// restoreClashStateWithMeta injects cached state using caller-supplied Clash API metadata without acquiring m.mu.
+func (m *Manager) restoreClashStateWithMeta(clashAPI, clashSecret string, snapshot map[string]string) int {
+	if len(snapshot) == 0 || clashAPI == "" {
+		return 0
 	}
 
-	clashAPI, clashSecret, _ := m.snapshotNetMeta()
 	apiClient := clashapi.NewClient(clashAPI, clashSecret, m.httpClient)
 
 	var wg sync.WaitGroup
-
 	var restoredCount int64
-
 	sem := make(chan struct{}, 40)
 
 	for groupName, targetNode := range snapshot {
-
 		if groupName == "" || targetNode == "" {
-
 			continue
-
 		}
 
 		wg.Add(1)
-
 		sem <- struct{}{}
 
 		grp, node := groupName, targetNode
@@ -627,13 +625,10 @@ func (m *Manager) RestoreClashState(snapshot map[string]string) int {
 				atomic.AddInt64(&restoredCount, 1)
 			}
 		})
-
 	}
 
 	wg.Wait()
-
 	return int(restoredCount)
-
 }
 
 func (m *Manager) findBinary(binName string) string {
@@ -976,10 +971,19 @@ func (m *Manager) waitEngineProcess(eng schema.EngineType, cmd *exec.Cmd, pipeWG
 	if cmd != nil && cmd.Process != nil {
 		pid = cmd.Process.Pid
 	}
-	if pipeWG != nil {
-		pipeWG.Wait()
-	}
 	err := cmd.Wait()
+	if pipeWG != nil {
+		pipeDone := make(chan struct{})
+		netutil.SafeGo("WaitPipeClosure", func() {
+			pipeWG.Wait()
+			close(pipeDone)
+		})
+		select {
+		case <-pipeDone:
+		case <-time.After(1500 * time.Millisecond):
+			log.Printf("⚠️ [Engine] Timed out waiting for stdio pipes of %s (PID %d) to close", eng, pid)
+		}
+	}
 	state := cmd.ProcessState
 	if err != nil || (state != nil && !state.Success()) {
 		detail := m.summarizeRecentStderr()
@@ -1102,6 +1106,7 @@ func (m *Manager) stopCurrentCore(binName string) {
 }
 
 func (m *Manager) stopCurrentCoreWithGrace(target schema.EngineType, gracePeriod time.Duration) {
+	m.coreReady.Store(false)
 	if m.currentProc == nil || m.currentProc.Pid <= 0 {
 		return
 	}
@@ -1276,8 +1281,14 @@ func (m *Manager) rollback(eng schema.EngineType, etcDir string, snapshot map[st
 	})
 
 	if m.probeCoreHealth(eng, 3*time.Second) {
-		m.RestoreClashState(snapshot)
 		m.activeEngine = eng
+		m.coreReady.Store(true)
+		clashAPI := m.clashAPI
+		clashSecret := ""
+		if m.ir != nil {
+			clashSecret = m.ir.Network.ClashSecret
+		}
+		m.restoreClashStateWithMeta(clashAPI, clashSecret, snapshot)
 		if m.ir != nil {
 			m.ir.Meta.ActiveEngine = eng
 			if data, mErr := json.MarshalIndent(m.ir, "", "  "); mErr == nil {
@@ -1593,7 +1604,6 @@ func (m *Manager) SwitchEngine(target schema.EngineType) (*SwitchResult, error) 
 	m.coreReady.Store(true)
 	res.Success = true
 	m.lastResult = res
-	m.ResetCircuitBreaker()
 
 	// Stage 7.5: Reclaim unused Go heap spans back to OS kernel (maintains ~35MB RSS ceiling)
 	m.reclaimOSMemory()
@@ -1847,6 +1857,8 @@ func (m *Manager) StartSupervisor() {
 					}
 
 					m.mu.Unlock()
+
+					m.clearFailoverHistory()
 
 					if healthyConsecutive%24 == 0 { // Snapshot last-known-good every ~60s of healthy operation
 

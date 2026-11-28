@@ -8,6 +8,7 @@ import (
 	"github.com/zyeyefyass/CubeX/internal/adblock"
 	"github.com/zyeyefyass/CubeX/internal/compiler"
 	"github.com/zyeyefyass/CubeX/internal/dnsrewrite"
+	"github.com/zyeyefyass/CubeX/internal/netutil"
 	"github.com/zyeyefyass/CubeX/internal/schema"
 	"github.com/zyeyefyass/CubeX/internal/sub"
 	"io"
@@ -1164,14 +1165,22 @@ func (s *Server) handleGroupSelect(w http.ResponseWriter, r *http.Request) {
 
 		s.engMgr.UpdateIR(ir)
 
+		clashPort := ir.Network.ClashAPIPort
+		if clashPort <= 0 {
+			clashPort = 9090
+		}
+		clashSecret := ir.Network.ClashSecret
+		groupName := req.Group
+		targetNode := req.Node
+
 		// If Clash API is available, notify Mihomo / sing-box and purge stale connections
 		SafeGo("GroupSelectPurge", func() {
 
-			payload, _ := json.Marshal(map[string]string{"name": req.Node})
+			payload, _ := json.Marshal(map[string]string{"name": targetNode})
 
-			escapedGroup := encodeClashProxyPath(req.Group)
+			escapedGroup := encodeClashProxyPath(groupName)
 
-			reqURL := fmt.Sprintf("http://127.0.0.1:%d/proxies/%s", ir.Network.ClashAPIPort, escapedGroup)
+			reqURL := fmt.Sprintf("http://127.0.0.1:%d/proxies/%s", clashPort, escapedGroup)
 
 			client := http.Client{Timeout: 1 * time.Second}
 
@@ -1180,10 +1189,13 @@ func (s *Server) handleGroupSelect(w http.ResponseWriter, r *http.Request) {
 			if err == nil {
 
 				cReq.Header.Set("Content-Type", "application/json")
+				if clashSecret != "" {
+					cReq.Header.Set("Authorization", "Bearer "+clashSecret)
+				}
 
 				if resp, err := client.Do(cReq); err == nil && resp != nil {
 
-					_ = resp.Body.Close()
+					netutil.DrainAndCloseBody(resp)
 
 				}
 
@@ -1191,13 +1203,16 @@ func (s *Server) handleGroupSelect(w http.ResponseWriter, r *http.Request) {
 
 			// Terminate active HTTP/2 and keep-alive sockets so new traffic immediately routes through the new node
 
-			delReq, err := http.NewRequest(http.MethodDelete, fmt.Sprintf("http://127.0.0.1:%d/connections", ir.Network.ClashAPIPort), nil)
+			delReq, err := http.NewRequest(http.MethodDelete, fmt.Sprintf("http://127.0.0.1:%d/connections", clashPort), nil)
 
 			if err == nil {
+				if clashSecret != "" {
+					delReq.Header.Set("Authorization", "Bearer "+clashSecret)
+				}
 
 				if resp, err := client.Do(delReq); err == nil && resp != nil {
 
-					_ = resp.Body.Close()
+					netutil.DrainAndCloseBody(resp)
 
 				}
 
@@ -1396,8 +1411,6 @@ func (s *Server) handleCustomGroupAdd(w http.ResponseWriter, r *http.Request) {
 
 	s.engMgr.UpdateIR(ir)
 
-	s.ir = ir
-
 	_, _ = s.engMgr.SwitchEngine(s.engMgr.GetActiveEngine())
 
 	sendJSON(w, map[string]any{"ok": true, "group": newGroup})
@@ -1548,8 +1561,6 @@ func (s *Server) handleCustomGroupUpdate(w http.ResponseWriter, r *http.Request)
 
 	s.engMgr.UpdateIR(ir)
 
-	s.ir = ir
-
 	_, _ = s.engMgr.SwitchEngine(s.engMgr.GetActiveEngine())
 
 	sendJSON(w, map[string]any{"ok": true})
@@ -1662,8 +1673,6 @@ func (s *Server) handleSubEdit(w http.ResponseWriter, r *http.Request) {
 
 			s.engMgr.UpdateIR(ir)
 
-			s.ir = ir
-
 			_, _ = s.engMgr.SwitchEngine(s.engMgr.GetActiveEngine())
 
 		}
@@ -1768,8 +1777,6 @@ func (s *Server) handleSubEdit(w http.ResponseWriter, r *http.Request) {
 	schema.SyncAllStrategyGroups(ir)
 
 	s.engMgr.UpdateIR(ir)
-
-	s.ir = ir
 
 	_, _ = s.engMgr.SwitchEngine(s.engMgr.GetActiveEngine())
 
@@ -1905,8 +1912,6 @@ func (s *Server) handleCustomGroupToggle(w http.ResponseWriter, r *http.Request)
 	}
 
 	s.engMgr.UpdateIR(ir)
-
-	s.ir = ir
 
 	_, _ = s.engMgr.SwitchEngine(s.engMgr.GetActiveEngine())
 
@@ -4008,11 +4013,14 @@ func (s *Server) handleRuleOverrides(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		cleanSpec := s.userOverrideMgr.GetSpec()
-		if s.ir != nil {
-			s.ir.UserOverrides = &schema.UserOverrideRules{
-				ForceDirectDomains: cleanSpec.ForceDirectDomains,
-				ForceProxyDomains:  cleanSpec.ForceProxyDomains,
-				ForceRejectDomains: cleanSpec.ForceRejectDomains,
+		if s.engMgr != nil {
+			if ir := s.engMgr.GetIR(); ir != nil {
+				ir.UserOverrides = &schema.UserOverrideRules{
+					ForceDirectDomains: cleanSpec.ForceDirectDomains,
+					ForceProxyDomains:  cleanSpec.ForceProxyDomains,
+					ForceRejectDomains: cleanSpec.ForceRejectDomains,
+				}
+				s.engMgr.UpdateIR(ir)
 			}
 		}
 		SafeGo("UserOverridesSyncReload", func() {

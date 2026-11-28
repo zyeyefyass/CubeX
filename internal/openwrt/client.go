@@ -27,6 +27,7 @@ type Config struct {
 type Client struct {
 	cfg        Config
 	mu         sync.Mutex
+	authMu     sync.Mutex
 	httpClient *http.Client
 	ubusSID    string
 }
@@ -154,11 +155,25 @@ func (c *Client) probeViaUbus() (*SystemInfo, error) {
 
 func (c *Client) ensureUbusSession() error {
 	c.mu.Lock()
-	defer c.mu.Unlock()
-
 	if c.ubusSID != "" {
+		c.mu.Unlock()
 		return nil
 	}
+	c.mu.Unlock()
+
+	c.authMu.Lock()
+	defer c.authMu.Unlock()
+
+	c.mu.Lock()
+	if c.ubusSID != "" {
+		c.mu.Unlock()
+		return nil
+	}
+	user := c.cfg.User
+	pass := c.cfg.Password
+	baseURL := c.getBaseURL()
+	client := c.httpClient
+	c.mu.Unlock()
 
 	payload := UbusRequest{
 		JSONRPC: "2.0",
@@ -169,14 +184,14 @@ func (c *Client) ensureUbusSession() error {
 			"session",
 			"login",
 			map[string]string{
-				"username": c.cfg.User,
-				"password": c.cfg.Password,
+				"username": user,
+				"password": pass,
 			},
 		},
 	}
 
 	b, _ := json.Marshal(payload)
-	resp, err := c.httpClient.Post(c.getBaseURL(), "application/json", bytes.NewReader(b))
+	resp, err := client.Post(baseURL, "application/json", bytes.NewReader(b))
 	if err != nil {
 		return fmt.Errorf("ubus connect error: %w", err)
 	}
@@ -196,7 +211,9 @@ func (c *Client) ensureUbusSession() error {
 		if code, ok := arr[0].(float64); ok && code == 0 {
 			if dict, ok := arr[1].(map[string]any); ok {
 				if sid, ok := dict["ubus_rpc_session"].(string); ok && sid != "" {
+					c.mu.Lock()
 					c.ubusSID = sid
+					c.mu.Unlock()
 					return nil
 				}
 			}
@@ -553,6 +570,9 @@ while true; do
                 case "$opt" in 6,*) uci -q del_list dhcp.lan.dhcp_option="$opt" ;; esac
             done
             uci add_list dhcp.lan.dhcp_option="6,${CUBEX_IP}"
+            uci -q delete dhcp.@dnsmasq[0].server 2>/dev/null || true
+            uci add_list dhcp.@dnsmasq[0].server="${CUBEX_IP}"
+            uci set dhcp.@dnsmasq[0].noresolv='1'
             uci commit dhcp
             /etc/init.d/dnsmasq reload >/dev/null 2>&1
             is_down=0
@@ -565,6 +585,9 @@ while true; do
                 case "$opt" in 6,*) uci -q del_list dhcp.lan.dhcp_option="$opt" ;; esac
             done
             uci add_list dhcp.lan.dhcp_option="6,${BACKUP_DNS}"
+            uci -q delete dhcp.@dnsmasq[0].server 2>/dev/null || true
+            uci add_list dhcp.@dnsmasq[0].server="${BACKUP_DNS}"
+            uci set dhcp.@dnsmasq[0].noresolv='0'
             uci commit dhcp
             /etc/init.d/dnsmasq reload >/dev/null 2>&1
             is_down=1
@@ -652,6 +675,7 @@ uci set firewall.cubex_bypass=rule
 uci set firewall.cubex_bypass.name='CubeX-Bypass-Forward'
 uci set firewall.cubex_bypass.src='*'
 uci set firewall.cubex_bypass.dest='*'
+uci set firewall.cubex_bypass.dest_ip='198.18.0.0/15'
 uci set firewall.cubex_bypass.proto='all'
 uci set firewall.cubex_bypass.target='ACCEPT'
 uci set firewall.cubex_bypass.no_flow_offload='1'
@@ -727,12 +751,10 @@ if command -v fw4 >/dev/null 2>&1 || [ -f /etc/init.d/firewall ] && grep -q "fw4
     mkdir -p /etc/nftables.d
     cat << EOF > /etc/nftables.d/20-cubex-dns-intercept.nft
 # Intercept IoT hardcoded DNS leaks
-table inet fw4 {
-    chain cubex_dns_fix {
-        type nat hook prerouting priority -100; policy accept;
-        iifname "${LAN_DEV}" udp dport 53 redirect
-        iifname "${LAN_DEV}" tcp dport 53 redirect
-    }
+chain cubex_dns_fix {
+    type nat hook prerouting priority -100; policy accept;
+    iifname "${LAN_DEV}" udp dport 53 redirect
+    iifname "${LAN_DEV}" tcp dport 53 redirect
 }
 EOF
     /etc/init.d/firewall reload >/dev/null 2>&1 || true
@@ -775,8 +797,8 @@ rm -f /etc/init.d/cubex-watchdog /usr/bin/cubex-watchdog.sh
 # 2. Clean kernel route, ip rules, iptables & nftables overrides
 ip route del 198.18.0.0/15 2>/dev/null || true
 ip rule del to 198.18.0.0/15 lookup main pref 100 2>/dev/null || true
-while ip rule show | grep -q "pref 100.*lookup main"; do
-    ip rule del pref 100 2>/dev/null || break
+while ip rule show | grep -q "198.18.0.0/15"; do
+    ip rule del to 198.18.0.0/15 2>/dev/null || break
 done
 iptables -D FORWARD -d 198.18.0.0/15 -j ACCEPT 2>/dev/null || true
 iptables -D FORWARD -s 198.18.0.0/15 -j ACCEPT 2>/dev/null || true

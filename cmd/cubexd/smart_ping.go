@@ -79,8 +79,9 @@ func (s *Server) executeSmartHealthPing(force bool) {
 
 	nowTs := time.Now().Unix()
 	var groupStates []SmartPingGroupState
+	switchedNodes := make(map[string]string)
 	var wg sync.WaitGroup
-	var mu sync.Mutex
+	var statesMu sync.Mutex
 
 	// Limit concurrent probes to prevent network / CPU spikes
 	sem := make(chan struct{}, 4)
@@ -199,26 +200,43 @@ func (s *Server) executeSmartHealthPing(force bool) {
 					state.ActiveNode = bestCandidate.Name
 					state.Latency = bestDelay
 
-					mu.Lock()
+					statesMu.Lock()
+					switchedNodes[grp.Name] = bestCandidate.Name
+					statesMu.Unlock()
+
+					s.smartPingMutex.Lock()
 					s.smartPingFailovers++
 					s.smartPingLastLog = logMsg
-					mu.Unlock()
+					s.smartPingMutex.Unlock()
 				} else {
 					state.Status = "degraded"
 					state.Latency = 0
 				}
 			}
 
-			mu.Lock()
+			statesMu.Lock()
 			groupStates = append(groupStates, state)
-			mu.Unlock()
+			statesMu.Unlock()
 		})
 	}
 
 	wg.Wait()
 
-	// Update IR with any failover selections
-	s.engMgr.UpdateIR(ir)
+	// Incrementally update only switched group selections on fresh IR so concurrent edits are preserved
+	if len(switchedNodes) > 0 {
+		if freshIR := s.engMgr.GetIR(); freshIR != nil {
+			changed := false
+			for i := range freshIR.Groups {
+				if nextNode, ok := switchedNodes[freshIR.Groups[i].Name]; ok && nextNode != "" && freshIR.Groups[i].Now != nextNode {
+					freshIR.Groups[i].Now = nextNode
+					changed = true
+				}
+			}
+			if changed {
+				s.engMgr.UpdateIR(freshIR)
+			}
+		}
+	}
 
 	s.smartPingMutex.Lock()
 	s.smartPingLastCheck = nowTs
@@ -345,16 +363,17 @@ func (s *Server) getRegionalHeatmap() []RegionalHealthHeatmap {
 // handleSmartPingStatus returns the current status and health of the smart ping engine
 func (s *Server) handleSmartPingStatus(w http.ResponseWriter, r *http.Request) {
 	s.smartPingMutex.RLock()
+	groupHealthCopy := append([]SmartPingGroupState(nil), s.smartPingGroupHealth...)
 	st := SmartPingStatus{
 		Enabled:       s.smartPingEnabled,
 		IntervalMin:   s.smartPingIntervalMin,
 		LastCheckTime: s.smartPingLastCheck,
 		FailoverCount: s.smartPingFailovers,
 		LastLog:       s.smartPingLastLog,
-		GroupHealth:   s.smartPingGroupHealth,
-		Heatmap:       s.getRegionalHeatmap(),
+		GroupHealth:   groupHealthCopy,
 	}
 	s.smartPingMutex.RUnlock()
+	st.Heatmap = s.getRegionalHeatmap()
 
 	sendJSON(w, map[string]any{
 		"ok":   true,
@@ -410,13 +429,20 @@ func (s *Server) handleSmartPingTrigger(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
+	s.smartPingMutex.RLock()
 	beforeCount := s.smartPingFailovers
+	s.smartPingMutex.RUnlock()
+
 	s.executeSmartHealthPing(true)
+
+	s.smartPingMutex.RLock()
 	afterCount := s.smartPingFailovers
+	lastLog := s.smartPingLastLog
+	s.smartPingMutex.RUnlock()
 
 	msg := "已完成全局智能避障巡检：全链路节点连接通畅，当前延迟最优。"
-	if afterCount > beforeCount && s.smartPingLastLog != "" {
-		msg = fmt.Sprintf("已成功触发智能无感避障：%s", s.smartPingLastLog)
+	if afterCount > beforeCount && lastLog != "" {
+		msg = fmt.Sprintf("已成功触发智能无感避障：%s", lastLog)
 	}
 
 	s.logBuffer.Add("INFO", "SMARTPING", "全局智能避障巡检与节点故障转移已执行完成")
@@ -426,6 +452,6 @@ func (s *Server) handleSmartPingTrigger(w http.ResponseWriter, r *http.Request) 
 		"status":    "ok",
 		"message":   msg,
 		"failovers": afterCount,
-		"last_log":  s.smartPingLastLog,
+		"last_log":  lastLog,
 	})
 }

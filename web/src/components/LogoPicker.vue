@@ -4,14 +4,14 @@
     <button
       type="button"
       @click="isOpen = !isOpen"
-      class="w-full px-3 py-2.5 rounded-xl bg-[#F1F4F9] border border-slate-300/80 hover:border-sky-400 focus:border-sky-500 outline-none text-slate-800 font-mono flex items-center justify-between gap-2 transition select-none"
+      class="w-full px-3 py-2.5 cbx-sub-card font-mono flex items-center justify-between gap-2 transition select-none cursor-pointer"
     >
       <div class="flex items-center gap-2.5 truncate">
         <BrandLogo :icon="modelValue" size="w-5 h-5" />
-        <span class="text-xs font-semibold text-slate-800 truncate">{{ currentItem.name }}</span>
+        <span class="text-xs font-semibold cbx-text-main truncate">{{ currentItem.name }}</span>
       </div>
-      <div class="flex items-center gap-1.5 text-slate-500 shrink-0">
-        <span class="text-[10px] text-sky-700 uppercase font-mono font-bold">官方LOGO</span>
+      <div class="flex items-center gap-1.5 cbx-text-muted shrink-0">
+        <span class="text-[10px] uppercase font-mono font-bold" style="color: var(--cbx-accent-fg);">官方LOGO</span>
         <svg class="w-3.5 h-3.5 transition-transform duration-200" :class="{ 'rotate-180': isOpen }" viewBox="0 0 20 20" fill="currentColor">
           <path fill-rule="evenodd" d="M5.293 7.293a1 1 0 011.414 0L10 10.586l3.293-3.293a1 1 0 111.414 1.414l-4 4a1 1 0 01-1.414 0l-4-4a1 1 0 010-1.414z" clip-rule="evenodd"/>
         </svg>
@@ -21,7 +21,7 @@
     <!-- Dropdown / Popover -->
     <div
       v-if="isOpen"
-      class="absolute left-0 right-0 mt-1.5 z-50 p-2.5 rounded-2xl bg-[#F1F4F9] border border-slate-300/80 shadow-2xl animate-in fade-in zoom-in-95 space-y-2 text-slate-800"
+      class="absolute left-0 right-0 mt-1.5 z-50 p-2.5 cbx-modal-shell animate-in fade-in zoom-in-95 space-y-2"
     >
       <!-- Search Box -->
       <div class="relative">
@@ -29,10 +29,10 @@
           v-model="searchQuery"
           type="text"
           placeholder="搜索官方应用标识 (例: Disney, Netflix, OpenAI)..."
-          class="w-full px-3 py-1.5 pl-8 rounded-lg bg-white border border-slate-300/80 focus:border-sky-500 outline-none text-xs text-slate-800 placeholder-slate-400 font-mono"
+          class="w-full px-3 py-1.5 pl-8 rounded-lg text-xs font-mono"
           @click.stop
         />
-        <svg class="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2.5" viewBox="0 0 20 20" fill="currentColor">
+        <svg class="w-3.5 h-3.5 cbx-text-muted absolute left-2.5 top-2.5" viewBox="0 0 20 20" fill="currentColor">
           <path fill-rule="evenodd" d="M8 4a4 4 0 100 8 4 4 0 000-8zM2 8a6 6 0 1110.89 3.476l4.817 4.817a1 1 0 01-1.414 1.414l-4.816-4.816A6 6 0 012 8z" clip-rule="evenodd"/>
         </svg>
       </div>
@@ -45,19 +45,19 @@
           type="button"
           @click="selectItem(item)"
           :class="[
-            'w-full flex items-center justify-between p-2 rounded-xl transition text-left select-none text-xs',
+            'w-full flex items-center justify-between p-2 rounded-lg transition text-left select-none text-xs cursor-pointer',
             modelValue === item.id
-              ? 'bg-cyan-950/80 text-cyan-300 border border-cyan-500/50 font-bold'
-              : 'hover:bg-slate-900/90 text-slate-300 hover:text-white border border-transparent'
+              ? 'cbx-badge-info font-bold'
+              : 'cbx-sub-card border-transparent hover:border-[var(--cbx-border-strong)]'
           ]"
         >
           <div class="flex items-center gap-2.5 truncate">
             <BrandLogo :icon="item.id" size="w-5 h-5" />
             <span class="truncate">{{ item.name }}</span>
           </div>
-          <span v-if="modelValue === item.id" class="text-cyan-400 font-bold text-xs">✓</span>
+          <span v-if="modelValue === item.id" class="font-bold text-xs" style="color: var(--cbx-accent-fg);">✓</span>
         </button>
-        <div v-if="filteredOptions.length === 0" class="text-center py-4 text-xs text-slate-500">
+        <div v-if="filteredOptions.length === 0" class="text-center py-4 text-xs cbx-text-muted">
           未找到匹配的官方应用
         </div>
       </div>

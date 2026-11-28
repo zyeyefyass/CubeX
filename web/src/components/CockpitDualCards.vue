@@ -120,7 +120,7 @@
           <div class="flex items-center gap-2 min-w-0 flex-1">
             <span
               class="w-2 h-2 rounded-full shrink-0"
-              :class="row.hasTraffic ? 'bg-emerald-500 animate-pulse' : 'bg-slate-400'"
+              :class="row.hasTraffic ? 'bg-emerald-500 animate-pulse' : 'bg-zinc-400'"
               aria-hidden="true"
             ></span>
             <span class="text-xs sm:text-[13px] font-bold cbx-text-main truncate" :title="row.node">
@@ -147,9 +147,9 @@
               />
             </svg>
             <span class="text-xs font-mono font-bold tabular-nums cbx-text-main whitespace-nowrap">
-              <span class="text-emerald-600 dark:text-emerald-400">↓ {{ row.downText }}</span>
+              <span style="color: var(--cbx-ok-fg);">↓ {{ row.downText }}</span>
               <span class="mx-1.5 cbx-text-muted">/</span>
-              <span class="text-sky-600 dark:text-cyan-300">↑ {{ row.upText }}</span>
+              <span style="color: var(--cbx-accent-fg);">↑ {{ row.upText }}</span>
             </span>
           </div>
 
@@ -161,9 +161,9 @@
       </div>
 
       <!-- 空闲静默态 -->
-      <div v-else class="cbx-sub-card p-4 rounded-xl flex items-center justify-between gap-3">
+      <div v-else class="cbx-sub-card p-4 flex items-center justify-between gap-3">
         <div class="flex items-center gap-2.5 min-w-0">
-          <span class="w-2 h-2 rounded-full bg-slate-400 shrink-0" aria-hidden="true"></span>
+          <span class="w-2 h-2 rounded-full bg-zinc-400 shrink-0" aria-hidden="true"></span>
           <div class="min-w-0">
             <div class="text-xs font-bold cbx-text-main truncate">
               当前主线：{{ fallbackNodeName }}
@@ -285,7 +285,7 @@ function buildLightState(key, label, item, isDns = false) {
       statusLabel: '待验收',
       metricText: isDns ? '—' : '-- ms',
       detailText: '点击右上角按钮开始验收',
-      dotClass: 'bg-slate-400',
+      dotClass: 'bg-zinc-400',
       badgeClass: 'cbx-btn-ghost',
       cardClass: ''
     }

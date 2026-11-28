@@ -1,6 +1,6 @@
 <template>
   <div v-if="modelValue" class="fixed inset-0 z-[10000] flex items-center justify-center p-3 sm:p-4 bg-black/60 animate-in fade-in" @click.self="$emit('update:modelValue', false)">
-    <div class="w-full max-w-xl rounded-3xl cbx-modal-shell p-5 sm:p-7 space-y-5 relative overflow-hidden">
+    <div class="w-full max-w-xl cbx-modal-shell p-5 sm:p-7 space-y-5 relative overflow-hidden">
       <!-- Header -->
       <div class="flex items-center justify-between border-b pb-4 gap-3" style="border-color: var(--cbx-border-sub);">
         <div class="flex items-center gap-3 min-w-0">
@@ -28,17 +28,17 @@
 
       <!-- Overview Stats -->
       <div v-if="report" class="grid grid-cols-3 gap-3">
-        <div class="p-3 rounded-2xl cbx-sub-card flex flex-col items-center justify-center text-center">
+        <div class="p-3 cbx-sub-card flex flex-col items-center justify-center text-center">
           <span class="text-[11px] cbx-text-muted font-semibold">活跃引擎</span>
           <span class="text-sm font-bold font-mono mt-1 uppercase" style="color: var(--cbx-accent-fg);">{{ report.active_engine }}</span>
         </div>
-        <div class="p-3 rounded-2xl cbx-sub-card flex flex-col items-center justify-center text-center">
+        <div class="p-3 cbx-sub-card flex flex-col items-center justify-center text-center">
           <span class="text-[11px] cbx-text-muted font-semibold">核心堆内存</span>
-          <span class="text-sm font-bold font-mono mt-1 font-tabular" style="color: var(--cbx-ok-fg);">{{ report.rss_mb }} MB</span>
+          <span class="text-sm font-bold font-mono mt-1 tabular-nums" style="color: var(--cbx-ok-fg);">{{ report.rss_mb }} MB</span>
         </div>
-        <div class="p-3 rounded-2xl cbx-sub-card flex flex-col items-center justify-center text-center">
+        <div class="p-3 cbx-sub-card flex flex-col items-center justify-center text-center">
           <span class="text-[11px] cbx-text-muted font-semibold">活跃协程</span>
-          <span class="text-sm font-bold font-mono mt-1 font-tabular" style="color: var(--cbx-purple-fg);">{{ report.goroutines }}</span>
+          <span class="text-sm font-bold font-mono mt-1 tabular-nums" style="color: var(--cbx-purple-fg);">{{ report.goroutines }}</span>
         </div>
       </div>
 
@@ -47,7 +47,7 @@
         <div
           v-for="(chk, idx) in report.checks"
           :key="idx"
-          class="p-3 rounded-xl cbx-sub-card flex items-start gap-3"
+          class="p-3 cbx-sub-card flex items-start gap-3"
         >
           <span class="w-5 h-5 rounded-full cbx-badge-ok flex items-center justify-center text-xs shrink-0 mt-0.5 font-bold">
             ✓
@@ -68,10 +68,10 @@
 
       <!-- Footer -->
       <div class="pt-3 border-t flex items-center justify-between text-xs cbx-text-muted gap-2" style="border-color: var(--cbx-border-sub);">
-        <span class="font-mono text-[11px]">体检时间: {{ report?.audited_at ? new Date(report.audited_at).toLocaleTimeString() : '刚刚' }}</span>
+        <span class="font-mono text-[11px] tabular-nums">体检时间: {{ report?.audited_at ? new Date(report.audited_at).toLocaleTimeString() : '刚刚' }}</span>
         <button
           @click="$emit('update:modelValue', false)"
-          class="px-4 py-2 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-bold transition cursor-pointer"
+          class="px-4 py-2 rounded-xl cbx-btn-primary text-xs font-bold transition cursor-pointer"
         >
           完成闭环确认
         </button>

@@ -15,7 +15,6 @@ func TestHandleIPv6PrefixChanged_SkipsWhenIPv6Disabled(t *testing.T) {
 
 	engMgr := engine.NewManager(t.TempDir(), ir)
 	srv := &Server{
-		ir:     ir,
 		engMgr: engMgr,
 	}
 

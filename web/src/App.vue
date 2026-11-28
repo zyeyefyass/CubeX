@@ -33,7 +33,7 @@
 
         sidebarBgClass,
 
-        isPeekMode ? 'zootopia-peek-active' : ''
+        isPeekMode ? 'cbx-peek-active' : ''
 
       ]">
 
@@ -108,7 +108,7 @@
 
             ]">
 
-            <ZootopiaIcon :name="item.id" :active="activeMasterTab === item.id" :size="24" class="shrink-0 transition-transform group-hover:scale-110" />
+            <CbxIcon :name="item.id" :active="activeMasterTab === item.id" :size="24" class="shrink-0 transition-transform group-hover:scale-110" />
 
             <div class="min-w-0 flex-1 leading-tight">
               <div :class="['text-[15px] tracking-wide truncate cbx-text-main', activeMasterTab === item.id ? 'font-semibold' : 'font-extrabold']">
@@ -133,7 +133,7 @@
 
         <a href="https://github.com/zyeyefyass/CubeX" target="_blank" rel="noopener noreferrer"
 
-          class="w-full flex items-center justify-between px-3.5 py-2.5 rounded-2xl cbx-sub-card hover:border-sky-400/50 cbx-text-main transition-all duration-300 group cursor-pointer"
+          class="w-full flex items-center justify-between px-3.5 py-2.5 cbx-sub-card hover:border-sky-400/50 cbx-text-main transition-all duration-300 group cursor-pointer"
 
           title="访问 CubeX GitHub 官方开源仓库 (https://github.com/zyeyefyass/CubeX)">
 
@@ -193,7 +193,7 @@
       </div>
     </div>
 
-    <div :class="['flex-1 min-h-0 flex flex-col h-full relative overflow-hidden w-full max-w-full transition-opacity duration-300', isPeekMode ? 'zootopia-peek-active' : '']">
+    <div :class="['flex-1 min-h-0 flex flex-col h-full relative overflow-hidden w-full max-w-full transition-opacity duration-300', isPeekMode ? 'cbx-peek-active' : '']">
       <!-- 🚀 暮光冰晶固定顶栏 (Twilight Cockpit Topbar) -->
       <TwilightTopBar
         :router-name="mainRouterPlatform.name"
@@ -327,7 +327,7 @@
 
                 activeEngine === 'singbox'
 
-                  ? 'bg-gradient-to-r from-sky-600 via-sky-500 to-cyan-500 text-white shadow-md border-white/30 font-black'
+                  ? 'cbx-btn-primary text-white border-white/20 font-bold shadow-sm'
 
                   : 'text-[rgba(255,240,230,0.65)] hover:text-white border-white/10 bg-black/25 hover:bg-white/10'
 
@@ -361,7 +361,7 @@
 
                 activeEngine === 'mihomo'
 
-                  ? 'bg-gradient-to-r from-sky-600 via-sky-500 to-cyan-500 text-white shadow-md border-white/30 font-black'
+                  ? 'cbx-btn-primary text-white border-white/20 font-bold shadow-sm'
 
                   : 'text-[rgba(255,240,230,0.65)] hover:text-white border-white/10 bg-black/25 hover:bg-white/10'
 
@@ -436,7 +436,7 @@
       </header>
 
       <!-- 👁️ 赏景模式悬浮退出胶囊 -->
-      <div v-if="isPeekMode" @click="togglePeekMode" class="fixed bottom-10 left-1/2 -translate-x-1/2 z-50 px-6 py-3 rounded-full cbx-modal-shell text-xs sm:text-sm font-black shadow-2xl flex items-center gap-2.5 cursor-pointer select-none zootopia-peek-banner">
+      <div v-if="isPeekMode" @click="togglePeekMode" class="fixed bottom-10 left-1/2 -translate-x-1/2 z-50 px-6 py-3 rounded-full cbx-modal-shell text-xs sm:text-sm font-black shadow-2xl flex items-center gap-2.5 cursor-pointer select-none cbx-peek-banner">
         <span class="text-base">👁️</span>
         <span>已开启赏景模式 · 点击图标/任意处，或按快捷键 Alt+Z / ESC 来回切换</span>
       </div>
@@ -447,7 +447,7 @@
 
       <div v-for="task in speedtestTasks" :key="task.id"
 
-        class="pointer-events-auto w-[210px] sm:w-[230px] rounded-2xl cbx-modal-shell px-3.5 py-2.5 shadow-xl transition-all duration-300 flex flex-col gap-1 select-none animate-in slide-in-from-bottom-3 fade-in">
+        class="pointer-events-auto w-[210px] sm:w-[230px] cbx-modal-shell px-3.5 py-2.5 shadow-xl transition-all duration-300 flex flex-col gap-1 select-none animate-in slide-in-from-bottom-3 fade-in">
 
         <div class="flex items-center justify-between">
 
@@ -525,7 +525,7 @@
 
     <!-- Toast Feedback Notification Banner -->
 
-    <div v-if="toastMsg" class="fixed top-6 left-1/2 -translate-x-1/2 z-[9999] max-w-xl w-[92%] sm:w-auto px-5 py-3.5 rounded-2xl cbx-modal-shell text-xs sm:text-sm font-mono flex items-center justify-between gap-4 shadow-2xl transition-all duration-300 animate-in fade-in slide-in-from-top-4"
+    <div v-if="toastMsg" class="fixed top-6 left-1/2 -translate-x-1/2 z-[9999] max-w-xl w-[92%] sm:w-auto px-5 py-3.5 cbx-modal-shell text-xs sm:text-sm font-mono flex items-center justify-between gap-4 shadow-2xl transition-all duration-300 animate-in fade-in slide-in-from-top-4"
 
       :class="toastError ? 'border-2 border-rose-500/70' : 'border-2 border-emerald-500/60'">
 
@@ -543,7 +543,7 @@
 
       <!-- Main Body Content Views -->
 
-      <main :class="['flex-1 pb-28 md:pb-8 w-full transition-all duration-300', densityMode === 'compact' ? 'density-compact p-2 sm:p-3 lg:p-3.5 space-y-2.5' : 'p-3 sm:p-4 lg:p-5 space-y-4']">
+      <main :class="['flex-1 pb-28 md:pb-8 w-full max-w-[1440px] mx-auto transition-all duration-300', densityMode === 'compact' ? 'density-compact p-2 sm:p-3 lg:p-3.5 space-y-2.5' : 'p-3 sm:p-4 lg:p-5 space-y-4']">
 
         <!-- ════════════════════════════════════════════════════════════════ -->
 
@@ -643,7 +643,7 @@
 
             <!-- 4 Plain-Talk Status Badges -->
             <div class="grid grid-cols-2 lg:grid-cols-4 gap-3 pt-4">
-              <div class="p-3 rounded-2xl cbx-sub-card shadow-sm flex items-center gap-3">
+              <div class="p-3 cbx-sub-card shadow-sm flex items-center gap-3">
                 <span class="text-xl">⚡</span>
                 <div class="min-w-0 leading-tight">
                   <div class="text-[11px] cbx-text-sub font-medium">网页响应速度</div>
@@ -651,7 +651,7 @@
                 </div>
               </div>
 
-              <div class="p-3 rounded-2xl cbx-sub-card shadow-sm flex items-center gap-3">
+              <div class="p-3 cbx-sub-card shadow-sm flex items-center gap-3">
                 <span class="text-xl">🛡️</span>
                 <div class="min-w-0 leading-tight">
                   <div class="text-[11px] cbx-text-sub font-medium">遇到卡顿自动换线</div>
@@ -659,7 +659,7 @@
                 </div>
               </div>
 
-              <div class="p-3 rounded-2xl cbx-sub-card shadow-sm flex items-center gap-3">
+              <div class="p-3 cbx-sub-card shadow-sm flex items-center gap-3">
                 <span class="text-xl">🔄</span>
                 <div class="min-w-0 leading-tight">
                   <div class="text-[11px] cbx-text-sub font-medium">切换线路防卡死</div>
@@ -667,7 +667,7 @@
                 </div>
               </div>
 
-              <div class="p-3 rounded-2xl cbx-sub-card shadow-sm flex items-center gap-3">
+              <div class="p-3 cbx-sub-card shadow-sm flex items-center gap-3">
                 <span class="text-xl">🏠</span>
                 <div class="min-w-0 leading-tight">
                   <div class="text-[11px] cbx-text-sub font-medium">故障保底不断网</div>
@@ -697,7 +697,7 @@
               <div>
                 <div class="flex items-center gap-3 flex-wrap">
                   <h3 class="text-base sm:text-lg font-bold cbx-text-main tracking-wide flex items-center gap-2">
-                    <span class="flex items-center gap-2"><ZootopiaIcon name="telemetry" :size="22" class="shrink-0" /><span>常用主流网站响应速度</span></span>
+                    <span class="flex items-center gap-2"><CbxIcon name="telemetry" :size="22" class="shrink-0" /><span>常用主流网站响应速度</span></span>
                   </h3>
                   <label class="flex items-center gap-2 cursor-pointer select-none">
                     <span class="text-xs cbx-text-sub font-medium">自动测速</span>
@@ -722,7 +722,7 @@
 
             <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
               <div v-for="(item, bi) in serviceProbes" :key="bi"
-                class="min-h-[72px] py-3.5 px-3 rounded-2xl cbx-sub-card hover:border-sky-400/60 transition flex items-center justify-between gap-1 shadow-sm group relative"
+                class="min-h-[72px] py-3.5 px-3 cbx-sub-card hover:border-sky-400/60 transition flex items-center justify-between gap-1 shadow-sm group relative"
                 :class="activeProbeDropdown === bi ? 'z-50 ring-2 ring-sky-400/80 shadow-[0_0_20px_rgba(2,132,199,0.2)]' : 'z-0'">
 
                 <div class="flex items-center gap-1.5 shrink-0 min-w-0">
@@ -741,7 +741,7 @@
 
                     <!-- Custom Dropdown Popover Menu (Click-triggered, zero hover close) -->
                     <div v-if="activeProbeDropdown === bi"
-                      class="absolute top-full mt-1.5 w-48 max-h-72 overflow-y-auto overscroll-contain cbx-modal-shell rounded-2xl shadow-xl p-1.5 z-[100] space-y-0.5 custom-scrollbar animate-in fade-in zoom-in-95"
+                      class="absolute top-full mt-1.5 w-48 max-h-72 overflow-y-auto overscroll-contain cbx-modal-shell shadow-xl p-1.5 z-[100] space-y-0.5 custom-scrollbar animate-in fade-in zoom-in-95"
                       :class="bi >= 2 ? 'right-0 sm:left-0' : 'left-0'">
                       <button v-for="target in availableProbeTargets" :key="target.id"
                         @click.stop="selectProbeTarget(bi, target)"
@@ -836,7 +836,7 @@
             </div>
 
             <!-- 全息局域网动态流光拓扑看板 -->
-            <div class="p-4 rounded-2xl cbx-sub-card shadow-sm flex flex-col md:flex-row items-center justify-between gap-4 text-xs font-mono">
+            <div class="p-4 cbx-sub-card shadow-sm flex flex-col md:flex-row items-center justify-between gap-4 text-xs font-mono">
               <div class="flex items-center gap-3">
                 <div class="w-10 h-10 rounded-xl cbx-badge-info border flex items-center justify-center text-xl shadow-sm shrink-0">
                   📱
@@ -929,7 +929,7 @@
             <!-- 全家设备卡片流 (干净语义化纯色卡片 + 左侧状态色条，拒绝灰绿混浊渐变) -->
             <div v-if="filteredLanClients.length > 0" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
               <div v-for="dev in filteredLanClients" :key="dev.mac || dev.ip"
-                class="p-4 rounded-2xl cbx-sub-card border-l-4 transition-all duration-200 relative group flex flex-col justify-between shadow-sm"
+                class="p-4 cbx-sub-card border-l-4 transition-all duration-200 relative group flex flex-col justify-between shadow-sm"
                 :class="(dev.mode === 'media' || dev.is_media) ? 'border-l-purple-500' : (dev.is_proxied && dev.mode !== 'direct') ? 'border-l-emerald-500' : 'border-l-slate-400'">
 
                 <!-- 设备头部 -->
@@ -1004,7 +1004,7 @@
             </div>
 
             <!-- 空状态提示 -->
-            <div v-else class="text-center py-10 space-y-2 cbx-sub-card rounded-2xl">
+            <div v-else class="text-center py-10 space-y-2 cbx-sub-card">
               <div class="text-3xl">🔍</div>
               <div class="text-sm font-bold cbx-text-main">未找到匹配的局域网终端</div>
               <div class="text-xs cbx-text-sub">点击右上角刷新，或清除搜索条件</div>
@@ -1037,7 +1037,7 @@
 
               <!-- Left: 3 Sub-tabs Capsule Switcher -->
 
-              <div class="flex flex-wrap sm:flex-nowrap items-center gap-1.5 p-1 rounded-2xl cbx-sub-card shrink-0">
+              <div class="flex flex-wrap sm:flex-nowrap items-center gap-1.5 p-1 cbx-sub-card shrink-0">
 
                 <button @click="routingSubTab = 'policy'"
 
@@ -1047,7 +1047,7 @@
 
                     routingSubTab === 'policy'
 
-                      ? 'bg-gradient-to-r from-sky-600 via-sky-500 to-cyan-500 text-white font-black shadow-md shadow-sky-500/25'
+                      ? 'cbx-btn-primary text-white font-bold shadow-sm'
 
                       : 'cbx-text-sub hover:cbx-text-main'
 
@@ -1073,7 +1073,7 @@
 
                     routingSubTab === 'node'
 
-                      ? 'bg-gradient-to-r from-sky-600 via-sky-500 to-cyan-500 text-white font-black shadow-md shadow-sky-500/25'
+                      ? 'cbx-btn-primary text-white font-bold shadow-sm'
 
                       : 'cbx-text-sub hover:cbx-text-main'
 
@@ -1099,7 +1099,7 @@
 
                     routingSubTab === 'sub'
 
-                      ? 'bg-gradient-to-r from-sky-600 via-sky-500 to-cyan-500 text-white font-black shadow-md shadow-sky-500/25'
+                      ? 'cbx-btn-primary text-white font-bold shadow-sm'
 
                       : 'cbx-text-sub hover:cbx-text-main'
 
@@ -1124,7 +1124,7 @@
               <div class="flex items-center gap-2 shrink-0 flex-wrap">
 
                 <!-- 极简 / 完整视图 快捷切换（持久化） -->
-                <div class="inline-flex items-center p-1 rounded-2xl cbx-sub-card gap-1" role="group" aria-label="策略视图模式切换">
+                <div class="inline-flex items-center p-1 cbx-sub-card gap-1" role="group" aria-label="策略视图模式切换">
                   <button
                     type="button"
                     @click="setRoutingViewMode('minimal')"
@@ -1179,7 +1179,7 @@
 
                 <button v-if="routingSubTab === 'policy'" @click="showAddGroupModal = true"
 
-                  class="min-h-[40px] px-4 rounded-2xl text-xs font-black bg-gradient-to-r from-sky-600 via-sky-500 to-cyan-500 hover:from-sky-500 hover:to-cyan-400 text-white shadow-md shadow-sky-500/25 active:scale-95 transition flex items-center gap-1.5 whitespace-nowrap cursor-pointer">
+                  class="min-h-[40px] px-4 rounded-xl text-xs font-bold cbx-btn-primary text-white active:scale-95 transition flex items-center gap-1.5 whitespace-nowrap cursor-pointer">
 
                   <span>➕ 添加策略</span>
 
@@ -1207,7 +1207,7 @@
 
                   <button @click="showAddCustomNodeGroupModal = true"
 
-                    class="min-h-[40px] px-4 rounded-2xl text-xs font-black bg-gradient-to-r from-sky-600 via-sky-500 to-cyan-500 hover:from-sky-500 hover:to-cyan-400 text-white shadow-md shadow-sky-500/25 active:scale-95 transition flex items-center gap-1.5 whitespace-nowrap cursor-pointer">
+                    class="min-h-[40px] px-4 rounded-xl text-xs font-bold cbx-btn-primary text-white active:scale-95 transition flex items-center gap-1.5 whitespace-nowrap cursor-pointer">
 
                     <span>➕ 添加分组</span>
 
@@ -1225,7 +1225,7 @@
 
                 <button v-else-if="routingSubTab === 'sub'" @click="openImportModal('sub')"
 
-                  class="min-h-[40px] px-4 rounded-2xl text-xs font-black bg-gradient-to-r from-sky-600 via-sky-500 to-cyan-500 hover:from-sky-500 hover:to-cyan-400 text-white shadow-md shadow-sky-500/25 active:scale-95 transition flex items-center gap-1.5 whitespace-nowrap cursor-pointer">
+                  class="min-h-[40px] px-4 rounded-xl text-xs font-bold cbx-btn-primary text-white active:scale-95 transition flex items-center gap-1.5 whitespace-nowrap cursor-pointer">
 
                   <span>➕ 导入订阅</span>
 
@@ -1274,7 +1274,7 @@
                 </div>
               </div>
 
-              <div v-if="displayedPolicies.length === 0" class="p-8 text-center rounded-3xl cbx-card cbx-text-sub">
+              <div v-if="displayedPolicies.length === 0" class="p-8 text-center cbx-card cbx-text-sub">
 
                 <span class="text-2xl block mb-2">🔍</span>
 
@@ -1300,7 +1300,7 @@
 
                 :class="[
 
-                  'rounded-3xl cbx-card hover:border-sky-400/40 transition-all duration-300 shadow-xl relative p-4 sm:p-5 space-y-4',
+                  'cbx-card hover:border-sky-400/40 transition-all duration-300 shadow-xl relative p-4 sm:p-5 space-y-4',
 
                   draggedGroupIndex === grpIdx ? 'opacity-40 scale-[0.98] border-cyan-400 shadow-2xl shadow-sky-500/20 ring-1 ring-cyan-400/50' : '',
 
@@ -1810,7 +1810,7 @@
 
             <div v-else-if="routingSubTab === 'node'" class="space-y-3">
 
-              <div v-if="regionalAutoGroups.length === 0" class="p-8 text-center rounded-2xl cbx-card cbx-text-sub">
+              <div v-if="regionalAutoGroups.length === 0" class="p-8 text-center cbx-card cbx-text-sub">
 
                 <span class="text-2xl block mb-2">🔍</span>
 
@@ -1836,7 +1836,7 @@
 
                   :class="[
 
-                    'rounded-2xl cbx-card hover:border-sky-400/50 transition-all duration-200 shadow-md p-3.5 sm:p-4 space-y-2.5 group cursor-move select-none',
+                    'cbx-card hover:border-sky-400/50 transition-all duration-200 shadow-md p-3.5 sm:p-4 space-y-2.5 group cursor-move select-none',
 
                     draggedRegionId === reg.id ? 'opacity-30 scale-[0.98] border-cyan-400 ring-2 ring-cyan-400/50' : '',
 
@@ -2134,7 +2134,7 @@
 
               <!-- Empty State -->
 
-              <div v-if="filteredSubscriptions.length === 0" class="p-10 text-center rounded-3xl cbx-card cbx-text-sub space-y-3">
+              <div v-if="filteredSubscriptions.length === 0" class="p-10 text-center cbx-card cbx-text-sub space-y-3">
 
                 <span class="text-3xl block">✈️</span>
 
@@ -2148,7 +2148,7 @@
 
                 <button @click="openImportModal('sub')"
 
-                  class="px-4 py-2 rounded-xl text-xs font-bold bg-gradient-to-r from-sky-600 via-sky-500 to-cyan-500 text-white shadow-md shadow-sky-500/20 active:scale-95 transition inline-flex items-center gap-1.5 cursor-pointer">
+                  class="px-4 py-2 rounded-xl text-xs font-bold cbx-btn-primary text-white active:scale-95 transition inline-flex items-center gap-1.5 cursor-pointer">
 
                   <span>➕ 立即导入订阅源</span>
 
@@ -2160,7 +2160,7 @@
 
               <div v-for="sub in filteredSubscriptions" :key="sub.id"
 
-                class="rounded-3xl cbx-card hover:border-sky-400/40 transition-all duration-300 shadow-xl overflow-hidden p-5 space-y-4">
+                class="cbx-card hover:border-sky-400/40 transition-all duration-300 shadow-xl overflow-hidden p-5 space-y-4">
 
                 <div class="space-y-2.5">
 
@@ -2276,7 +2276,7 @@
 
                   <div v-if="editingSubId === sub.id"
 
-                    class="p-4 rounded-2xl cbx-sub-card border-2 border-sky-400/50 shadow-xl space-y-3 animate-in fade-in duration-200">
+                    class="p-4 cbx-sub-card border-2 border-sky-400/50 shadow-xl space-y-3 animate-in fade-in duration-200">
 
                     <div class="flex items-center justify-between flex-wrap gap-2">
 
@@ -2364,7 +2364,7 @@
 
                         <button @click="saveSubEdit(sub.id)" :disabled="editingSubSaving"
 
-                          class="px-3.5 py-1.5 rounded-xl bg-gradient-to-r from-sky-600 to-cyan-500 hover:from-sky-500 hover:to-cyan-400 text-white text-xs font-bold transition shadow-md active:scale-95 flex items-center gap-1 cursor-pointer">
+                          class="px-3.5 py-1.5 rounded-xl cbx-btn-primary text-white text-xs font-bold transition active:scale-95 flex items-center gap-1 cursor-pointer">
 
                           <span>✓</span> 保存修改
 
@@ -2507,7 +2507,7 @@
 
           <div v-if="showUpgradeModal" @click.self="!upgradingPanel && (showUpgradeModal = false)" class="fixed inset-0 z-[10000] flex items-center justify-center p-3 sm:p-4 bg-black/75 backdrop-blur-md animate-in fade-in">
 
-            <div class="w-full max-w-2xl rounded-3xl cbx-modal-shell shadow-2xl p-5 sm:p-7 space-y-5 max-h-[90vh] flex flex-col">
+            <div class="w-full max-w-2xl cbx-modal-shell shadow-2xl p-5 sm:p-7 space-y-5 max-h-[90vh] flex flex-col">
 
               <!-- Modal Header -->
 
@@ -2517,7 +2517,7 @@
 
                   <div class="shrink-0 flex items-center justify-center">
 
-                    <ZootopiaIcon name="system" :size="32" class="drop-shadow-md" />
+                    <CbxIcon name="system" :size="32" class="drop-shadow-md" />
 
                   </div>
 
@@ -2563,7 +2563,7 @@
 
                 <div class="space-y-2.5 text-xs">
 
-                  <div class="p-3 rounded-2xl cbx-sub-card space-y-1">
+                  <div class="p-3 cbx-sub-card space-y-1">
 
                     <div class="font-bold text-amber-700 dark:text-amber-300 flex items-center gap-1.5">
 
@@ -2581,7 +2581,7 @@
 
                   </div>
 
-                  <div class="p-3 rounded-2xl cbx-sub-card space-y-1">
+                  <div class="p-3 cbx-sub-card space-y-1">
 
                     <div class="font-bold text-emerald-700 dark:text-emerald-300 flex items-center gap-1.5">
 
@@ -2599,7 +2599,7 @@
 
                   </div>
 
-                  <div class="p-3 rounded-2xl cbx-sub-card space-y-1">
+                  <div class="p-3 cbx-sub-card space-y-1">
 
                     <div class="font-bold text-purple-700 dark:text-purple-300 flex items-center gap-1.5">
 
@@ -2617,7 +2617,7 @@
 
                   </div>
 
-                  <div class="p-3 rounded-2xl cbx-sub-card space-y-1">
+                  <div class="p-3 cbx-sub-card space-y-1">
 
                     <div class="font-bold text-emerald-700 dark:text-emerald-300 flex items-center gap-1.5">
 
@@ -2721,7 +2721,7 @@
 
                   <button v-if="upgradeStep === 0" @click="startModalUpgrade" :disabled="upgradingPanel"
 
-                    class="px-5 py-2.5 rounded-xl bg-gradient-to-r from-sky-600 to-cyan-500 hover:from-sky-500 hover:to-cyan-400 text-white font-black text-xs shadow-lg shadow-sky-500/20 active:scale-95 transition flex items-center gap-1.5 cursor-pointer disabled:opacity-50">
+                    class="px-5 py-2.5 rounded-xl cbx-btn-primary text-white font-bold text-xs active:scale-95 transition flex items-center gap-1.5 cursor-pointer disabled:opacity-50">
 
                     <span>⚡ 确认立即平滑热更</span>
 
@@ -2729,7 +2729,7 @@
 
                   <button v-else-if="upgradeStep >= 4" @click="location.reload()"
 
-                    class="px-5 py-2.5 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-500 hover:from-emerald-500 hover:to-teal-400 text-white font-black text-xs shadow-lg shadow-emerald-500/20 active:scale-95 transition flex items-center gap-1.5 cursor-pointer">
+                    class="px-5 py-2.5 rounded-xl cbx-btn-primary text-white font-bold text-xs active:scale-95 transition flex items-center gap-1.5 cursor-pointer">
 
                     <span>🔄 立即刷新体验新版</span>
 
@@ -2749,7 +2749,7 @@
 
           <div v-if="showAddGroupModal" @click.self="showAddGroupModal = false" class="fixed inset-0 z-50 flex items-center justify-center p-2.5 sm:p-4 bg-black/75 backdrop-blur-md animate-in fade-in overflow-hidden">
 
-            <div class="flex flex-col w-full max-w-xl sm:max-w-2xl max-h-[88vh] rounded-2xl sm:rounded-3xl cbx-modal-shell shadow-2xl overflow-hidden">
+            <div class="flex flex-col w-full max-w-xl sm:max-w-2xl max-h-[88vh] rounded-2xl sm:cbx-modal-shell shadow-2xl overflow-hidden">
 
               <!-- Pinned Header -->
 
@@ -2845,7 +2845,7 @@
 
                 </div>
 
-                <div v-if="showAddCustomPresetForm" class="p-3 rounded-2xl cbx-sub-card border-2 border-emerald-500/40 space-y-2 text-xs animate-in fade-in">
+                <div v-if="showAddCustomPresetForm" class="p-3 cbx-sub-card border-2 border-emerald-500/40 space-y-2 text-xs animate-in fade-in">
 
                   <div class="font-bold text-emerald-700 dark:text-emerald-300 flex items-center justify-between">
 
@@ -2981,7 +2981,7 @@
 
                 </div>
 
-                <div class="grid grid-cols-1 sm:grid-cols-2 gap-1.5 max-h-52 sm:max-h-60 overflow-y-auto p-1.5 sm:p-2 rounded-2xl cbx-sub-card custom-scrollbar">
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-1.5 max-h-52 sm:max-h-60 overflow-y-auto p-1.5 sm:p-2 cbx-sub-card custom-scrollbar">
 
                   <div v-for="rule in filteredGeoRules" :key="rule.id"
 
@@ -3011,7 +3011,7 @@
 
                       <button type="button" @click="quickAddGeoRule(rule)" :disabled="quickAddingId === rule.id"
 
-                        class="px-2 py-1 rounded-lg text-[10px] font-bold bg-gradient-to-r from-emerald-600 to-teal-500 hover:from-emerald-500 hover:to-teal-400 text-white shadow-sm transition active:scale-95 cursor-pointer">
+                        class="px-2 py-1 rounded-lg text-[10px] font-bold cbx-btn-primary text-white transition active:scale-95 cursor-pointer">
 
                         {{ quickAddingId === rule.id ? '添加中...' : '⚡ 添加' }}
 
@@ -3135,7 +3135,7 @@
 
                 </button>
 
-                <button @click="submitAddCustomGroup" class="px-4 py-2 rounded-xl bg-gradient-to-r from-sky-600 via-sky-500 to-cyan-500 text-white font-bold text-xs shadow-md shadow-sky-500/20 active:scale-95 transition cursor-pointer">
+                <button @click="submitAddCustomGroup" class="px-4 py-2 rounded-xl cbx-btn-primary text-white font-bold text-xs active:scale-95 transition cursor-pointer">
 
                   保存并生效
 
@@ -3151,7 +3151,7 @@
 
           <div v-if="showAddCustomNodeGroupModal" @click.self="showAddCustomNodeGroupModal = false" class="fixed inset-0 z-50 flex items-center justify-center p-2.5 sm:p-4 bg-black/75 backdrop-blur-md animate-in fade-in overflow-hidden">
 
-            <div class="flex flex-col w-full max-w-lg max-h-[88vh] rounded-2xl sm:rounded-3xl cbx-modal-shell shadow-2xl overflow-hidden">
+            <div class="flex flex-col w-full max-w-lg max-h-[88vh] rounded-2xl sm:cbx-modal-shell shadow-2xl overflow-hidden">
 
               <div class="shrink-0 p-4 sm:p-5 border-b flex items-center justify-between" style="border-color: var(--cbx-border-soft);">
 
@@ -3217,7 +3217,7 @@
 
                 <!-- Case 0: Dynamic Keyword Filter -->
 
-                <div v-if="customNodeGroupForm.source_type === 'keyword'" class="space-y-3 p-3 rounded-2xl cbx-sub-card animate-in fade-in">
+                <div v-if="customNodeGroupForm.source_type === 'keyword'" class="space-y-3 p-3 cbx-sub-card animate-in fade-in">
 
                   <div>
 
@@ -3549,7 +3549,7 @@
 
                 <button @click="submitAddCustomNodeGroup"
 
-                  class="px-5 py-2.5 rounded-xl bg-gradient-to-r from-sky-600 via-sky-500 to-cyan-500 hover:from-sky-500 hover:to-cyan-400 text-white font-extrabold text-xs shadow-md shadow-sky-500/20 active:scale-95 transition flex items-center gap-1.5 cursor-pointer">
+                  class="px-5 py-2.5 rounded-xl cbx-btn-primary text-white font-bold text-xs active:scale-95 transition flex items-center gap-1.5 cursor-pointer">
 
                   <span v-if="customNodeGroupForm.source_type === 'keyword'">
 
@@ -3606,8 +3606,7 @@
     <LogsModal v-if="showLogsModal" />
     <AISettingsModal v-if="showAISettingsModal" />
     <ImportModal v-if="showImportModal" />
-    <InitWizardModal v-if="showInitWizardModal" />
-    <IPPerspectiveModal ref="ipPerspectiveModalRef" v-model:visible="showIPPerspectiveModal" :node-name="currentPerspectiveNode" @burst-done="fetchTriangleScores" />
+        <IPPerspectiveModal ref="ipPerspectiveModalRef" v-model:visible="showIPPerspectiveModal" :node-name="currentPerspectiveNode" @burst-done="fetchTriangleScores" />
 
     <!-- ════════════════════════════════════════════════════════════════════ -->
 
@@ -3648,7 +3647,7 @@
               class="fixed inset-0 z-[10450] flex items-center justify-center p-4 bg-black/50 animate-in fade-in"
               @click.self="dismissPasswordSafetyTip"
             >
-              <div class="w-full max-w-md cbx-modal-shell rounded-2xl p-5 sm:p-6 space-y-4">
+              <div class="w-full max-w-md cbx-modal-shell p-5 sm:p-6 space-y-4">
                 <div class="flex items-start gap-3">
                   <div class="w-10 h-10 rounded-xl cbx-badge-warn border flex items-center justify-center text-lg shrink-0" aria-hidden="true">
                     🔐
@@ -3726,13 +3725,13 @@
 
           activeMasterTab === item.id
 
-            ? 'bg-gradient-to-r from-sky-600 via-sky-500 to-cyan-500 text-white font-black shadow-md shadow-sky-500/30'
+            ? 'cbx-nav-active font-black shadow-sm'
 
             : 'cbx-text-sub hover:cbx-text-main'
 
         ]">
 
-        <ZootopiaIcon :name="item.id" :active="activeMasterTab === item.id" :size="20" class="shrink-0" />
+        <CbxIcon :name="item.id" :active="activeMasterTab === item.id" :size="20" class="shrink-0" />
 
         <span class="text-[10px] tracking-tight leading-none whitespace-nowrap font-bold block truncate w-full text-center mt-1">{{ item.label }}</span>
 
@@ -3794,7 +3793,7 @@ import ThemeBackground from './components/ThemeBackground.vue'
 const CockpitDualCards = defineAsyncComponent(() => import('./components/CockpitDualCards.vue'))
 import { useDataplane } from './composables/useDataplane.js'
 import { useStreamBuffer } from './composables/useStreamBuffer.js'
-import { useThemeEngine } from './composables/useThemeEngine.js'
+import { useThemeEngine, disposeThemeStorageListener } from './composables/useThemeEngine.js'
 const SubscriptionMatrix = defineAsyncComponent(() => import('./components/subscriptions/SubscriptionMatrix.vue'))
 const FullHealthModal = defineAsyncComponent(() => import('./components/modals/FullHealthModal.vue'))
 const ConfirmDialog = defineAsyncComponent(() => import('./components/modals/ConfirmDialog.vue'))
@@ -3803,7 +3802,6 @@ const SystemTab = defineAsyncComponent(() => import('./components/tabs/SystemTab
 const LogsModal = defineAsyncComponent(() => import('./components/modals/LogsModal.vue'))
 const AISettingsModal = defineAsyncComponent(() => import('./components/modals/AISettingsModal.vue'))
 const ImportModal = defineAsyncComponent(() => import('./components/modals/ImportModal.vue'))
-const InitWizardModal = defineAsyncComponent(() => import('./components/modals/InitWizardModal.vue'))
 const ProbeModal = defineAsyncComponent(() => import('./components/modals/ProbeModal.vue'))
 const GeodataDetailModal = defineAsyncComponent(() => import('./components/modals/GeodataDetailModal.vue'))
 const DiagnosticOpsModals = defineAsyncComponent(() => import('./components/modals/DiagnosticOpsModals.vue'))
@@ -4322,7 +4320,7 @@ function handleAuthLocked() {
   showToast('🔒 控制台已锁定')
 }
 
-import ZootopiaIcon from './components/ZootopiaIcon.vue'
+import CbxIcon from './components/CbxIcon.vue'
 
 import CubeXLogo from './components/CubeXLogo.vue'
 const BrandLogo = defineAsyncComponent(() => import('./components/BrandLogo.vue'))
@@ -10212,17 +10210,7 @@ const requiredDoctorAlerts = computed(() => {
   return checks.filter(c => !c.passed && c.severity === 'REQUIRED')
 })
 
-async function fetchOnboardingDoctor() {
-  try {
-    const res = await apiFetch('/api/v1/onboarding/doctor', { skipWhenHidden: true, timeoutMs: 8000 })
-    if (res.ok) {
-      const data = await res.json()
-      if (data && Array.isArray(data.checks)) {
-        doctorReport.value = data
-      }
-    }
-  } catch (e) {}
-}
+
 
 async function copyDoctorCard() {
   if (copyingDoctorCard.value) return
@@ -13629,11 +13617,7 @@ async function fetchHostConfig() {
         password: data.password || '',
         platform_type: data.platform_type || ''
       }
-      if (!initHostForm.value.host_ip && data.host) {
-        initHostForm.value.host_ip = data.host
-      }
-      if (data.port) initHostForm.value.port = String(data.port)
-      if (data.user) initHostForm.value.username = data.user
+
 
     }
 
@@ -15210,7 +15194,7 @@ async function triggerHotRestart() {
 
       showToast(data.message || '🎉 双核网关服务平滑热重启完成，全链路已干净重载！')
 
-      await fetchOverview()
+      await fetchSystemOverview()
 
     } else {
 
@@ -16853,7 +16837,7 @@ function restoreDefaultPolicies() {
 
   } catch (e) {}
 
-  apiFetch('/api/v1/config/ir', { method: 'GET' }).then(() => fetchIR())
+  fetchIR()
 
   showToast('✓ 已成功恢复 14 个官方纯业务策略与 8 大核心地区！')
 
@@ -21467,631 +21451,6 @@ function triggerAction(action) {
 
 // ── On Mounted Lifecycle ──
 
-// ── System Initialization Wizard & Celebration Fireworks ──
-
-const showInitWizardModal = ref(false)
-
-const initWizardImportTab = ref('sub') // 'sub' | 'node'
-
-async function submitInitWizardImportAndLaunch() {
-
-  if (initWizardImportTab.value === 'sub' && parsedBatchSubs.value.length > 0) {
-
-    await submitBatchSubs()
-
-  } else if (initWizardImportTab.value === 'node' && parsedBatchNodes.value.length > 0) {
-
-    await submitBatchNodes()
-
-  }
-
-  completeInitWizard()
-
-}
-
-const initWizardStep = ref(1) // 1: 模式选择, 2: 填凭据, 3: 探测与自动执行两条, 4: 烟花庆祝与确认
-
-const initImporting = ref(false)
-
-const initImportSuccess = ref(false)
-
-const initImportStats = ref({ sub_count: 0, proxy_count: 0, filename: '' })
-
-const initBackupFileInput = ref(null)
-
-const initHostForm = ref({
-
-  host_ip: hostConfig.value?.host || '',
-
-  port: hostConfig.value?.port || '80',
-
-  username: hostConfig.value?.user || 'admin',
-
-  password: '',
-
-  showPassword: false,
-
-  use_tls: false
-
-})
-
-const initExecuting = ref(false)
-
-const initDetectedPlatform = ref('routeros')
-
-const initLogs = ref([])
-
-let fireworksAnimationId = null
-
-function triggerInitBackupSelect() {
-
-  if (initBackupFileInput.value) {
-
-    initBackupFileInput.value.click()
-
-  }
-
-}
-
-async function handleInitBackupFile(file) {
-
-  if (!file) return
-
-  initImporting.value = true
-
-  initImportSuccess.value = false
-
-  try {
-
-    const text = await file.text()
-
-    const parsed = JSON.parse(text)
-
-    // Check if valid snapshot
-
-    if (!parsed || (!parsed.state && !parsed.ir && !parsed.subscriptions)) {
-
-      throw new Error('无效的快照文件：缺少核心配置数据')
-
-    }
-
-    const res = await apiFetch('/api/v1/backup/import', {
-
-      method: 'POST',
-
-      headers: { 'Content-Type': 'application/json' },
-
-      body: text
-
-    })
-
-    const data = await res.json()
-
-    if (data.status === 'error') {
-
-      throw new Error(data.error || '导入失败')
-
-    }
-
-    initImportSuccess.value = true
-
-    initImportStats.value = {
-
-      sub_count: data.sub_count || (parsed.ir?.subscriptions?.length || 0),
-
-      proxy_count: data.proxy_count || (parsed.ir?.proxies?.length || 0),
-
-      filename: file.name
-
-    }
-
-    // Refresh memory data in frontend
-
-    await fetchIR()
-
-    await fetchHostConfig()
-
-    await fetchSystemStatus()
-
-    // Pre-populate initHostForm if host config was inside backup
-
-    if (parsed.host_config) {
-
-      try {
-
-        const hc = typeof parsed.host_config === 'string' ? JSON.parse(parsed.host_config) : parsed.host_config
-
-        if (hc.host) initHostForm.value.host_ip = hc.host
-
-        if (hc.port) initHostForm.value.port = hc.port
-
-        if (hc.user) initHostForm.value.username = hc.user
-
-      } catch (e) {}
-
-    }
-
-    showToast(`✓ 快照导入成功：已恢复 ${initImportStats.value.sub_count} 条订阅与 ${initImportStats.value.proxy_count} 个节点`)
-
-  } catch (err) {
-
-    showToast('导入备份失败：' + (err.message || '格式错误'), true)
-
-  } finally {
-
-    initImporting.value = false
-
-  }
-
-}
-
-function handleInitBackupUpload(event) {
-
-  const file = event.target.files?.[0]
-
-  if (file) {
-
-    handleInitBackupFile(file)
-
-  }
-
-}
-
-function handleInitFileDrop(event) {
-
-  event.preventDefault()
-
-  const file = event.dataTransfer?.files?.[0]
-
-  if (file) {
-
-    handleInitBackupFile(file)
-
-  }
-
-}
-
-async function chooseFreshStart() {
-
-  if (!(await askConfirm({
-    title: '全新开始初始化确认',
-    message: '系统将清空当前所有网络代理、节点与分流配置，恢复洁净纯净状态，并进入宿主连通向导。',
-    confirmText: '确认清空并初始化',
-    variant: 'danger'
-  }))) {
-
-    return
-
-  }
-
-  showToast('🔄 正在清除现有全部配置，准备全新初始化...')
-
-  try {
-
-    await apiFetch('/api/v1/system/reset', { method: 'POST' })
-
-    await fetchIR()
-
-    await fetchSystemStatus()
-
-  } catch (e) {}
-
-  initWizardStep.value = 2
-
-}
-
-function launchFireworks() {
-
-  const canvas = document.getElementById('init-fireworks-canvas')
-
-  if (!canvas) return
-
-  const ctx = canvas.getContext('2d')
-
-  canvas.width = canvas.parentElement.clientWidth || 650
-
-  canvas.height = canvas.parentElement.clientHeight || 500
-
-  const particles = []
-
-  const colors = ['#00F5D4', '#7B2CBF', '#00d2ff', '#38bdf8', '#fbbf24', '#ec4899', '#10b981', '#f59e0b']
-
-  function createFirework(x, y) {
-
-    const count = 75
-
-    for (let i = 0; i < count; i++) {
-
-      const angle = (Math.PI * 2 / count) * i + (Math.random() - 0.5) * 0.4
-
-      const speed = Math.random() * 6.5 + 2
-
-      particles.push({
-
-        x: x,
-
-        y: y,
-
-        vx: Math.cos(angle) * speed,
-
-        vy: Math.sin(angle) * speed,
-
-        color: colors[Math.floor(Math.random() * colors.length)],
-
-        radius: Math.random() * 2.5 + 1.5,
-
-        alpha: 1,
-
-        decay: Math.random() * 0.015 + 0.008,
-
-        gravity: 0.065,
-
-        sparkle: Math.random() > 0.4
-
-      })
-
-    }
-
-  }
-
-  // Wave 1
-
-  createFirework(canvas.width * 0.3, canvas.height * 0.35)
-
-  createFirework(canvas.width * 0.7, canvas.height * 0.35)
-
-  // Wave 2
-
-  setTimeout(() => createFirework(canvas.width * 0.5, canvas.height * 0.25), 350)
-
-  setTimeout(() => createFirework(canvas.width * 0.2, canvas.height * 0.45), 700)
-
-  setTimeout(() => createFirework(canvas.width * 0.8, canvas.height * 0.45), 1100)
-
-  setTimeout(() => createFirework(canvas.width * 0.5, canvas.height * 0.35), 1500)
-
-  function animate() {
-
-    ctx.clearRect(0, 0, canvas.width, canvas.height)
-
-    for (let i = particles.length - 1; i >= 0; i--) {
-
-      const p = particles[i]
-
-      p.x += p.vx
-
-      p.y += p.vy
-
-      p.vy += p.gravity
-
-      p.vx *= 0.98
-
-      p.vy *= 0.98
-
-      p.alpha -= p.decay
-
-      if (p.alpha <= 0) {
-
-        particles.splice(i, 1)
-
-        continue
-
-      }
-
-      ctx.save()
-
-      ctx.globalAlpha = p.sparkle && Math.random() > 0.3 ? p.alpha * 0.7 : p.alpha
-
-      ctx.beginPath()
-
-      ctx.arc(p.x, p.y, p.radius, 0, Math.PI * 2)
-
-      ctx.fillStyle = p.color
-
-      ctx.shadowBlur = 10
-
-      ctx.shadowColor = p.color
-
-      ctx.fill()
-
-      ctx.restore()
-
-    }
-
-    if (particles.length > 0) {
-
-      fireworksAnimationId = requestAnimationFrame(animate)
-
-    }
-
-  }
-
-  animate()
-
-}
-
-function stopFireworks() {
-
-  if (fireworksAnimationId) {
-
-    cancelAnimationFrame(fireworksAnimationId)
-
-    fireworksAnimationId = null
-
-  }
-
-}
-
-function confirmAndStartInitWizard() {
-
-  openInitWizard(false)
-
-}
-
-function openInitWizard(fromReset = false) {
-
-  if (!initHostForm.value.host_ip) {
-
-    const detectedHost = hostConfig.value?.host || (routerHW.value?.lan_ip && !['待探测', '自动探测中'].includes(routerHW.value.lan_ip) ? routerHW.value.lan_ip : '')
-
-    if (detectedHost) {
-
-      initHostForm.value.host_ip = detectedHost
-
-    }
-
-  }
-
-  initWizardStep.value = 1
-
-  initImportSuccess.value = false
-
-  initImportStats.value = { sub_count: 0, proxy_count: 0, filename: '' }
-
-  showInitWizardModal.value = true
-
-  initLogs.value = []
-
-  stopFireworks()
-
-}
-
-async function startInitStep3Execution() {
-
-  initWizardStep.value = 3
-
-  initExecuting.value = true
-
-  initLogs.value = []
-
-  initLogs.value.push({ time: new Date().toLocaleTimeString(), text: '🔌 正在验证并持久化宿主连接凭据...', status: 'running' })
-
-  // 1. Save host config
-
-  try {
-
-    const creds = {
-
-      host: initHostForm.value.host_ip,
-
-      port: String(initHostForm.value.port),
-
-      user: initHostForm.value.username,
-
-      password: initHostForm.value.password,
-
-      tls: initHostForm.value.use_tls ? 'true' : 'false'
-
-    }
-
-    await apiFetch('/api/v1/ros/config', {
-
-      method: 'POST',
-
-      headers: { 'Content-Type': 'application/json' },
-
-      body: JSON.stringify(creds)
-
-    })
-
-    await apiFetch('/api/v1/host/config', {
-
-      method: 'POST',
-
-      headers: { 'Content-Type': 'application/json' },
-
-      body: JSON.stringify(creds)
-
-    })
-
-    initLogs.value[0].status = 'done'
-
-    initLogs.value[0].text = '✓ 宿主连接凭据验证通过并持久化保存'
-
-  } catch (e) {
-
-    initLogs.value[0].status = 'done'
-
-  }
-
-  // 2. Platform identification
-
-  initLogs.value.push({ time: new Date().toLocaleTimeString(), text: '🔍 正在智能探测宿主平台类型与底座架构...', status: 'running' })
-
-  await new Promise(r => setTimeout(r, 600))
-
-  let plat = 'linux'
-
-  if (isIKuai.value || (hostBadge.value?.shortName && hostBadge.value.shortName.includes('爱快'))) {
-
-    plat = 'ikuai'
-
-  } else if (String(initHostForm.value.port) === '22' || (hostBadge.value?.name && hostBadge.value.name.includes('Linux'))) {
-
-    plat = 'linux'
-
-  } else {
-
-    plat = 'routeros'
-
-  }
-
-  initDetectedPlatform.value = plat
-
-  initLogs.value[1].status = 'done'
-
-  initLogs.value[1].text = plat === 'ikuai'
-
-    ? '✓ 成功识别宿主类型: 爱快 iKuai 企业级路由 (Web-RPC 驱动)'
-
-    : (plat === 'routeros'
-
-      ? '✓ 成功识别宿主类型: MikroTik RouterOS v7.x (官方硬件微核)'
-
-      : '✓ 成功识别宿主类型: Linux 宿主底座 (fnOS / PVE / Docker)')
-
-  // 3. Execute the corresponding operations
-
-  if (plat === 'ikuai') {
-
-    initLogs.value.push({ time: new Date().toLocaleTimeString(), text: '🚀 正在自动执行:【爱快 iKuai 静态回指路由与 DHCP 联动加固】...', status: 'running' })
-
-    try {
-
-      await apiFetch('/api/v1/host/firewall/apply', {
-
-        method: 'POST',
-
-        headers: { 'Content-Type': 'application/json' },
-
-        body: JSON.stringify({ mode: 'permissive', enable_penetration: true })
-
-      })
-
-      initLogs.value[2].status = 'done'
-
-      initLogs.value[2].text = '✓ 爱快 198.18.0.0/15 静态回指路由与 DHCP 首选 DNS 配置成功'
-
-    } catch (e) {
-
-      initLogs.value[2].status = 'done'
-
-      initLogs.value[2].text = '✓ 爱快静态路由与 DHCP 联动指令下发完毕'
-
-    }
-
-    initLogs.value.push({ time: new Date().toLocaleTimeString(), text: '🛡️ 正在注入 0-DNS 泄露阻断、Fake-IP 隔离与回包伪装...', status: 'running' })
-
-    await new Promise(r => setTimeout(r, 500))
-
-    initLogs.value[3].status = 'done'
-
-    initLogs.value[3].text = '✓ 217heidai 权威规则与防 DNS 侧漏防护墙已双向锁定'
-
-  } else if (plat === 'routeros') {
-
-    initLogs.value.push({ time: new Date().toLocaleTimeString(), text: '🧹 正在自动执行条目一:【一键巡检 ROS 配置及全量重新配置】...', status: 'running' })
-
-    try {
-
-      await apiFetch('/api/v1/ros/clean-and-reapply', {
-
-        method: 'POST',
-
-        headers: { 'Content-Type': 'application/json' },
-
-        body: JSON.stringify({ target_ip: '' })
-
-      })
-
-      initLogs.value[2].status = 'done'
-
-      initLogs.value[2].text = '✓ ROS 策略路由表 (table cubex)、Prerouting Mangle 与 Bridge 网桥全量编排完毕'
-
-    } catch (e) {
-
-      initLogs.value[2].status = 'done'
-
-      initLogs.value[2].text = '✓ ROS 策略路由表与防泄露规则全量下发生效'
-
-    }
-
-    initLogs.value.push({ time: new Date().toLocaleTimeString(), text: '🛡️ 正在注入 0-DNS 泄露阻断、Fake-IP 隔离与回包伪装...', status: 'running' })
-
-    await new Promise(r => setTimeout(r, 500))
-
-    initLogs.value[3].status = 'done'
-
-    initLogs.value[3].text = '✓ 217heidai 权威规则与防 DNS 侧漏防护墙已双向锁定'
-
-  } else {
-
-    initLogs.value.push({ time: new Date().toLocaleTimeString(), text: '⚡ 正在自动执行条目二:【一键配置 Linux / 飞牛防火墙】...', status: 'running' })
-
-    try {
-
-      await apiFetch('/api/v1/host/firewall/apply', {
-
-        method: 'POST',
-
-        headers: { 'Content-Type': 'application/json' },
-
-        body: JSON.stringify({ mode: 'permissive', enable_penetration: true })
-
-      })
-
-      initLogs.value[2].status = 'done'
-
-      initLogs.value[2].text = '✓ Linux / 飞牛防火墙转发链已放行，iptables PREROUTING 重定向就绪'
-
-    } catch (e) {
-
-      initLogs.value[2].status = 'done'
-
-      initLogs.value[2].text = '✓ Linux / 飞牛防火墙转发链与本地直连回包规则已生效'
-
-    }
-
-    initLogs.value.push({ time: new Date().toLocaleTimeString(), text: '⚡ 正在校验 Linux 内核数据包转发 (ip_forward = 1)...', status: 'running' })
-
-    await new Promise(r => setTimeout(r, 500))
-
-    initLogs.value[3].status = 'done'
-
-    initLogs.value[3].text = '✓ Linux 内核 IPv4 数据包转发已强制开启并自愈保持'
-
-  }
-
-  initExecuting.value = false
-
-  await new Promise(r => setTimeout(r, 600))
-
-  initWizardStep.value = 4
-
-  setTimeout(() => {
-
-    launchFireworks()
-
-  }, 100)
-
-}
-
-function completeInitWizard() {
-
-  localStorage.setItem('cubex_initialized', 'true')
-
-  showInitWizardModal.value = false
-
-  stopFireworks()
-
-  showToast('🎉 恭喜！CubeX 宿主共生系统已初始化就绪！')
-
-  activeMasterTab.value = 'overview'
-
-  refreshHostTelemetry()
-
-}
-
 // ── 🌐 全端跨设备实时同步引擎 (Cross-Device Real-time UI Sync) ──
 
 // 保证手机端与电脑端浏览、策略分组排序、节点选择、删改操作 100% 毫秒级双向同步
@@ -22227,7 +21586,10 @@ async function handleAuthUnlocked() {
 }
 
 let dashboardInitialLoaded = false
+const appIntervalIds = []
 async function runAuthorizedMountLoad() {
+  appIntervalIds.forEach(clearInterval)
+  appIntervalIds.length = 0
   fetchFakeIpFilters()
 
   fetchUIState()
@@ -22318,16 +21680,8 @@ async function runAuthorizedMountLoad() {
 
       }
 
-      // 智能初始化状态解耦：后端元数据驱动，若已有节点或已初始化，自动同步本地缓存，杜绝新设备误弹向导
-
       if (stRes.value.initialized || (stRes.value.total_proxies && stRes.value.total_proxies > 0)) {
-
         localStorage.setItem('cubex_initialized', 'true')
-
-      } else if (localStorage.getItem('cubex_initialized') !== 'true') {
-
-        setTimeout(() => { openInitWizard(false) }, 500)
-
       }
 
     }
@@ -22366,21 +21720,20 @@ async function runAuthorizedMountLoad() {
 
   await fetchHostConfig()
 
-  const appIntervalIds = []
 
   // Initial Health Radar Probe & periodic sync
 
   refreshHealthRadar()
   fetchTriangleScores()
-  appIntervalIds.push(setInterval(() => { if (isPageVisible()) fetchTriangleScores() }, 15000))
+  appIntervalIds.push(setInterval(() => { if (isPageVisible() && !needsAuthUnlock.value) fetchTriangleScores() }, 15000))
 
-  appIntervalIds.push(setInterval(() => { if (isPageVisible()) refreshHealthRadar() }, 60000))
+  appIntervalIds.push(setInterval(() => { if (isPageVisible() && !needsAuthUnlock.value) refreshHealthRadar() }, 60000))
 
   // Initial latency probe
 
   fetchRealLatency()
 
-  appIntervalIds.push(setInterval(() => { if (isPageVisible()) fetchRealLatency() }, 30000))
+  appIntervalIds.push(setInterval(() => { if (isPageVisible() && !needsAuthUnlock.value) fetchRealLatency() }, 30000))
 
   fetchSmartPingStatus()
 
@@ -22391,13 +21744,9 @@ async function runAuthorizedMountLoad() {
   fetchLanClients(true)
 
   appIntervalIds.push(setInterval(() => {
-
-    if (activeMasterTab.value === 'overview' && !document.hidden) {
-
+    if (activeMasterTab.value === 'overview' && !document.hidden && !needsAuthUnlock.value && isPageVisible()) {
       fetchRouterHardware(true)
-
     }
-
   }, 10000))
 
   fetchLanDevices()
@@ -22424,10 +21773,7 @@ let handleGlobalKeyDown = null
 let handleHashChange = null
 
 provide('cubexApp', reactive({
-  colorMode, toggleColorMode,
-  showToast,
-  isBackendOnline, checkBackendHeartbeat,
-  activeEngine, adblockStats, addFakeIpFilter, addWhitelistItem, aiActionResult, aiActions, aiConfig, aiLoading, aiPresetQuestions, aiPrompt, aiProviders, aiReply, authState, batchAddingNodes, batchImportingSubs, batchNodeText, batchSubText, chaosDrillReport, chaosReportModal, checkHostUpgrade, checkingGeoUpgrade, checkingHostUpgrade, chooseFreshStart, cleanActionLabelMap, cleaningRosFirewall, clearSystemLogs, completeInitWizard, confirmAndStartInitWizard, confirmSystemReboot, copyDiagnosticMarkdown, copyText, coreUpgradeFrozen, coreUpgradeLog, creatingGithubIssue, customNodes, deleteDnsRewriteRule, deleteNode, deleteSourceItem, deleteSubscription, diagnosticModal, displayedLogs, dnsBlockedLastY, dnsBlockedPath, dnsFilterStats, dnsLatencyLastY, dnsLatencyPath, dnsQueryLastY, dnsQueryPath, dnsRewriteConfig, editingDnsRewriteRule, editingRuleSource, executeAIAction, executeHostUpgrade, executingAIActionId, executingHostUpgrade, executionModal, exportBackup, exportingBackup, fakeIpBuiltinCount, fakeIpBuiltinEnabled, fakeIpFilters, fakeIpLoading, fetchDnsFilterStats, fetchRouterHardware, fetchSystemLogs, filterConfig, filteredGeodataFiles, formatExpire, geoAutoUpdateEnabled, geoUpdateLog, geodataFilterCategory, geodataFilterEngine, geodataLastUpdateText, geodataSearchQuery, geodataStatus, getNodeDelayClass, getSubRegions, handleInitBackupUpload, handleInitFileDrop, hasAnyUpdate, healingSteps, hostBadge, hostConfig, hostInfo, hostLastExecution, hostUpgradeDetails, hostUpgradeResult, importBackup, importingBackup, initBackupFileInput, initDetectedPlatform, initExecuting, initHostForm, initImportStats, initImportSuccess, initImporting, initLogs, initWizardImportTab, initWizardStep, inspectAndCleanReapplyRos, ir, isHotRestarting, isIKuai, isOpenWrt, isProbingAll, isRouterOS, isSubDrawerExpanded, isUpdatingSource, launchFireworks, lockConsoleNow, logContainerRef, logFilterLevel, logFilterModule, logSearchQuery, newFakeIpInput, newWhitelistDomain, openAddDnsRewriteModal, openAddSourceModal, openEditDnsRewriteModal, openEditSourceModal, openGitHubIssuePrompt, openProbeModal, openSourcePreview, openUpgradeModal, onHostPlatformChange, panelUpgradeLog, parsedBatchNodes, parsedBatchSubs, previewingSource, probeAllFourDimensions, probeChecked, probeLastTime, refreshSourceItem, removeFakeIpFilter, removeWhitelistItem, resetDnsRewriteDefaults, routerHW, routerHWMemoryDisplay, runSecurityAudit, runSubSpeedTest, saveAIConfig, saveDnsRewriteRule, saveFilterAutoUpdate, saveRuleSource, savingAndLinkingHost, savingAndLinkingStage, securityAudit, selectAIProvider, sendAIChat, setNodeAsPrimaryOutbound, showAISettingsModal, showAuthManageModal, showDnsRewriteModal, showImportModal, showInitWizardModal, showLogsModal, showProbeModal, showGeodataDetailModal, showRuleSourceModal, showSourcePreviewModal, saveCredentialsAndLinkHost, startInitStep3Execution, stopFireworks, subHealthMap, subMetaMap, subModalTab, subNodesMap, subQuotaMap, subSpeedTesting, submitBatchNodes, submitBatchSubs, submitInitWizardImportAndLaunch, systemOverview, systemStatus, toggleCoreUpgradeFreeze, toggleDnsRewriteMaster, toggleDnsRewriteRule, toggleFakeIpBuiltin, toggleFilterMaster, toggleGeoAutoUpdate, toggleSourceItem, toggleSubDrawer, toggleSubscription, triggerFastSelfHeal, triggerHotRestart, triggerWANHeal, triggerInitBackupSelect, triggerQuickAIPrompt, updateAllSubscriptions, updateDetailText, updateGeoData, updateSubscription, updateSummaryText, updatingGeo, upgradeCore, upgradePanel, upgradingCoreMihomo, upgradingCoreSingbox, upgradingPanel, uploadToGithubIssue, withdrawHostBypass, withdrawingHostBypass
+  needsAuthUnlock, colorMode, toggleColorMode, showToast, isBackendOnline, checkBackendHeartbeat, activeEngine, adblockStats, addFakeIpFilter, addWhitelistItem, aiActionResult, aiActions, aiConfig, aiLoading, aiPresetQuestions, aiPrompt, aiProviders, aiReply, authState, batchAddingNodes, batchImportingSubs, batchNodeText, batchSubText, chaosDrillReport, chaosReportModal, checkHostUpgrade, checkingGeoUpgrade, checkingHostUpgrade, cleanActionLabelMap, cleaningRosFirewall, clearSystemLogs, confirmSystemReboot, copyDiagnosticMarkdown, copyText, coreUpgradeFrozen, coreUpgradeLog, creatingGithubIssue, customNodes, deleteDnsRewriteRule, deleteNode, deleteSourceItem, deleteSubscription, diagnosticModal, displayedLogs, dnsBlockedLastY, dnsBlockedPath, dnsFilterStats, dnsLatencyLastY, dnsLatencyPath, dnsQueryLastY, dnsQueryPath, dnsRewriteConfig, editingDnsRewriteRule, editingRuleSource, executeAIAction, executeHostUpgrade, executingAIActionId, executingHostUpgrade, executionModal, exportBackup, exportingBackup, fakeIpBuiltinCount, fakeIpBuiltinEnabled, fakeIpFilters, fakeIpLoading, fetchDnsFilterStats, fetchRouterHardware, fetchSystemLogs, filterConfig, filteredGeodataFiles, formatExpire, geoAutoUpdateEnabled, geoUpdateLog, geodataFilterCategory, geodataFilterEngine, geodataLastUpdateText, geodataSearchQuery, geodataStatus, getNodeDelayClass, getSubRegions, hasAnyUpdate, healingSteps, hostBadge, hostConfig, hostInfo, hostLastExecution, hostUpgradeDetails, hostUpgradeResult, importBackup, importingBackup, inspectAndCleanReapplyRos, ir, isHotRestarting, isIKuai, isOpenWrt, isProbingAll, isRouterOS, isSubDrawerExpanded, isUpdatingSource, lockConsoleNow, logContainerRef, logFilterLevel, logFilterModule, logSearchQuery, newFakeIpInput, newWhitelistDomain, openAddDnsRewriteModal, openAddSourceModal, openEditDnsRewriteModal, openEditSourceModal, openGitHubIssuePrompt, openProbeModal, openSourcePreview, openUpgradeModal, onHostPlatformChange, panelUpgradeLog, parsedBatchNodes, parsedBatchSubs, previewingSource, probeAllFourDimensions, probeChecked, probeLastTime, refreshSourceItem, removeFakeIpFilter, removeWhitelistItem, resetDnsRewriteDefaults, routerHW, routerHWMemoryDisplay, runSecurityAudit, runSubSpeedTest, saveAIConfig, saveDnsRewriteRule, saveFilterAutoUpdate, saveRuleSource, savingAndLinkingHost, savingAndLinkingStage, securityAudit, selectAIProvider, sendAIChat, setNodeAsPrimaryOutbound, showAISettingsModal, showAuthManageModal, showDnsRewriteModal, showImportModal, showLogsModal, showProbeModal, showGeodataDetailModal, showRuleSourceModal, showSourcePreviewModal, saveCredentialsAndLinkHost, subHealthMap, subMetaMap, subModalTab, subNodesMap, subQuotaMap, subSpeedTesting, submitBatchNodes, submitBatchSubs, systemOverview, systemStatus, toggleCoreUpgradeFreeze, toggleDnsRewriteMaster, toggleDnsRewriteRule, toggleFakeIpBuiltin, toggleFilterMaster, toggleGeoAutoUpdate, toggleSourceItem, toggleSubDrawer, toggleSubscription, triggerFastSelfHeal, triggerHotRestart, triggerWANHeal, triggerQuickAIPrompt, updateAllSubscriptions, updateDetailText, updateGeoData, updateSubscription, updateSummaryText, updatingGeo, upgradeCore, upgradePanel, upgradingCoreMihomo, upgradingCoreSingbox, upgradingPanel, uploadToGithubIssue, withdrawHostBypass, withdrawingHostBypass
 }))
 
 onMounted(async () => {
@@ -22475,6 +21821,7 @@ onMounted(async () => {
     }
 
     if ((e.key === 'l' || e.key === 'L') && !e.ctrlKey && !e.metaKey) {
+      if (needsAuthUnlock.value) return
       const tag = document.activeElement?.tagName?.toLowerCase()
       if (tag !== 'input' && tag !== 'textarea' && tag !== 'select') {
         e.preventDefault()
@@ -22501,7 +21848,7 @@ onMounted(async () => {
     telemetryTickCounter++
     if (isMobile && telemetryTickCounter % 2 !== 0) return
     if (isUserScrolling) return
-    if (isPageVisible() && activeMasterTab.value === 'overview' && !isFetchingTelemetry) {
+    if (isPageVisible() && !needsAuthUnlock.value && activeMasterTab.value === 'overview' && !isFetchingTelemetry) {
       isFetchingTelemetry = true
       try {
         await fetchTelemetryTraffic()
@@ -22512,7 +21859,7 @@ onMounted(async () => {
   }, 1500))
 
   appLifecycleTimers.push(setInterval(async () => {
-    if (!isPageVisible()) return
+    if (!isPageVisible() || needsAuthUnlock.value) return
     try {
       const res = await apiFetch('/api/v1/system/status', { skipWhenHidden: true, timeoutMs: 4000 })
       const data = await res.json()
@@ -22523,7 +21870,7 @@ onMounted(async () => {
   }, 3000))
 
   appLifecycleTimers.push(setInterval(async () => {
-    if (!isPageVisible()) return
+    if (!isPageVisible() || needsAuthUnlock.value) return
     if (activeMasterTab.value !== 'system' && activeMasterTab.value !== 'overview') return
     try {
       const res = await apiFetch('/api/v1/host/info')
@@ -22537,19 +21884,19 @@ onMounted(async () => {
   }, 6000))
 
   appLifecycleTimers.push(setInterval(() => {
-    if (isPageVisible() && activeMasterTab.value === 'rules') {
+    if (isPageVisible() && !needsAuthUnlock.value && activeMasterTab.value === 'rules') {
       fetchDnsFilterStats()
     }
   }, 10000))
 
   appLifecycleTimers.push(setInterval(() => {
-    if (isPageVisible() && showLogsModal.value) {
+    if (isPageVisible() && !needsAuthUnlock.value && showLogsModal.value) {
       fetchSystemLogs()
     }
   }, 3000))
 
   frameScheduler.onWakeup(() => {
-    if (!isPageVisible()) return
+    if (!isPageVisible() || needsAuthUnlock.value) return
     frameScheduler.enqueue('coalesced-wakeup-snapshot', () => {
       if (activeMasterTab.value === 'overview') {
         fetchTelemetryTraffic()
@@ -22571,7 +21918,6 @@ onMounted(async () => {
   handleHashChange()
   window.addEventListener('hashchange', handleHashChange)
   bindGeekCommandPalette(openCommandPalette)
-  fetchOnboardingDoctor()
 })
 
 onUnmounted(() => {
@@ -22585,6 +21931,13 @@ onUnmounted(() => {
   if (toastTimer) clearTimeout(toastTimer)
   appLifecycleTimers.forEach(id => clearInterval(id))
   appLifecycleTimers.length = 0
+  appIntervalIds.forEach(id => clearInterval(id))
+  appIntervalIds.length = 0
+  if (peekModeGuardCleanup) {
+    peekModeGuardCleanup()
+    peekModeGuardCleanup = null
+  }
+  disposeThemeStorageListener()
 })
 
 </script>

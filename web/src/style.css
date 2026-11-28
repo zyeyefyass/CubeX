@@ -39,8 +39,10 @@
 
   --cbx-text-primary: #1C1C1E;
   --cbx-text-secondary: #4E4E52;
+  --cbx-text-sub: var(--cbx-text-secondary);
   --cbx-text-muted: #8E8E93;
   --cbx-text-subtle: #6E6E73;
+  --cbx-on-primary: #ffffff;
 
   --cbx-active-pill: rgba(59, 130, 246, 0.15);
   --cbx-active-indicator: #007AFF;
@@ -106,8 +108,10 @@
 
   --cbx-text-primary: #F5F5F7;
   --cbx-text-secondary: #A1A1A6;
+  --cbx-text-sub: var(--cbx-text-secondary);
   --cbx-text-muted: #515156;
   --cbx-text-subtle: #8E8E93;
+  --cbx-on-primary: #0D0D11;
 
   --cbx-active-pill: rgba(255, 255, 255, 0.08);
   --cbx-active-indicator: #F5F5F7;
@@ -230,6 +234,7 @@ body::before {
 .cbx-modal-shell {
   background: var(--cbx-surface-elevated);
   border: 1px solid var(--cbx-border);
+  border-radius: 16px;
   color: var(--cbx-text-primary);
   box-shadow: 0 24px 60px rgba(0, 0, 0, 0.35);
 }
@@ -277,6 +282,16 @@ body::before {
 .cbx-text-sub { color: var(--cbx-text-secondary); }
 .cbx-text-muted { color: var(--cbx-text-muted); }
 
+.cbx-btn-primary {
+  background: var(--cubex-primary);
+  border: 1px solid transparent;
+  color: var(--cbx-on-primary);
+  transition: background-color 0.15s ease, opacity 0.15s ease, transform 0.15s ease;
+}
+.cbx-btn-primary:hover:not(:disabled) {
+  background: var(--cubex-primary-hover);
+}
+
 .cbx-btn-ghost {
   background: var(--cbx-surface-sub);
   border: 1px solid var(--cbx-border);
@@ -313,15 +328,22 @@ body::before {
   border: 1px solid var(--cbx-purple-border);
 }
 
-/* 独立深色终端窗口（始终保持暗色高对比终端质感） */
+/* 独立深色终端窗口（始终保持暗色高对比柔和终端质感） */
 .cbx-terminal-box,
 .bg-\[\#000d1a\] {
   color-scheme: dark;
   background: var(--cbx-surface-terminal);
   border: 1px solid rgba(148, 163, 184, 0.22);
   border-radius: 14px;
-  color: #f1f5f9;
+  color: #e4e4e7;
 }
+.cbx-term-text { color: #e4e4e7; }
+.cbx-term-muted { color: #9ca3af; }
+.cbx-term-ok { color: #6ee7b7; }
+.cbx-term-info { color: #7dd3fc; }
+.cbx-term-warn { color: #fcd34d; }
+.cbx-term-danger { color: #fda4af; }
+.cbx-term-purple { color: #c4b5fd; }
 
 /* 输入控件规范 */
 input, select, textarea {
@@ -351,14 +373,14 @@ select option {
 }
 
 /* 一键赏景模式 (Peek Mode) */
-.zootopia-peek-active,
-body.wallpaper-peek-mode .zootopia-peek-active {
+.cbx-peek-active,
+body.wallpaper-peek-mode .cbx-peek-active {
   opacity: 0.15;
   pointer-events: none;
   transition: opacity 0.3s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
-.zootopia-peek-banner {
+.cbx-peek-banner {
   pointer-events: auto;
 }
 

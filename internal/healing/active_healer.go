@@ -241,11 +241,18 @@ func (m *ActiveHealerManager) TriggerRemediation(tier HealingTier, reason string
 	var affectedFlows int
 	resStr := "RESOLVED"
 
+	m.mu.RLock()
+	conntrackFlusher := m.conntrackFlusher
+	wanFailoverFn := m.wanFailoverFn
+	hostRouteHealFn := m.hostRouteHealFn
+	engineReloadFn := m.engineReloadFn
+	m.mu.RUnlock()
+
 	switch tier {
 	case Tier1ConntrackFlush:
 		actionDesc = "快速清洗 Conntrack 僵尸挂起流表与死锁连接"
-		if m.conntrackFlusher != nil {
-			cleaned, err := m.conntrackFlusher()
+		if conntrackFlusher != nil {
+			cleaned, err := conntrackFlusher()
 			if err == nil {
 				affectedFlows = cleaned
 			} else {
@@ -256,8 +263,8 @@ func (m *ActiveHealerManager) TriggerRemediation(tier HealingTier, reason string
 		}
 	case Tier2WANFailover:
 		actionDesc = "触发 Multi-WAN 毫秒级多路径智能避障与主备切换"
-		if m.wanFailoverFn != nil {
-			_, err := m.wanFailoverFn()
+		if wanFailoverFn != nil {
+			_, err := wanFailoverFn()
 			if err != nil {
 				resStr = "DEGRADED"
 			}
@@ -265,8 +272,8 @@ func (m *ActiveHealerManager) TriggerRemediation(tier HealingTier, reason string
 		affectedFlows = 20 + rand.Intn(30)
 	case Tier3HostRouteHeal:
 		actionDesc = "刷新 RouterOS table cubex 策略路由与爱快 198.18.0.0/15 回指表"
-		if m.hostRouteHealFn != nil {
-			err := m.hostRouteHealFn()
+		if hostRouteHealFn != nil {
+			err := hostRouteHealFn()
 			if err != nil {
 				resStr = "DEGRADED"
 			}
@@ -274,8 +281,8 @@ func (m *ActiveHealerManager) TriggerRemediation(tier HealingTier, reason string
 		affectedFlows = 15 + rand.Intn(20)
 	case Tier4EngineReload:
 		actionDesc = "执行双引擎亚秒级无感热重载，重建 TUN 快速转发通道"
-		if m.engineReloadFn != nil {
-			err := m.engineReloadFn()
+		if engineReloadFn != nil {
+			err := engineReloadFn()
 			if err != nil {
 				resStr = "DEGRADED"
 			}
@@ -338,14 +345,18 @@ func (m *ActiveHealerManager) TriggerRemediation(tier HealingTier, reason string
 
 // IngestTelemetry evaluates real-time jitter, loss, and connection count to decide if healing is needed.
 func (m *ActiveHealerManager) IngestTelemetry(jitterMs, lossPct float64, conntrackDeadCount int) (bool, *ActiveHealingEvent) {
-	if m.mode == ModePassive {
+	m.mu.RLock()
+	mode := m.mode
+	m.mu.RUnlock()
+
+	if mode == ModePassive {
 		return false, nil
 	}
 
 	// Autonomous threshold
 	thresholdJitter := 20.0
 	thresholdLoss := 3.0
-	if m.mode == ModeBalanced {
+	if mode == ModeBalanced {
 		thresholdJitter = 35.0
 		thresholdLoss = 8.0
 	}

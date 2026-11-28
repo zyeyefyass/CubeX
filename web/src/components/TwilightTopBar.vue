@@ -3,7 +3,7 @@
     class="macos-topbar shrink-0 h-14 md:h-16 px-2.5 sm:px-5 md:px-6 flex items-center justify-between gap-1.5 sm:gap-3 select-none z-30 transition-all duration-200"
     style="contain: layout style paint;"
   >
-    <!-- 左侧：CubeX 品牌微光 -->
+    <!-- 左侧：CubeX 品牌 -->
     <div class="flex items-center gap-1.5 sm:gap-2.5 shrink-0 min-w-0">
       <img
         src="/logo-cubex.svg"
@@ -15,7 +15,7 @@
       </span>
     </div>
 
-    <!-- 中间：双核热切胶囊 (全端常驻 · 手机端紧凑 SB / MH，桌面端完整展示) -->
+    <!-- 中间：双核热切胶囊 -->
     <div class="flex-1 flex items-center justify-center px-1 sm:px-2 min-w-0">
       <div
         id="cubex-topbar-engine-switch"
@@ -60,16 +60,16 @@
       <!-- 热切中微脉冲提示 -->
       <span
         v-if="isSwitchingEngine"
-        class="text-[11px] font-mono font-bold animate-pulse ml-2 hidden lg:inline"
+        class="text-[11px] font-mono font-bold animate-pulse ml-2 hidden lg:inline-flex items-center gap-1"
         style="color: var(--cbx-accent-fg);"
       >
-        🔄 切换中...
+        <CbxIcon name="refresh" :size="13" class="animate-spin" />
+        <span>切换中...</span>
       </span>
     </div>
 
     <!-- 右侧：主路由胶囊 + 主题切换 + 观景模式 -->
     <div class="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
-      <!-- 主路由 Logo 与固件版本 (<420px 自动折叠主路由长名称为图标+短版本号) -->
       <div
         class="flex items-center gap-1 sm:gap-1.5 px-2 sm:px-3 py-1 rounded-full macos-capsule text-xs select-none transition-all cursor-default max-w-[115px] sm:max-w-none"
         :title="`主路由: ${routerName} ${routerVersion}`"
@@ -77,33 +77,35 @@
         <img :src="routerLogo" class="w-4 h-4 object-contain shrink-0" :alt="routerName" />
         <span class="font-bold cbx-text-main hidden min-[420px]:inline truncate">{{ routerName }}</span>
         <span class="cbx-text-muted font-mono text-[10px] hidden min-[420px]:inline">·</span>
-        <span class="font-mono text-[11px] font-extrabold truncate" style="color: var(--cbx-accent-fg);">{{ routerVersion }}</span>
+        <span class="font-mono text-[11px] font-extrabold truncate tabular-nums" style="color: var(--cbx-accent-fg);">{{ routerVersion }}</span>
       </div>
 
-      <!-- 🌗 深色暮光 / 柔光浅色 一键切换 -->
+      <!-- 深色暮光 / 柔光浅色 一键切换 -->
       <button
         @click.stop="$emit('toggle-color-mode')"
-        class="w-9 h-9 rounded-full macos-capsule flex items-center justify-center transition-transform duration-200 hover:scale-105 active:scale-95 cursor-pointer select-none shrink-0 cbx-touch-extend"
+        class="w-9 h-9 rounded-full macos-capsule cbx-text-main flex items-center justify-center transition-transform duration-200 hover:scale-105 active:scale-95 cursor-pointer select-none shrink-0 cbx-touch-extend"
         :aria-label="colorMode === 'dark' ? '切换为柔光浅色模式' : '切换为深色暮光模式'"
         :title="colorMode === 'dark' ? '当前：深色暮光 · 点击切换为柔光浅色' : '当前：柔光浅色 · 点击切换为深色暮光'"
       >
-        <span class="text-sm select-none" aria-hidden="true">{{ colorMode === 'dark' ? '☀️' : '🌙' }}</span>
+        <CbxIcon :name="colorMode === 'dark' ? 'sun' : 'moon'" :size="16" />
       </button>
 
-      <!-- 👁️ 观景模式切换按钮 -->
+      <!-- 观景模式切换按钮 -->
       <button
         @click.stop="$emit('toggle-peek')"
-        class="w-9 h-9 rounded-full macos-capsule flex items-center justify-center transition-transform duration-200 hover:scale-105 active:scale-95 cursor-pointer select-none pointer-events-auto z-50 shrink-0 cbx-touch-extend"
+        class="w-9 h-9 rounded-full macos-capsule cbx-text-main flex items-center justify-center transition-transform duration-200 hover:scale-105 active:scale-95 cursor-pointer select-none pointer-events-auto z-50 shrink-0 cbx-touch-extend"
         :aria-label="isPeekMode ? '退出背景展示' : '隐藏面板进入观景模式'"
         :title="isPeekMode ? '退出背景展示 (或按 ESC / Alt+Z)' : '隐藏面板（观景模式）· 快捷键 Alt+Z'"
       >
-        <span class="text-sm select-none" aria-hidden="true">👁️</span>
+        <CbxIcon name="eye" :size="16" />
       </button>
     </div>
   </header>
 </template>
 
 <script setup>
+import CbxIcon from './CbxIcon.vue'
+
 defineProps({
   routerName: {
     type: String,

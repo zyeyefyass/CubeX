@@ -76,6 +76,7 @@ type Manager struct {
 	metaFile string
 
 	mu sync.RWMutex
+	upgradeMu sync.Mutex
 
 	config ROSConfig
 
@@ -499,9 +500,9 @@ func (m *Manager) GetOverview() map[string]any {
 
 func (m *Manager) UpgradePanel(force bool, restartFn func() error) (string, error) {
 
-	m.mu.Lock()
+	m.upgradeMu.Lock()
 
-	defer m.mu.Unlock()
+	defer m.upgradeMu.Unlock()
 
 	latestTag, err := m.fetchLatestPanelVersion()
 
@@ -670,9 +671,9 @@ func (m *Manager) UpgradePanel(force bool, restartFn func() error) (string, erro
 
 func (m *Manager) UpgradeMihomoCore(restartFn func() error) (string, error) {
 
-	m.mu.Lock()
+	m.upgradeMu.Lock()
 
-	defer m.mu.Unlock()
+	defer m.upgradeMu.Unlock()
 
 	latestTag, err := m.fetchLatestMihomoVersion()
 
@@ -777,9 +778,9 @@ func (m *Manager) UpgradeMihomoCore(restartFn func() error) (string, error) {
 
 func (m *Manager) UpgradeSingboxCore(restartFn func() error) (string, error) {
 
-	m.mu.Lock()
+	m.upgradeMu.Lock()
 
-	defer m.mu.Unlock()
+	defer m.upgradeMu.Unlock()
 
 	latestTag, err := m.fetchLatestSingboxVersion()
 
@@ -1006,8 +1007,10 @@ func (m *Manager) CheckROSFirmwareUpgradeDetails() (*ROSFirmwareCheckResult, err
 	getURL, _ := buildROSURLFrom(cfg.Host, cfg.Port, "system/package/update")
 
 	tr := &http.Transport{
-		TLSClientConfig: &tls.Config{InsecureSkipVerify: true},
+		TLSClientConfig:   &tls.Config{InsecureSkipVerify: true},
+		DisableKeepAlives: true,
 	}
+	defer tr.CloseIdleConnections()
 	client := &http.Client{Transport: tr, Timeout: 15 * time.Second}
 
 	checkReq, reqErr := http.NewRequest(http.MethodPost, checkURL, bytes.NewBuffer([]byte("{}")))
@@ -1196,8 +1199,10 @@ func (m *Manager) TriggerROSFirmwareUpgrade() error {
 	}
 
 	tr := &http.Transport{
-		TLSClientConfig: &tls.Config{InsecureSkipVerify: true},
+		TLSClientConfig:   &tls.Config{InsecureSkipVerify: true},
+		DisableKeepAlives: true,
 	}
+	defer tr.CloseIdleConnections()
 	client := &http.Client{
 		Transport: tr,
 		Timeout:   120 * time.Second,
@@ -1529,16 +1534,15 @@ func fetchGitHubLatestTag(repo string) (string, error) {
 
 	if err == nil {
 
+		tr := &http.Transport{
+			Proxy:             http.ProxyURL(proxyURL),
+			TLSClientConfig:   &tls.Config{InsecureSkipVerify: true},
+			DisableKeepAlives: true,
+		}
+		defer tr.CloseIdleConnections()
 		pClient := &http.Client{
-
-			Transport: &http.Transport{
-
-				Proxy: http.ProxyURL(proxyURL),
-
-				TLSClientConfig: &tls.Config{InsecureSkipVerify: true},
-			},
-
-			Timeout: 4 * time.Second,
+			Transport: tr,
+			Timeout:   4 * time.Second,
 		}
 
 		pReq, err := http.NewRequest(http.MethodGet, "https://api.github.com/repos/"+repo+"/releases/latest", nil)
@@ -2259,16 +2263,15 @@ func (m *Manager) downloadFile(rawURL, destPath string) error {
 
 	if pErr == nil {
 
+		tr := &http.Transport{
+			Proxy:             http.ProxyURL(proxyURL),
+			TLSClientConfig:   &tls.Config{InsecureSkipVerify: true},
+			DisableKeepAlives: true,
+		}
+		defer tr.CloseIdleConnections()
 		pClient := &http.Client{
-
-			Transport: &http.Transport{
-
-				Proxy: http.ProxyURL(proxyURL),
-
-				TLSClientConfig: &tls.Config{InsecureSkipVerify: true},
-			},
-
-			Timeout: timeout,
+			Transport: tr,
+			Timeout:   timeout,
 		}
 
 		if err := streamDownload(pClient, cleanGitHubURL); err == nil {
@@ -2355,16 +2358,15 @@ func (m *Manager) downloadAndDecompress(rawURL, destPath string) error {
 
 	if proxyURL, pErr := url.Parse("http://127.0.0.1:7890"); pErr == nil {
 
+		tr := &http.Transport{
+			Proxy:             http.ProxyURL(proxyURL),
+			TLSClientConfig:   &tls.Config{InsecureSkipVerify: true},
+			DisableKeepAlives: true,
+		}
+		defer tr.CloseIdleConnections()
 		pClient := &http.Client{
-
-			Transport: &http.Transport{
-
-				Proxy: http.ProxyURL(proxyURL),
-
-				TLSClientConfig: &tls.Config{InsecureSkipVerify: true},
-			},
-
-			Timeout: 300 * time.Second,
+			Transport: tr,
+			Timeout:   300 * time.Second,
 		}
 
 		pReq, err := http.NewRequest(http.MethodGet, cleanGitHubURL, nil)
@@ -2567,16 +2569,15 @@ func (m *Manager) downloadAndExtractTarGz(rawURL, targetBinaryName, destPath str
 
 	if proxyURL, pErr := url.Parse("http://127.0.0.1:7890"); pErr == nil {
 
+		tr := &http.Transport{
+			Proxy:             http.ProxyURL(proxyURL),
+			TLSClientConfig:   &tls.Config{InsecureSkipVerify: true},
+			DisableKeepAlives: true,
+		}
+		defer tr.CloseIdleConnections()
 		pClient := &http.Client{
-
-			Transport: &http.Transport{
-
-				Proxy: http.ProxyURL(proxyURL),
-
-				TLSClientConfig: &tls.Config{InsecureSkipVerify: true},
-			},
-
-			Timeout: 300 * time.Second,
+			Transport: tr,
+			Timeout:   300 * time.Second,
 		}
 
 		pReq, err := http.NewRequest(http.MethodGet, cleanGitHubURL, nil)

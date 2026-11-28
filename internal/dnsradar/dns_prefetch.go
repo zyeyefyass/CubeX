@@ -40,6 +40,7 @@ type DNSPrefetchManager struct {
 	negativePollutionPrevented int64
 	hotDomains                 map[string]*DNSPrefetchEntry
 	stopCh                     chan struct{}
+	stopOnce                   sync.Once
 }
 
 // NewDNSPrefetchManager 创建预取管理器实例
@@ -162,7 +163,14 @@ func (m *DNSPrefetchManager) Flush() DNSPrefetchStatus {
 
 // Close 关闭定时协程
 func (m *DNSPrefetchManager) Close() {
-	close(m.stopCh)
+	if m == nil {
+		return
+	}
+	m.stopOnce.Do(func() {
+		if m.stopCh != nil {
+			close(m.stopCh)
+		}
+	})
 }
 
 func (m *DNSPrefetchManager) save() {

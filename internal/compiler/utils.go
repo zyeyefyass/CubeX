@@ -7,13 +7,19 @@ import (
 	"strings"
 )
 
+// IsRuleSetAvailable checks whether a compiled binary MRS/SRS rule set exists on disk.
+func IsRuleSetAvailable(ruleFilename string, minSize int64) bool {
+	return isRuleSetAvailable(ruleFilename, minSize)
+}
+
 // isRuleSetAvailable checks whether a compiled binary MRS/SRS rule set exists on disk.
 func isRuleSetAvailable(ruleFilename string, minSize int64) bool {
 	clean := strings.TrimPrefix(ruleFilename, "./")
 	clean = strings.TrimPrefix(clean, "/")
 	candidates := []string{
 		filepath.Join("/opt/CubeX/etc", clean),
-		filepath.Join("/cubex/app/etc", clean),
+		filepath.Join("/opt/cubex/etc", clean),
+		filepath.Join("/app/etc", clean),
 		filepath.Join("etc", clean),
 		clean,
 		ruleFilename,

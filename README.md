@@ -29,7 +29,7 @@
 
 | 宿主底座平台 | 一键部署 / 安装命令 (纯净零依赖 · 离线/直连友好) |
 | :--- | :--- |
-| **🥇 Proxmox VE (PVE CT)** | `bash -c "$(curl -fsSL https://gh-proxy.com/https://raw.githubusercontent.com/zyeyefyass/CubeX/main/install_pve_lxc.sh)"` |
+| **🥇 Proxmox VE (PVE CT)** | `curl -fsSL https://gh-proxy.com/https://raw.githubusercontent.com/zyeyefyass/CubeX/main/install.sh | sh` |
 | **🧩 iStoreOS / OpenWrt (离线 `.run`)** | 从 Releases 下载 `cubex_istoreos_*_amd64.run`（或 `arm64.run`），iStore 网页端上传或终端执行 `sh cubex_istoreos_*_amd64.run` |
 | **🐳 Docker / 飞牛 fnOS** | `docker run -d --name cubex --restart unless-stopped --network host --privileged --cap-add=NET_ADMIN --device /dev/net/tun:/dev/net/tun -v /etc/cubex/data:/app/data -v /etc/cubex/etc:/app/etc fyasshole/cubex:latest` |
 | **📶 RouterOS v7 (单机容器)** | `/tool fetch url="https://gh-proxy.com/https://raw.githubusercontent.com/zyeyefyass/CubeX/main/install_ros_container.rsc" mode=https dst-path=install.rsc; /import install.rsc` |
@@ -408,11 +408,11 @@
 | `cubex-linux-amd64` | Linux amd64 | 纯命令行运维工具（终端直接运行） |
 | `cubex-linux-arm64` | Linux arm64 | ARM64 纯命令行运维工具（终端直接运行） |
 | `install_ros_container.rsc` | RouterOS v7 单机容器脚本 | RouterOS v7 内置容器单机自闭环一键编排脚本 (172.17.0.0/30 + 看门狗) |
-| `install_openwrt_docker.sh` | OpenWrt Docker 单机脚本 | OpenWrt / iStoreOS Docker 单机自闭环一键安装脚本 |
+| `install_openwrt_docker.sh` | OpenWrt Docker 单机脚本 | [已弃用] 5 行兼容跳转壳（下版删除，推荐使用 install.sh --platform=openwrt-docker） |
 | `setup-routeros-v7.rsc` | 软路由终端编排脚本 | 软路由管理终端复制即用一键自动编排脚本 |
-| `setup-openwrt.sh` | 开源软路由系统一键安装脚本 | 开源软路由系统原生适配安装脚本 |
-| `install_pve_lxc.sh` | 容器一键脚本 | 极简容器一键安装脚本 |
-| `install.sh` | 通用一键安装脚本 | 通用一键部署主脚本 |
+| `setup-openwrt.sh` | 开源软路由系统一键安装脚本 | [已弃用] 5 行兼容跳转壳（下版删除，推荐使用 install.sh --platform=openwrt-docker） |
+| `install_pve_lxc.sh` | 容器一键脚本 | [已弃用] 5 行兼容跳转壳（下版删除，推荐使用 install.sh --platform=pve） |
+| `install.sh` | 通用一键安装主脚本 | 全平台统一一键部署主脚本（自动识别 PVE / iStoreOS / 飞牛 / Docker / Linux） |
 | `SHA256SUMS` | 全平台校验文件 | 全部 21 项发布产物完整性 SHA256 校验清单（含 20 条资产摘要） |
 
 ---
@@ -431,9 +431,11 @@
 
 ```bash
 
-curl -4 -fsSL https://gh-proxy.com/https://raw.githubusercontent.com/zyeyefyass/CubeX/main/install_pve_lxc.sh | bash
+curl -4 -fsSL https://gh-proxy.com/https://raw.githubusercontent.com/zyeyefyass/CubeX/main/install.sh | sh
 
 ```
+
+> 💡 *注：原专用脚本 `install_pve_lxc.sh` 已收口至 `install.sh`，当前版本保留 5 行 POSIX 弃用过渡跳转壳，下个版本将彻底删除，推荐统一使用 `install.sh`。*
 
 > **这行命令会自动帮你做完所有事情**：
 
@@ -552,12 +554,12 @@ curl -4 -fsSL https://gh-proxy.com/https://raw.githubusercontent.com/zyeyefyass/
 
 #### 途径 ②：OpenWrt Docker 离线 2 步安装（Macvlan-Shim + 0 秒逃生看门狗）
 
-1. 在上方资产清单下载最新版 `CubeX-*-docker-amd64.tar.gz` 和 `setup-openwrt.sh` 两个文件；
+1. 在上方资产清单下载最新版 `CubeX-*-docker-amd64.tar.gz` 和 `install.sh`（或使用过渡跳转壳 `setup-openwrt.sh`）；
 
 2. 上传至 OpenWrt 的 `/tmp` 目录，在终端执行：
 
    ```sh
-   cd /tmp && sh setup-openwrt.sh
+   cd /tmp && sh install.sh --platform=openwrt-docker
    ```
 
    脚本会在 30 秒内全自动建好 Macvlan 容器、打通互通接口、下发回指路由，并挂载 0 秒逃生看门狗！
@@ -608,7 +610,7 @@ curl -4 -fsSL https://gh-proxy.com/https://raw.githubusercontent.com/zyeyefyass/
 
 ```bash
 
-curl -fsSL https://raw.githubusercontent.com/zyeyefyass/CubeX/main/scripts/docker/docker-compose-fnos.yml -o docker-compose.yml && docker compose up -d
+curl -fsSL https://gh-proxy.com/https://raw.githubusercontent.com/zyeyefyass/CubeX/main/scripts/docker/docker-compose-fnos.yml -o docker-compose.yml && docker compose up -d
 
 ```
 

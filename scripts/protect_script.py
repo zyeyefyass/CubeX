@@ -142,30 +142,33 @@ def main():
     os.makedirs(release_dir, exist_ok=True)
 
     print(f"🛡️ Protecting deployment scripts for {CUR_VER}...")
-    # 1. OpenWrt (OpenWrt Busybox 默认未编译 base64 工具，必须保持原生纯 POSIX 脚本分发，确保 100% 免外部解码依赖)
+    # 1. Deprecated 5-line forwarding shims (synced from scripts/modules/ via build_installers.py)
+    import shutil
+    import subprocess
+    subprocess.run([sys.executable, os.path.join(root, "scripts", "build_installers.py"), "--check"], check=True)
+
     openwrt_src = os.path.join(root, "scripts", "openwrt", "setup-openwrt.sh")
     openwrt_dst = os.path.join(release_dir, "setup-openwrt.sh")
-    import shutil
     shutil.copy2(openwrt_src, openwrt_dst)
-    print(f"  ✓ Native Direct Script {openwrt_src} -> {openwrt_dst} ({os.path.getsize(openwrt_dst)} bytes)")
+    print(f"  ✓ 5-line POSIX Shim {openwrt_src} -> {openwrt_dst} ({os.path.getsize(openwrt_dst)} bytes)")
 
-    # 2. Linux install.sh (Native direct script for 100% Single-Source-of-Truth SHA256 consistency)
+    # 2. Unified Linux/Multi-Platform install.sh (Single-Source-of-Truth SHA256 consistency)
     install_src = os.path.join(root, "scripts", "install.sh")
     install_dst = os.path.join(release_dir, "install.sh")
     root_install = os.path.join(root, "install.sh")
     shutil.copy2(install_src, install_dst)
     if not (os.path.exists(root_install) and open(root_install, "rb").read() == open(install_src, "rb").read()):
         shutil.copy2(install_src, root_install)
-    print(f"  ✓ Native Direct Script {install_src} -> {root_install} & {install_dst}")
+    print(f"  ✓ Unified Installer {install_src} -> {root_install} & {install_dst}")
 
-    # 3. PVE LXC (Native direct script for 100% Single-Source-of-Truth SHA256 consistency)
+    # 3. PVE LXC 5-line forwarding shim (Single-Source-of-Truth SHA256 consistency)
     pve_src = os.path.join(root, "scripts", "install_pve_lxc.sh")
     pve_dst = os.path.join(release_dir, "install_pve_lxc.sh")
     root_pve = os.path.join(root, "install_pve_lxc.sh")
     shutil.copy2(pve_src, pve_dst)
     if not (os.path.exists(root_pve) and open(root_pve, "rb").read() == open(pve_src, "rb").read()):
         shutil.copy2(pve_src, root_pve)
-    print(f"  ✓ Native Direct Script {pve_src} -> {root_pve} & {pve_dst}")
+    print(f"  ✓ 5-line POSIX Shim {pve_src} -> {root_pve} & {pve_dst}")
 
     # 4. RouterOS .rsc
     ros_src = os.path.join(root, "scripts", "ros", "setup-routeros-v7.rsc")

@@ -85,7 +85,19 @@ run_platform_openwrt_docker() {
 
     NET_NAME="cubex-macvlan"
     CONTAINER_NAME="cubex"
+    OW_DATA_DIR="${CUSTOM_DIR:-/etc/cubex}"
     EXISTING_CUBEX_IP=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$CONTAINER_NAME" 2>/dev/null || true)
+
+    msg "${CYAN}📦 [4/6 镜像准备] 正在准备 CubeX 运行镜像 (离线包 -> 国内 Registry -> GitHub 镜像)...${NC}"
+    IMAGE="cubex:latest"
+    if ! cubex_pull_or_load_docker_image "$ARCH" "${CUSTOM_PKG:-}" "${CUSTOM_VER:-}" "${OFFLINE_MODE:-0}" "$IMAGE"; then
+        msg "${RED}❌ 无法获取 CubeX 运行镜像！(已保留现有运行容器不变)${NC}"
+        msg "${YELLOW}💡 建议解决方式：${NC}"
+        msg "   1. 检查路由器是否能正常连接网络；"
+        msg "   2. 或下载 CubeX-*-docker-${ARCH}.tar.gz 传至 /tmp 后执行: sh install.sh --platform=openwrt-docker --pkg=/tmp/CubeX-*-docker-${ARCH}.tar.gz"
+        exit 1
+    fi
+
     docker rm -f "$CONTAINER_NAME" >/dev/null 2>&1 || true
     if docker network inspect "$NET_NAME" >/dev/null 2>&1; then
         docker network rm "$NET_NAME" >/dev/null 2>&1 || true
@@ -109,9 +121,9 @@ run_platform_openwrt_docker() {
     SHIM_IP="${IP_PREFIX}.228"
     [ "$SHIM_IP" = "$CUBEX_IP" ] && SHIM_IP="${IP_PREFIX}.229"
 
-    msg "${GREEN}✅ [3/6 自动配赋] 分配 CubeX 独立物理 IP: ${CUBEX_IP} (Macvlan 网关: ${MACVLAN_GW})${NC}"
+    msg "${GREEN}✅ [4/6 自动配赋] 分配 CubeX 独立物理 IP: ${CUBEX_IP} (Macvlan 网关: ${MACVLAN_GW})${NC}"
 
-    msg "${CYAN}🔧 [4/6 网络编排] 准备 Macvlan 隔离网络 (${NET_NAME} 绑定 ${LAN_IF})...${NC}"
+    msg "${CYAN}🔧 [5/6 网络编排] 准备 Macvlan 隔离网络 (${NET_NAME} 绑定 ${LAN_IF})...${NC}"
     if docker network inspect "$NET_NAME" >/dev/null 2>&1; then
         msg "${GREEN}   -> 检测到已存在 Macvlan 网络 (${NET_NAME})，自动复用现有网络配置${NC}"
     else
@@ -136,7 +148,7 @@ run_platform_openwrt_docker() {
     sysctl -w "net.ipv4.conf.macvlan-shim.rp_filter=0" >/dev/null 2>&1 || true
     sysctl -w "net.ipv4.conf.${LAN_IF}.rp_filter=0" >/dev/null 2>&1 || true
 
-    if which uci >/dev/null 2>&1; then
+    if command -v uci >/dev/null 2>&1; then
         uci -q delete network.cubex_shim || true
         uci set network.cubex_shim=interface
         uci set network.cubex_shim.device='macvlan-shim'
@@ -212,81 +224,7 @@ RCEOF
         chmod +x /etc/rc.local 2>/dev/null || true
     fi
 
-    LOCAL_TAR=$(ls CubeX-*-docker-*.tar.gz 2>/dev/null | head -n 1 || true)
-    if [ -n "$LOCAL_TAR" ] && gzip_is_valid "$LOCAL_TAR"; then
-        msg "${GREEN}📦 [5/6 离线识别] 发现当前目录离线镜像包: ${LOCAL_TAR}，正在载入本地 Docker...${NC}"
-        if docker load -i "$LOCAL_TAR"; then
-            TAGGED_ID=$(docker images --format '{{.Repository}}:{{.Tag}}' | grep -E '^(cubex|fyasshole/cubex):' | head -n 1)
-            if [ -n "$TAGGED_ID" ] && [ "$TAGGED_ID" != "cubex:latest" ]; then
-                docker tag "$TAGGED_ID" "cubex:latest" 2>/dev/null || true
-            fi
-        fi
-    fi
-
-    IMAGE="cubex:latest"
-    if ! docker inspect "$IMAGE" >/dev/null 2>&1; then
-        if docker inspect "fyasshole/cubex:latest" >/dev/null 2>&1; then
-            docker tag "fyasshole/cubex:latest" "cubex:latest" 2>/dev/null || true
-        elif docker inspect "ghcr.io/zyeyefyass/cubex:latest" >/dev/null 2>&1; then
-            docker tag "ghcr.io/zyeyefyass/cubex:latest" "cubex:latest" 2>/dev/null || true
-        else
-            EXISTING_TAG=$(docker images --format '{{.Repository}}:{{.Tag}}' | grep -E '^(cubex|fyasshole/cubex|ghcr.io/zyeyefyass/cubex):' | head -n 1 || true)
-            [ -n "$EXISTING_TAG" ] && docker tag "$EXISTING_TAG" "cubex:latest" 2>/dev/null || true
-        fi
-    fi
-
-    if ! docker inspect "$IMAGE" >/dev/null 2>&1; then
-        msg "${YELLOW}   -> 本地暂无可用镜像，正在进行多通道镜像获取 (在线加速 / 离线安装包)...${NC}"
-        PULL_SUCCESS=0
-        OFFLINE_TAR=$(ls /tmp/CubeX-*-docker-"${ARCH}".tar.gz /root/CubeX-*-docker-"${ARCH}".tar.gz 2>/dev/null | sort -V | tail -n1 || true)
-        if [ -n "$OFFLINE_TAR" ] && gzip_is_valid "$OFFLINE_TAR"; then
-            msg "${GREEN}📦 [离线兜底] 发现本地离线 Docker 归档 (${OFFLINE_TAR})，正在校验并载入...${NC}"
-            if docker load -i "$OFFLINE_TAR"; then
-                EXISTING_TAG=$(docker images --format '{{.Repository}}:{{.Tag}}' | grep -E '^(cubex|fyasshole/cubex|ghcr.io/zyeyefyass/cubex):' | head -n 1 || true)
-                [ -n "$EXISTING_TAG" ] && docker tag "$EXISTING_TAG" "cubex:latest" 2>/dev/null || true
-                docker inspect "cubex:latest" >/dev/null 2>&1 && PULL_SUCCESS=1
-            fi
-        fi
-
-        if [ "$PULL_SUCCESS" = "0" ]; then
-            msg "${CYAN}   -> [通道 1/2] 正在尝试直接拉取官方 Docker 镜像: fyasshole/cubex:latest ...${NC}"
-            if (command -v timeout >/dev/null 2>&1 && timeout 45 docker pull "fyasshole/cubex:latest" 2>&1) || (! command -v timeout >/dev/null 2>&1 && docker pull "fyasshole/cubex:latest" 2>&1); then
-                docker tag "fyasshole/cubex:latest" "cubex:latest" 2>/dev/null || true
-                if docker inspect "cubex:latest" >/dev/null 2>&1; then
-                    msg "${GREEN}   ✓ 官方 Docker 镜像拉取成功！${NC}"
-                    PULL_SUCCESS=1
-                fi
-            fi
-        fi
-
-        if [ "$PULL_SUCCESS" = "0" ]; then
-            msg "${YELLOW}   -> [通道 2/2] 在线 docker pull 受阻，切换为高速离线安装包下载 (CubeX-docker-${ARCH}.tar.gz)...${NC}"
-            cubex_resolve_latest_tag "${CUSTOM_VER:-}"
-            msg "${CYAN}   -> 匹配最新发布版本: ${REL_TAG}${NC}"
-            TMP_TAR="/tmp/cubex-docker-${ARCH}.tar.gz"
-            TAR_RAW_URL="https://github.com/zyeyefyass/CubeX/releases/download/${REL_TAG}/CubeX-${REL_TAG}-docker-${ARCH}.tar.gz"
-            if cubex_download_with_mirrors "$TAR_RAW_URL" "$TMP_TAR" "gzip_is_valid" "360" "1"; then
-                if docker load -i "$TMP_TAR"; then
-                    rm -f "$TMP_TAR"
-                    EXISTING_TAG=$(docker images --format '{{.Repository}}:{{.Tag}}' | grep -E '^(cubex|fyasshole/cubex|ghcr.io/zyeyefyass/cubex):' | head -n 1 || true)
-                    [ -n "$EXISTING_TAG" ] && docker tag "$EXISTING_TAG" "cubex:latest" 2>/dev/null || true
-                    PULL_SUCCESS=1
-                fi
-            fi
-        fi
-
-        if ! docker inspect "$IMAGE" >/dev/null 2>&1; then
-            msg "${RED}❌ 无法获取 CubeX 运行镜像！(已保留现有运行容器不变)${NC}"
-            msg "${YELLOW}💡 建议解决方式：${NC}"
-            msg "   1. 检查路由器是否能正常连接外网；"
-            msg "   2. 手动执行命令拉取镜像：docker pull fyasshole/cubex:latest"
-            msg "   3. 或手动下载发布包中的 CubeX-*-docker-${ARCH}.tar.gz 传至软路由后执行: docker load -i CubeX-*-docker-${ARCH}.tar.gz"
-            exit 1
-        fi
-    fi
-
-    docker rm -f "$CONTAINER_NAME" >/dev/null 2>&1 || true
-    mkdir -p /etc/cubex/data
+    mkdir -p "${OW_DATA_DIR}/data" "${OW_DATA_DIR}/etc"
 
     modprobe tun 2>/dev/null || true
     if [ ! -c /dev/net/tun ]; then
@@ -306,7 +244,8 @@ RCEOF
         --cap-add=NET_ADMIN \
         --cap-add=NET_RAW \
         $DEV_TUN_OPT \
-        -v /etc/cubex/data:/app/data \
+        -v "${OW_DATA_DIR}/data:/app/data" \
+        -v "${OW_DATA_DIR}/etc:/app/etc" \
         "$IMAGE"
 
     sleep 2
@@ -398,42 +337,78 @@ NFT_EOF
 #!/bin/sh
 CUBEX_IP="${CUBEX_IP}"
 BACKUP_DNS="223.5.5.5"
+CONTAINER_NAME="${CONTAINER_NAME}"
+EOF
+    cat << 'EOF' >> /usr/bin/cubex-watchdog.sh
 
-is_down=0
 while true; do
-    if nc -z -w 1 "\${CUBEX_IP}" 2026 >/dev/null 2>&1 || wget -q -T 1 -O - "http://\${CUBEX_IP}:2026/api/health" 2>/dev/null | grep -q "status" || docker exec "${CONTAINER_NAME}" curl -fsSL -m 1 http://127.0.0.1:2026/api/health 2>/dev/null | grep -q "status"; then
-        if [ "\$is_down" -eq 1 ]; then
-            logger -t cubex-watchdog "🛡️ CubeX Gateway revived! Restoring Fake-IP route and DNS to \${CUBEX_IP}"
-            ip route replace 198.18.0.0/15 via "\${CUBEX_IP}" 2>/dev/null || true
-            uci -q del_list dhcp.lan.dhcp_option="6,\${BACKUP_DNS}" || true
-            uci add_list dhcp.lan.dhcp_option="6,\${CUBEX_IP}"
+    _wd_alive=0
+    if nc -z -w 1 "${CUBEX_IP}" 2026 >/dev/null 2>&1 || \
+       wget -q -T 1 -O - "http://${CUBEX_IP}:2026/api/health" >/dev/null 2>&1 || \
+       docker exec "${CONTAINER_NAME}" sh -c 'curl -fsSL -m 1 http://127.0.0.1:2026/api/health >/dev/null 2>&1 || wget -q -T 1 -O - http://127.0.0.1:2026/api/health >/dev/null 2>&1' >/dev/null 2>&1; then
+        _wd_alive=1
+    fi
+
+    _wd_route=$(ip route show 198.18.0.0/15 2>/dev/null || true)
+    _wd_opts=$(uci -q get dhcp.lan.dhcp_option 2>/dev/null || true)
+    _wd_redir=$(uci -q get firewall.cubex_dns_redir_udp.enabled 2>/dev/null || true)
+
+    if [ "$_wd_alive" -eq 1 ]; then
+        _need_restore=0
+        case "$_wd_route" in
+            *"via ${CUBEX_IP}"*) ;;
+            *) _need_restore=1 ;;
+        esac
+        case " $_wd_opts " in
+            *" 6,${CUBEX_IP} "*) ;;
+            *) _need_restore=1 ;;
+        esac
+        [ "$_wd_redir" = "0" ] && _need_restore=1
+
+        if [ "$_need_restore" -eq 1 ]; then
+            logger -t cubex-watchdog "🛡️ CubeX Gateway revived! Restoring Fake-IP route and DNS to ${CUBEX_IP}"
+            ip route replace 198.18.0.0/15 via "${CUBEX_IP}" 2>/dev/null || true
+            for _opt in $_wd_opts; do
+                case "$_opt" in 6,*) uci -q del_list dhcp.lan.dhcp_option="$_opt" || true ;; esac
+            done
+            uci add_list dhcp.lan.dhcp_option="6,${CUBEX_IP}"
             uci -q delete dhcp.@dnsmasq[0].server 2>/dev/null || true
-            uci add_list dhcp.@dnsmasq[0].server="\${CUBEX_IP}"
+            uci add_list dhcp.@dnsmasq[0].server="${CUBEX_IP}"
             uci set dhcp.@dnsmasq[0].noresolv='1'
             uci set firewall.cubex_dns_redir_udp.enabled='1' 2>/dev/null || true
             uci set firewall.cubex_dns_redir_tcp.enabled='1' 2>/dev/null || true
-            uci commit dhcp
-            uci commit firewall
-            /etc/init.d/dnsmasq reload >/dev/null 2>&1
-            /etc/init.d/firewall reload >/dev/null 2>&1
-            is_down=0
+            uci commit dhcp 2>/dev/null || true
+            uci commit firewall 2>/dev/null || true
+            /etc/init.d/dnsmasq reload >/dev/null 2>&1 || true
+            /etc/init.d/firewall reload >/dev/null 2>&1 || true
         fi
     else
-        if [ "\$is_down" -eq 0 ]; then
-            logger -t cubex-watchdog "🚨 CubeX Gateway DOWN! 0-second failover: cutting Fake-IP route and switching to \${BACKUP_DNS}"
+        _need_failover=0
+        case "$_wd_route" in
+            *blackhole*) ;;
+            *) _need_failover=1 ;;
+        esac
+        case " $_wd_opts " in
+            *" 6,${CUBEX_IP} "*) _need_failover=1 ;;
+        esac
+        [ "$_wd_redir" != "0" ] && [ -n "$_wd_redir" ] && _need_failover=1
+
+        if [ "$_need_failover" -eq 1 ]; then
+            logger -t cubex-watchdog "🚨 CubeX Gateway DOWN! 0-second failover: cutting Fake-IP route and switching to ${BACKUP_DNS}"
             ip route replace blackhole 198.18.0.0/15 2>/dev/null || true
-            uci -q del_list dhcp.lan.dhcp_option="6,\${CUBEX_IP}" || true
-            uci add_list dhcp.lan.dhcp_option="6,\${BACKUP_DNS}"
+            for _opt in $_wd_opts; do
+                case "$_opt" in 6,*) uci -q del_list dhcp.lan.dhcp_option="$_opt" || true ;; esac
+            done
+            uci add_list dhcp.lan.dhcp_option="6,${BACKUP_DNS}"
             uci -q delete dhcp.@dnsmasq[0].server 2>/dev/null || true
-            uci add_list dhcp.@dnsmasq[0].server="\${BACKUP_DNS}"
+            uci add_list dhcp.@dnsmasq[0].server="${BACKUP_DNS}"
             uci set dhcp.@dnsmasq[0].noresolv='0'
             uci set firewall.cubex_dns_redir_udp.enabled='0' 2>/dev/null || true
             uci set firewall.cubex_dns_redir_tcp.enabled='0' 2>/dev/null || true
-            uci commit dhcp
-            uci commit firewall
-            /etc/init.d/dnsmasq reload >/dev/null 2>&1
-            /etc/init.d/firewall reload >/dev/null 2>&1
-            is_down=1
+            uci commit dhcp 2>/dev/null || true
+            uci commit firewall 2>/dev/null || true
+            /etc/init.d/dnsmasq reload >/dev/null 2>&1 || true
+            /etc/init.d/firewall reload >/dev/null 2>&1 || true
         fi
     fi
     sleep 2
@@ -460,18 +435,89 @@ EOF
     /etc/init.d/cubex-watchdog enable >/dev/null 2>&1 || true
     /etc/init.d/cubex-watchdog restart >/dev/null 2>&1 || true
 
-    _ow_alive=0
-    _ow_wait=0
-    while [ "$_ow_wait" -lt 15 ]; do
-        if wget -q -T 2 -O - "http://${CUBEX_IP}:2026/api/health" 2>/dev/null | grep -q "status" || \
-           docker exec "${CONTAINER_NAME}" sh -c 'curl -fsS -m 2 http://127.0.0.1:2026/api/health >/dev/null 2>&1 || wget -q -T 2 -O - http://127.0.0.1:2026/api/health >/dev/null 2>&1' 2>/dev/null; then
-            _ow_alive=1
-            break
+    mkdir -p "${OW_DATA_DIR}"
+    cat <<EOF > "${OW_DATA_DIR}/uninstall.sh"
+#!/bin/sh
+set -e
+PURGE_DATA=0
+for _ua in "\$@"; do
+    case "\$_ua" in
+        --purge) PURGE_DATA=1 ;;
+        -h|--help)
+            printf '%s\n' "Usage: sh ${OW_DATA_DIR}/uninstall.sh [--purge]"
+            exit 0
+            ;;
+    esac
+done
+[ "\$(id -u)" -eq 0 ] || { printf '%s\n' "Error: uninstall.sh must be run as root." >&2; exit 1; }
+OW_DATA_DIR="${OW_DATA_DIR}"
+CONTAINER_NAME="${CONTAINER_NAME}"
+NET_NAME="${NET_NAME}"
+EOF
+    cat <<'EOF' >> "${OW_DATA_DIR}/uninstall.sh"
+if [ -x /etc/init.d/cubex-watchdog ]; then
+    /etc/init.d/cubex-watchdog stop >/dev/null 2>&1 || true
+    /etc/init.d/cubex-watchdog disable >/dev/null 2>&1 || true
+fi
+rm -f /etc/init.d/cubex-watchdog /usr/bin/cubex-watchdog.sh 2>/dev/null || true
+if command -v docker >/dev/null 2>&1; then
+    docker rm -f "$CONTAINER_NAME" >/dev/null 2>&1 || true
+    docker network rm "$NET_NAME" >/dev/null 2>&1 || true
+fi
+ip link del macvlan-shim 2>/dev/null || true
+if [ -f /etc/rc.local ]; then
+    sed -i '/^# BEGIN CUBEX$/,/^# END CUBEX$/d' /etc/rc.local 2>/dev/null || true
+fi
+_NFT_REMOVED=0
+[ -f /etc/nftables.d/10-cubex-offload-exempt.nft ] && _NFT_REMOVED=1
+rm -f /etc/nftables.d/10-cubex-offload-exempt.nft 2>/dev/null || true
+if command -v uci >/dev/null 2>&1; then
+    _FW_CHG=0
+    for _fk in cubex_bypass cubex_dnat cubex_hairpin cubex_dns_redir_udp cubex_dns_redir_tcp; do
+        if uci -q get "firewall.${_fk}" >/dev/null 2>&1; then
+            uci -q delete "firewall.${_fk}" || true
+            _FW_CHG=1
         fi
-        sleep 1
-        _ow_wait=$((_ow_wait + 1))
     done
-    if [ "$_ow_alive" -ne 1 ]; then
+    [ "$_FW_CHG" -eq 1 ] && uci commit firewall >/dev/null 2>&1 || true
+    if [ "$_FW_CHG" -eq 1 ] || [ "$_NFT_REMOVED" -eq 1 ]; then
+        /etc/init.d/firewall reload >/dev/null 2>&1 || true
+    fi
+    for _nk in cubex_fakeip cubex_shim cubex_shim_route; do
+        uci -q delete "network.${_nk}" 2>/dev/null || true
+    done
+    uci commit network >/dev/null 2>&1 || true
+    /etc/init.d/network reload >/dev/null 2>&1 || true
+    uci -q delete dhcp.@dnsmasq[0].server 2>/dev/null || true
+    uci set dhcp.@dnsmasq[0].noresolv='0' 2>/dev/null || true
+    for _opt in $(uci -q get dhcp.lan.dhcp_option 2>/dev/null); do
+        case "$_opt" in 6,*) uci -q del_list dhcp.lan.dhcp_option="$_opt" || true ;; esac
+    done
+    uci commit dhcp >/dev/null 2>&1 || true
+    /etc/init.d/dnsmasq reload >/dev/null 2>&1 || true
+fi
+ip route del 198.18.0.0/15 2>/dev/null || true
+if command -v nft >/dev/null 2>&1; then
+    nft delete chain inet fw4 cubex_flow_exempt 2>/dev/null || true
+    for _nh in $(nft -a list chain inet fw4 forward 2>/dev/null | awk '/198\.18\.0\.0\/15/ && /return/ {for(i=1;i<=NF;i++) if($i=="handle") print $(i+1)}'); do
+        nft delete rule inet fw4 forward handle "$_nh" 2>/dev/null || true
+    done
+fi
+if command -v iptables >/dev/null 2>&1; then
+    iptables -D FORWARD -d 198.18.0.0/15 -j ACCEPT 2>/dev/null || true
+    iptables -D FORWARD -s 198.18.0.0/15 -j ACCEPT 2>/dev/null || true
+fi
+rm -f "${OW_DATA_DIR}/uninstall.sh" 2>/dev/null || true
+if [ "$PURGE_DATA" -eq 1 ]; then
+    rm -rf "${OW_DATA_DIR}" 2>/dev/null || true
+    printf '%s\n' "[CubeX] OpenWrt Docker uninstall complete (data purged)."
+else
+    printf '%s\n' "[CubeX] OpenWrt Docker uninstall complete. Config/data preserved in ${OW_DATA_DIR} (pass --purge to delete)."
+fi
+EOF
+    chmod 755 "${OW_DATA_DIR}/uninstall.sh"
+
+    if ! cubex_verify_panel_alive "${CUBEX_IP}" "2026" "15" "docker exec ${CONTAINER_NAME}"; then
         msg "${RED}========================================================================${NC}"
         msg "${RED}❌ [存活校验失败] 容器 ${CONTAINER_NAME} 的 2026 控制端口未就绪！${NC}"
         msg "${YELLOW}--- 最近 20 行容器日志 ---${NC}"
@@ -484,6 +530,7 @@ EOF
     msg "${GREEN}🎉 恭喜！CubeX OpenWrt Docker 宿主共生系统已全自动部署并加固完毕！${NC}"
     msg "${GREEN}👉 CubeX Web 控制台驾驶舱: http://${CUBEX_IP}:2026${NC}"
     msg "${GREEN}👉 主路由 OpenWrt 网关管理: http://${ROUTER_IP}${NC}"
+    msg "${GREEN}👉 干净卸载器已落盘      : sh ${OW_DATA_DIR}/uninstall.sh [--purge]${NC}"
     msg "${YELLOW}💡 提示: 进入 CubeX 控制台联动主路由时，【宿主/主路由 IP】填写 OpenWrt IP (${ROUTER_IP})，切勿误填 CubeX 自身 IP (${CUBEX_IP})！${NC}"
     msg "${GREEN}🛡️ 全屋设备无需任何手动设置，已自动继承透明代理、去广告与0秒逃生！${NC}"
     msg "${GREEN}========================================================================${NC}"

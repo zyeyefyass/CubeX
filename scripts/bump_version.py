@@ -44,16 +44,10 @@ replace_in_file("internal/ros/updater.go", r'latestPanel\s*=\s*"(?:Test\s+)?v?[0
 # 3. meta.json
 replace_in_file("meta.json", r'"version":\s*"(?:Test\s+)?v?[0-9]+\.[0-9]+(?:\.[0-9]+)?"', f'"version": "{TARGET_VER}"')
 
-# 4. scripts/package_release.ps1
-replace_in_file("scripts/package_release.ps1", r'\$Version\s*=\s*"(?:Test-)?v?[0-9]+\.[0-9]+(?:\.[0-9]+)?"', f'$Version = "{TARGET_TAG}"')
-
-# 5. scripts/package_release.sh
-replace_in_file("scripts/package_release.sh", r'VERSION="(?:Test-)?v?[0-9]+\.[0-9]+(?:\.[0-9]+)?"', f'VERSION="{TARGET_TAG}"')
-
-# 6. web/package.json
+# 4. web/package.json
 replace_in_file("web/package.json", r'"version":\s*"[0-9]+\.[0-9]+(?:\.[0-9]+)?"', f'"version": "{TARGET_WEB}"')
 
-# 7. web/src/App.vue fallbacks
+# 5. web/src/App.vue fallbacks
 with open("web/src/App.vue", "r", encoding="utf-8") as f:
     vue_text = f.read()
 vue_text = re.sub(r"\|\|\s*'(?:Test\s+)?v?[0-9]+\.[0-9]+(?:\.[0-9]+)?'", f"|| '{TARGET_VER}'", vue_text)
@@ -62,35 +56,27 @@ with open("web/src/App.vue", "w", encoding="utf-8", newline='') as f:
     f.write(vue_text)
 print("✓ Updated web/src/App.vue fallback versions")
 
-# 8. modular installer source tags & rebuild standalone installers
+# 6. modular installer source tags & rebuild standalone installers
 replace_in_file("scripts/modules/common.sh", r'CUBEX_DEFAULT_TAG="(?:Test-)?v?[0-9]+\.[0-9]+(?:\.[0-9]+)?"', f'CUBEX_DEFAULT_TAG="{TARGET_TAG}"')
 replace_in_file("scripts/modules/ros/common.rsc", r'CubeX-(?:Test-)?v?[0-9]+\.[0-9]+(?:\.[0-9]+)?-ros-', f'CubeX-{TARGET_TAG}-ros-')
-if os.path.exists("scripts/build_fnos_fpk.py"):
-    replace_in_file("scripts/build_fnos_fpk.py", r'VERSION\s*=\s*"(?:Test-)?v?[0-9]+\.[0-9]+(?:\.[0-9]+)?"', f'VERSION = "{CLEAN_NUM}"')
-if os.path.exists("Dockerfile"):
-    replace_in_file("Dockerfile", r'ARG CUBEX_VERSION=(?:Test-)?v?[0-9]+\.[0-9]+(?:\.[0-9]+)?', f'ARG CUBEX_VERSION={TARGET_TAG}')
 if os.path.exists("scripts/fnos/app.json"):
     replace_in_file("scripts/fnos/app.json", r'"version":\s*"(?:Test\s+)?v?[0-9]+\.[0-9]+(?:\.[0-9]+)?"', f'"version": "{TARGET_VER}"')
 if os.path.exists("scripts/fnos/docker-compose.yml"):
     replace_in_file("scripts/fnos/docker-compose.yml", r'\(v[0-9]+\.[0-9]+(?:\.[0-9]+)?\)', f'({TARGET_VER})')
 
-# 9. Rebuild all installers from scripts/modules/ and synchronize root copies
+# 7. Rebuild all installers from scripts/modules/ and synchronize root copies
 subprocess.run([sys.executable, "scripts/build_installers.py"], check=True)
 subprocess.run([sys.executable, "scripts/build_installers.py", "--check"], check=True)
 
-# 10. Verify consistency across all 10 core files
-print("\n🔍 Verifying atomic version consistency across all 10 core files...")
+# 8. Verify consistency across core versioned files
+print("\n🔍 Verifying atomic version consistency across core files...")
 files_to_verify = {
     'cmd/cubexd/main.go': r'version\s*=\s*"(?:Test\s+)?v?([0-9]+\.[0-9]+(?:\.[0-9]+)?)"',
     'internal/ros/updater.go': r'return\s*"(?:Test\s+)?v?([0-9]+\.[0-9]+(?:\.[0-9]+)?)"',
     'meta.json': r'"version":\s*"(?:Test\s+)?v?([0-9]+\.[0-9]+(?:\.[0-9]+)?)"',
     'web/package.json': r'"version":\s*"([0-9]+\.[0-9]+(?:\.[0-9]+)?)"',
-    'scripts/package_release.ps1': r'\$Version\s*=\s*"(?:Test-)?v?([0-9]+\.[0-9]+(?:\.[0-9]+)?)"',
-    'scripts/package_release.sh': r'VERSION="(?:Test-)?v?([0-9]+\.[0-9]+(?:\.[0-9]+)?)"',
     'scripts/install.sh': r'REL_TAG="(?:Test-)?v?([0-9]+\.[0-9]+(?:\.[0-9]+)?)"',
     'install.sh': r'REL_TAG="(?:Test-)?v?([0-9]+\.[0-9]+(?:\.[0-9]+)?)"',
-    'scripts/install_pve_lxc.sh': r'REL_TAG="(?:Test-)?v?([0-9]+\.[0-9]+(?:\.[0-9]+)?)"',
-    'install_pve_lxc.sh': r'REL_TAG="(?:Test-)?v?([0-9]+\.[0-9]+(?:\.[0-9]+)?)"',
 }
 
 detected = {}
@@ -102,7 +88,7 @@ for p, pat in files_to_verify.items():
 
 unique = set(detected.values())
 if len(unique) == 1 and list(unique)[0] == CLEAN_NUM:
-    print(f"🎉 100% ATOMIC ALIGNMENT VERIFIED! All 9 files strictly set to {TARGET_VER} ({TARGET_TAG})!\n")
+    print(f"🎉 100% ATOMIC ALIGNMENT VERIFIED! All {len(files_to_verify)} files strictly set to {TARGET_VER} ({TARGET_TAG})!\n")
 else:
     print(f"❌ VERSION DIVERGENCE DETECTED: {detected}")
     sys.exit(1)

@@ -1305,7 +1305,7 @@ func (m *Manager) ApplyFirewall(mode string, enablePenetration bool) (*FirewallR
 			struct {
 				desc string
 				cmd  string
-			}{"IPv6 海外断流与泄露防护 (迫使 0ms 回退至 IPv4 极速代理)", "ip6tables -C FORWARD -d 2000::/3 -j REJECT --reject-with icmp6-adm-prohibited 2>/dev/null || ip6tables -A FORWARD -d 2000::/3 -j REJECT --reject-with icmp6-adm-prohibited 2>/dev/null || true"},
+			}{"IPv6 DNS 泄露与硬编码防逃逸 (仅拦截外发 53/853 端口，放行公网合法 IPv6 流量)", "ip6tables -D FORWARD -d 2000::/3 -j REJECT 2>/dev/null || true; ip6tables -C FORWARD -p udp --dport 53 -j REJECT 2>/dev/null || ip6tables -A FORWARD -p udp --dport 53 -j REJECT 2>/dev/null || true; ip6tables -C FORWARD -p tcp --dport 53 -j REJECT 2>/dev/null || ip6tables -A FORWARD -p tcp --dport 53 -j REJECT 2>/dev/null || true; ip6tables -C FORWARD -p tcp --dport 853 -j REJECT 2>/dev/null || ip6tables -A FORWARD -p tcp --dport 853 -j REJECT 2>/dev/null || true; ip6tables -C FORWARD -p udp --dport 853 -j REJECT 2>/dev/null || ip6tables -A FORWARD -p udp --dport 853 -j REJECT 2>/dev/null || true;"},
 		)
 		// Clean up any legacy rules from iptables
 		commands = append(commands,
@@ -1360,7 +1360,7 @@ func (m *Manager) ApplyFirewall(mode string, enablePenetration bool) (*FirewallR
 			struct {
 				desc string
 				cmd  string
-			}{"IPv6 海外断流与泄露防护 (迫使 0ms 回退至 IPv4 极速代理)", "ip6tables -C FORWARD -d 2000::/3 -j REJECT --reject-with icmp6-adm-prohibited 2>/dev/null || ip6tables -A FORWARD -d 2000::/3 -j REJECT --reject-with icmp6-adm-prohibited 2>/dev/null || true"},
+			}{"IPv6 DNS 泄露与硬编码防逃逸 (仅拦截外发 53/853 端口，放行公网合法 IPv6 流量)", "ip6tables -D FORWARD -d 2000::/3 -j REJECT 2>/dev/null || true; ip6tables -C FORWARD -p udp --dport 53 -j REJECT 2>/dev/null || ip6tables -A FORWARD -p udp --dport 53 -j REJECT 2>/dev/null || true; ip6tables -C FORWARD -p tcp --dport 53 -j REJECT 2>/dev/null || ip6tables -A FORWARD -p tcp --dport 53 -j REJECT 2>/dev/null || true; ip6tables -C FORWARD -p tcp --dport 853 -j REJECT 2>/dev/null || ip6tables -A FORWARD -p tcp --dport 853 -j REJECT 2>/dev/null || true; ip6tables -C FORWARD -p udp --dport 853 -j REJECT 2>/dev/null || ip6tables -A FORWARD -p udp --dport 853 -j REJECT 2>/dev/null || true;"},
 		)
 		// Clean up any legacy rules from iptables
 		commands = append(commands,

@@ -84,7 +84,7 @@ func (m *Manager) loadConfig() {
 	}
 	var cfg ThemeConfig
 	if err := json.Unmarshal(data, &cfg); err == nil {
-		if cfg.ActiveThemeID != "" {
+		if cfg.ActiveThemeID != "" && cfg.ActiveThemeID != "dark-skull-luxury" {
 			m.activeID = cfg.ActiveThemeID
 		}
 		if cfg.PlaybackMode != "" {

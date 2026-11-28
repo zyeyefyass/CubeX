@@ -32,7 +32,11 @@ func (s *Server) Run(listenAddr string) error {
 	if err != nil {
 		return err
 	}
-	log.Printf("🌌 CubeX Daemon [%s] listening on %s (Engine: %s, Tuning: %s)\n", version, actualAddr, s.ir.Meta.ActiveEngine, s.ir.Network.TunInterface)
+	bootIR := s.engMgr.GetIR()
+	if bootIR == nil {
+		bootIR = schema.NewDefaultIR()
+	}
+	log.Printf("🌌 CubeX Daemon [%s] listening on %s (Engine: %s, Tuning: %s)\n", version, actualAddr, bootIR.Meta.ActiveEngine, bootIR.Network.TunInterface)
 
 	// 初始化 LTS 守护进程全生命周期合龙状态机
 	activeIRPath := filepath.Join(s.workDir, "data", "config.ir.json")
@@ -47,9 +51,9 @@ func (s *Server) Run(listenAddr string) error {
 
 	// 安全启用内核快速直通（若非特权容器则平滑降级）
 	ltsSupervisor.EnableKernelFastPathSafely(context.Background(), dataplane.FastPathSpec{
-		TunInterface:  s.ir.Network.TunInterface,
-		DNSListenPort: s.ir.Network.DNSPort,
-		BlockIPv6AAAA: true,
+		TunInterface:  bootIR.Network.TunInterface,
+		DNSListenPort: bootIR.Network.DNSPort,
+		BlockIPv6AAAA: !bootIR.Network.IPv6,
 	})
 
 	handler := recoveryMiddleware(gzipMiddleware(corsMiddleware(authMiddleware(s.authMgr, mux))))
@@ -199,6 +203,23 @@ func (s *Server) purgeConntrackForDirectBypass() {
 
 
 
+func (s *Server) syncKernelFastPath(ir *schema.ConfigIR) {
+	if s == nil || runtime.GOOS != "linux" {
+		return
+	}
+	if ir == nil && s.engMgr != nil {
+		ir = s.engMgr.GetIR()
+	}
+	if ir == nil {
+		return
+	}
+	_ = dataplane.ApplyAtomicNftRules(context.Background(), dataplane.FastPathSpec{
+		TunInterface:  ir.Network.TunInterface,
+		DNSListenPort: ir.Network.DNSPort,
+		BlockIPv6AAAA: !ir.Network.IPv6,
+	})
+}
+
 func (s *Server) handleReloadConfig(w http.ResponseWriter, r *http.Request) {
 
 	if r.Method != http.MethodPost {
@@ -215,6 +236,7 @@ func (s *Server) handleReloadConfig(w http.ResponseWriter, r *http.Request) {
 	s.syncDevicePoliciesToIR(ir)
 
 	s.engMgr.UpdateIR(ir)
+	s.syncKernelFastPath(ir)
 
 	res, err := s.engMgr.SwitchEngine(s.engMgr.GetActiveEngine())
 
@@ -238,47 +260,6 @@ func (s *Server) handleReloadConfig(w http.ResponseWriter, r *http.Request) {
 	})
 
 }
-
-
-
-func (s *Server) handleSystemReset(w http.ResponseWriter, r *http.Request) {
-
-	if r.Method != http.MethodPost {
-
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
-
-		return
-
-	}
-
-	defaultIR := schema.NewDefaultIR()
-
-	schema.SyncAllStrategyGroups(defaultIR)
-
-	s.engMgr.UpdateIR(defaultIR)
-
-	res, err := s.engMgr.SwitchEngine(schema.EngineMihomo)
-
-	if err != nil {
-
-		sendJSON(w, map[string]any{"status": "error", "error": err.Error(), "result": res})
-
-		return
-
-	}
-
-	sendJSON(w, map[string]any{
-
-		"status": "ok",
-
-		"message": "系统所有网络与分流配置已全量初始化清空，恢复至出厂洁净状态！",
-
-		"result": res,
-	})
-
-}
-
-
 
 func (s *Server) handleReloadCore(w http.ResponseWriter, r *http.Request) {
 
@@ -519,6 +500,7 @@ func (s *Server) handleEngineSwitch(w http.ResponseWriter, r *http.Request) {
 
 	SafeGo("SwitchEngineGC", func() {
 		time.Sleep(250 * time.Millisecond)
+		s.syncKernelFastPath(nil)
 		runtime.GC()
 		debug.FreeOSMemory()
 	})
@@ -573,7 +555,7 @@ func (s *Server) handleEngineMode(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "failed to persist mode change: "+err.Error(), http.StatusInternalServerError)
 		return
 	}
-	s.ir = ir
+	s.syncKernelFastPath(ir)
 
 	active := s.engMgr.GetActiveEngine()
 	if active != "" {
@@ -636,7 +618,7 @@ func (s *Server) handleEnginePause(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "failed to persist pause state: "+err.Error(), http.StatusInternalServerError)
 		return
 	}
-	s.ir = ir
+	s.syncKernelFastPath(ir)
 
 	active := s.engMgr.GetActiveEngine()
 	if active != "" {

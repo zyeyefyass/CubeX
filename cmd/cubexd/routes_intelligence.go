@@ -653,11 +653,14 @@ func (s *Server) handleRuleOverrideTarget(w http.ResponseWriter, r *http.Request
 
 	// Update IR UserOverrides
 	cleanSpec := s.userOverrideMgr.GetSpec()
-	if s.ir != nil {
-		s.ir.UserOverrides = &schema.UserOverrideRules{
-			ForceDirectDomains: cleanSpec.ForceDirectDomains,
-			ForceProxyDomains:  cleanSpec.ForceProxyDomains,
-			ForceRejectDomains: cleanSpec.ForceRejectDomains,
+	if s.engMgr != nil {
+		if ir := s.engMgr.GetIR(); ir != nil {
+			ir.UserOverrides = &schema.UserOverrideRules{
+				ForceDirectDomains: cleanSpec.ForceDirectDomains,
+				ForceProxyDomains:  cleanSpec.ForceProxyDomains,
+				ForceRejectDomains: cleanSpec.ForceRejectDomains,
+			}
+			s.engMgr.UpdateIR(ir)
 		}
 	}
 

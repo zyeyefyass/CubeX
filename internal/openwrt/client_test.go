@@ -97,3 +97,47 @@ func TestUbusSessionMock(t *testing.T) {
 		t.Errorf("unexpected release: %s", info.Release)
 	}
 }
+
+func TestEnsureUbusSession_AuthMuConcurrent(t *testing.T) {
+	loginCount := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req UbusRequest
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		if req.Method == "call" && len(req.Params) >= 2 && req.Params[1] == "session" {
+			loginCount++
+			resp := UbusResponse{
+				JSONRPC: "2.0",
+				ID:      req.ID,
+				Result:  json.RawMessage(`[0, {"ubus_rpc_session": "sid-concurrent-1"}]`),
+			}
+			_ = json.NewEncoder(w).Encode(resp)
+			return
+		}
+		http.Error(w, "not found", http.StatusNotFound)
+	}))
+	defer server.Close()
+
+	u, _ := url.Parse(server.URL)
+	port, _ := strconv.Atoi(u.Port())
+	c := NewClient(Config{Host: u.Hostname(), Port: port, User: "root", Password: "pwd"})
+
+	// Call ensureUbusSession concurrently from multiple goroutines
+	done := make(chan error, 5)
+	for i := 0; i < 5; i++ {
+		go func() {
+			done <- c.ensureUbusSession()
+		}()
+	}
+	for i := 0; i < 5; i++ {
+		if err := <-done; err != nil {
+			t.Fatalf("concurrent ensureUbusSession failed: %v", err)
+		}
+	}
+
+	if c.ubusSID != "sid-concurrent-1" {
+		t.Fatalf("expected sid-concurrent-1, got %q", c.ubusSID)
+	}
+}

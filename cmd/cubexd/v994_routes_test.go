@@ -31,7 +31,6 @@ func newTestServerWithDir(t *testing.T) *Server {
 	srv := &Server{
 		workDir:   tmpDir,
 		engMgr:    engMgr,
-		ir:        engMgr.GetIR(),
 		logBuffer: NewRingLogBuffer(50),
 		stopCh:    make(chan struct{}),
 	}

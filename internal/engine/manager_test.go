@@ -2,11 +2,15 @@ package engine
 
 import (
 	"encoding/json"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -14,6 +18,70 @@ import (
 
 	"github.com/zyeyefyass/CubeX/internal/schema"
 )
+
+func TestMain(m *testing.M) {
+	if os.Getenv("CUBEX_ENGINE_TEST_HELPER") == "1" {
+		runEngineTestHelper()
+		return
+	}
+	os.Exit(m.Run())
+}
+
+func runEngineTestHelper() {
+	// Support dry-run flags (-t for mihomo, check for sing-box)
+	for _, arg := range os.Args[1:] {
+		if arg == "-t" || arg == "check" {
+			os.Exit(0)
+		}
+	}
+
+	mode := os.Getenv("CUBEX_FAKE_MODE")
+	isMihomo := len(os.Args) > 1 && os.Args[1] == "-d"
+
+	if mode == "spawn-pipe-holder" {
+		// Spawn a detached child that inherits stdout/stderr and sleeps 2s, while parent exits immediately.
+		child := exec.Command(os.Args[0])
+		child.Env = append(os.Environ(), "CUBEX_FAKE_MODE=sleep-only")
+		child.Stdout = os.Stdout
+		child.Stderr = os.Stderr
+		if err := child.Start(); err == nil {
+			if pidFile := os.Getenv("CUBEX_CHILD_PID_FILE"); pidFile != "" {
+				_ = os.WriteFile(pidFile, []byte(strconv.Itoa(child.Process.Pid)), 0644)
+			}
+		}
+		os.Exit(0)
+	}
+	if mode == "sleep-only" {
+		time.Sleep(2 * time.Second)
+		os.Exit(0)
+	}
+
+	if mode == "rollback-deadlock" && !isMihomo {
+		// Target engine (sing-box) fails immediately during startup/probe
+		os.Exit(1)
+	}
+
+	clashAddr := os.Getenv("CUBEX_FAKE_CLASH_ADDR")
+	if clashAddr != "" {
+		ln, err := net.Listen("tcp", clashAddr)
+		if err != nil {
+			os.Exit(2)
+		}
+		mux := http.NewServeMux()
+		mux.HandleFunc("/proxies", func(w http.ResponseWriter, r *http.Request) {
+			_ = json.NewEncoder(w).Encode(map[string]any{"proxies": map[string]any{}})
+		})
+		mux.HandleFunc("/proxies/", func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(http.StatusNoContent)
+		})
+		srv := &http.Server{Handler: mux}
+		go func() {
+			_ = srv.Serve(ln)
+		}()
+	}
+
+	time.Sleep(15 * time.Second)
+}
 
 func TestStreamLogPipeClassification(t *testing.T) {
 	mgr := &Manager{}
@@ -505,4 +573,187 @@ func TestTriggerAllCoresDown_ClearsStateAndInvokesCallback(t *testing.T) {
 		t.Fatalf("expected callback reason 'both cores failed', got %q", gotReason)
 	}
 }
+
+func setupFakeCoreBinaries(t *testing.T, workDir string) {
+	t.Helper()
+	exePath, err := os.Executable()
+	if err != nil {
+		t.Fatalf("os.Executable failed: %v", err)
+	}
+	src, err := os.Open(exePath)
+	if err != nil {
+		t.Fatalf("open executable failed: %v", err)
+	}
+	defer src.Close()
+
+	binDir := filepath.Join(workDir, "bin")
+	if err := os.MkdirAll(binDir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	ext := ""
+	if runtime.GOOS == "windows" {
+		ext = ".exe"
+	}
+	for _, name := range []string{"mihomo" + ext, "sing-box" + ext} {
+		dstPath := filepath.Join(binDir, name)
+		if _, err := src.Seek(0, 0); err != nil {
+			t.Fatal(err)
+		}
+		dst, err := os.OpenFile(dstPath, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0755)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := io.Copy(dst, src); err != nil {
+			dst.Close()
+			t.Fatal(err)
+		}
+		dst.Close()
+	}
+}
+
+func reserveFreeTCPAddr(t *testing.T) (addr string, port int) {
+	t.Helper()
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("reserve port failed: %v", err)
+	}
+	tcpAddr := ln.Addr().(*net.TCPAddr)
+	_ = ln.Close()
+	return tcpAddr.String(), tcpAddr.Port
+}
+
+func TestSwitchEngine_ProbeFailRollbackRestoresWithoutDeadlock(t *testing.T) {
+	origProbe := tunProbeFunc
+	defer func() { tunProbeFunc = origProbe }()
+	tunProbeFunc = func() (bool, string) { return true, "mock tun ok" }
+
+	workDir := t.TempDir()
+	setupFakeCoreBinaries(t, workDir)
+	clashAddr, clashPort := reserveFreeTCPAddr(t)
+
+	t.Setenv("CUBEX_ENGINE_TEST_HELPER", "1")
+	t.Setenv("CUBEX_FAKE_MODE", "rollback-deadlock")
+	t.Setenv("CUBEX_FAKE_CLASH_ADDR", clashAddr)
+
+	ir := schema.NewDefaultIR()
+	ir.Meta.ActiveEngine = schema.EngineMihomo
+	ir.Network.ClashAPIPort = clashPort
+	ir.Network.MixedPort = 0
+	ir.Groups = []schema.StrategyGroup{
+		{Name: "Proxy", Type: "select", Now: "DIRECT", Proxies: []string{"DIRECT"}},
+	}
+
+	mgr := &Manager{
+		ir:                ir,
+		workDir:           workDir,
+		activeEngine:      schema.EngineMihomo,
+		clashAPI:          "http://" + clashAddr,
+		httpClient:        &http.Client{Timeout: time.Second},
+		statusCh:          make(chan schema.EngineType, 4),
+		precompiledConfig: make(map[schema.EngineType][]byte),
+		stopCh:            make(chan struct{}),
+	}
+	defer mgr.Stop()
+
+	done := make(chan error, 1)
+	go func() {
+		_, err := mgr.SwitchEngine(schema.EngineSingbox)
+		done <- err
+	}()
+
+	select {
+	case err := <-done:
+		if err == nil {
+			t.Fatalf("expected SwitchEngine(sing-box) to fail and rollback")
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatalf("SwitchEngine deadlocked during rollback RestoreClashState")
+	}
+
+	if mgr.GetActiveEngine() != schema.EngineMihomo {
+		t.Fatalf("expected rollback to restore activeEngine=%s, got %s", schema.EngineMihomo, mgr.GetActiveEngine())
+	}
+	if !mgr.IsCoreReady() {
+		t.Fatalf("expected IsCoreReady() == true after successful rollback (GO-08)")
+	}
+}
+
+func TestDualEngineFailoverCircuitBreaker_RealSwitchEngineSemantics(t *testing.T) {
+	origProbe := tunProbeFunc
+	defer func() { tunProbeFunc = origProbe }()
+	tunProbeFunc = func() (bool, string) { return true, "mock tun ok" }
+
+	workDir := t.TempDir()
+	setupFakeCoreBinaries(t, workDir)
+	clashAddr, clashPort := reserveFreeTCPAddr(t)
+
+	t.Setenv("CUBEX_ENGINE_TEST_HELPER", "1")
+	t.Setenv("CUBEX_FAKE_MODE", "circuit-breaker-4")
+	t.Setenv("CUBEX_FAKE_CLASH_ADDR", clashAddr)
+
+	ir := schema.NewDefaultIR()
+	ir.Meta.ActiveEngine = schema.EngineSingbox
+	ir.Network.ClashAPIPort = clashPort
+	ir.Network.MixedPort = 0
+
+	mgr := &Manager{
+		ir:                  ir,
+		workDir:             workDir,
+		activeEngine:        schema.EngineSingbox,
+		clashAPI:            "http://" + clashAddr,
+		httpClient:          &http.Client{Timeout: time.Second},
+		statusCh:            make(chan schema.EngineType, 8),
+		precompiledConfig:   make(map[schema.EngineType][]byte),
+		stopCh:              make(chan struct{}),
+		failoverWindow:      60 * time.Second,
+		failoverMaxFailures: 4,
+	}
+	defer mgr.Stop()
+
+	for i := 1; i <= 4; i++ {
+		mgr.runSupervisorFailover(schema.EngineSingbox, schema.EngineMihomo, i)
+	}
+	if !mgr.IsCircuitBroken() {
+		t.Fatalf("expected 4 real SwitchEngine crash recoveries within 60s to trip circuit breaker")
+	}
+}
+
+func TestWaitEngineProcess_DoesNotHangOnInheritedPipes(t *testing.T) {
+	pidFile := filepath.Join(t.TempDir(), "child.pid")
+	t.Setenv("CUBEX_ENGINE_TEST_HELPER", "1")
+	t.Setenv("CUBEX_FAKE_MODE", "spawn-pipe-holder")
+	t.Setenv("CUBEX_CHILD_PID_FILE", pidFile)
+	t.Cleanup(func() {
+		if raw, err := os.ReadFile(pidFile); err == nil {
+			if pid, err := strconv.Atoi(strings.TrimSpace(string(raw))); err == nil && pid > 0 {
+				if p, err := os.FindProcess(pid); err == nil {
+					_ = p.Kill()
+				}
+			}
+		}
+		time.Sleep(100 * time.Millisecond)
+	})
+
+	mgr := &Manager{}
+	cmd := exec.Command(os.Args[0])
+	cmd.Env = os.Environ()
+	pipeWG, err := mgr.startEngineProcess(schema.EngineSingbox, cmd)
+	if err != nil {
+		t.Fatalf("startEngineProcess failed: %v", err)
+	}
+
+	done := make(chan struct{})
+	start := time.Now()
+	go mgr.waitEngineProcess(schema.EngineSingbox, cmd, pipeWG, done)
+
+	select {
+	case <-done:
+		if time.Since(start) > 3*time.Second {
+			t.Fatalf("waitEngineProcess took too long (%v) waiting on inherited child pipe", time.Since(start))
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatalf("waitEngineProcess hung waiting on child process stdio pipe")
+	}
+}
+
 

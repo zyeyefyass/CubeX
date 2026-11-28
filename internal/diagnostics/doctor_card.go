@@ -1,4 +1,4 @@
-package onboarding
+package diagnostics
 
 import (
 	"context"
@@ -13,18 +13,18 @@ import (
 	"github.com/zyeyefyass/CubeX/internal/netenv"
 )
 
-// CheckItemStatus 定义单项开机环境预检状态
+// CheckItemStatus defines a single environment diagnostic check result.
 type CheckItemStatus struct {
 	ID          string `json:"id"`
 	Title       string `json:"title"`
 	Passed      bool   `json:"passed"`
-	Severity    string `json:"severity"`    // "REQUIRED" (阻断级) | "RECOMMENDED" (降级级)
-	Detail      string `json:"detail"`      // 探测详情
-	Remediation string `json:"remediation"` // 针对性的排障修复指令（新手可直接复制）
+	Severity    string `json:"severity"` // "REQUIRED" | "RECOMMENDED"
+	Detail      string `json:"detail"`
+	Remediation string `json:"remediation"`
 }
 
-// QuickstartGuideReport 汇总环境自检结果与自动填入本机真实 IP 的多宿主共生命令
-type QuickstartGuideReport struct {
+// DoctorCardReport aggregates environment diagnostics for desensitized export.
+type DoctorCardReport struct {
 	GeneratedAt  time.Time         `json:"generated_at"`
 	DetectedArch string            `json:"detected_arch"`
 	CubeXHostIP  string            `json:"cubex_host_ip"`
@@ -32,16 +32,10 @@ type QuickstartGuideReport struct {
 	FakeIPSubnet string            `json:"fake_ip_subnet"`
 	AllReady     bool              `json:"all_ready"`
 	Checks       []CheckItemStatus `json:"checks"`
-	HostSnippets map[string]string `json:"host_snippets"` // key: "routeros_v7", "pve_lxc", "docker_cli", "linux_iproute"
 }
 
-// RunOnboardingDoctor 执行全自动新手环境诊断并生成个性化部署指引
-func RunOnboardingDoctor(ctx context.Context, hostIP string, controlPort int, fakeIPSubnet string) *QuickstartGuideReport {
-	return RunOnboardingDoctorWithWorkDir(ctx, hostIP, controlPort, fakeIPSubnet, "")
-}
-
-// RunOnboardingDoctorWithWorkDir 执行环境诊断，并校验持久化配置/数据目录的可写与容器挂载状态。
-func RunOnboardingDoctorWithWorkDir(ctx context.Context, hostIP string, controlPort int, fakeIPSubnet, workDir string) *QuickstartGuideReport {
+// RunDoctorCardWithWorkDir runs non-intrusive environment checks and builds a desensitized diagnostic report.
+func RunDoctorCardWithWorkDir(ctx context.Context, hostIP string, controlPort int, fakeIPSubnet, workDir string) *DoctorCardReport {
 	if hostIP == "" {
 		topo := netenv.DetectHostTopology("", "")
 		if topo.LocalIP != "" {
@@ -58,44 +52,25 @@ func RunOnboardingDoctorWithWorkDir(ctx context.Context, hostIP string, controlP
 	}
 
 	checks := make([]CheckItemStatus, 0, 6)
-
-	// Check 1: /dev/net/tun 字符设备可用性校验
 	tunCheck := checkTunDevice()
 	checks = append(checks, tunCheck)
-
-	// Check 2: 网络管理权限 (ip link / route) 校验
 	capCheck := checkNetAdminCapability(ctx)
 	checks = append(checks, capCheck)
-
-	// Check 3: nftables 内核快转模块可用性校验
-	nftCheck := checkNftablesSupport(ctx)
-	checks = append(checks, nftCheck)
-
-	// Check 4: IPv6 PMTU 动态钳制与防握手卡死校验
-	pmtuCheck := checkIPv6PMTUClamp(ctx)
-	checks = append(checks, pmtuCheck)
-
-	// Check 5: 宿主机 /etc/resolv.conf DNS 自环预检（温和检测，不锁文件）
-	resolvCheck := checkResolvConfSelfLoop(hostIP)
-	checks = append(checks, resolvCheck)
-
-	// Check 6: 持久化配置与数据目录（/app/etc & /app/data 或工作目录）可写与容器挂载校验
+	checks = append(checks, checkNftablesSupport())
+	checks = append(checks, checkIPv6PMTUClamp())
+	checks = append(checks, checkResolvConfSelfLoop(hostIP))
 	persistCheck := checkPersistMount(workDir)
 	checks = append(checks, persistCheck)
 
-	allRequiredPassed := tunCheck.Passed && capCheck.Passed && persistCheck.Passed
-
-	rep := &QuickstartGuideReport{
+	return &DoctorCardReport{
 		GeneratedAt:  time.Now(),
 		DetectedArch: runtime.GOARCH,
 		CubeXHostIP:  hostIP,
 		ControlPort:  controlPort,
 		FakeIPSubnet: fakeIPSubnet,
-		AllReady:     allRequiredPassed,
+		AllReady:     tunCheck.Passed && capCheck.Passed && persistCheck.Passed,
 		Checks:       checks,
-		HostSnippets: buildPersonalizedSnippets(hostIP, controlPort, fakeIPSubnet),
 	}
-	return rep
 }
 
 func checkTunDevice() CheckItemStatus {
@@ -142,13 +117,12 @@ func checkNetAdminCapability(ctx context.Context) CheckItemStatus {
 	return item
 }
 
-func checkNftablesSupport(_ context.Context) CheckItemStatus {
+func checkNftablesSupport() CheckItemStatus {
 	item := CheckItemStatus{
 		ID:       "nftables_fastpath",
 		Title:    "nftables 内核态零拷贝快转引擎",
 		Severity: "RECOMMENDED",
 	}
-
 	if _, err := exec.LookPath("nft"); err != nil {
 		item.Passed = false
 		item.Detail = "未检测到 nft 命令（已自动平滑降级为用户态 TUN 分流）"
@@ -160,19 +134,16 @@ func checkNftablesSupport(_ context.Context) CheckItemStatus {
 	return item
 }
 
-func checkIPv6PMTUClamp(_ context.Context) CheckItemStatus {
-	item := CheckItemStatus{
+func checkIPv6PMTUClamp() CheckItemStatus {
+	return CheckItemStatus{
 		ID:       "ipv6_pmtu_clamp",
 		Title:    "IPv6 PPPoE PMTU 动态钳制防握手卡死",
 		Severity: "RECOMMENDED",
+		Passed:   true,
+		Detail:   "IPv6 PMTU 防丢包自愈特性已接入中枢",
+		Remediation: "【RouterOS 修复】若国内大平台登录偶发卡顿，请在 ROS 终端执行一键钳制：\n" +
+			"/ipv6 firewall mangle add chain=forward protocol=tcp tcp-flags=syn action=change-mss new-mss=clamp-to-pmtu passthrough=yes comment=\"CubeX_IPv6_MSS_Clamp\"",
 	}
-
-	// 探查是否已开启系统级 TCP MSS 钳制
-	item.Passed = true
-	item.Detail = "IPv6 PMTU 防丢包自愈特性已接入中枢"
-	item.Remediation = "【RouterOS 修复】若国内大平台登录偶发卡顿，请在 ROS 终端执行一键钳制：\n" +
-		"/ipv6 firewall mangle add chain=forward protocol=tcp tcp-flags=syn action=change-mss new-mss=clamp-to-pmtu passthrough=yes comment=\"CubeX_IPv6_MSS_Clamp\""
-	return item
 }
 
 func checkResolvConfSelfLoop(hostIP string) CheckItemStatus {
@@ -181,7 +152,6 @@ func checkResolvConfSelfLoop(hostIP string) CheckItemStatus {
 		Title:    "宿主机 DNS 防自环检测 (/etc/resolv.conf)",
 		Severity: "RECOMMENDED",
 	}
-
 	var localIPs []string
 	if strings.TrimSpace(hostIP) != "" && hostIP != netenv.PlaceholderLocalIP {
 		localIPs = append(netenv.CollectLocalInterfaceIPs(), hostIP)
@@ -207,10 +177,7 @@ func isContainerRuntimeEnv() bool {
 	if _, err := os.Stat("/.dockerenv"); err == nil {
 		return true
 	}
-	if os.Getenv("CUBEX_SUPERVISED") == "1" {
-		return true
-	}
-	return false
+	return os.Getenv("CUBEX_SUPERVISED") == "1"
 }
 
 func checkPersistMount(workDir string) CheckItemStatus {
@@ -263,7 +230,6 @@ func checkPersistMountFrom(etcDir, dataDir, mountInfo string, inDocker bool) Che
 		Title:    "持久化目录可写与容器卷挂载校验 (etc / data)",
 		Severity: "REQUIRED",
 	}
-
 	if err := checkDirWritable(etcDir); err != nil {
 		item.Passed = false
 		item.Detail = fmt.Sprintf("配置目录不可写 (%s): %v", etcDir, err)
@@ -276,7 +242,6 @@ func checkPersistMountFrom(etcDir, dataDir, mountInfo string, inDocker bool) Che
 		item.Remediation = "【容器/宿主机权限修复】确保宿主机 /app/data 映射目录非只读且有足够磁盘空间。"
 		return item
 	}
-
 	if inDocker && strings.TrimSpace(mountInfo) != "" {
 		mounts := parseMountPoints(mountInfo)
 		normEtc := filepath.ToSlash(filepath.Clean(etcDir))
@@ -299,14 +264,13 @@ func checkPersistMountFrom(etcDir, dataDir, mountInfo string, inDocker bool) Che
 		item.Detail = fmt.Sprintf("%s 与 %s 已独立持久化挂载且读写正常", normEtc, normData)
 		return item
 	}
-
 	item.Passed = true
 	item.Detail = fmt.Sprintf("配置与数据目录 (%s, %s) 读写就绪", etcDir, dataDir)
 	return item
 }
 
-// GenerateDesensitizedCard 生成可直接贴到 GitHub Issue 的标准脱敏诊断卡
-func (r *QuickstartGuideReport) GenerateDesensitizedCard(version string, activeCore string) string {
+// GenerateDesensitizedCard renders a desensitized Markdown diagnostic summary suitable for issue reports.
+func (r *DoctorCardReport) GenerateDesensitizedCard(version string, activeCore string) string {
 	var b strings.Builder
 	b.WriteString("### 🩺 CubeX 脱敏排障诊断卡 (Doctor Diagnostic Card)\n\n")
 	b.WriteString("| 核心指标 | 检测值 / 状态 |\n")
@@ -336,41 +300,4 @@ func (r *QuickstartGuideReport) GenerateDesensitizedCard(version string, activeC
 
 	b.WriteString(fmt.Sprintf("\n> *诊断生成时间: %s (已完成 100%% 脱敏审计，无任何私有节点与敏感凭证)*\n", r.GeneratedAt.Format(time.RFC3339)))
 	return b.String()
-}
-
-func buildPersonalizedSnippets(hostIP string, port int, fakeIPSubnet string) map[string]string {
-	rosScript := fmt.Sprintf(`# === CubeX v9.9 × RouterOS v7 宿主共生一键绑定脚本 ===
-# 1. 添加 Fake-IP 毫秒级回程路由（国内真 IP 走主路由硬件直出，仅 Fake-IP 进 CubeX 隧道）
-/ip route add dst-address=%s gateway=%s distance=1 comment="CubeX-FakeIP-Backtrack"
-
-# 2. 将主路由上游 DNS 指向 CubeX 零污染 DNS 引擎
-/ip dns set servers=%s allow-remote-requests=yes
-/ip dns cache flush
-
-# 3. 部署应用层健康看门狗（HTTP-GET 实时探查 /healthz/dataplane，内核假死 50ms 自动逃生）
-/tool netwatch add host=%s port=%d http-path="/healthz/dataplane" type=http-get interval=2s timeout=1s comment="CubeX-AppLevel-Watchdog"
-
-# 4. 注入 IPv6 PPPoE PMTU 动态钳制（杜绝大尺寸证书包丢弃导致的登录超时）
-/ipv6 firewall mangle add chain=forward protocol=tcp tcp-flags=syn action=change-mss new-mss=clamp-to-pmtu passthrough=yes comment="CubeX_IPv6_MSS_Clamp"`,
-		fakeIPSubnet, hostIP, hostIP, hostIP, port)
-
-	dockerCmd := fmt.Sprintf(`docker run -d --name cubex \
-  --restart always \
-  --network host \
-  --cap-add=NET_ADMIN --cap-add=NET_RAW \
-  --device /dev/net/tun:/dev/net/tun \
-  -e CUBEX_HOST_IP="%s" \
-  -e CUBEX_CONTROL_ADDR=":%d" \
-  -v /etc/cubex:/var/lib/cubex \
-  fyasshole/cubex:latest`, hostIP, port)
-
-	pveConf := `# 在 PVE 宿主机编辑 /etc/pve/lxc/<CTID>.conf 末尾加入以下两行后重启容器：
-lxc.cgroup2.devices.allow: c 10:200 rwm
-lxc.mount.entry: /dev/net/tun dev/net/tun none bind,create=file`
-
-	return map[string]string{
-		"routeros_v7": rosScript,
-		"docker_cli":  dockerCmd,
-		"pve_lxc":     pveConf,
-	}
 }

@@ -50,6 +50,8 @@ type QUICMigrationManager struct {
 	totalMigrations     int64
 	zeroRTTHits         int64
 	fecRecoveredPackets int64
+	stopCh              chan struct{}
+	stopOnce            sync.Once
 }
 
 // NewQUICMigrationManager 实例化连接迁移管理器
@@ -59,19 +61,35 @@ func NewQUICMigrationManager() *QUICMigrationManager {
 		zeroRTTEnabled: true,
 		sessions:       make(map[string]*QUICSessionRecord),
 		zeroRTTStore:   make(map[string]*ZeroRTTSessionTicket),
+		stopCh:         make(chan struct{}),
 	}
 	go mgr.backgroundPruneLoop()
 	return mgr
 }
 
+// Close stops the background pruning goroutine idempotently.
+func (m *QUICMigrationManager) Close() {
+	if m == nil {
+		return
+	}
+	m.stopOnce.Do(func() {
+		if m.stopCh != nil {
+			close(m.stopCh)
+		}
+	})
+}
+
 // RecordPacket 处理接收到的 QUIC 数据包并侦测连接迁移
 func (m *QUICMigrationManager) RecordPacket(cid string, clientIP string, port int, rttMs float64) bool {
-	if !m.enabled || cid == "" {
+	if cid == "" {
 		return false
 	}
 
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if !m.enabled {
+		return false
+	}
 
 	now := time.Now()
 	rec, exists := m.sessions[cid]
@@ -106,7 +124,7 @@ func (m *QUICMigrationManager) RecordPacket(cid string, clientIP string, port in
 
 // CacheZeroRTTTicket 存储域名的 0-RTT 会话票据
 func (m *QUICMigrationManager) CacheZeroRTTTicket(domain string, ticketData []byte, ttl time.Duration) {
-	if !m.zeroRTTEnabled || domain == "" || len(ticketData) == 0 {
+	if domain == "" || len(ticketData) == 0 {
 		return
 	}
 
@@ -115,6 +133,9 @@ func (m *QUICMigrationManager) CacheZeroRTTTicket(domain string, ticketData []by
 
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if !m.zeroRTTEnabled {
+		return
+	}
 
 	now := time.Now()
 	m.zeroRTTStore[domain] = &ZeroRTTSessionTicket{
@@ -129,12 +150,15 @@ func (m *QUICMigrationManager) CacheZeroRTTTicket(domain string, ticketData []by
 
 // GetZeroRTTTicket 获取域名的 0-RTT 会话票据以实现 0-RTT 极速握手
 func (m *QUICMigrationManager) GetZeroRTTTicket(domain string) ([]byte, bool) {
-	if !m.zeroRTTEnabled || domain == "" {
+	if domain == "" {
 		return nil, false
 	}
 
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if !m.zeroRTTEnabled {
+		return nil, false
+	}
 
 	t, exists := m.zeroRTTStore[domain]
 	if !exists {
@@ -195,21 +219,26 @@ func (m *QUICMigrationManager) backgroundPruneLoop() {
 	ticker := time.NewTicker(60 * time.Second)
 	defer ticker.Stop()
 
-	for range ticker.C {
-		m.mu.Lock()
-		now := time.Now()
+	for {
+		select {
+		case <-m.stopCh:
+			return
+		case <-ticker.C:
+			m.mu.Lock()
+			now := time.Now()
 
-		for cid, s := range m.sessions {
-			if now.Sub(s.LastActiveAt) > 10*time.Minute {
-				delete(m.sessions, cid)
+			for cid, s := range m.sessions {
+				if now.Sub(s.LastActiveAt) > 10*time.Minute {
+					delete(m.sessions, cid)
+				}
 			}
-		}
 
-		for domain, t := range m.zeroRTTStore {
-			if now.After(t.ExpiresAt) {
-				delete(m.zeroRTTStore, domain)
+			for domain, t := range m.zeroRTTStore {
+				if now.After(t.ExpiresAt) {
+					delete(m.zeroRTTStore, domain)
+				}
 			}
+			m.mu.Unlock()
 		}
-		m.mu.Unlock()
 	}
 }

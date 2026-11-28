@@ -6,9 +6,9 @@ import (
 	"fmt"
 	"github.com/zyeyefyass/CubeX/internal/backup"
 	"github.com/zyeyefyass/CubeX/internal/config"
+	"github.com/zyeyefyass/CubeX/internal/diagnostics"
 	"github.com/zyeyefyass/CubeX/internal/engine"
 	"github.com/zyeyefyass/CubeX/internal/host"
-	"github.com/zyeyefyass/CubeX/internal/onboarding"
 	"github.com/zyeyefyass/CubeX/internal/profile"
 	"github.com/zyeyefyass/CubeX/internal/ros"
 	"github.com/zyeyefyass/CubeX/internal/schema"
@@ -64,7 +64,7 @@ func (s *Server) RegisterRoutes(mux *http.ServeMux) {
 
 	mux.HandleFunc("/api/v1/doctor/export-card", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		doc := onboarding.RunOnboardingDoctorWithWorkDir(r.Context(), detectOutboundIP(), 2026, "198.18.0.0/15", s.workDir)
+		doc := diagnostics.RunDoctorCardWithWorkDir(r.Context(), detectOutboundIP(), 2026, "198.18.0.0/15", s.workDir)
 		activeCore := string(s.engMgr.GetActiveEngine())
 		_ = json.NewEncoder(w).Encode(map[string]any{
 			"code": 0,
@@ -83,8 +83,6 @@ func (s *Server) RegisterRoutes(mux *http.ServeMux) {
 
 	mux.HandleFunc("/api/v1/system/edition", s.handleSystemEdition)
 	mux.HandleFunc("/api/v1/system/store-mode", s.handleSystemStoreMode)
-	mux.HandleFunc("/api/v1/system/wallpaper", s.handleWallpaper)
-	mux.HandleFunc("/api/v1/system/wallpapers/status", s.handleWallpaperStatus)
 
 	// v9.9.5 Theme Engine API routes
 	mux.HandleFunc("/api/themes", s.handleThemesList)
@@ -106,8 +104,6 @@ func (s *Server) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/v1/host/hot-restart", s.handleHostHotRestart)
 	mux.HandleFunc("/api/v1/system/poweroff", s.handleSystemPoweroff)
 	mux.HandleFunc("/api/v1/system/reboot", s.handleSystemReboot)
-
-	mux.HandleFunc("/api/v1/system/reset", s.handleSystemReset)
 
 	mux.HandleFunc("/api/v1/config/ir", s.handleConfigIR)
 	mux.HandleFunc("/api/v1/config/ui_state", s.handleUIState)
@@ -559,11 +555,6 @@ func (s *Server) RegisterRoutes(mux *http.ServeMux) {
 	// 12.2 Telemetry SSE Stream & FlightRecorder Blackbox (v9.0 LTS)
 	mux.Handle("/api/v1/telemetry/stream", telemetry.GetGlobalSSEBroadcaster())
 	mux.HandleFunc("/api/v1/diag/flight-log", s.handleFlightLog)
-	mux.HandleFunc("/api/v1/onboarding/doctor", s.handleOnboardingDoctor)
-	mux.HandleFunc("/api/v1/onboarding/gateway-mode", s.handleGatewayMode)
-	mux.HandleFunc("/api/v1/onboarding/tri-router", s.handleTriRouterBundle)
-	mux.HandleFunc("/api/v1/onboarding/verify-loop", s.handleVerifySymbioticLoop)
-	mux.HandleFunc("/api/v1/onboarding/essential-cidrs", s.handleGetEssentialCIDRs)
 	mux.HandleFunc("/api/v1/diag/bundle", telemetry.ServeDiagnosticBundle(
 		telemetry.GetGlobalFlightRecorder(),
 		func() string {
@@ -954,96 +945,6 @@ func (s *Server) handleSystemStoreMode(w http.ResponseWriter, r *http.Request) {
 	http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
 }
 
-func (s *Server) handleWallpaper(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodGet {
-		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
-		return
-	}
-
-	tab := r.URL.Query().Get("tab")
-	tab = filepath.Base(strings.TrimSpace(tab))
-	allowedTabs := map[string]bool{
-		"overview": true,
-		"routing":  true,
-		"rules":    true,
-		"system":   true,
-	}
-	if !allowedTabs[tab] {
-		http.Error(w, "Invalid wallpaper slot", http.StatusBadRequest)
-		return
-	}
-
-	dirs := []string{
-		"/etc/cubex/data/wallpapers",
-		"/data/wallpapers",
-		"./data/wallpapers",
-	}
-	extensions := []string{".webp", ".png", ".jpg", ".jpeg"}
-
-	for _, dir := range dirs {
-		for _, ext := range extensions {
-			candidate := filepath.Join(dir, "bg-tab-"+tab+ext)
-			cleanPath := filepath.Clean(candidate)
-			if !strings.HasPrefix(cleanPath, filepath.Clean(dir)) {
-				continue
-			}
-			if fi, err := os.Stat(cleanPath); err == nil && !fi.IsDir() {
-				w.Header().Set("Cache-Control", "public, max-age=3600")
-				switch ext {
-				case ".webp":
-					w.Header().Set("Content-Type", "image/webp")
-				case ".png":
-					w.Header().Set("Content-Type", "image/png")
-				case ".jpg", ".jpeg":
-					w.Header().Set("Content-Type", "image/jpeg")
-				}
-				http.ServeFile(w, r, cleanPath)
-				return
-			}
-		}
-	}
-
-	http.NotFound(w, r)
-}
-
-func (s *Server) handleWallpaperStatus(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Content-Type", "application/json")
-	slots := map[string]bool{
-		"overview": false,
-		"routing":  false,
-		"rules":    false,
-		"system":   false,
-	}
-	dirs := []string{
-		"/etc/cubex/data/wallpapers",
-		"/data/wallpapers",
-		"./data/wallpapers",
-	}
-	extensions := []string{".webp", ".png", ".jpg", ".jpeg"}
-
-	for tab := range slots {
-		for _, dir := range dirs {
-			for _, ext := range extensions {
-				cleanPath := filepath.Clean(filepath.Join(dir, "bg-tab-"+tab+ext))
-				if !strings.HasPrefix(cleanPath, filepath.Clean(dir)) {
-					continue
-				}
-				if fi, err := os.Stat(cleanPath); err == nil && !fi.IsDir() {
-					slots[tab] = true
-					break
-				}
-			}
-			if slots[tab] {
-				break
-			}
-		}
-	}
-	_ = json.NewEncoder(w).Encode(map[string]any{
-		"custom_enabled": slots["overview"] || slots["routing"] || slots["rules"] || slots["system"],
-		"slots":          slots,
-	})
-}
-
 // ═══════════════════════════════════════════════════════════════════
 // v9.9.5 Theme Engine API Handlers
 // ═══════════════════════════════════════════════════════════════════
@@ -1335,7 +1236,7 @@ func (s *Server) handleConfigIR(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
 		}
-		s.ir = s.engMgr.GetIR()
+		s.syncKernelFastPath(&newIR)
 
 		sendJSON(w, map[string]any{"status": "saved", "updated_at": newIR.UpdatedAt})
 
@@ -1597,8 +1498,7 @@ func (s *Server) handleBackupImport(w http.ResponseWriter, r *http.Request) {
 			schema.SyncAllStrategyGroups(&restoredIR)
 
 			_ = s.engMgr.UpdateIRWithErr(&restoredIR)
-
-			s.ir = s.engMgr.GetIR()
+			s.syncKernelFastPath(&restoredIR)
 
 			subCount = len(restoredIR.Subscriptions)
 
@@ -2427,7 +2327,7 @@ func (s *Server) handleSnapshotRestore(w http.ResponseWriter, r *http.Request) {
 				if err := s.engMgr.UpdateIRWithErr(&restoredIR); err != nil {
 					return err
 				}
-				s.ir = s.engMgr.GetIR()
+				s.syncKernelFastPath(&restoredIR)
 			}
 		}
 		if s.devMgr != nil {

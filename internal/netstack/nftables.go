@@ -56,7 +56,14 @@ func (c *Controller) ApplyNFTables() error {
 	cmd := exec.Command("nft", "-f", "-")
 	cmd.Stdin = strings.NewReader(script)
 	if err := cmd.Run(); err != nil {
-		// Log error or simulated environment pass
+		// Log error or simulated environment pass; 缺 nft 时降级为 iptables/ip6tables 拦截 53/853 端口防侧漏
+		fallbackCmd := "iptables -C OUTPUT -p tcp --dport 853 -j REJECT 2>/dev/null || iptables -A OUTPUT -p tcp --dport 853 -j REJECT 2>/dev/null || true; " +
+			"iptables -C OUTPUT -p udp --dport 853 -j REJECT 2>/dev/null || iptables -A OUTPUT -p udp --dport 853 -j REJECT 2>/dev/null || true; " +
+			"ip6tables -C OUTPUT -p tcp --dport 853 -j REJECT 2>/dev/null || ip6tables -A OUTPUT -p tcp --dport 853 -j REJECT 2>/dev/null || true; " +
+			"ip6tables -C OUTPUT -p udp --dport 853 -j REJECT 2>/dev/null || ip6tables -A OUTPUT -p udp --dport 853 -j REJECT 2>/dev/null || true; " +
+			"ip6tables -C OUTPUT -p udp --dport 53 -j REJECT 2>/dev/null || ip6tables -A OUTPUT -p udp --dport 53 -j REJECT 2>/dev/null || true; " +
+			"ip6tables -C OUTPUT -p tcp --dport 53 -j REJECT 2>/dev/null || ip6tables -A OUTPUT -p tcp --dport 53 -j REJECT 2>/dev/null || true;"
+		_ = exec.Command("sh", "-c", fallbackCmd).Run()
 		return fmt.Errorf("nftables apply: %w (script simulated)", err)
 	}
 	return nil
@@ -68,7 +75,13 @@ func (c *Controller) EmergencyBypass() error {
 	defer c.mu.Unlock()
 
 	c.bypassMode = true
-	flushCmd := "nft delete table inet cubex 2>/dev/null || true"
+	flushCmd := "nft delete table inet cubex 2>/dev/null || true; " +
+		"iptables -D OUTPUT -p tcp --dport 853 -j REJECT 2>/dev/null || true; " +
+		"iptables -D OUTPUT -p udp --dport 853 -j REJECT 2>/dev/null || true; " +
+		"ip6tables -D OUTPUT -p tcp --dport 853 -j REJECT 2>/dev/null || true; " +
+		"ip6tables -D OUTPUT -p udp --dport 853 -j REJECT 2>/dev/null || true; " +
+		"ip6tables -D OUTPUT -p udp --dport 53 -j REJECT 2>/dev/null || true; " +
+		"ip6tables -D OUTPUT -p tcp --dport 53 -j REJECT 2>/dev/null || true;"
 	_ = exec.Command("sh", "-c", flushCmd).Run()
 	return nil
 }

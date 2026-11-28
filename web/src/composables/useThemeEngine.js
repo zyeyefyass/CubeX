@@ -2,7 +2,7 @@ import { ref, computed, watch, onMounted } from 'vue'
 import { apiFetch } from '../utils/apiFetch'
 
 const themes = ref([])
-const activeThemeID = ref('dark-skull-luxury')
+const activeThemeID = ref('twilight-default')
 const playbackMode = ref('auto')
 const isImporting = ref(false)
 const importError = ref('')
@@ -54,15 +54,26 @@ function toggleColorMode() {
 
 applyColorMode(colorMode.value)
 
-if (typeof window !== 'undefined' && !window.__cubexThemeStorageBound) {
-  window.__cubexThemeStorageBound = true
-  window.addEventListener('storage', (e) => {
+let themeStorageHandler = null
+
+function bindThemeStorageListener() {
+  if (typeof window === 'undefined' || themeStorageHandler) return
+  themeStorageHandler = (e) => {
     if (e.key === COLOR_MODE_STORAGE_KEY && (e.newValue === 'light' || e.newValue === 'dark')) {
       colorMode.value = e.newValue
       applyColorMode(e.newValue)
     }
-  })
+  }
+  window.addEventListener('storage', themeStorageHandler)
 }
+
+export function disposeThemeStorageListener() {
+  if (typeof window === 'undefined' || !themeStorageHandler) return
+  window.removeEventListener('storage', themeStorageHandler)
+  themeStorageHandler = null
+}
+
+bindThemeStorageListener()
 
 const tokenKeyRegex = /^--cbx-[a-z0-9_-]+$/
 const tokenColorRegex = /^(#[0-9a-fA-F]{3,8}|rgba?\([0-9.,\s%]+\)|hsla?\([0-9.,\s%deg]+\))$/
@@ -97,8 +108,9 @@ function applyTokens(tokens) {
 }
 
 export function useThemeEngine() {
+  bindThemeStorageListener()
   const activeTheme = computed(() => {
-    return themes.value.find(t => t.id === activeThemeID.value) || themes.value.find(t => t.id === 'dark-skull-luxury') || themes.value[0] || {
+    return themes.value.find(t => t.id === activeThemeID.value) || themes.value.find(t => t.id === 'twilight-default') || themes.value[0] || {
       id: 'twilight-default',
       name: '暮光冰晶 (默认)',
       type: 'vector',
@@ -188,7 +200,7 @@ export function useThemeEngine() {
   }
 
   async function deleteTheme(id) {
-    if (!id || id === 'twilight-default' || id === 'legacy-wallpapers') return false
+    if (!id || id === 'twilight-default') return false
     try {
       const res = await apiFetch(`/api/v1/themes/${id}`, { method: 'DELETE' })
       if (res.ok) {
@@ -222,6 +234,7 @@ export function useThemeEngine() {
     activateTheme,
     setPlaybackMode,
     importThemeFile,
-    deleteTheme
+    deleteTheme,
+    disposeThemeStorageListener
   }
 }

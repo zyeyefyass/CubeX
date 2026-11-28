@@ -1,7 +1,7 @@
 <template>
           <div v-if="app.showGeodataDetailModal" class="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/60 animate-in fade-in" @click.self="app.showGeodataDetailModal = false">
 
-            <div class="cbx-modal-shell rounded-3xl p-5 sm:p-6 max-w-4xl w-full max-h-[88dvh] flex flex-col relative space-y-4">
+            <div class="cbx-modal-shell p-5 sm:p-6 max-w-4xl w-full max-h-[88dvh] flex flex-col relative space-y-4">
 
               <!-- Modal Header -->
 
@@ -67,11 +67,11 @@
 
                 </div>
 
-                <div class="p-2.5 rounded-xl cbx-sub-card">
+                <div class="p-2.5 cbx-sub-card">
 
                   <div class="text-[10px] cbx-text-muted">最近校验/同步</div>
 
-                  <div class="cbx-text-main font-bold text-xs mt-1 truncate">{{ app.geodataStatus.last_updated || '已装载' }}</div>
+                  <div class="cbx-text-main font-bold text-xs mt-1 truncate tabular-nums">{{ app.geodataStatus.last_updated || '已装载' }}</div>
 
                 </div>
 

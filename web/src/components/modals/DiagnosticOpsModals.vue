@@ -1,7 +1,7 @@
 <template>
           <div v-if="app.executionModal.visible" class="fixed inset-0 z-[10000] flex items-center justify-center p-3 sm:p-4 bg-black/60 animate-in fade-in" @click.self="app.executionModal.visible = false">
 
-            <div class="w-full max-w-2xl rounded-3xl cbx-modal-shell p-5 sm:p-7 space-y-5 max-h-[88dvh] flex flex-col">
+            <div class="w-full max-w-2xl cbx-modal-shell p-5 sm:p-7 space-y-5 max-h-[88dvh] flex flex-col">
 
               <div class="flex items-center justify-between border-b pb-4 shrink-0 gap-3" style="border-color: var(--cbx-border-sub);">
 
@@ -29,7 +29,7 @@
 
                     </h3>
 
-                    <p class="text-xs cbx-text-muted mt-0.5 font-mono">执行时间: {{ app.executionModal.timestamp }}</p>
+                    <p class="text-xs cbx-text-muted mt-0.5 font-mono tabular-nums">执行时间: {{ app.executionModal.timestamp }}</p>
 
                   </div>
 
@@ -125,7 +125,7 @@
 
           <div v-if="app.chaosReportModal" class="fixed inset-0 z-[10000] flex items-center justify-center p-3 sm:p-4 bg-black/60 animate-in fade-in" @click.self="app.chaosReportModal = false">
 
-            <div class="w-full max-w-2xl rounded-3xl cbx-modal-shell p-5 sm:p-7 space-y-5 max-h-[88dvh] flex flex-col">
+            <div class="w-full max-w-2xl cbx-modal-shell p-5 sm:p-7 space-y-5 max-h-[88dvh] flex flex-col">
 
               <div class="flex items-center justify-between border-b pb-4 shrink-0 gap-3" style="border-color: var(--cbx-border-sub);">
 
@@ -139,7 +139,7 @@
 
                       <span>全链路混沌容灾演练实测报告</span>
 
-                      <span class="text-[10px] px-2 py-0.5 rounded-full font-mono font-bold cbx-badge-ok">
+                      <span class="text-[10px] px-2 py-0.5 rounded-full font-mono font-bold cbx-badge-ok tabular-nums">
 
                         评分 100/100
 
@@ -147,7 +147,7 @@
 
                     </h3>
 
-                    <p class="text-xs cbx-text-muted mt-0.5 font-mono">演练完成时间: {{ app.chaosDrillReport?.timestamp || new Date().toLocaleString() }}</p>
+                    <p class="text-xs cbx-text-muted mt-0.5 font-mono tabular-nums">演练完成时间: {{ app.chaosDrillReport?.timestamp || new Date().toLocaleString() }}</p>
 
                   </div>
 
@@ -167,7 +167,7 @@
 
                 <div v-for="(sc, idx) in (app.chaosDrillReport?.stages || [])" :key="idx"
 
-                  class="p-4 rounded-2xl cbx-sub-card space-y-2">
+                  class="p-4 cbx-sub-card space-y-2">
 
                   <div class="flex items-center justify-between gap-2">
 
@@ -179,7 +179,7 @@
 
                     </span>
 
-                    <span class="text-xs font-mono px-2 py-0.5 rounded cbx-badge-ok font-bold shrink-0">
+                    <span class="text-xs font-mono px-2 py-0.5 rounded cbx-badge-ok font-bold shrink-0 tabular-nums">
 
                       {{ sc.latency || '0ms' }} · PASS
 
@@ -213,13 +213,13 @@
 
           <div v-if="app.diagnosticModal.visible" class="fixed inset-0 z-[10000] flex items-center justify-center p-3 sm:p-4 bg-black/70 animate-in fade-in" @click.self="app.diagnosticModal.visible = false">
 
-            <div class="w-full max-w-2xl rounded-3xl cbx-modal-shell p-5 sm:p-7 space-y-5 max-h-[88dvh] flex flex-col">
+            <div class="w-full max-w-2xl cbx-modal-shell p-5 sm:p-7 space-y-5 max-h-[88dvh] flex flex-col">
 
               <div class="flex items-center justify-between border-b pb-4 shrink-0 gap-3" style="border-color: var(--cbx-border-sub);">
 
                 <div class="flex items-center gap-3 min-w-0">
 
-                  <span class="text-2xl sm:text-3xl p-2 rounded-2xl cbx-badge-info shrink-0" :class="{'animate-spin': app.diagnosticModal.running}">🛡️</span>
+                  <span class="text-2xl sm:text-3xl p-2 rounded-xl cbx-badge-info shrink-0" :class="{'animate-spin': app.diagnosticModal.running}">🛡️</span>
 
                   <div class="min-w-0">
 
@@ -235,7 +235,7 @@
 
                       <span v-else-if="app.diagnosticModal.report" :class="[
 
-                        'text-[10px] px-2.5 py-0.5 rounded-full font-mono font-bold',
+                        'text-[10px] px-2.5 py-0.5 rounded-full font-mono font-bold tabular-nums',
 
                         app.diagnosticModal.report.score >= 90 ? 'cbx-badge-ok' : 'cbx-badge-warn'
 
@@ -259,7 +259,7 @@
 
               <!-- Summary Card -->
 
-              <div v-if="app.diagnosticModal.report" class="p-3.5 rounded-2xl cbx-sub-card text-xs shrink-0">
+              <div v-if="app.diagnosticModal.report" class="p-3.5 cbx-sub-card text-xs shrink-0">
 
                 <div class="flex items-center justify-between font-bold cbx-text-main mb-1 gap-2">
 
@@ -271,7 +271,7 @@
 
                   </span>
 
-                  <span class="text-[10px] font-mono font-bold" style="color: var(--cbx-accent-fg);">体检耗时 {{ app.diagnosticModal.report.elapsed_ms }}ms</span>
+                  <span class="text-[10px] font-mono font-bold tabular-nums" style="color: var(--cbx-accent-fg);">体检耗时 {{ app.diagnosticModal.report.elapsed_ms }}ms</span>
 
                 </div>
 
@@ -361,7 +361,7 @@
 
     <div v-if="app.showDnsRewriteModal" class="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-black/60 animate-in fade-in overflow-y-auto" @click.self="app.showDnsRewriteModal = false">
 
-      <div class="w-full max-w-md max-h-[92dvh] overflow-y-auto rounded-2xl sm:rounded-3xl cbx-modal-shell p-4 sm:p-6 space-y-4 relative custom-scrollbar">
+      <div class="w-full max-w-md max-h-[92dvh] overflow-y-auto cbx-modal-shell p-4 sm:p-6 space-y-4 relative custom-scrollbar">
 
         <div class="flex items-center justify-between border-b pb-3" style="border-color: var(--cbx-border-sub);">
 
@@ -435,7 +435,7 @@
 
     <div v-if="app.showRuleSourceModal" class="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-black/60 animate-in fade-in overflow-y-auto" @click.self="app.showRuleSourceModal = false">
 
-      <div class="w-full max-w-md max-h-[92dvh] overflow-y-auto rounded-2xl sm:rounded-3xl cbx-modal-shell p-4 sm:p-6 space-y-4 relative custom-scrollbar">
+      <div class="w-full max-w-md max-h-[92dvh] overflow-y-auto cbx-modal-shell p-4 sm:p-6 space-y-4 relative custom-scrollbar">
 
         <div class="flex items-center justify-between border-b pb-3" style="border-color: var(--cbx-border-sub);">
 
@@ -503,7 +503,7 @@
 
     <div v-if="app.showSourcePreviewModal && app.previewingSource" class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/65 animate-in fade-in" @click.self="app.showSourcePreviewModal = false">
 
-      <div class="w-full max-w-lg rounded-3xl cbx-modal-shell p-6 space-y-4 relative">
+      <div class="w-full max-w-lg cbx-modal-shell p-6 space-y-4 relative">
 
         <div class="flex items-center justify-between border-b pb-3" style="border-color: var(--cbx-border-sub);">
 
@@ -519,13 +519,13 @@
 
         <div class="space-y-3 text-xs">
 
-          <div class="p-3 rounded-2xl cbx-sub-card font-mono space-y-1.5">
+          <div class="p-3 cbx-sub-card font-mono space-y-1.5">
 
             <div class="cbx-text-muted">ID: <span class="cbx-text-main font-semibold">{{ app.previewingSource.id }}</span></div>
 
-            <div class="cbx-text-muted">规则数: <span class="font-bold" style="color: var(--cbx-ok-fg);">{{ (app.previewingSource.rules_count || 0).toLocaleString() }} 条</span></div>
+            <div class="cbx-text-muted">规则数: <span class="font-bold tabular-nums" style="color: var(--cbx-ok-fg);">{{ (app.previewingSource.rules_count || 0).toLocaleString() }} 条</span></div>
 
-            <div class="cbx-text-muted">更新时间: <span class="cbx-text-main font-semibold">{{ app.previewingSource.updated_at || '刚刚' }}</span></div>
+            <div class="cbx-text-muted">更新时间: <span class="cbx-text-main font-semibold tabular-nums">{{ app.previewingSource.updated_at || '刚刚' }}</span></div>
 
             <div class="cbx-text-muted truncate">订阅链接: <span class="font-semibold" style="color: var(--cbx-accent-fg);">{{ app.previewingSource.url }}</span></div>
 

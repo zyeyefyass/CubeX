@@ -1,12 +1,9 @@
 package main
 
 import (
-	"context"
-	"encoding/json"
 	"flag"
 	"fmt"
 	"github.com/zyeyefyass/CubeX/internal/config"
-	"github.com/zyeyefyass/CubeX/internal/onboarding"
 	"github.com/zyeyefyass/CubeX/internal/perf"
 	"log"
 	"net"
@@ -117,15 +114,7 @@ func main() {
 
 	listenAddr := flag.String("listen", ":2026", "Listen address (e.g. :2026 or 0.0.0.0:2026)")
 	workDir := flag.String("dir", "", "Working directory (defaults to current dir, /app, or /opt/cubex)")
-	runDoctor := flag.Bool("doctor", false, "Run onboarding doctor environment preflight and print diagnostic report")
 	flag.Parse()
-
-	if *runDoctor {
-		rep := onboarding.RunOnboardingDoctor(context.Background(), detectOutboundIP(), 2026, "198.18.0.0/15")
-		b, _ := json.MarshalIndent(rep, "", "  ")
-		fmt.Println(string(b))
-		os.Exit(0)
-	}
 
 	if envPort := os.Getenv("CUBEX_PORT"); envPort != "" && *listenAddr == ":2026" {
 		*listenAddr = ":" + envPort

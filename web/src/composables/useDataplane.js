@@ -75,28 +75,38 @@ export function useDataplane() {
     }
   }
 
-  // 页面可见性感知与省电节流轮询
+  // 页面可见性感知：切入后台彻底暂停定时器，切回前台即时唤醒
   const handleVisibilityChange = () => {
     if (document.visibilityState === 'hidden') {
-      clearInterval(pollTimer)
-      pollTimer = setInterval(fetchDataplaneHealth, 15000)
+      if (pollTimer) {
+        clearInterval(pollTimer)
+        pollTimer = null
+      }
     } else if (document.visibilityState === 'visible') {
-      clearInterval(pollTimer)
-      // 切回前台即时唤醒，杜绝 10 多秒陈旧状态
+      if (pollTimer) clearInterval(pollTimer)
       fetchDataplaneHealth()
       pollTimer = setInterval(fetchDataplaneHealth, 3000)
     }
   }
 
   onMounted(() => {
-    fetchDataplaneHealth()
-    pollTimer = setInterval(fetchDataplaneHealth, 3000)
-    document.addEventListener('visibilitychange', handleVisibilityChange)
+    if (typeof document === 'undefined' || document.visibilityState !== 'hidden') {
+      fetchDataplaneHealth()
+      pollTimer = setInterval(fetchDataplaneHealth, 3000)
+    }
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', handleVisibilityChange)
+    }
   })
 
   onUnmounted(() => {
-    clearInterval(pollTimer)
-    document.removeEventListener('visibilitychange', handleVisibilityChange)
+    if (pollTimer) {
+      clearInterval(pollTimer)
+      pollTimer = null
+    }
+    if (typeof document !== 'undefined') {
+      document.removeEventListener('visibilitychange', handleVisibilityChange)
+    }
   })
 
   // 一键复制脱敏诊断卡

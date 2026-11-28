@@ -69,6 +69,14 @@ func (m *Manager) ResetCircuitBreaker() {
 	m.faultMu.Unlock()
 }
 
+func (m *Manager) clearFailoverHistory() {
+	m.faultMu.Lock()
+	if !m.circuitBroken && len(m.failoverHistory) > 0 {
+		m.failoverHistory = nil
+	}
+	m.faultMu.Unlock()
+}
+
 func (m *Manager) setLastCoreError(msg string) {
 	trimmed := strings.TrimSpace(msg)
 	if trimmed == "" {
@@ -77,12 +85,6 @@ func (m *Manager) setLastCoreError(msg string) {
 	m.faultMu.Lock()
 	m.lastCoreError = trimmed
 	m.faultMu.Unlock()
-}
-
-func (m *Manager) getLastCoreError() string {
-	m.faultMu.Lock()
-	defer m.faultMu.Unlock()
-	return m.lastCoreError
 }
 
 func (m *Manager) captureCoreOutput(pipeType, cleanLine string) {

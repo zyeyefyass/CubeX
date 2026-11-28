@@ -85,14 +85,14 @@ func (c *FailOpenController) RestoreNormal(ctx context.Context, reason string) e
 }
 
 func (c *FailOpenController) execNftFailOpen(ctx context.Context, enable bool) error {
-	// 在 Linux 上执行 nft 规则动态注入
+	// 在 Linux 上执行 nft 规则动态注入，使用独立 failopen chain 避免 handle 1 硬编码竞态
 	var ruleCmd string
 	if enable {
-		// 在 cubex_symbiotic 表的 prerouting_fastpath 最顶部插入直通规则
-		ruleCmd = "nft 'insert rule inet cubex_symbiotic prerouting_fastpath index 0 meta mark set 0x1ed4 return' 2>/dev/null || true"
+		// 动态创建并挂载 failopen 专用链，首规则打直通标记 return
+		ruleCmd = "nft 'add chain inet cubex_symbiotic failopen; flush chain inet cubex_symbiotic failopen; add rule inet cubex_symbiotic failopen meta mark set 0x1ed4 return; insert rule inet cubex_symbiotic prerouting_fastpath index 0 jump failopen' 2>/dev/null || true"
 	} else {
-		// 恢复时重新单事务刷新 fastpath 规则
-		ruleCmd = "nft 'delete rule inet cubex_symbiotic prerouting_fastpath handle 1' 2>/dev/null || true"
+		// 恢复时清理 failopen 链与跳转规则，避免硬编码 handle
+		ruleCmd = "nft 'flush chain inet cubex_symbiotic failopen 2>/dev/null; delete rule inet cubex_symbiotic prerouting_fastpath jump failopen 2>/dev/null; delete chain inet cubex_symbiotic failopen 2>/dev/null' 2>/dev/null || true"
 	}
 
 	cmd := exec.CommandContext(ctx, "sh", "-c", ruleCmd)

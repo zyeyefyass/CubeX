@@ -7,7 +7,7 @@
     @click="handleBackdropClick"
     @cancel.prevent="close"
   >
-    <div class="cbx-modal-shell rounded-3xl w-full flex flex-col overflow-hidden relative" @click.stop>
+    <div class="cbx-modal-shell w-full flex flex-col overflow-hidden relative" @click.stop>
       <!-- Modal Header -->
       <div class="cbx-modal-header px-4 sm:px-5 py-3.5 sm:py-4 flex items-center justify-between gap-3 select-none">
         <div class="flex items-center gap-2.5 min-w-0">

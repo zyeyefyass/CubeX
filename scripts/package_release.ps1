@@ -8,9 +8,10 @@
 
 $ErrorActionPreference = "Stop"
 
-$Version = "v9.994"
-
 $RootDir = Resolve-Path "$PSScriptRoot\.."
+$MetaJson = Get-Content -Path "$RootDir\meta.json" -Raw -Encoding UTF8 | ConvertFrom-Json
+$Version = "$($MetaJson.version)".Trim()
+if (-not $Version.StartsWith("v")) { $Version = "v$Version" }
 
 $DistDir = "$RootDir\dist"
 
@@ -251,7 +252,10 @@ if ($LASTEXITCODE -ne 0) {
     exit 1
 }
 
-# Build fnOS Native .fpk Packages
+# Build fnOS Native .fpk Packages (clean stale dist-fpk artifacts first)
+if (Test-Path "$RootDir\dist-fpk") {
+    Remove-Item -Path "$RootDir\dist-fpk" -Recurse -Force -ErrorAction SilentlyContinue
+}
 python "$RootDir\scripts\build_fnos_fpk.py" | Out-Host
 if (Test-Path "$RootDir\dist-fpk") {
     Copy-Item -Path "$RootDir\dist-fpk\*.fpk" -Destination $ReleaseDir -Force

@@ -8,9 +8,13 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
+	"github.com/zyeyefyass/CubeX/internal/adblock"
+	"github.com/zyeyefyass/CubeX/internal/dnsradar"
 	"github.com/zyeyefyass/CubeX/internal/engine"
 	"github.com/zyeyefyass/CubeX/internal/host"
+	"github.com/zyeyefyass/CubeX/internal/netstack"
 	"github.com/zyeyefyass/CubeX/internal/ros"
 	"github.com/zyeyefyass/CubeX/internal/schema"
 )
@@ -96,7 +100,6 @@ func TestHandleEnginePauseAndResumePreservesPrePauseMode(t *testing.T) {
 	srv := &Server{
 		workDir:   tmpDir,
 		engMgr:    engMgr,
-		ir:        engMgr.GetIR(),
 		logBuffer: NewRingLogBuffer(50),
 	}
 
@@ -125,7 +128,6 @@ func TestHandleEnginePauseAndResumePreservesPrePauseMode(t *testing.T) {
 	srv2 := &Server{
 		workDir:   tmpDir,
 		engMgr:    engMgr2,
-		ir:        reloadedIR,
 		logBuffer: NewRingLogBuffer(50),
 	}
 	reqResume := httptest.NewRequest(http.MethodPost, "/api/v1/engine/pause", bytes.NewReader([]byte(`{"paused":false}`)))
@@ -183,4 +185,106 @@ func TestExecuteNodeRealDelayProbe_FallbackAndHysteria2Timeout(t *testing.T) {
 	if gotTimeout, _ := seenTimeout.Load().(string); gotTimeout != "4500" {
 		t.Fatalf("expected hysteria2 delay timeout 4500, got %q", gotTimeout)
 	}
+}
+
+func TestTelemetry_BearerAuthAndDrainOnFailure(t *testing.T) {
+	var authHeader atomic.Value
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		auth := r.Header.Get("Authorization")
+		authHeader.Store(auth)
+		if auth != "Bearer test-clash-secret" {
+			w.WriteHeader(http.StatusUnauthorized)
+			_, _ = w.Write([]byte(`{"message":"Unauthorized"}`))
+			return
+		}
+		if r.URL.Path == "/traffic" {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			_, _ = w.Write([]byte(`{"message":"Service Unavailable"}`))
+			return
+		}
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`{"up":100,"down":200}`))
+	}))
+	defer ts.Close()
+
+	u, _ := url.Parse(ts.URL)
+	var port int
+	for _, c := range u.Port() {
+		port = port*10 + int(c-'0')
+	}
+
+	ir := schema.NewDefaultIR()
+	ir.Network.ClashSecret = "test-clash-secret"
+	ir.Network.ClashAPIPort = port
+	tmpDir := t.TempDir()
+	engMgr := engine.NewManager(tmpDir, ir)
+	defer engMgr.Stop()
+
+	srv := &Server{
+		workDir:    tmpDir,
+		engMgr:     engMgr,
+		logBuffer:  NewRingLogBuffer(10),
+		httpClient: &http.Client{Timeout: 5 * time.Second},
+	}
+
+	// 1. Valid request to /connections via handleTelemetryTraffic
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/telemetry/traffic", nil)
+	srv.handleTelemetryTraffic(rec, req)
+
+	if gotAuth, _ := authHeader.Load().(string); gotAuth != "Bearer test-clash-secret" {
+		t.Fatalf("expected Authorization header 'Bearer test-clash-secret', got %q", gotAuth)
+	}
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200 OK from handleTelemetryTraffic, got %d", rec.Code)
+	}
+}
+
+func TestSyncAdblockToEngines_PersistsIRToDisk(t *testing.T) {
+	tmpDir := t.TempDir()
+	ir := schema.NewDefaultIR()
+	ir.AdBlockEnabled = false
+	ir.AdBlockWhitelist = nil
+	engMgr := engine.NewManager(tmpDir, ir)
+	defer engMgr.Stop()
+
+	adblockMgr := adblock.NewManager("")
+	adblockMgr.InitStorage(tmpDir)
+	defer adblockMgr.Close()
+	_ = adblockMgr.SaveFilterConfig(adblock.FilterConfig{
+		Enabled:          true,
+		WhitelistDomains: []string{"whitelist.example.com"},
+	})
+
+	srv := &Server{
+		workDir:    tmpDir,
+		engMgr:     engMgr,
+		adblockMgr: adblockMgr,
+		logBuffer:  NewRingLogBuffer(10),
+	}
+
+	// syncAdblockToEngines must call UpdateIRWithErr and persist changes to disk
+	srv.syncAdblockToEngines()
+
+	loadedIR := engMgr.GetIR()
+	if !loadedIR.AdBlockEnabled || len(loadedIR.AdBlockWhitelist) != 1 || loadedIR.AdBlockWhitelist[0] != "whitelist.example.com" {
+		t.Fatalf("expected adblock config to be persisted and updated, got %+v", loadedIR)
+	}
+}
+
+func TestManagers_Close_Idempotent(t *testing.T) {
+	// 1. DNSPrefetchManager Close idempotent
+	dp := dnsradar.NewDNSPrefetchManager("127.0.0.1:53")
+	dp.Close()
+	dp.Close() // Second call must not panic
+
+	// 2. QUICMigrationManager Close idempotent
+	qm := netstack.NewQUICMigrationManager()
+	qm.Close()
+	qm.Close() // Second call must not panic
+
+	// 3. Adblock Manager Close idempotent
+	ab := adblock.NewManager("")
+	ab.Close()
+	ab.Close() // Second call must not panic
 }

@@ -5,6 +5,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 )
@@ -398,5 +399,148 @@ func TestApplyAndCleanRouting_LegacyTableAndDanglingMangle(t *testing.T) {
 	}
 	if !strings.Contains(strings.Join(deletedMangles, ","), "*MG_DANGLING") {
 		t.Fatalf("RemoveBypass missed dangling *400 mangle rule: %v", deletedMangles)
+	}
+}
+
+func TestMatchROSGateway(t *testing.T) {
+	if !matchROSGateway("192.168.1.100", "192.168.1.100") {
+		t.Fatal("exact match should succeed")
+	}
+	if !matchROSGateway("192.168.1.100%bridge", "192.168.1.100") {
+		t.Fatal("interface suffix should match")
+	}
+	if !matchROSGateway("192.168.1.50,192.168.1.100", "192.168.1.100") {
+		t.Fatal("comma separated gateway list should match")
+	}
+	if matchROSGateway("192.168.1.100", "192.168.1.10") {
+		t.Fatal("partial prefix must NOT match")
+	}
+	if matchROSGateway("1192.168.1.100", "192.168.1.100") {
+		t.Fatal("partial prefix must NOT match")
+	}
+}
+
+func TestTriggerPreShutdownFailover_PreservesBlackhole(t *testing.T) {
+	routes := []map[string]any{
+		{".id": "*1", "dst-address": "198.18.0.0/15", "comment": "CubeX-FakeIP-Blackhole", "blackhole": true, "disabled": "false"},
+		{".id": "*2", "dst-address": "198.18.0.0/15", "comment": "CubeX-FakeIP-Backtrack", "gateway": "192.168.88.228", "disabled": "false"},
+	}
+	nats := []map[string]any{
+		{".id": "*nat1", "comment": "CubeX-DNS-Hijack", "disabled": "false"},
+	}
+
+	var patchedRouteIDs []string
+	var patchedDNS string
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		p := r.URL.Path
+		if r.Method == http.MethodGet && p == "/rest/ip/firewall/nat" {
+			_ = json.NewEncoder(w).Encode(nats)
+			return
+		}
+		if r.Method == http.MethodGet && p == "/rest/ip/route" {
+			_ = json.NewEncoder(w).Encode(routes)
+			return
+		}
+		if r.Method == http.MethodPatch && strings.HasPrefix(p, "/rest/ip/route/") {
+			id := strings.TrimPrefix(p, "/rest/ip/route/")
+			patchedRouteIDs = append(patchedRouteIDs, id)
+			w.WriteHeader(http.StatusOK)
+			return
+		}
+		if r.Method == http.MethodPatch && p == "/rest/ip/dns" {
+			var body map[string]any
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			patchedDNS = body["servers"].(string)
+			w.WriteHeader(http.StatusOK)
+			return
+		}
+		if r.Method == http.MethodPost && p == "/rest/ip/dns/cache/flush" {
+			w.WriteHeader(http.StatusOK)
+			return
+		}
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer srv.Close()
+
+	u, _ := url.Parse(srv.URL)
+	host, port, _ := net.SplitHostPort(u.Host)
+	mgr := NewManager(t.TempDir())
+	defer mgr.Close()
+	_ = mgr.SaveConfig(map[string]string{
+		"host":     host,
+		"port":     port,
+		"user":     "admin",
+		"password": "any",
+	})
+
+	err := mgr.TriggerPreShutdownFailover()
+	if err != nil {
+		t.Fatalf("TriggerPreShutdownFailover failed: %v", err)
+	}
+
+	// Verify only *2 (Backtrack) was disabled, *1 (Blackhole) was preserved!
+	if len(patchedRouteIDs) != 1 || patchedRouteIDs[0] != "*2" {
+		t.Fatalf("expected only backtrack route *2 to be disabled, got %v", patchedRouteIDs)
+	}
+	if patchedDNS == "" {
+		t.Fatal("expected DNS to be reset to fallback DNS")
+	}
+}
+
+func TestRemoveBypass_DetectsGatewayFromIPAddress(t *testing.T) {
+	rosAddresses := []map[string]any{
+		{"address": "192.168.88.254/24", "interface": "bridge"},
+	}
+	dhcpNets := []map[string]any{
+		{".id": "*dhcp1", "address": "192.168.88.0/24", "gateway": "192.168.88.100", "dns-server": "192.168.88.100"},
+	}
+
+	var patchedGW string
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		p := r.URL.Path
+		if r.Method == http.MethodGet && p == "/rest/system/resource" {
+			_ = json.NewEncoder(w).Encode(map[string]any{"version": "7.15"})
+			return
+		}
+		if r.Method == http.MethodGet && p == "/rest/ip/address" {
+			_ = json.NewEncoder(w).Encode(rosAddresses)
+			return
+		}
+		if r.Method == http.MethodGet && p == "/rest/ip/dhcp-server/network" {
+			_ = json.NewEncoder(w).Encode(dhcpNets)
+			return
+		}
+		if r.Method == http.MethodPatch && strings.HasPrefix(p, "/rest/ip/dhcp-server/network/") {
+			var body map[string]any
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			if gw, ok := body["gateway"].(string); ok {
+				patchedGW = gw
+			}
+			w.WriteHeader(http.StatusOK)
+			return
+		}
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte("[]"))
+	}))
+	defer srv.Close()
+
+	u, _ := url.Parse(srv.URL)
+	host, port, _ := net.SplitHostPort(u.Host)
+	mgr := NewManager(t.TempDir())
+	defer mgr.Close()
+	_ = mgr.SaveConfig(map[string]string{
+		"host":     host,
+		"port":     port,
+		"user":     "admin",
+		"password": "any",
+	})
+
+	_, err := mgr.RemoveBypass("192.168.88.100", "223.5.5.5")
+	if err != nil {
+		t.Fatalf("RemoveBypass failed: %v", err)
+	}
+
+	if patchedGW != "192.168.88.254" {
+		t.Fatalf("expected detected gateway 192.168.88.254 from /ip/address, got %q", patchedGW)
 	}
 }

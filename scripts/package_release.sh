@@ -5,8 +5,8 @@
 # ═════════════════════════════════════════════════════════════════════════════
 set -e
 
-VERSION="v9.994"
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+VERSION="$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1], encoding="utf-8")); v=str(d.get("version","")).strip(); print(v if v.startswith("v") else "v"+v)' "$ROOT_DIR/meta.json")"
 DIST_DIR="$ROOT_DIR/dist"
 RELEASE_DIR="$DIST_DIR/release"
 SKIP_RETENTION="${SKIP_RETENTION:-0}"
@@ -74,10 +74,12 @@ echo "📦 [3/4] Packaging Linux amd64 & arm64 (.zip)..."
 assemble_zip_package "CubeX-$VERSION-linux-amd64" "$DIST_DIR/cubexd-linux-amd64" "amd64"
 assemble_zip_package "CubeX-$VERSION-linux-arm64" "$DIST_DIR/cubexd-linux-arm64" "arm64"
 
-echo "📦 [4/4] Packaging Unified Clean-Room OCI/Docker Images & fnOS .fpk..."
+echo "📦 [4/4] Packaging Unified Clean-Room OCI/Docker Images, fnOS .fpk & iStoreOS .run..."
+rm -rf "$ROOT_DIR/dist-fpk"
 python3 "$ROOT_DIR/scripts/build_oci.py" --arch all --format all
 python3 "$ROOT_DIR/scripts/build_fnos_fpk.py"
 [ -d "$ROOT_DIR/dist-fpk" ] && cp "$ROOT_DIR/dist-fpk/"*.fpk "$RELEASE_DIR/"
+python3 "$ROOT_DIR/scripts/build_installers.py" --build-istoreos-run
 
 # Copy standalone binaries
 cp "$DIST_DIR/cubexd-linux-amd64" "$RELEASE_DIR/cubexd-linux-amd64"

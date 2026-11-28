@@ -30,6 +30,7 @@ type Config struct {
 type Client struct {
 	cfg        Config
 	mu         sync.Mutex
+	authMu     sync.Mutex
 	httpClient *http.Client
 	sessKey    string
 	lastLogin  time.Time
@@ -228,33 +229,38 @@ func (c *Client) recordFailure() {
 // Login authenticates with iKuai Web interface and obtains sess_key.
 // Seamlessly adapts to iKuai 4.0+ (flat JSON with salt_11), 3.x (RPC envelope), and HTTP->HTTPS redirects.
 func (c *Client) Login() error {
-	c.mu.Lock()
-	defer c.mu.Unlock()
+	c.authMu.Lock()
+	defer c.authMu.Unlock()
 	return c.loginLocked()
 }
 
 func (c *Client) loginLocked() error {
+	c.mu.Lock()
+	cfg := c.cfg
+	baseURL := c.getBaseURLLocked()
+	c.mu.Unlock()
+
 	// Candidate URLs (auto-resolving port 80 HTTP to 443 HTTPS redirect)
-	candidateURLs := []string{c.getBaseURLLocked() + "/Action/login"}
-	if c.cfg.Port == 80 {
-		candidateURLs = append(candidateURLs, fmt.Sprintf("https://%s:443/Action/login", c.cfg.Host))
-	} else if c.cfg.Port == 443 {
-		candidateURLs = append(candidateURLs, fmt.Sprintf("http://%s:80/Action/login", c.cfg.Host))
+	candidateURLs := []string{baseURL + "/Action/login"}
+	if cfg.Port == 80 {
+		candidateURLs = append(candidateURLs, fmt.Sprintf("https://%s:443/Action/login", cfg.Host))
+	} else if cfg.Port == 443 {
+		candidateURLs = append(candidateURLs, fmt.Sprintf("http://%s:80/Action/login", cfg.Host))
 	}
 
 	login4 := map[string]string{
-		"username": c.cfg.User,
-		"passwd":   md5Str(c.cfg.Password),
-		"pass":     base64Str("salt_11" + c.cfg.Password),
+		"username": cfg.User,
+		"passwd":   md5Str(cfg.Password),
+		"pass":     base64Str("salt_11" + cfg.Password),
 	}
 
 	login3 := RPCRequest{
 		FuncName: "login",
 		Action:   "show",
 		Param: map[string]string{
-			"username":          c.cfg.User,
-			"passwd":            md5Str(c.cfg.Password),
-			"pass":              base64Str(c.cfg.Password),
+			"username":          cfg.User,
+			"passwd":            md5Str(cfg.Password),
+			"pass":              base64Str(cfg.Password),
 			"remember_password": "",
 		},
 	}
@@ -264,6 +270,7 @@ func (c *Client) loginLocked() error {
 		// 1. Try iKuai 4.0+ modern flat login with salt_11
 		rpcResp4, sessKey4, finalURL4, err4 := c.executeLoginAttempt(candURL, login4)
 		if err4 == nil && rpcResp4.IsSuccess() && sessKey4 != "" {
+			c.mu.Lock()
 			c.sessKey = sessKey4
 			c.isV4 = true
 			c.lastLogin = time.Now()
@@ -271,6 +278,7 @@ func (c *Client) loginLocked() error {
 			if strings.HasPrefix(finalURL4, "https://") {
 				c.cfg.Port = 443
 			}
+			c.mu.Unlock()
 			return nil
 		}
 		if err4 != nil {
@@ -282,6 +290,7 @@ func (c *Client) loginLocked() error {
 		// 2. Try iKuai 3.x standard RPC login
 		rpcResp3, sessKey3, finalURL3, err3 := c.executeLoginAttempt(candURL, login3)
 		if err3 == nil && rpcResp3.IsSuccess() && sessKey3 != "" {
+			c.mu.Lock()
 			c.sessKey = sessKey3
 			c.isV4 = false
 			c.lastLogin = time.Now()
@@ -289,6 +298,7 @@ func (c *Client) loginLocked() error {
 			if strings.HasPrefix(finalURL3, "https://") {
 				c.cfg.Port = 443
 			}
+			c.mu.Unlock()
 			return nil
 		}
 		if err3 != nil {
@@ -304,32 +314,63 @@ func (c *Client) loginLocked() error {
 // 🛡️ 师父防雷补丁 4: 双检锁 (Double-Checked Locking) 保证并发下只有 1 个协程刷新 Token，杜绝并发重登雪崩
 func (c *Client) ensureValidSession() (string, error) {
 	c.mu.Lock()
-	defer c.mu.Unlock()
-
 	if c.sessKey != "" && time.Since(c.lastLogin) < 15*time.Minute {
-		return c.sessKey, nil
+		sess := c.sessKey
+		c.mu.Unlock()
+		return sess, nil
 	}
+	c.mu.Unlock()
+
+	c.authMu.Lock()
+	defer c.authMu.Unlock()
+
+	c.mu.Lock()
+	if c.sessKey != "" && time.Since(c.lastLogin) < 15*time.Minute {
+		sess := c.sessKey
+		c.mu.Unlock()
+		return sess, nil
+	}
+	c.mu.Unlock()
 
 	if err := c.loginLocked(); err != nil {
 		return "", err
 	}
-	return c.sessKey, nil
+
+	c.mu.Lock()
+	sess := c.sessKey
+	c.mu.Unlock()
+	return sess, nil
 }
 
 // 🛡️ 师父防雷补丁 4: 会话失效时的重登双检，如果已被同行协程刷新则复用新 Session
 func (c *Client) forceRelogin(failedSess string) (string, error) {
 	c.mu.Lock()
-	defer c.mu.Unlock()
-
-	//同行协程若已换取了更新的 Token，直接复用
 	if c.sessKey != "" && c.sessKey != failedSess && time.Since(c.lastLogin) < 15*time.Minute {
-		return c.sessKey, nil
+		sess := c.sessKey
+		c.mu.Unlock()
+		return sess, nil
 	}
+	c.mu.Unlock()
+
+	c.authMu.Lock()
+	defer c.authMu.Unlock()
+
+	c.mu.Lock()
+	if c.sessKey != "" && c.sessKey != failedSess && time.Since(c.lastLogin) < 15*time.Minute {
+		sess := c.sessKey
+		c.mu.Unlock()
+		return sess, nil
+	}
+	c.mu.Unlock()
 
 	if err := c.loginLocked(); err != nil {
 		return "", err
 	}
-	return c.sessKey, nil
+
+	c.mu.Lock()
+	sess := c.sessKey
+	c.mu.Unlock()
+	return sess, nil
 }
 
 // Call sends a JSON-RPC request to iKuai with session cookie.
@@ -685,6 +726,7 @@ func (c *Client) InspectRouting(cubexIP string) (hasRoute bool, hasDNS bool, det
 				Data []struct {
 					RowID     any    `json:"rowid"`
 					DstAddr   string `json:"dst_addr"`
+					Netmask   string `json:"netmask"`
 					Gateway   string `json:"gateway"`
 					Interface string `json:"interface"`
 					IPType    string `json:"ip_type"`
@@ -692,12 +734,25 @@ func (c *Client) InspectRouting(cubexIP string) (hasRoute bool, hasDNS bool, det
 				} `json:"data"`
 			}
 			if json.Unmarshal(routeResp.Payload(), &rData) == nil && len(rData.Data) > 0 {
+				has15 := false
+				has18 := false
+				has19 := false
 				for _, r := range rData.Data {
-					if strings.HasPrefix(r.DstAddr, "198.18.0.0") {
-						if cubexIP == "" || r.Gateway == cubexIP {
-							return true
-						}
+					if cubexIP != "" && r.Gateway != cubexIP {
+						continue
 					}
+					if r.DstAddr == "198.18.0.0/15" || (r.DstAddr == "198.18.0.0" && (r.Netmask == "255.254.0.0" || r.Netmask == "15")) {
+						has15 = true
+					}
+					if r.DstAddr == "198.18.0.0/16" || (r.DstAddr == "198.18.0.0" && (r.Netmask == "255.255.0.0" || r.Netmask == "16" || r.Netmask == "")) {
+						has18 = true
+					}
+					if r.DstAddr == "198.19.0.0/16" || (r.DstAddr == "198.19.0.0" && (r.Netmask == "255.255.0.0" || r.Netmask == "16" || r.Netmask == "")) {
+						has19 = true
+					}
+				}
+				if has15 || (has18 && has19) {
+					return true
 				}
 			}
 		}
@@ -720,12 +775,25 @@ func (c *Client) InspectRouting(cubexIP string) (hasRoute bool, hasDNS bool, det
 				} `json:"data"`
 			}
 			if json.Unmarshal(routeResp3.Payload(), &rData) == nil && len(rData.Data) > 0 {
+				has15 := false
+				has18 := false
+				has19 := false
 				for _, r := range rData.Data {
-					if r.IP == "198.18.0.0" && (r.Netmask == "255.254.0.0" || r.Netmask == "255.255.0.0" || r.Netmask == "15" || r.Netmask == "16") {
-						if cubexIP == "" || r.Gateway == cubexIP {
-							return true
-						}
+					if cubexIP != "" && r.Gateway != cubexIP {
+						continue
 					}
+					if r.IP == "198.18.0.0" && (r.Netmask == "255.254.0.0" || r.Netmask == "15") {
+						has15 = true
+					}
+					if r.IP == "198.18.0.0" && (r.Netmask == "255.255.0.0" || r.Netmask == "16") {
+						has18 = true
+					}
+					if r.IP == "198.19.0.0" && (r.Netmask == "255.255.0.0" || r.Netmask == "16") {
+						has19 = true
+					}
+				}
+				if has15 || (has18 && has19) {
+					return true
 				}
 			}
 		}
@@ -1300,7 +1368,8 @@ func (c *Client) SyncSelfHealing(cubexIP string) ([]string, error) {
 	if err != nil {
 		return nil, fmt.Errorf("爱快状态自愈巡检失败: %w", err)
 	}
-	if hasRoute && hasDNS {
+	hasOpt6, _, _ := c.InspectDHCPOption6(cubexIP)
+	if hasRoute && hasDNS && hasOpt6 {
 		return []string{fmt.Sprintf("✓ 爱快 Web-RPC 联动巡检正常: %s", details)}, nil
 	}
 	// Anomaly detected, auto-reheal
@@ -1379,7 +1448,6 @@ func (c *Client) RemoveBypass(cubexIP, backupDNS string) ([]string, error) {
 					}
 				}
 			}
-			break
 		}
 	}
 

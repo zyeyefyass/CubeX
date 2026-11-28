@@ -24,7 +24,6 @@ import (
 	"github.com/zyeyefyass/CubeX/internal/netenv"
 	"github.com/zyeyefyass/CubeX/internal/netstack"
 	"github.com/zyeyefyass/CubeX/internal/netutil"
-	"github.com/zyeyefyass/CubeX/internal/onboarding"
 	"github.com/zyeyefyass/CubeX/internal/perf"
 	"github.com/zyeyefyass/CubeX/internal/probe"
 	"github.com/zyeyefyass/CubeX/internal/profile"
@@ -192,8 +191,6 @@ func NewServer(dir string, listenAddr string) (*Server, error) {
 
 		workDir: dir,
 
-		ir: cfgIR,
-
 		engMgr: engMgr,
 
 		netCtrl: netCtrl,
@@ -316,16 +313,9 @@ func NewServer(dir string, listenAddr string) (*Server, error) {
 			ForceRejectDomains: uSpec.ForceRejectDomains,
 		}
 		engMgr.UpdateIR(cfgIR)
-		srv.ir = engMgr.GetIR()
 	}
 	srv.clientInspector = telemetry.NewClientInspector(clashAPIAddr, clashSecret)
 	srv.stallDetector = probe.NewPassiveStallDetector()
-
-	srv.gatewayModeCtrl = onboarding.NewGatewayModeController()
-	srv.gatewayModeCtrl.BindPersistenceFile(filepath.Join(dir, "data", "gateway_mode.json"))
-	if err := srv.gatewayModeCtrl.RestoreOnBoot(context.Background()); err != nil {
-		log.Printf("[GatewayMode] Boot restore notice: %v", err)
-	}
 
 	tuneReport := dataplane.OptimizeKernelForHighThroughput(filepath.Join(dir, "data"))
 	log.Printf("[KernelTuner] UDP Buffer: %v, Conntrack: %v, BBR: %v",
@@ -499,11 +489,21 @@ func NewServer(dir string, listenAddr string) (*Server, error) {
 			return "failover", err
 		},
 		func() error {
-			if !srv.shouldRunROSPatrol() {
-				return nil
+			if srv.shouldRunROSPatrol() {
+				srv.logBuffer.Add("INFO", "HEALER", "已刷新 RouterOS table cubex 策略路由与爱快回指表")
+				srv.rosMgr.EnsureFakeIPRoute("")
 			}
-			srv.logBuffer.Add("INFO", "HEALER", "已刷新 RouterOS table cubex 策略路由与爱快回指表")
-			srv.rosMgr.EnsureFakeIPRoute("")
+			if srv.hostMgr != nil && srv.hostMgr.IsIKuaiOrOpenWrtConfigured() {
+				if _, err := srv.hostMgr.SyncHostBypass(); err != nil {
+					return err
+				}
+				if curIR := srv.engMgr.GetIR(); curIR != nil && curIR.Network.IPv6 {
+					cfg := srv.hostMgr.GetConfig()
+					if strings.EqualFold(strings.TrimSpace(cfg.PlatformType), "openwrt") {
+						_, _ = srv.hostMgr.SetupOpenWrtIPv6()
+					}
+				}
+			}
 			return nil
 		},
 		func() error {
@@ -934,8 +934,6 @@ type delayFlightCall struct {
 type Server struct {
 	workDir string
 
-	ir *schema.ConfigIR
-
 	engMgr *engine.Manager
 
 	netCtrl *netstack.Controller
@@ -1031,7 +1029,6 @@ type Server struct {
 	ewmaSched          *probe.EWMAScheduler
 	coordinator        *RuntimeCoordinator
 	upstreamReg        *upstream.Registry
-	gatewayModeCtrl    *onboarding.GatewayModeController
 	autoSyncGuard      *sub.AutoSyncGuard
 	wanHealer          *dataplane.WANHealer
 	userOverrideMgr    *compiler.UserOverrideManager
@@ -1165,6 +1162,21 @@ func (s *Server) Close() {
 	if s.monthlyLedger != nil {
 		s.monthlyLedger.Close()
 	}
+	if s.dnsPrefetchMgr != nil {
+		s.dnsPrefetchMgr.Close()
+	}
+	if s.shadowAuditorMgr != nil {
+		s.shadowAuditorMgr.Close()
+	}
+	if s.adblockMgr != nil {
+		s.adblockMgr.Close()
+	}
+	if s.quicMgr != nil {
+		s.quicMgr.Close()
+	}
+	if s.rosMgr != nil {
+		s.rosMgr.Close()
+	}
 	s.stopOnce.Do(func() {
 		if s.stopCh != nil {
 			close(s.stopCh)
@@ -1179,7 +1191,6 @@ func (s *Server) UpdateIRAndReload(ir *schema.ConfigIR, debounce time.Duration) 
 		return
 	}
 	s.engMgr.UpdateIR(ir)
-	s.ir = ir
 
 	if debounce <= 0 {
 		debounce = 150 * time.Millisecond
@@ -1194,6 +1205,7 @@ func (s *Server) UpdateIRAndReload(ir *schema.ConfigIR, debounce time.Duration) 
 		if s.monthlyLedger != nil {
 			_ = s.monthlyLedger.Flush()
 		}
+		s.syncKernelFastPath(nil)
 		if s.engMgr != nil {
 			_, _ = s.engMgr.SwitchEngine(s.engMgr.GetActiveEngine())
 			runtime.GC()
@@ -1365,6 +1377,8 @@ func (s *Server) syncAdblockToEngines() {
 		ir.AdBlockEnabled = cfg.Enabled
 
 		ir.AdBlockWhitelist = cfg.WhitelistDomains
+
+		_ = s.engMgr.UpdateIRWithErr(ir)
 
 		SafeGo("AdBlockSyncReload", func() {
 			_, _ = s.engMgr.SwitchEngine(s.engMgr.GetActiveEngine())
@@ -1572,17 +1586,21 @@ func (s *Server) handleIPv6PrefixChanged(evt netstack.IPv6AddressEvent) bool {
 	if s.engMgr != nil {
 		curIR = s.engMgr.GetIR()
 	}
-	if curIR == nil {
-		curIR = s.ir
-	}
 	if curIR == nil || !curIR.Network.IPv6 {
 		return false
 	}
 
 	log.Printf("🌐 [IPv6自愈总线] 捕获公网单播前缀变更: %s/%d (网卡: %s, 删除: %v)，触发策略路由平滑刷新",
 		evt.IP, evt.PrefixLen, evt.Interface, evt.IsDeleted)
+	s.syncKernelFastPath(curIR)
 	if s.activeHealerMgr != nil {
 		s.activeHealerMgr.TriggerRemediation(healing.Tier3HostRouteHeal, "IPv6-PD-Shift: "+evt.IP.String(), 0, 0)
+	} else if s.hostMgr != nil && s.hostMgr.IsIKuaiOrOpenWrtConfigured() {
+		_, _ = s.hostMgr.SyncHostBypass()
+		cfg := s.hostMgr.GetConfig()
+		if strings.EqualFold(strings.TrimSpace(cfg.PlatformType), "openwrt") {
+			_, _ = s.hostMgr.SetupOpenWrtIPv6()
+		}
 	}
 	if s.shouldRunROSPatrol() && s.rosMgr != nil {
 		_ = s.rosMgr.RestoreRulesAfterBoot()

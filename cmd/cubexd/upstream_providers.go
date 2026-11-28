@@ -5,12 +5,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
-	"os"
 	"time"
 
 	"github.com/zyeyefyass/CubeX/internal/dataplane"
-	"github.com/zyeyefyass/CubeX/internal/netenv"
-	"github.com/zyeyefyass/CubeX/internal/onboarding"
 	"github.com/zyeyefyass/CubeX/internal/telemetry"
 	"github.com/zyeyefyass/CubeX/internal/upstream"
 )
@@ -334,8 +331,10 @@ func (s *Server) registerDefaultUpstreamProviders() {
 		displayName: "217heidai 全量 105 套 SRS/MRS 规则体系",
 		probeFn: func(ctx context.Context) (*upstream.VersionStatus, error) {
 			rulesCount := 105
-			if s.ir != nil {
-				rulesCount = len(s.ir.Rules)
+			if s.engMgr != nil {
+				if ir := s.engMgr.GetIR(); ir != nil {
+					rulesCount = len(ir.Rules)
+				}
 			}
 			return &upstream.VersionStatus{
 				ProviderID:     "rules.catalog",
@@ -380,109 +379,5 @@ func (s *Server) handleFlightLog(w http.ResponseWriter, r *http.Request) {
 		"events": events,
 		"count":  len(events),
 	})
-}
-
-// handleOnboardingDoctor 提供环境预检自检与个性化宿主共生脚本
-func (s *Server) handleOnboardingDoctor(w http.ResponseWriter, r *http.Request) {
-	hostIP := detectOutboundIP()
-	if envIP := os.Getenv("CUBEX_HOST_IP"); envIP != "" {
-		hostIP = envIP
-	}
-	rep := onboarding.RunOnboardingDoctorWithWorkDir(r.Context(), hostIP, 2026, "198.18.0.0/15", s.workDir)
-	sendJSON(w, rep)
-}
-
-// handleGatewayMode 提供主旁双模网络拓扑配置与自愈
-func (s *Server) handleGatewayMode(w http.ResponseWriter, r *http.Request) {
-	if s.gatewayModeCtrl == nil {
-		s.gatewayModeCtrl = onboarding.NewGatewayModeController()
-	}
-	switch r.Method {
-	case http.MethodGet:
-		st := s.gatewayModeCtrl.InspectStatus(r.Context())
-		sendJSON(w, st)
-	case http.MethodPost:
-		var spec onboarding.GatewayModeSpec
-		if err := json.NewDecoder(r.Body).Decode(&spec); err != nil {
-			http.Error(w, "invalid request body: "+err.Error(), http.StatusBadRequest)
-			return
-		}
-		st, err := s.gatewayModeCtrl.ApplyMode(r.Context(), spec)
-		if err != nil {
-			http.Error(w, err.Error(), http.StatusBadRequest)
-			return
-		}
-		sendJSON(w, st)
-	default:
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
-	}
-}
-
-// handleTriRouterBundle 提供针对软路由三巨头（ROS x OpenWrt x 爱快）的一键配置包
-func (s *Server) handleTriRouterBundle(w http.ResponseWriter, r *http.Request) {
-	if s.gatewayModeCtrl == nil {
-		s.gatewayModeCtrl = onboarding.NewGatewayModeController()
-	}
-	st := s.gatewayModeCtrl.InspectStatus(r.Context())
-	cubexIP := st.CurrentSpec.CubeXLocalIP
-	gwIP := st.CurrentSpec.UpstreamGatewayIP
-	bundle := onboarding.BuildTriRouterSymbiosisBundle(cubexIP, gwIP, "223.5.5.5", 2026)
-	sendJSON(w, bundle)
-}
-
-// handleVerifySymbioticLoop 实机自检与主路由网关的连通回路
-func (s *Server) handleVerifySymbioticLoop(w http.ResponseWriter, r *http.Request) {
-	if s.gatewayModeCtrl == nil {
-		s.gatewayModeCtrl = onboarding.NewGatewayModeController()
-	}
-	st := s.gatewayModeCtrl.InspectStatus(r.Context())
-	gwIP := st.CurrentSpec.UpstreamGatewayIP
-	if gwIP == "" {
-		topo := netenv.DetectHostTopology("", "")
-		gwIP = topo.GatewayIP
-	}
-	if gwIP == "" {
-		http.Error(w, `{"error": "未探测到主路由网关 IP，无法进行实机回路校验"}`, http.StatusBadRequest)
-		return
-	}
-	dnsPort := 53
-	if s.engMgr != nil {
-		if ir := s.engMgr.GetIR(); ir != nil && ir.Network.DNSPort > 0 {
-			dnsPort = ir.Network.DNSPort
-		}
-	}
-	res := onboarding.VerifySymbioticLoop(r.Context(), gwIP, dnsPort)
-	sendJSON(w, res)
-}
-
-// handleGetEssentialCIDRs 提供国际通信与纯 IP 应用的黄金补盲路由清单与脚本
-func (s *Server) handleGetEssentialCIDRs(w http.ResponseWriter, r *http.Request) {
-	localIP := s.getDetectedLocalIP()
-	payload := map[string]any{
-		"cubex_ip":        localIP,
-		"cidrs":           onboarding.EssentialNonDNSCIDRs,
-		"routeros_script": onboarding.BuildRouterOSFullRoutes(localIP),
-		"openwrt_script":  onboarding.BuildOpenWrtFullRoutes(localIP),
-	}
-	sendJSON(w, payload)
-}
-
-func (s *Server) getDetectedLocalIP() string {
-	if s.gatewayModeCtrl != nil {
-		st := s.gatewayModeCtrl.InspectStatus(context.Background())
-		if st.CurrentSpec.CubeXLocalIP != "" {
-			return st.CurrentSpec.CubeXLocalIP
-		}
-	}
-	if s.rosMgr != nil {
-		if ip := s.rosMgr.GetOutboundIP(); ip != "" {
-			return ip
-		}
-	}
-	topo := netenv.DetectHostTopology("", "")
-	if topo.LocalIP != "" {
-		return topo.LocalIP
-	}
-	return netenv.PlaceholderLocalIP
 }
 

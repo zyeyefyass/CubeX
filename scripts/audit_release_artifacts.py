@@ -97,6 +97,11 @@ FORBIDDEN_LEGACY_NAMES = [
     re.compile(r"\bros[-_]?box\b", re.IGNORECASE),
 ]
 
+FORBIDDEN_PRIVATE_IP_PATTERNS = [
+    (r"Prohibited Target IP (10.0.0.7)", re.compile(r"\b10\.0\.0\.7\b")),
+    (r"Prohibited Target IP (10.0.0.1)", re.compile(r"\b10\.0\.0\.1\b")),
+]
+
 FORBIDDEN_SENSITIVE_WORDS = [
     re.compile(r"科学上网"),
     re.compile(r"\b出海\b"),
@@ -132,6 +137,7 @@ SIZE_GATE_LIMITS_MB = [
     ("linux-arm64.zip", 100.0),
     ("_amd64.run", 32.0),
     ("_arm64.run", 32.0),
+    (".fpk", 30.0),
 ]
 
 POSIX_BASHISM_PATTERNS = [
@@ -330,6 +336,11 @@ def check_file_content(archive_name, inner_path, content_bytes):
                     if pattern.search(line):
                         errors.append(f"[{archive_name} -> {inner_path}:{line_no}] CLEAN-ROOM VIOLATION: Legacy term detected: {line.strip()[:80]}")
 
+        # 3.1 Prohibited private IP addresses
+        for label, ip_pat in FORBIDDEN_PRIVATE_IP_PATTERNS:
+            if ip_pat.search(text):
+                errors.append(f"[{archive_name} -> {inner_path}] PROHIBITED PRIVATE IP DETECTED ({label})!")
+
         # 4. Zero-Sensitive-Term & Zero-Flag-Image check (Rule 5)
         for pattern in FORBIDDEN_SENSITIVE_WORDS:
             if pattern.search(text):
@@ -343,7 +354,7 @@ def check_file_content(archive_name, inner_path, content_bytes):
 
     return errors
 
-def audit_zip(archive_path, expected_version=""):
+def audit_zip(archive_path, expected_version="", allow_windows=False):
     archive_name = os.path.basename(archive_path)
     errors = []
     files_checked = 0
@@ -360,6 +371,8 @@ def audit_zip(archive_path, expected_version=""):
 
             # Check forbidden files & forbidden flag images
             base = os.path.basename(filename)
+            if not allow_windows and (base.lower().endswith(".exe") or filename.lower().endswith(".exe")):
+                errors.append(f"[{archive_name}] FORBIDDEN WINDOWS EXECUTABLE: {filename}")
             for pat in FORBIDDEN_FILE_PATTERNS:
                 if re.search(pat, base, re.IGNORECASE) or re.search(pat, filename, re.IGNORECASE):
                     errors.append(f"[{archive_name}] FORBIDDEN FILE: {filename}")
@@ -373,6 +386,11 @@ def audit_zip(archive_path, expected_version=""):
                 content = zf.read(entry)
                 errs = check_file_content(archive_name, filename, content)
                 errors.extend(errs)
+                if filename.endswith(".sh"):
+                    try:
+                        errors.extend(check_posix_shell_script(archive_name, filename, content.decode("utf-8")))
+                    except UnicodeDecodeError:
+                        pass
             elif any(k in base for k in ("cubexd", "cubex", "mihomo", "sing-box")):
                 bcontent = zf.read(entry)
                 errors.extend(check_amd64_binary_isa(archive_name, filename, bcontent))
@@ -387,7 +405,7 @@ def audit_zip(archive_path, expected_version=""):
     print(f"   -> Checked {files_checked} total files ({configs_checked} config/text files, {cubexd_checked} cubexd binaries).")
     return errors, cubexd_checked
 
-def audit_nested_oci_layer(archive_name, layer_name, raw_bytes, expected_version=""):
+def audit_nested_oci_layer(archive_name, layer_name, raw_bytes, expected_version="", allow_windows=False):
     errors = []
     cubexd_checked = 0
     for sub_mode in ("r:gz", "r:"):
@@ -399,10 +417,18 @@ def audit_nested_oci_layer(archive_name, layer_name, raw_bytes, expected_version
                     if not sm.isfile():
                         continue
                     sbase = os.path.basename(sm.name)
-                    if sm.name.endswith((".json", ".yaml", ".yml", ".sh")) and sm.size < 2 * 1024 * 1024:
+                    if not allow_windows and sbase.lower().endswith(".exe"):
+                        errors.append(f"[{archive_name} -> {layer_name}::{sm.name}] FORBIDDEN WINDOWS EXECUTABLE: {sm.name}")
+                    if sm.name.endswith((".json", ".yaml", ".yml", ".rsc", ".conf", ".sh", ".env", ".txt", ".md")) and sm.size < 2 * 1024 * 1024:
                         sf_txt = stf.extractfile(sm)
                         if sf_txt:
-                            errors.extend(check_file_content(archive_name, f"{layer_name}::{sm.name}", sf_txt.read()))
+                            sf_raw = sf_txt.read()
+                            errors.extend(check_file_content(archive_name, f"{layer_name}::{sm.name}", sf_raw))
+                            if sm.name.endswith(".sh"):
+                                try:
+                                    errors.extend(check_posix_shell_script(archive_name, f"{layer_name}::{sm.name}", sf_raw.decode("utf-8")))
+                                except UnicodeDecodeError:
+                                    pass
                     if any(k in sbase for k in ("cubexd", "cubex", "mihomo", "sing-box")):
                         sf = stf.extractfile(sm)
                         if sf:
@@ -418,7 +444,7 @@ def audit_nested_oci_layer(archive_name, layer_name, raw_bytes, expected_version
             continue
     return errors, cubexd_checked
 
-def audit_tar(archive_path, expected_version=""):
+def audit_tar(archive_path, expected_version="", allow_windows=False):
     archive_name = os.path.basename(archive_path)
     errors = []
     files_checked = 0
@@ -436,6 +462,8 @@ def audit_tar(archive_path, expected_version=""):
 
             # Check forbidden files & forbidden flag images
             base = os.path.basename(filename)
+            if not allow_windows and (base.lower().endswith(".exe") or filename.lower().endswith(".exe")):
+                errors.append(f"[{archive_name}] FORBIDDEN WINDOWS EXECUTABLE: {filename}")
             for pat in FORBIDDEN_FILE_PATTERNS:
                 if re.search(pat, base, re.IGNORECASE) or re.search(pat, filename, re.IGNORECASE):
                     errors.append(f"[{archive_name}] FORBIDDEN FILE: {filename}")
@@ -451,6 +479,11 @@ def audit_tar(archive_path, expected_version=""):
                     content = f.read()
                     errs = check_file_content(archive_name, filename, content)
                     errors.extend(errs)
+                    if filename.endswith(".sh"):
+                        try:
+                            errors.extend(check_posix_shell_script(archive_name, filename, content.decode("utf-8")))
+                        except UnicodeDecodeError:
+                            pass
             elif any(k in base for k in ("cubexd", "cubex", "mihomo", "sing-box")):
                 f = tf.extractfile(member)
                 if f:
@@ -463,9 +496,15 @@ def audit_tar(archive_path, expected_version=""):
             elif filename.startswith("blobs/sha256/") and member.size > 1024:
                 f = tf.extractfile(member)
                 if f:
-                    l_errs, l_cnt = audit_nested_oci_layer(archive_name, filename, f.read(), expected_version)
+                    l_errs, l_cnt = audit_nested_oci_layer(archive_name, filename, f.read(), expected_version, allow_windows=allow_windows)
                     errors.extend(l_errs)
                     cubexd_checked += l_cnt
+
+    if expected_version and "cubex" in archive_name.lower() and cubexd_checked == 0:
+        errors.append(f"[{archive_name}] VERSION AUDIT ERROR: No cubexd executable found inside TAR/OCI archive!")
+
+    print(f"   -> Checked {files_checked} total files ({configs_checked} config/text files, {cubexd_checked} cubexd binaries).")
+    return errors, cubexd_checked
 
     if expected_version and "cubex" in archive_name.lower() and cubexd_checked == 0:
         errors.append(f"[{archive_name}] VERSION AUDIT ERROR: No cubexd executable found inside TAR/OCI archive!")
@@ -486,7 +525,7 @@ def _split_run_archive(run_path):
     return raw[:split_at], raw[split_at:]
 
 
-def audit_run_installer(run_path, expected_version=""):
+def audit_run_installer(run_path, expected_version="", allow_windows=False):
     archive_name = os.path.basename(run_path)
     errors = []
     files_checked = 0
@@ -538,6 +577,8 @@ def audit_run_installer(run_path, expected_version=""):
                 files_checked += 1
                 filename = member.name
                 base = os.path.basename(filename)
+                if not allow_windows and (base.lower().endswith(".exe") or filename.lower().endswith(".exe")):
+                    errors.append(f"[{archive_name}] FORBIDDEN WINDOWS EXECUTABLE: payload::{filename}")
                 for pat in FORBIDDEN_FILE_PATTERNS:
                     if re.search(pat, base, re.IGNORECASE) or re.search(pat, filename, re.IGNORECASE):
                         errors.append(f"[{archive_name}] FORBIDDEN FILE: payload::{filename}")
@@ -582,6 +623,141 @@ def audit_run_installer(run_path, expected_version=""):
     return errors, cubexd_checked
 
 
+def audit_fpk(archive_path, expected_version="", allow_windows=False):
+    archive_name = os.path.basename(archive_path)
+    errors = []
+    files_checked = 0
+    configs_checked = 0
+    cubexd_checked = 0
+
+    print(f"\n📦 Auditing fnOS .fpk Archive: {archive_name}")
+    try:
+        with tarfile.open(archive_path, "r:*") as tf:
+            manifest_bytes = None
+            app_tgz_bytes = None
+            for member in tf.getmembers():
+                if not member.isfile():
+                    continue
+                files_checked += 1
+                filename = member.name
+                base = os.path.basename(filename)
+
+                if not allow_windows and (base.lower().endswith(".exe") or filename.lower().endswith(".exe")):
+                    errors.append(f"[{archive_name}] FORBIDDEN WINDOWS EXECUTABLE: {filename}")
+
+                for pat in FORBIDDEN_FILE_PATTERNS:
+                    if re.search(pat, base, re.IGNORECASE) or re.search(pat, filename, re.IGNORECASE):
+                        errors.append(f"[{archive_name}] FORBIDDEN FILE: {filename}")
+                for pat in FORBIDDEN_FLAG_IMAGE_PATTERNS:
+                    if pat.search(filename):
+                        errors.append(f"[{archive_name}] FORBIDDEN FLAG IMAGE FILE: {filename}")
+
+                fobj = tf.extractfile(member)
+                if not fobj:
+                    continue
+                raw = fobj.read()
+
+                if filename == "manifest":
+                    manifest_bytes = raw
+                    configs_checked += 1
+                    errors.extend(check_file_content(archive_name, filename, raw))
+                elif filename == "app.tgz":
+                    app_tgz_bytes = raw
+                elif filename.startswith("cmd/"):
+                    configs_checked += 1
+                    errors.extend(check_file_content(archive_name, filename, raw))
+                    try:
+                        cmd_text = raw.decode("utf-8")
+                        errors.extend(check_posix_shell_script(archive_name, filename, cmd_text))
+                    except UnicodeDecodeError:
+                        pass
+                elif filename.endswith((".json", ".yaml", ".yml", ".rsc", ".conf", ".sh", ".env", ".txt", ".md", "privilege", "resource")):
+                    configs_checked += 1
+                    errors.extend(check_file_content(archive_name, filename, raw))
+                    if filename.endswith(".sh"):
+                        try:
+                            errors.extend(check_posix_shell_script(archive_name, filename, raw.decode("utf-8")))
+                        except UnicodeDecodeError:
+                            pass
+                elif any(k in base for k in ("cubexd", "cubex", "mihomo", "sing-box")):
+                    errors.extend(check_amd64_binary_isa(archive_name, filename, raw))
+                    ver_errs, found = check_cubexd_binary_version(archive_name, filename, raw, expected_version)
+                    errors.extend(ver_errs)
+                    if found:
+                        cubexd_checked += 1
+
+            if manifest_bytes is None:
+                errors.append(f"[{archive_name}] MISSING MANIFEST: Outer archive has no 'manifest' file!")
+            else:
+                m_text = manifest_bytes.decode("utf-8", errors="replace")
+                if expected_version:
+                    m_v = re.search(r"^version\s*=\s*(.+)$", m_text, re.MULTILINE)
+                    if m_v:
+                        pkg_v = normalize_version_tag(m_v.group(1).strip())
+                        if pkg_v != expected_version:
+                            errors.append(
+                                f"[{archive_name} -> manifest] VERSION MISMATCH: manifest version '{pkg_v}' != expected '{expected_version}'!"
+                            )
+                    else:
+                        errors.append(f"[{archive_name} -> manifest] MISSING VERSION: manifest missing 'version' key!")
+
+                m_chk = re.search(r"^checksum\s*=\s*([0-9a-fA-F]{32})", m_text, re.MULTILINE)
+                if m_chk and app_tgz_bytes:
+                    actual_md5 = hashlib.md5(app_tgz_bytes).hexdigest().lower()
+                    exp_md5 = m_chk.group(1).strip().lower()
+                    if actual_md5 != exp_md5:
+                        errors.append(
+                            f"[{archive_name}] CHECKSUM MISMATCH: manifest app.tgz md5 '{exp_md5}' != actual '{actual_md5}'!"
+                        )
+
+            if app_tgz_bytes:
+                try:
+                    with tarfile.open(fileobj=io.BytesIO(app_tgz_bytes), mode="r:gz") as atf:
+                        for am in atf.getmembers():
+                            if FORBIDDEN_CONTAINER_PATHS_RE.search(am.name):
+                                errors.append(f"[{archive_name} -> app.tgz::{am.name}] CLEAN-ROOM VIOLATION: Forbidden legacy path!")
+                            if not am.isfile():
+                                continue
+                            files_checked += 1
+                            abase = os.path.basename(am.name)
+                            if not allow_windows and (abase.lower().endswith(".exe") or am.name.lower().endswith(".exe")):
+                                errors.append(f"[{archive_name} -> app.tgz] FORBIDDEN WINDOWS EXECUTABLE: {am.name}")
+                            for pat in FORBIDDEN_FILE_PATTERNS:
+                                if re.search(pat, abase, re.IGNORECASE) or re.search(pat, am.name, re.IGNORECASE):
+                                    errors.append(f"[{archive_name} -> app.tgz] FORBIDDEN FILE: {am.name}")
+                            for pat in FORBIDDEN_FLAG_IMAGE_PATTERNS:
+                                if pat.search(am.name):
+                                    errors.append(f"[{archive_name} -> app.tgz] FORBIDDEN FLAG IMAGE FILE: {am.name}")
+
+                            afobj = atf.extractfile(am)
+                            if not afobj:
+                                continue
+                            araw = afobj.read()
+                            if am.name.endswith((".json", ".yaml", ".yml", ".rsc", ".conf", ".sh", ".env", ".txt", ".md", "config")):
+                                configs_checked += 1
+                                errors.extend(check_file_content(archive_name, f"app.tgz::{am.name}", araw))
+                                if am.name.endswith(".sh"):
+                                    try:
+                                        errors.extend(check_posix_shell_script(archive_name, f"app.tgz::{am.name}", araw.decode("utf-8")))
+                                    except UnicodeDecodeError:
+                                        pass
+                            elif any(k in abase for k in ("cubexd", "cubex", "mihomo", "sing-box")):
+                                errors.extend(check_amd64_binary_isa(archive_name, f"app.tgz::{am.name}", araw))
+                                ver_errs, found = check_cubexd_binary_version(archive_name, f"app.tgz::{am.name}", araw, expected_version)
+                                errors.extend(ver_errs)
+                                if found:
+                                    cubexd_checked += 1
+                except Exception as e:
+                    errors.append(f"[{archive_name}] FPK INNER app.tgz UNPACK ERROR: {e}")
+            else:
+                errors.append(f"[{archive_name}] MISSING app.tgz: Outer FPK does not contain app.tgz!")
+    except Exception as e:
+        errors.append(f"[{archive_name}] FPK UNPACK ERROR: {e}")
+
+    print(f"   -> Checked {files_checked} total files ({configs_checked} config/text files, {cubexd_checked} cubexd binaries).")
+    return errors, cubexd_checked
+
+
 def check_archive_size_gate(release_dir):
     errors = []
     print("\n📏 Checking Release Size Gate (cubex-slimmer)...")
@@ -607,6 +783,9 @@ def check_archive_size_gate(release_dir):
                             if payload_bytes:
                                 with tarfile.open(fileobj=io.BytesIO(payload_bytes), mode="r:gz") as tf:
                                     entries = [(m.size, m.name) for m in tf.getmembers() if m.isfile()]
+                        elif fname.endswith(".fpk"):
+                            with tarfile.open(fpath, "r:*") as tf:
+                                entries = [(m.size, m.name) for m in tf.getmembers() if m.isfile()]
                         else:
                             mode = "r:*" if fname.endswith((".tar.gz", ".tgz")) else "r:"
                             with tarfile.open(fpath, mode) as tf:
@@ -647,9 +826,9 @@ def audit_directory(release_dir, allow_windows=False, expected_version=None, siz
                         f"[{f}] POLICY VIOLATION: Windows release artifact detected without explicit authorization! "
                         "Per security policy, Windows versions must NEVER be released without explicit instructions."
                     )
-            if f.endswith((".zip", ".tar", ".tar.gz", ".tgz", ".run")):
+            if f.endswith((".zip", ".tar", ".tar.gz", ".tgz", ".run", ".fpk")):
                 archives.append(p)
-            elif any(k in f for k in ("cubexd", "cubex", "mihomo", "sing-box")) and not f.endswith(".fpk"):
+            elif any(k in f for k in ("cubexd", "cubex", "mihomo", "sing-box")):
                 with open(p, "rb") as bf:
                     bcontent = bf.read()
                 all_errors.extend(check_amd64_binary_isa("release-dir", f, bcontent))
@@ -659,20 +838,24 @@ def audit_directory(release_dir, allow_windows=False, expected_version=None, siz
                     standalone_cubexd_checked += 1
 
     if not archives and standalone_cubexd_checked == 0 and not all_errors:
-        print(f"⚠️  No release archives (.tar, .tar.gz, .zip, .run) found in {release_dir}")
+        print(f"⚠️  No release archives (.tar, .tar.gz, .zip, .run, .fpk) found in {release_dir}")
         sys.exit(0)
 
     for arch in sorted(archives):
         if arch.endswith(".zip"):
-            errs, cnt = audit_zip(arch, target_version)
+            errs, cnt = audit_zip(arch, target_version, allow_windows=allow_windows)
             all_errors.extend(errs)
             archive_cubexd_checked += cnt
         elif arch.endswith(".run"):
-            errs, cnt = audit_run_installer(arch, target_version)
+            errs, cnt = audit_run_installer(arch, target_version, allow_windows=allow_windows)
+            all_errors.extend(errs)
+            archive_cubexd_checked += cnt
+        elif arch.endswith(".fpk"):
+            errs, cnt = audit_fpk(arch, target_version, allow_windows=allow_windows)
             all_errors.extend(errs)
             archive_cubexd_checked += cnt
         elif arch.endswith((".tar", ".tar.gz", ".tgz")):
-            errs, cnt = audit_tar(arch, target_version)
+            errs, cnt = audit_tar(arch, target_version, allow_windows=allow_windows)
             all_errors.extend(errs)
             archive_cubexd_checked += cnt
 
