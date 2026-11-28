@@ -544,3 +544,116 @@ func TestRemoveBypass_DetectsGatewayFromIPAddress(t *testing.T) {
 		t.Fatalf("expected detected gateway 192.168.88.254 from /ip/address, got %q", patchedGW)
 	}
 }
+
+func TestSetupIPv6_IgnoresCubexTableAndStripsPercentInImmediateGW(t *testing.T) {
+	routes := []map[string]any{
+		{"dst-address": "0.0.0.0/0", "routing-table": "cubex", "active": "true", "immediate-gw": "192.168.99.10%br-lan-custom"},
+		{"dst-address": "0.0.0.0/0", "routing-table": "main", "active": "true", "immediate-gw": "100.64.0.1%pppoe-wan1"},
+	}
+	bridges := []map[string]any{
+		{"name": "br-lan-custom"},
+	}
+	var createdDHCPv6Iface string
+	var createdAddrIface string
+
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		p := r.URL.Path
+		switch {
+		case r.Method == http.MethodGet && p == "/rest/ip/route":
+			_ = json.NewEncoder(w).Encode(routes)
+		case r.Method == http.MethodGet && p == "/rest/interface/bridge":
+			_ = json.NewEncoder(w).Encode(bridges)
+		case r.Method == http.MethodPut && p == "/rest/ipv6/dhcp-client":
+			var body map[string]any
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			createdDHCPv6Iface, _ = body["interface"].(string)
+			w.WriteHeader(http.StatusCreated)
+			_, _ = w.Write([]byte(`{}`))
+		case r.Method == http.MethodPut && p == "/rest/ipv6/address":
+			var body map[string]any
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			createdAddrIface, _ = body["interface"].(string)
+			w.WriteHeader(http.StatusCreated)
+			_, _ = w.Write([]byte(`{}`))
+		default:
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte(`[]`))
+		}
+	}))
+	defer srv.Close()
+
+	u, _ := url.Parse(srv.URL)
+	host, port, _ := net.SplitHostPort(u.Host)
+	mgr := NewManager(t.TempDir())
+	defer mgr.Close()
+	_ = mgr.SaveConfig(map[string]string{
+		"host":     host,
+		"port":     port,
+		"user":     "admin",
+		"password": "any",
+	})
+
+	_, err := mgr.SetupIPv6DualStack("")
+	if err != nil {
+		t.Fatalf("SetupIPv6 failed: %v", err)
+	}
+	if createdDHCPv6Iface != "pppoe-wan1" {
+		t.Fatalf("expected stripped main-table WAN interface pppoe-wan1, got %q", createdDHCPv6Iface)
+	}
+	if createdAddrIface != "br-lan-custom" {
+		t.Fatalf("expected dynamic bridge br-lan-custom, got %q", createdAddrIface)
+	}
+}
+
+func TestTriggerPreShutdownFailover_PostFallbackDNS(t *testing.T) {
+	routes := []map[string]any{
+		{".id": "*1", "dst-address": "198.18.0.0/15", "comment": "CubeX-FakeIP-Blackhole", "blackhole": true},
+		{".id": "*2", "dst-address": "198.18.0.0/15", "comment": "CubeX-FakeIP-Backtrack", "gateway": "192.168.99.10"},
+	}
+	var postDNS string
+	var flushed bool
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		p := r.URL.Path
+		switch {
+		case r.Method == http.MethodGet && p == "/rest/ip/firewall/nat":
+			_ = json.NewEncoder(w).Encode([]map[string]any{})
+		case r.Method == http.MethodGet && p == "/rest/ip/route":
+			_ = json.NewEncoder(w).Encode(routes)
+		case r.Method == http.MethodPatch && p == "/rest/ip/dns":
+			// Real RouterOS v7 rejects PATCH /rest/ip/dns on singleton /ip/dns
+			http.Error(w, `{"error":400,"message":"no such command"}`, http.StatusBadRequest)
+		case r.Method == http.MethodPost && p == "/rest/ip/dns/set":
+			var body map[string]any
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			postDNS, _ = body["servers"].(string)
+			w.WriteHeader(http.StatusOK)
+		case r.Method == http.MethodPost && p == "/rest/ip/dns/cache/flush":
+			flushed = true
+			w.WriteHeader(http.StatusOK)
+		default:
+			w.WriteHeader(http.StatusOK)
+		}
+	}))
+	defer srv.Close()
+
+	u, _ := url.Parse(srv.URL)
+	host, port, _ := net.SplitHostPort(u.Host)
+	mgr := NewManager(t.TempDir())
+	defer mgr.Close()
+	_ = mgr.SaveConfig(map[string]string{
+		"host":     host,
+		"port":     port,
+		"user":     "admin",
+		"password": "any",
+	})
+
+	if err := mgr.TriggerPreShutdownFailover(); err != nil {
+		t.Fatalf("TriggerPreShutdownFailover failed on PATCH->POST fallback: %v", err)
+	}
+	if postDNS != "223.5.5.5,119.29.29.29" {
+		t.Fatalf("expected POST /ip/dns/set fallback servers=223.5.5.5,119.29.29.29, got %q", postDNS)
+	}
+	if !flushed {
+		t.Fatalf("expected /ip/dns/cache/flush to be called")
+	}
+}

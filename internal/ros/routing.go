@@ -2078,13 +2078,7 @@ func (m *Manager) RemoveBypass(targetIP, backupDNS string) ([]string, error) {
 		}
 	}
 	if restoreDNS {
-		if err := m.PatchROS("/ip/dns", map[string]any{
-			"servers": backupDNS,
-		}); err != nil {
-			_, _ = m.PostROS("/ip/dns/set", map[string]any{
-				"servers": backupDNS,
-			})
-		}
+		_ = m.setROSDNSServers(backupDNS)
 		_, _ = m.PostROS("/ip/dns/cache/flush", map[string]any{})
 		logs = append(logs, fmt.Sprintf("✓ [RouterOS] 已恢复主路由 DNS 上游为 %s 并刷新 DNS 缓存", backupDNS))
 	}
@@ -2444,16 +2438,28 @@ func (m *Manager) SetupIPv6DualStack(wanInterface string) (*ApplyResult, error) 
 			var routes []map[string]any
 			if json.Unmarshal(rData, &routes) == nil {
 				for _, r := range routes {
+					rtTable := strings.TrimSpace(fmt.Sprintf("%v", r["routing-table"]))
+					if rtTable != "" && rtTable != "<nil>" && rtTable != "main" {
+						continue
+					}
 					dst := fmt.Sprintf("%v", r["dst-address"])
 					active := fmt.Sprintf("%v", r["active"])
 					if (dst == "0.0.0.0/0" || strings.HasPrefix(dst, "0.0.0.0")) && (active == "true" || active == "yes") {
-						gwIf := fmt.Sprintf("%v", r["immediate-gw"])
+						gwIf := strings.TrimSpace(fmt.Sprintf("%v", r["immediate-gw"]))
 						if gwIf != "" && gwIf != "<nil>" {
-							wanInterface = gwIf
-							break
+							if idx := strings.Index(gwIf, "%"); idx >= 0 {
+								gwIf = strings.TrimSpace(gwIf[idx+1:])
+							}
+							if gwIf != "" && net.ParseIP(gwIf) == nil {
+								wanInterface = gwIf
+								break
+							}
 						}
-						gw := fmt.Sprintf("%v", r["gateway"])
-						if !strings.Contains(gw, ".") && gw != "" {
+						gw := strings.TrimSpace(fmt.Sprintf("%v", r["gateway"]))
+						if idx := strings.Index(gw, "%"); idx >= 0 {
+							gw = strings.TrimSpace(gw[idx+1:])
+						}
+						if gw != "" && gw != "<nil>" && net.ParseIP(gw) == nil && !strings.Contains(gw, ".") {
 							wanInterface = gw
 							break
 						}
@@ -2709,6 +2715,17 @@ func (m *Manager) GetContainerRegistryURL() (string, error) {
 	return "", nil
 }
 
+// setROSDNSServers updates /ip/dns servers via PATCH with POST /ip/dns/set fallback for RouterOS v7 compatibility.
+func (m *Manager) setROSDNSServers(servers string) error {
+	payload := map[string]any{"servers": servers}
+	if err := m.PatchROS("/ip/dns", payload); err != nil {
+		if _, pErr := m.PostROS("/ip/dns/set", payload); pErr != nil {
+			return pErr
+		}
+	}
+	return nil
+}
+
 // TriggerPreShutdownFailover immediately disables DNS hijack and Fake-IP route on RouterOS before CubeX shuts down.
 func (m *Manager) TriggerPreShutdownFailover() error {
 	var firstErr error
@@ -2759,7 +2776,7 @@ func (m *Manager) TriggerPreShutdownFailover() error {
 		}
 	}
 	// 3. 回退 /ip/dns 至备用 DNS 并刷新 RouterOS DNS cache
-	recordErr(m.PatchROS("/ip/dns", map[string]any{"servers": "223.5.5.5,119.29.29.29"}))
+	recordErr(m.setROSDNSServers("223.5.5.5,119.29.29.29"))
 	_, fErr := m.PostROS("/ip/dns/cache/flush", nil)
 	recordErr(fErr)
 	return firstErr
@@ -3049,7 +3066,7 @@ func (m *Manager) GracefulDrain(ctx context.Context, maintenance bool) error {
 			}
 		}
 		// 3. Set RouterOS DNS to fallback DNS and flush cache
-		recordErr(m.PatchROS("/ip/dns", map[string]any{"servers": "223.5.5.5,119.29.29.29"}))
+		recordErr(m.setROSDNSServers("223.5.5.5,119.29.29.29"))
 		_, fErr := m.PostROS("/ip/dns/cache/flush", nil)
 		recordErr(fErr)
 		return firstErr
@@ -3109,7 +3126,7 @@ func (m *Manager) NotifyEngineReady(ctx context.Context) error {
 	}
 	// 3. Set RouterOS DNS to targetIP and flush cache
 	if targetIP != "" {
-		recordErr(m.PatchROS("/ip/dns", map[string]any{"servers": targetIP}))
+		recordErr(m.setROSDNSServers(targetIP))
 		_, fErr := m.PostROS("/ip/dns/cache/flush", nil)
 		recordErr(fErr)
 	}

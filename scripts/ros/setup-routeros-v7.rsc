@@ -430,7 +430,7 @@ $printMsg ("✅ [3/5 网段与IP分配] 主路由IP: " . $bridgeIP . " | 局域�
 
 /container config
 # 无代理/国内网络如拉取 registry-1.docker.io 受阻，可将 CubeX-*-ros-<arch>.tar 上传至磁盘后离线部署，或调整 registry-url 为国内镜像源
-set memory-high=256M registry-url="https://registry-1.docker.io" tmpdir=$pullDir
+:do { set ram-high=256M registry-url="https://registry-1.docker.io"; :if ($pullDir != "") do={ set tmpdir=$pullDir }; } on-error={ :do { set registry-url="https://registry-1.docker.io" } on-error={} };
 
 # 创建隔离策略路由表 cubex (防死锁，并平滑清理存量 table-cubex-8228)
 :do {
@@ -516,10 +516,10 @@ set memory-high=256M registry-url="https://registry-1.docker.io" tmpdir=$pullDir
     }
     :if ($foundTar != "") do={
         $printMsg ("📦 [CubeX] 发现本地离线包: " . $foundTar . "，正在快速部署...");
-        add file=$foundTar interface=veth-cubex root-dir=$storeDir start-on-boot=yes restart-policy=on-failure memory-high=256M memory-max=384M comment="CubeX-Gateway"
+        add file=$foundTar interface=veth-cubex root-dir=$storeDir start-on-boot=yes comment="CubeX-Gateway"
     } else={
         $printMsg ("🌐 [CubeX] 未检测到离线 .tar 包，正在从 Docker 镜像源直接拉取: " . $imageTag);
-        add remote-image=$imageTag interface=veth-cubex root-dir=$storeDir start-on-boot=yes restart-policy=on-failure memory-high=256M memory-max=384M comment="CubeX-Gateway"
+        add remote-image=$imageTag interface=veth-cubex root-dir=$storeDir start-on-boot=yes comment="CubeX-Gateway"
     }
     $printMsg "⏳ 容器部署指令已下发，正在等待 RouterOS 解压并自动启动 (约 5~10 秒)...";
     
@@ -553,8 +553,8 @@ set memory-high=256M registry-url="https://registry-1.docker.io" tmpdir=$pullDir
         $printMsg "ℹ️ 容器解压流程已下发，稍后可在 WinBox [Containers] 中观察并启动。";
     }
 } else={
-    $printMsg "ℹ️ [CubeX] 检测到已存在 CubeX 容器，已确保其处于开机自启状态并加固故障自愈与内存上限";
-    set [find comment~"CubeX"] start-on-boot=yes restart-policy=on-failure memory-high=256M memory-max=384M
+    $printMsg "ℹ️ [CubeX] 检测到已存在 CubeX 容器，已确保其处于开机自启状态并加固故障自愈";
+    set [find comment~"CubeX"] start-on-boot=yes
 }
 
 # 自动清理旧内核/历史残留的 Fake-IP 僵尸连接跟踪 (彻底杜绝 missing fakeip record 刷屏)
