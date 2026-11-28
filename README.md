@@ -2,11 +2,11 @@
 
 <img src="assets/logo.png" width="130" height="130" alt="CubeX 3D Twilight Crystal Logo" />
 
-# 🌌 CubeX · 全自动省心双核网关 (`v9.994`)
+# 🌌 CubeX · 全自动省心双核网关 (`v9.995`)
 
-### *空间通透液态玻璃 × 深空黑钛双主题 · 国内真 IP 直出零损耗 · 3 秒断网保底直通！*
+### *准 LTS 稳定性加固 × 三巨头实机边界修复 · 国内真 IP 直出零损耗 · 3 秒断网保底直通！*
 
-> 🌟 **v9.994 重磅焕新：旗舰级深浅双主题、驾驶舱三灯一键验收、内置 116+ Fake-IP 兼容放行清单与 iStoreOS 离线 `.run` 安装包全面上线！如果 CubeX 帮你实现了“装好不用管”，欢迎点亮右上角 Star 支持持续维护！**
+> 🌟 **v9.995 准 LTS 稳定性更新：Linux 41/41 包 `-race` 零竞态、ROS/OpenWrt/爱快 6 站无代理真机实测全过、系统页等高双栏精简、全平台脚本终态合一至统一 `install.sh`！如果 CubeX 帮你实现了“装好不用管”，欢迎点亮右上角 Star 支持持续维护！**
 
 <p align="center">
 
@@ -56,7 +56,7 @@
 
 ### 🥊 为什么 CubeX 是家庭和睦与 Homelab 的终极解法？
 
-| 对比维度 | 传统全包旁路由 (OpenWrt / 传统虚机) | 👑 CubeX v9.994 宿主共生零感网关 |
+| 对比维度 | 传统全包旁路由 (OpenWrt / 传统虚机) | 👑 CubeX v9.995 宿主共生零感网关 |
 | :--- | :--- | :--- |
 | **物理内存常驻** | 动辄 512MB ~ 2GB，小内存主机频繁 OOM | **透明多态内存占用**：静默底座 **~15MB** / 单核稳态 **~30MB** / 双核热备全量 105 套规则 **~40MB**（千兆满载稳控 **~35MB**） |
 | **国内流量零损耗** | 全部流量在单网口折返进入代理进程，带宽腰斩 | **国内真实 IP 直出主路由芯片，完全不进代理进程**：千兆/万兆跑满物理线速，旁路由 **CPU 零额外开销** |
@@ -367,21 +367,16 @@
 ## 📢 核心演进与最新亮点 (完整记录见 [CHANGELOG.md](CHANGELOG.md) 与 [Releases 最新发布页](https://github.com/zyeyefyass/CubeX/releases/latest))
 
 > [!IMPORTANT]
-> ### 👑【v9.994 · 空间通透液态玻璃 × 深空黑钛双主题 · 驾驶舱三灯验收 · Fake-IP 白名单 · iStoreOS 离线 `.run` 版】
+> ### 👑【v9.995 · 准 LTS 稳定性加固 · 三巨头实机边界修复 · 界面降噪 · 安装脚本终态合一版】
 >
-> | 核心能力模块 | v9.994 升级亮点与工程价值 |
+> | 核心能力模块 | v9.995 升级亮点与工程价值 |
 > | :--- | :--- |
-> | **🎨 旗舰双主题视觉体系** | 上线「**空间通透液态玻璃（方案 A 浅色）× 深空黑钛金属（方案 C 深色）**」设计令牌，统一 `.cbx-card` / `.cbx-sub-card` / `.cbx-nav-active` 毛玻璃切边与高对比度可读性 |
-> | **🚦 三灯一键验收 & 双重代理防呆** | 驾驶舱新增「国内直连 · 国外加速 · Fake-IP DNS（`198.18.x.x`）」独立源生三灯并发验收，并自动检测浏览器双重代理冲突 |
-> | **📈 活跃节点实时吞吐与波动线** | 实时聚合正在承载流量的出站节点下行/上行速率与微波动线（支持 `tabular-nums` 零抖动与后台页签自动休眠省电） |
-> | **🛡️ Fake-IP 兼容放行清单与快捷加白** | **内置 116+ 项常见真实 IP 放行清单**（网银、智能家居、NTP/STUN、NAS、BT/PT），支持应用/规则面板快捷加白并兼容 `geosite:` / `rule-set:` 规则令牌 |
-> | **🎛️ 应用分流极简/完整双视图** | 支持「极简模式（隐藏高级规则细节）」与「完整视图」持久化记忆切换，桌面/手机端首屏更聚焦 |
-> | **📦 脱敏 `.tar.gz` 一键备份迁移** | 支持仅导出配置蓝图与宿主机凭据（严禁包含 `.db`/`.sqlite`/`.log`），跨容器一键原子恢复并热重载 |
-> | **🔒 未设密高危操作安全提醒** | 未启用面板访问密码时在关键运维入口与设置页发出明确安全提醒，引导一键加密控制台 |
-> | **🧩 iStoreOS 离线 `.run` 安装包** | 新增 `amd64`/`arm64` 纯离线自包含 `.run` 安装器，免 SSH/无代理直装，`procd` + LuCI 21.02+ + `/etc/sysupgrade.conf` 升级保配置 |
-> | **🩺 冷启动 `0 ERROR` 与非阻塞底座** | 新增核心就绪门控消除开机早期报错，并修复离线宿主机触发 `DetectLocalSummary()` 同步阻塞状态接口的隐患 |
+> | **🛡️ 底层并发与稳定性加固** | 修复双核回滚 `RWMutex` 自死锁与熔断历史误清、广告过滤落盘、Clash API 鉴权及多处并发竞争，Linux 41/41 包 `go test -race` 零竞态全过 |
+> | **🌐 三巨头与跨宿主边界修复** | 修复 ROS 7.16 `/container`、非 `"bridge"` 网桥 IPv6、`TriggerPreShutdownFailover` `/ip/dns/set` 回退；修复 OpenWrt Flow Offloading 精确豁免、爱快 Option 6 与动态 IPv6 `nftables` |
+> | **🎨 界面降噪与交互清理** | 重排系统页为等高双栏 Bento 并清理高危出厂重置链路；严守方案 A/C 双主题与宽屏上限，修复 401 轮询风暴并彻底剥离生产 `mock.js` |
+> | **📦 安装脚本终态合一** | 全平台收敛至单一 POSIX `install.sh`（支持无代理先就绪再停旧容器、`--uninstall --purge`、`:2026/api/health` 强制探活），5 个旧脚本收敛为 5 行弃用跳转壳，补齐 `.fpk` 双层审计，并通过 6 站无代理实机闭环 |
 >
-> **前序亮点回顾 (v9.993)**：收敛 `EWMAScheduler` 接管范围（排除 `🎯 国内流量` 与手动 `Selector`）、重构 `IPv6PrefixWatcher` 多前缀集合去重、关闭 IPv6 时自动过滤纯 IPv6 字面量节点并增加空组 `DIRECT` 兜底。
+> **前序亮点回顾 (v9.994)**：上线空间通透液态玻璃 × 深空黑钛双主题、驾驶舱三灯一键验收、内置 116+ Fake-IP 兼容放行白名单、应用分流极简视图与 iStoreOS 离线 `.run` 自包含安装包。
 
 ---
 
@@ -430,12 +425,18 @@
 登录 PVE 网页控制台，打开右上角【节点 Shell 终端】，复制下面这一行命令粘贴进去回车：
 
 ```bash
-
 curl -4 -fsSL https://gh-proxy.com/https://raw.githubusercontent.com/zyeyefyass/CubeX/main/install.sh | sh
-
 ```
 
-> 💡 *注：原专用脚本 `install_pve_lxc.sh` 已收口至 `install.sh`，当前版本保留 5 行 POSIX 弃用过渡跳转壳，下个版本将彻底删除，推荐统一使用 `install.sh`。*
+离线安装或卸载维护：
+
+```sh
+sh install.sh --offline --yes          # 本地离线安装 / 保配置覆盖升级
+sh install.sh --uninstall              # 卸载服务（保留配置目录备份）
+sh install.sh --uninstall --purge      # 彻底卸载并清空服务、规则与数据目录
+```
+
+> 💡 *全平台统一入口为 `install.sh`（在线自动识别 PVE 底座，也可显式指定 `--platform=pve`；如需保留配置或彻底卸载可运行 `sh install.sh --platform=pve --uninstall` / `sh install.sh --platform=pve --uninstall --purge`，原 `install_pve_lxc.sh` 已转为 5 行弃用过渡跳转壳，下个版本移除）。*
 
 > **这行命令会自动帮你做完所有事情**：
 
@@ -554,12 +555,14 @@ curl -4 -fsSL https://gh-proxy.com/https://raw.githubusercontent.com/zyeyefyass/
 
 #### 途径 ②：OpenWrt Docker 离线 2 步安装（Macvlan-Shim + 0 秒逃生看门狗）
 
-1. 在上方资产清单下载最新版 `CubeX-*-docker-amd64.tar.gz` 和 `install.sh`（或使用过渡跳转壳 `setup-openwrt.sh`）；
+1. 在上方资产清单下载最新版 `CubeX-*-docker-amd64.tar.gz`（或 `arm64.tar.gz`）和统一安装主脚本 `install.sh`；
 
 2. 上传至 OpenWrt 的 `/tmp` 目录，在终端执行：
 
    ```sh
    cd /tmp && sh install.sh --platform=openwrt-docker
+   # 如需保留配置卸载或彻底清零，可执行：
+   # sh /tmp/install.sh --platform=openwrt-docker --uninstall --purge
    ```
 
    脚本会在 30 秒内全自动建好 Macvlan 容器、打通互通接口、下发回指路由，并挂载 0 秒逃生看门狗！
@@ -729,9 +732,15 @@ docker run -d \
 如果你使用的是纯净的 Ubuntu / Debian / CentOS / Arch Linux 实体机或虚拟机：
 
 ```bash
-
 curl -4 -fsSL https://gh-proxy.com/https://raw.githubusercontent.com/zyeyefyass/CubeX/main/install.sh | sh
+```
 
+离线安装或卸载维护：
+
+```sh
+sh install.sh --offline --yes          # 本地离线安装 / 保配置覆盖升级
+sh install.sh --uninstall              # 卸载服务（保留配置目录备份）
+sh install.sh --uninstall --purge      # 彻底卸载并清空服务、规则与数据目录
 ```
 
 脚本会自动识别系统架构，配好 systemd 守护进程并启动后台服务。

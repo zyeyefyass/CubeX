@@ -58,12 +58,12 @@ def get_tag():
 
 TAG = get_tag()
 
-RELEASE_TITLE = f"CubeX {TAG} · 空间通透液态玻璃 × 深空黑钛双主题 · 驾驶舱三灯验收 · iStoreOS 离线安装包版"
+RELEASE_TITLE = f"CubeX {TAG} · 准 LTS 稳定性加固 · 三巨头实机边界修复 · 界面降噪 · 全平台脚本合一版"
 
-RELEASE_BODY = f"""1. **「空间通透液态玻璃（浅色）× 深空黑钛金属（深色）」双主题视觉体系**：全局统一 `cbx-card`、`cbx-sub-card` 与 `cbx-nav-active` 语义化玻璃态令牌，强化深浅双模式质感与高对比度可读性。
-2. **驾驶舱「三灯一键连通性验收」与活跃节点实时速率**：新增国内直连、出国代理、Fake-IP DNS（`198.18.x.x`）三灯一键检测与双重代理冲突防呆提示；新增活跃节点实时吞吐速率与微波动线展示。
-3. **Fake-IP 兼容白名单、应用极简视图与迁移备份**：内置真实 IP 放行白名单并支持面板快捷加白及 `geosite:` / `rule-set:` 规则令牌；应用分流新增「极简 / 完整视图」持久化切换；新增配置脱敏一键导出/导入迁移包与未设密高危操作安全提醒。
-4. **iStoreOS 离线 `.run` 自包含安装包与冷启动 `0 ERROR` 加固**：新增 `cubex_istoreos_{TAG}_amd64.run` / `arm64.run` 一键自解压安装包并集成 `procd`、LuCI 菜单及干净卸载支持；新增内核就绪门控实现冷启动零报错，并修复离线宿主机触发 `DetectLocalSummary()` 同步阻塞超时的问题。
+RELEASE_BODY = f"""1. **底层稳定性与并发加固**：修复双核切换回滚 `RWMutex` 自死锁与切核误清熔断历史问题，修复广告过滤重载未落盘、Clash API 缺鉴权与连接泄漏、多处 Goroutine/Ticker 泄漏及数据竞争，通过 Linux 41/41 包 `go test -race` 零竞态验证。
+2. **三巨头与跨宿主边界修复**：修复 RouterOS 7.16 `/container` 语法兼容、非 `"bridge"` 命名网桥 IPv6 解析、`TriggerPreShutdownFailover` `/ip/dns/set` 回退与黑洞路由保护；修复 OpenWrt `fw4` 嵌套与 Flow Offloading 精确豁免、爱快 Option 6 与双 `/16` 自愈巡检及多表彻底清理；修复动态 IPv6 `nftables` 同步与 Fail-Open 恢复。
+3. **界面降噪与交互修复**：彻底移除高危冗余「系统出厂初始化向导」及出厂重置前后端链路，重排系统页为等高双栏 Bento；清除旧暗色底纹与刺眼荧光渐变按钮，严守方案 A/C 双主题并锁死宽屏上限与三层圆角；修复锁屏 401 轮询风暴、平滑热重载 `ReferenceError` 与定时器卸载泄漏，生产构建彻底剥离 `mock.js`。
+4. **安装脚本终态合一与无代理加固**：将全平台逻辑收敛至单一 POSIX `install.sh`（自动识别 PVE/Linux/飞牛/OpenWrt、支持无代理离线/国内镜像先就绪再停旧容器、内置 `--uninstall --purge` 与 `:2026/api/health` 强制探活）与 RouterOS `.rsc`，5 个旧专用脚本收敛为 1 个版本的 5 行弃用跳转壳；补齐 `.fpk` 双层脱敏/体积发布门禁，并通过 6 站纯国内无代理环境实机闭环验证。
 
 ---
 
@@ -515,6 +515,8 @@ def build_dockerhub_description(tag: str, highlights: str = "") -> tuple[str, st
     """构建对齐 README.md、无重复主标题、全合规常青版 Docker Hub 短描述与完整 Overview。"""
     ver = tag if tag.startswith("v") else f"v{tag}"
     hl = (highlights or _extract_changelog_highlights(ver)).strip()
+    # Docker Hub Overview 不展示已移除的向导/重置历史描述，避免引导偏差
+    hl = hl.replace("彻底移除高危冗余「系统出厂初始化向导」及出厂重置前后端链路，重排系统页为等高双栏 Bento；", "系统设置重构为等高双栏 Bento 并精简冗余交互；")
     short_raw = f"CubeX {ver} · 双核共生网关 · 网关DNS永指主路由 · 断流逃生 · 多架构兼容"
     # Docker Hub repository short description 严格限制 <= 100 UTF-8 字节
     short_bytes = short_raw.encode("utf-8")
@@ -667,11 +669,13 @@ docker load -i CubeX-{ver}-docker-amd64.tar.gz
 curl -4 -fsSL https://gh-proxy.com/https://raw.githubusercontent.com/zyeyefyass/CubeX/main/install.sh | sh -s -- --platform=openwrt-docker
 ```
 
-#### 方式 2：纯本地离线导入（无外网推荐）
-从 Releases 下载 `CubeX-{ver}-docker-amd64.tar.gz`（或 `arm64.tar.gz`）与 `install.sh` 上传至 OpenWrt 的 `/tmp` 目录后执行（旧 `setup-openwrt.sh` 已转为 5 行跳转壳，下版移除）：
+#### 方式 2：纯本地离线导入与卸载维护（无外网推荐）
+从 Releases 下载 `CubeX-{ver}-docker-amd64.tar.gz`（或 `arm64.tar.gz`）与统一主脚本 `install.sh` 上传至 OpenWrt 的 `/tmp` 目录后执行：
 
 ```bash
 cd /tmp && sh install.sh --platform=openwrt-docker
+# 彻底卸载并清空配置与宿主路由联动规则：
+sh /tmp/install.sh --platform=openwrt-docker --uninstall --purge
 ```
 
 脚本将自动导入离线镜像、建立 Macvlan 独立旁路容器、打通宿主通信桥接、下发 `198.18.0.0/15` 回指路由并注入 `cubex-watchdog` 自动逃生与恢复看门狗。部署完毕访问控制台默认端口 `http://<CubeX容器IP>:2026`。
@@ -685,10 +689,11 @@ cd /tmp && sh install.sh --platform=openwrt-docker
   /tool fetch url="https://gh-proxy.com/https://raw.githubusercontent.com/zyeyefyass/CubeX/main/install_ros_container.rsc" mode=https dst-path=install.rsc; /import install.rsc
   ```
 - **爱快 iKuai Docker**：在爱快后台【镜像管理】导入 `CubeX-{ver}-docker-amd64.tar.gz`，新建 Macvlan 容器（勾选开机自启与特权模式，分别挂载到 `/app/etc` 与 `/app/data`），随后进入控制台填爱快管理凭据一键自愈即可。
-- **Proxmox VE（PVE）隔离 CT 容器（强烈推荐）**：在 PVE 节点 Shell 执行（旧 `install_pve_lxc.sh` 已转为 5 行跳转壳，下版移除）：
+- **Proxmox VE（PVE）隔离 CT 容器（强烈推荐）**：在 PVE 节点 Shell 使用统一脚本 `install.sh` 一键创建并启动（支持 `sh install.sh --uninstall --purge` 彻底卸载；原 `install_pve_lxc.sh` 已转为 5 行过渡跳转壳）：
   ```bash
   curl -4 -fsSL https://gh-proxy.com/https://raw.githubusercontent.com/zyeyefyass/CubeX/main/install.sh | sh -s -- --platform=pve
   ```
+- **通用 Linux 原生安装与卸载**：统一通过 `install.sh` 安装、保配置升级与清理（支持 `--uninstall` 保留配置与 `--uninstall --purge` 彻底清空）。
 
 ---
 
