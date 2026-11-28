@@ -496,7 +496,8 @@ fi
 rm -rf "${INSTALL_DIR}/bin" 2>/dev/null || true
 rm -f "${INSTALL_DIR}/meta.json" "${INSTALL_DIR}/uninstall.sh" 2>/dev/null || true
 if [ "$PURGE_DATA" -eq 1 ]; then
-    rm -rf "${INSTALL_DIR}/data" "${INSTALL_DIR}/etc" "${INSTALL_DIR}/docker-compose.yml" 2>/dev/null || true
+    rm -rf "${INSTALL_DIR}/data" "${INSTALL_DIR}/etc" "${INSTALL_DIR}/logs" "${INSTALL_DIR}/docker-compose.yml" 2>/dev/null || true
+    rm -f "${INSTALL_DIR}/README.md" "${INSTALL_DIR}/LICENSE" "${INSTALL_DIR}/install.sh" 2>/dev/null || true
     rmdir "${INSTALL_DIR}" 2>/dev/null || true
     printf '%s\n' "[CubeX] Uninstall complete (persistent config and data purged)."
 else
@@ -2267,35 +2268,40 @@ REPO
 EOF
 
         msg "   -> ${BOLD}[5.2/5.4] 正在安装底层网络与系统依赖 (iptables / iproute2 / curl / ca-certificates)...${NC}"
-        pct exec "$CT_ID" -- sh -s << 'EOF'
+        pct exec "$CT_ID" -- sh -s "${OFFLINE_MODE:-0}" << 'EOF'
 set -e
+_PVE_OFFLINE="${1:-0}"
 ALPINE_VER=$(cat /etc/alpine-release 2>/dev/null | cut -d. -f1,2)
 BRANCH="v${ALPINE_VER:-latest-stable}"
 MIRRORS="mirrors.aliyun.com mirrors.ustc.edu.cn mirrors.tuna.tsinghua.edu.cn mirrors.cloud.tencent.com dl-cdn.alpinelinux.org"
 
-for M in $MIRRORS; do
-    cat << REPO > /etc/apk/repositories
+INSTALLED=0
+if [ "$_PVE_OFFLINE" -ne 1 ]; then
+    for M in $MIRRORS; do
+        cat << REPO > /etc/apk/repositories
 http://${M}/alpine/${BRANCH}/main
 http://${M}/alpine/${BRANCH}/community
 REPO
-    if (command -v timeout >/dev/null 2>&1 && { timeout 10 apk update --quiet 2>/dev/null || timeout -t 10 apk update --quiet 2>/dev/null; }) || (! command -v timeout >/dev/null 2>&1 && apk update --quiet 2>/dev/null); then
-        break
-    fi
-    sleep 1
-done
+        if (command -v timeout >/dev/null 2>&1 && { timeout 10 apk update --quiet 2>/dev/null || timeout -t 10 apk update --quiet 2>/dev/null; }) || (! command -v timeout >/dev/null 2>&1 && apk update --quiet 2>/dev/null); then
+            break
+        fi
+        sleep 1
+    done
 
-INSTALLED=0
-for attempt in 1 2; do
-    if (command -v timeout >/dev/null 2>&1 && { timeout 25 apk add --no-cache curl ca-certificates iptables ip6tables iproute2 tzdata unzip 2>/dev/null || timeout -t 25 apk add --no-cache curl ca-certificates iptables ip6tables iproute2 tzdata unzip 2>/dev/null; }) || (! command -v timeout >/dev/null 2>&1 && apk add --no-cache curl ca-certificates iptables ip6tables iproute2 tzdata unzip 2>/dev/null); then
-        INSTALLED=1
-        break
-    fi
-    echo "正在重试依赖安装 ($attempt/2)..."
-    sleep 1
-done
+    for attempt in 1 2; do
+        if (command -v timeout >/dev/null 2>&1 && { timeout 25 apk add --no-cache curl ca-certificates iptables ip6tables iproute2 tzdata unzip 2>/dev/null || timeout -t 25 apk add --no-cache curl ca-certificates iptables ip6tables iproute2 tzdata unzip 2>/dev/null; }) || (! command -v timeout >/dev/null 2>&1 && apk add --no-cache curl ca-certificates iptables ip6tables iproute2 tzdata unzip 2>/dev/null); then
+            INSTALLED=1
+            break
+        fi
+        echo "正在重试依赖安装 ($attempt/2)..."
+        sleep 1
+    done
+fi
 
 if [ "$INSTALLED" -ne 1 ]; then
-    if ! command -v iptables >/dev/null 2>&1 || { ! command -v curl >/dev/null 2>&1 && ! command -v wget >/dev/null 2>&1; }; then
+    if [ "$_PVE_OFFLINE" -eq 1 ] && { command -v wget >/dev/null 2>&1 || command -v curl >/dev/null 2>&1; }; then
+        echo "⚠️ [离线模式] 容器无外网，跳过在线 apk 依赖安装（保留 BusyBox wget），后续连网后请执行: apk add curl iptables iproute2"
+    elif ! command -v iptables >/dev/null 2>&1 || { ! command -v curl >/dev/null 2>&1 && ! command -v wget >/dev/null 2>&1; }; then
         echo "❌ [依赖安装失败] 容器内 apk add 失败且关键依赖 (iptables / curl) 缺失！"
         cat /etc/resolv.conf 2>/dev/null || true
         exit 1
@@ -2545,8 +2551,8 @@ fi
 rm -rf /opt/CubeX/bin 2>/dev/null || true
 rm -f /opt/CubeX/meta.json /opt/CubeX/uninstall.sh 2>/dev/null || true
 if [ "$PURGE_DATA" -eq 1 ]; then
-    rm -rf /opt/CubeX/data /opt/CubeX/etc /opt/CubeX/rules 2>/dev/null || true
-    rm -f /opt/cubex 2>/dev/null || true
+    rm -rf /opt/CubeX/data /opt/CubeX/etc /opt/CubeX/rules /opt/CubeX/logs 2>/dev/null || true
+    rm -f /opt/CubeX/README.md /opt/CubeX/LICENSE /opt/CubeX/install.sh /opt/CubeX/docker-compose.yml /opt/cubex 2>/dev/null || true
     rmdir /opt/CubeX 2>/dev/null || true
     printf '%s\n' "[CubeX] CT uninstall complete (persistent config and data purged)."
 else
