@@ -64,6 +64,13 @@ if os.path.exists("scripts/fnos/app.json"):
 if os.path.exists("scripts/fnos/docker-compose.yml"):
     replace_in_file("scripts/fnos/docker-compose.yml", r'\(v[0-9]+\.[0-9]+(?:\.[0-9]+)?\)', f'({TARGET_VER})')
 
+# 6.5 README.md static Version badge (H1 title remains evergreen)
+replace_in_file(
+    "README.md",
+    r'https://img\.shields\.io/badge/Version-(?:Test[-_\s]*)?v?[0-9]+\.[0-9]+(?:\.[0-9]+)?-',
+    f'https://img.shields.io/badge/Version-{TARGET_VER}-',
+)
+
 # 7. Rebuild all installers from scripts/modules/ and synchronize root copies
 subprocess.run([sys.executable, "scripts/build_installers.py"], check=True)
 subprocess.run([sys.executable, "scripts/build_installers.py", "--check"], check=True)
@@ -77,6 +84,7 @@ files_to_verify = {
     'web/package.json': r'"version":\s*"([0-9]+\.[0-9]+(?:\.[0-9]+)?)"',
     'scripts/install.sh': r'REL_TAG="(?:Test-)?v?([0-9]+\.[0-9]+(?:\.[0-9]+)?)"',
     'install.sh': r'REL_TAG="(?:Test-)?v?([0-9]+\.[0-9]+(?:\.[0-9]+)?)"',
+    'README.md': r'https://img\.shields\.io/badge/Version-(?:Test[-_\s]*)?v?([0-9]+\.[0-9]+(?:\.[0-9]+)?)-',
 }
 
 detected = {}

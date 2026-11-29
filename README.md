@@ -2,11 +2,11 @@
 
 <img src="assets/logo.png" width="130" height="130" alt="CubeX 3D Twilight Crystal Logo" />
 
-# 🌌 CubeX · 全自动省心双核网关 (`v9.996`)
+# 🌌 CubeX · 全自动省心双核网关
 
-### *界面纯净单色图标 × 跨底座热升级自愈 · 国内真 IP 直出零损耗 · 3 秒断网保底直通！*
+### *极简双核旁路网关 · 国内真 IP 直出零损耗 · 3 秒断网保底直通*
 
-> 🌟 **v9.996 界面纯净与热升级自愈更新：全站单色 `<CbxIcon />` 图标收口与方案 A/C 双主题、面板热升级跨 `systemd`/`OpenRC`/`procd` 自愈与 `/api/health` 平滑刷新、发布资产精简至 15 项并合一 `setup-routeros-v7.rsc`，通过 Linux 41/41 包 `-race` 零竞态与 3 站纯国内无代理实机闭环验证！如果 CubeX 帮你实现了“装好不用管”，欢迎点亮右上角 Star 支持持续维护！**
+> 🌟 **纯 Go 单二进制宿主共生双核旁路网关（Mihomo × sing-box v1.14+）：终端网关与 DNS 永远指向主路由、国内流量芯片直出零损耗、看门狗秒级断流逃生。完整版本演进请查阅 [CHANGELOG.md](CHANGELOG.md) 与 [GitHub Releases](https://github.com/zyeyefyass/CubeX/releases/latest)；如果 CubeX 帮你实现了“装好不用管”，欢迎点亮右上角 Star 支持持续维护！**
 
 <p align="center">
 
@@ -15,7 +15,7 @@
 <a href="#"><img src="https://img.shields.io/badge/Fail--Open-3s_内核逃生-7B2CBF?style=for-the-badge&logo=shield" alt="Fail-Open" /></a>
 <a href="#"><img src="https://img.shields.io/badge/Dual--Core-Mihomo_%C3%97_sing--box-0077B6?style=for-the-badge&logo=go" alt="Dual-Core" /></a>
 <a href="#"><img src="https://img.shields.io/badge/Doctor-15%2F15_满分通过-10B981?style=for-the-badge&logo=checkmarx" alt="Doctor" /></a>
-<a href="https://github.com/zyeyefyass/CubeX/releases/latest"><img src="https://img.shields.io/github/v/release/zyeyefyass/CubeX?label=Latest%20Release&color=FF007F&style=for-the-badge&logo=github" alt="Version" /></a>
+<a href="https://github.com/zyeyefyass/CubeX/releases/latest"><img src="https://img.shields.io/badge/Version-v9.996-007AFF?style=for-the-badge&logo=github" alt="Version" /></a>
 
 </p>
 
@@ -41,7 +41,7 @@
 
 ---
 
-### 📸 v9.994 旗舰双主题实机主控驾驶舱 (空间通透浅色 × 深空黑钛暗色)
+### 📸 旗舰双主题实机主控驾驶舱 (空间通透浅色 × 深空黑钛暗色)
 
 <div align="center">
 
@@ -57,7 +57,7 @@
 
 ### 🥊 为什么 CubeX 是家庭和睦与 Homelab 的终极解法？
 
-| 对比维度 | 传统全包旁路由 (OpenWrt / 传统虚机) | 👑 CubeX v9.996 宿主共生零感网关 |
+| 对比维度 | 传统全包旁路由 (OpenWrt / 传统虚机) | 👑 CubeX 宿主共生零感网关 |
 | :--- | :--- | :--- |
 | **物理内存常驻** | 动辄 512MB ~ 2GB，小内存主机频繁 OOM | **透明多态内存占用**：静默底座 **~15MB** / 单核稳态 **~30MB** / 双核热备全量 105 套规则 **~40MB**（千兆满载稳控 **~35MB**） |
 | **国内流量零损耗** | 全部流量在单网口折返进入代理进程，带宽腰斩 | **国内真实 IP 直出主路由芯片，完全不进代理进程**：千兆/万兆跑满物理线速，旁路由 **CPU 零额外开销** |

@@ -340,6 +340,7 @@ files_to_verify = {
     'web/package.json': r'"version":\s*"([0-9]+\.[0-9]+(?:\.[0-9]+)?)"',
     'scripts/install.sh': r'REL_TAG="(?:Test-)?v?([0-9]+\.[0-9]+(?:\.[0-9]+)?)"',
     'install.sh': r'REL_TAG="(?:Test-)?v?([0-9]+\.[0-9]+(?:\.[0-9]+)?)"',
+    'README.md': r'https://img\.shields\.io/badge/Version-(?:Test[-_\s]*)?v?([0-9]+\.[0-9]+(?:\.[0-9]+)?)-',
 }
 
 detected_versions = {}

@@ -521,12 +521,12 @@ def build_dockerhub_description(tag: str, highlights: str = "") -> tuple[str, st
     hl = (highlights or _extract_changelog_highlights(ver)).strip()
     # Docker Hub Overview 不展示已移除的向导/重置历史描述，避免引导偏差
     hl = hl.replace("彻底移除高危冗余「系统出厂初始化向导」及出厂重置前后端链路，重排系统页为等高双栏 Bento；", "系统设置重构为等高双栏 Bento 并精简冗余交互；")
-    short_raw = f"CubeX {ver} · 双核共生网关 · 网关DNS永指主路由 · 断流逃生 · 多架构兼容"
+    short_raw = "CubeX · 双核共生旁路网关 · 网关DNS永指主路由 · 断流逃生 · 多架构兼容"
     # Docker Hub repository short description 严格限制 <= 100 UTF-8 字节
     short_bytes = short_raw.encode("utf-8")
     short_desc = short_bytes[:96].decode("utf-8", errors="ignore").rstrip() if len(short_bytes) > 96 else short_raw
 
-    full_desc = f"""# CubeX · 全自动宿主共生双核网关（{ver}）
+    full_desc = f"""# CubeX · 全自动宿主共生双核网关
 
 > **核心架构卖点：原生联动底座下，终端网关和 DNS 永远指向主路由，全屋永不断线。**
 > 面向 **RouterOS / 爱快 iKuai / OpenWrt 原生联动底座**：无需改动手机、电脑或电视的任何默认网关与 DHCP DNS；结合 Fake-IP（`198.18.0.0/15`）精准分流、双核心（`sing-box v1.14+` ⇄ `mihomo`）毫秒热切熔断，以及主路由看门狗断流逃生与自愈回切机制，彻底告别传统旁路由升级、重启或宕机导致的全屋断网隐患。（面向小米 / TP-Link / ASUS 等普通家用硬路由时，终端网关仍指主路由，仅需在 DHCP 指定首选 DNS 并配置静态回指路由。）
