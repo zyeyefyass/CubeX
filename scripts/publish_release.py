@@ -67,7 +67,10 @@ RELEASE_BODY = f"""### 🧭 我该下载哪个文件？
 | **飞牛 fnOS NAS** | `cubex_fnos_{TAG}_{{amd64,arm64}}.fpk` | 飞牛应用中心「手动安装」直接上传即可 |
 | **iStoreOS / OpenWrt** | `cubex_istoreos_{TAG}_{{amd64,arm64}}.run` | 离线自包含安装包（网页端上传或 `sh *.run` 一键部署） |
 | **MikroTik RouterOS v7** | `CubeX-{TAG}-ros-{{amd64,arm64}}.tar` + `setup-routeros-v7.rsc` | `.tar` 拖入 WinBox `Files`，终端 `/import setup-routeros-v7.rsc` |
-| **PVE / 通用 Linux / 爱快** | 优先运行 `install.sh` 一键脚本自动拉取 | ⚠️ `cubexd-*` / `.zip` / `docker-*.tar.gz` 为**面板自更新与脚本自动拉取专用** |
+| **爱快 iKuai（Web 后台容器离线导入）** | `CubeX-{TAG}-docker-amd64.tar.gz` | 爱快官方无 Root SSH（不可直接跑 `install.sh`）；无代理环境在 Web 后台「高级应用 → 容器 → 镜像管理」离线导入（或拉取 `fyasshole/cubex:latest`），开启特权并挂载 `/app/data` 与 `/app/etc` |
+| **PVE / 通用 Linux / 爱快 KVM 虚拟机** | 优先运行 `install.sh` 一键脚本自动拉取 | 爱快 KVM 需先新建 Debian/Alpine 虚拟机并在虚拟机 SSH 内运行 `install.sh` |
+
+> 💡 **产物用途说明**：`cubexd-linux-*` 与 `CubeX-{TAG}-linux-*.zip` 为**面板自更新及 `install.sh` 自动拉取/离线兜底专用**；`CubeX-{TAG}-docker-*.tar.gz` 同时供**爱快/通用 Docker 后台手动离线导入**及 `install.sh` 无代理兜底使用。
 
 ---
 
@@ -90,14 +93,14 @@ RELEASE_BODY = f"""### 🧭 我该下载哪个文件？
 | `cubex_istoreos_{TAG}_arm64.run` | iStoreOS / OpenWrt (ARM64) | ARM64 离线自包含 `.run` 一键安装包（含 `procd` / LuCI / 干净卸载） |
 | `CubeX-{TAG}-ros-amd64.tar` | 软路由系统 (x86 软路由) | 软路由系统原生未压缩容器镜像（支持管理终端拖入直装） |
 | `CubeX-{TAG}-ros-arm64.tar` | 软路由系统 (RB5009/CCR/ARM) | 软路由系统 ARM64 原生容器镜像（适配 64 位 ARM 硬路由） |
-| `CubeX-{TAG}-docker-amd64.tar.gz` | Docker / 爱快 / 飞牛 / NAS / PVE | x86 容器离线镜像压缩包（脚本自动拉取与纯离线导入专用） |
-| `CubeX-{TAG}-docker-arm64.tar.gz` | Docker / 树莓派 / ARM64 NAS | ARM64 容器离线镜像压缩包（脚本自动拉取与纯离线导入专用） |
+| `CubeX-{TAG}-docker-amd64.tar.gz` | 爱快 iKuai / 通用 Docker / 飞牛 / NAS / PVE | x86 容器离线镜像压缩包（供爱快/通用 Docker 后台手动离线导入及 `install.sh` 无代理兜底使用） |
+| `CubeX-{TAG}-docker-arm64.tar.gz` | 通用 Docker / 树莓派 / ARM64 NAS | ARM64 容器离线镜像压缩包（供 Docker 后台手动离线导入及 `install.sh` 无代理兜底使用） |
 | `CubeX-{TAG}-linux-amd64.zip` | 通用 Linux (x86_64 / Debian / PVE) | 完整离线归档包（脚本自动拉取与无代理离线放置专用，含 `bin/cubex` 与双核） |
 | `CubeX-{TAG}-linux-arm64.zip` | 通用 Linux (ARM64 / aarch64) | ARM64 完整离线归档包（脚本自动拉取与无代理离线放置专用，含 `bin/cubex` 与双核） |
 | `cubexd-linux-amd64` | Linux x86_64 (单二进制) | 后端控制面主守护进程单二进制（面板自更新原地热升级专用） |
 | `cubexd-linux-arm64` | Linux ARM64 (单二进制) | ARM64 后端控制面主守护进程单二进制（面板自更新原地热升级专用） |
 | `setup-routeros-v7.rsc` | RouterOS v7 全自动脚本 | RouterOS 容器自动部署、策略路由与看门狗合一编排脚本 |
-| `install.sh` | 统一全平台一键安装脚本 | 通用 Linux / PVE / fnOS / OpenWrt Docker 统一入口（支持 `--platform=` / `--uninstall` / `--purge`） |
+| `install.sh` | 统一全平台一键安装脚本 | 通用 Linux / PVE / fnOS / OpenWrt Docker / 爱快 KVM 虚拟机统一入口（⚠️ 爱快官方宿主机无 Root SSH，不支持直接运行；支持 `--platform=` / `--uninstall` / `--purge`） |
 | `SHA256SUMS` | 全平台校验文件 | 全部 15 项发布产物完整性 SHA256 校验清单（含 14 条资产摘要） |
 """
 
@@ -689,12 +692,14 @@ sh /tmp/install.sh --platform=openwrt-docker --uninstall --purge
   ```routeros
   /tool fetch url="https://gh-proxy.com/https://raw.githubusercontent.com/zyeyefyass/CubeX/main/setup-routeros-v7.rsc" mode=https dst-path=setup-routeros-v7.rsc; /import setup-routeros-v7.rsc
   ```
-- **爱快 iKuai Docker**：在爱快后台【镜像管理】导入 `CubeX-{ver}-docker-amd64.tar.gz`，新建 Macvlan 容器（勾选开机自启与特权模式，分别挂载到 `/app/etc` 与 `/app/data`），随后进入控制台填爱快管理凭据一键自愈即可。
+- **爱快 iKuai（⚠️ 官方系统无 Root SSH，不支持宿主机直接运行 `install.sh`）**：
+  - **原生容器（推荐）**：无代理环境手动下载 `CubeX-{ver}-docker-amd64.tar.gz`，在爱快 Web 后台「高级应用 → 容器 → 镜像管理」离线导入（或配置加速源直接拉取 `fyasshole/cubex:latest`），新建 Macvlan 容器（勾选开机自启与特权模式，分别挂载 `/app/data` 与 `/app/etc`），随后进入控制台填爱快管理凭据一键自愈即可；
+  - **爱快 KVM 虚拟机**：新建轻量 Debian/Alpine 虚拟机后，在虚拟机 SSH 内运行统一 `install.sh` 自动部署并注入爱快旁路加固。
 - **Proxmox VE（PVE）隔离 CT 容器（强烈推荐）**：在 PVE 节点 Shell 使用统一脚本 `install.sh` 一键创建并启动（支持 `sh install.sh --uninstall --purge` 彻底卸载）：
   ```bash
   curl -4 -fsSL https://gh-proxy.com/https://raw.githubusercontent.com/zyeyefyass/CubeX/main/install.sh | sh -s -- --platform=pve
   ```
-- **通用 Linux 原生安装与卸载**：统一通过 `install.sh` 安装、保配置升级与清理（支持 `--uninstall` 保留配置与 `--uninstall --purge` 彻底清空）。
+- **通用 Linux / 爱快 KVM 虚拟机原生安装与卸载**：统一通过 `install.sh` 安装、保配置升级与清理（支持 `--uninstall` 保留配置与 `--uninstall --purge` 彻底清空）。
 
 ---
 

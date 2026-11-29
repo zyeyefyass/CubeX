@@ -33,6 +33,7 @@
 | **🧩 iStoreOS / OpenWrt (离线 `.run`)** | 从 Releases 下载 `cubex_istoreos_*_amd64.run`（或 `arm64.run`），iStore 网页端上传或终端执行 `sh cubex_istoreos_*_amd64.run` |
 | **🐳 Docker / 飞牛 fnOS** | `docker run -d --name cubex --restart unless-stopped --network host --privileged --cap-add=NET_ADMIN --device /dev/net/tun:/dev/net/tun -v /etc/cubex/data:/app/data -v /etc/cubex/etc:/app/etc fyasshole/cubex:latest` |
 | **📶 RouterOS v7 (单机容器)** | `/tool fetch url="https://gh-proxy.com/https://raw.githubusercontent.com/zyeyefyass/CubeX/main/setup-routeros-v7.rsc" mode=https dst-path=setup-routeros-v7.rsc; /import setup-routeros-v7.rsc` |
+| **🧭 爱快 iKuai (原生容器 / KVM)** | **原生容器（推荐）**：无代理环境下载 `CubeX-v9.996-docker-amd64.tar.gz` 在爱快 Web 后台「高级应用 → 容器 → 镜像管理」离线导入（或配置加速源拉取 `fyasshole/cubex:latest`）；**KVM 虚拟机**：新建 Debian/Alpine 虚拟机后在 SSH 内运行 `install.sh`（⚠️ 爱快官方系统无 Root SSH，不支持宿主机直接运行 `install.sh`） |
 
 > 💡 **国内极速通道**：以上在线命令已内嵌 `gh-proxy.com` 镜像节点；**iStoreOS 离线 `.run`、飞牛 `.fpk`、Docker/ROS 离线镜像均支持 100% 离线无代理部署**。（若宿主机系统时间异常或缺失根证书导致 SSL 报错，在线脚本可追加 `-k` 重试）
 
@@ -126,7 +127,7 @@
 
   - [方式 B：MikroTik RouterOS v7 容器一键部署 (工业级硬路由共生)](#deploy-ros)
 
-  - [方式 C：爱快 iKuai 64位 主路由 Docker 部署 (保姆级 3 步搞定)](#deploy-ikuai)
+  - [方式 C：爱快 iKuai 64位 主路由部署（原生容器离线导入 / KVM 虚拟机）](#deploy-ikuai)
 
   - [方式 D：iStoreOS / OpenWrt 离线 `.run` 一键包与 Docker 部署 (原生 `procd` / LuCI / 0 秒逃生看门狗)](#deploy-openwrt)
 
@@ -383,7 +384,7 @@
 ### 📦 资产下载与校验清单 (Release Assets · 共 15 项产物)
 
 > [!TIP]
-> **各平台底座发布物对照表**：请根据您的宿主底座与硬件架构，前往 **[GitHub Releases 官方发布页](https://github.com/zyeyefyass/CubeX/releases/latest)** 获取最新版本的对应资产（完整包内置双核与全量 105 套规则，严格 0 Windows 产物；`cubexd-linux-*`、`CubeX-*-linux-*.zip`、`CubeX-*-docker-*.tar.gz` 主要供面板自更新与脚本自动拉取使用）：
+> **各平台底座发布物对照表**：请根据您的宿主底座与硬件架构，前往 **[GitHub Releases 官方发布页](https://github.com/zyeyefyass/CubeX/releases/latest)** 获取最新版本的对应资产（完整包内置双核与全量 105 套规则，严格 0 Windows 产物；`cubexd-linux-*` 与 `CubeX-*-linux-*.zip` 为面板自更新及 `install.sh` 自动拉取/离线兜底专用；`CubeX-*-docker-*.tar.gz` 同时供**爱快/通用 Docker 后台手动离线导入**及 `install.sh` 无代理兜底使用）：
 
 | 发布物文件模式 | 适用宿主与硬件架构 | 说明与用途 |
 | :--- | :--- | :--- |
@@ -393,14 +394,14 @@
 | `cubex_istoreos_*_arm64.run` | iStoreOS / OpenWrt (aarch64) | ARM64 纯离线自包含 `.run` 一键安装包（`≤ 32 MB`，含 `procd` 守护、LuCI 菜单与 `uninstall.sh`） |
 | `CubeX-*-ros-amd64.tar` | 软路由系统 (x86 软路由) | 软路由系统原生未压缩容器镜像（支持管理终端拖入直装） |
 | `CubeX-*-ros-arm64.tar` | 软路由系统 (RB5009/CCR/ARM) | 软路由系统 ARM64 原生容器镜像（适配 64 位 ARM 硬路由） |
-| `CubeX-*-docker-amd64.tar.gz` | Docker / 爱快 / 飞牛 / NAS / PVE | x86 容器离线镜像压缩包（脚本自动拉取与纯离线导入专用，内置双核与全量 105 套规则） |
-| `CubeX-*-docker-arm64.tar.gz` | Docker / 飞牛 ARM / OECT / 树莓派 | ARM64 容器离线镜像压缩包（脚本自动拉取与纯离线导入专用） |
+| `CubeX-*-docker-amd64.tar.gz` | 爱快 iKuai / 通用 Docker / 飞牛 / NAS / PVE | x86 容器离线镜像压缩包（供**爱快/通用 Docker 后台手动离线导入**及 `install.sh` 无代理兜底使用，内置双核与全量 105 套规则） |
+| `CubeX-*-docker-arm64.tar.gz` | 通用 Docker / 飞牛 ARM / OECT / 树莓派 | ARM64 容器离线镜像压缩包（供 **Docker 后台手动离线导入**及 `install.sh` 无代理兜底使用） |
 | `CubeX-*-linux-amd64.zip` | Linux amd64 (PVE/LXC/Ubuntu/Debian) | 完整独立开箱包（脚本自动拉取与离线放置专用，内含 `bin/cubexd`、`bin/cubex`、双核引擎及 105 套规则） |
 | `CubeX-*-linux-arm64.zip` | Linux arm64 (树莓派/香橙派/ARM软路由) | ARM64 完整归档发布包（脚本自动拉取与离线放置专用，内含 `bin/cubex`） |
 | `cubexd-linux-amd64` | Linux amd64 | 纯单二进制控制面（面板自更新原地平滑热更新专用） |
 | `cubexd-linux-arm64` | Linux arm64 | ARM64 单二进制核心控制面（面板自更新原地平滑热更新专用） |
 | `setup-routeros-v7.rsc` | RouterOS v7 全自动脚本 | RouterOS v7 全自动容器部署、策略路由与看门狗合一编排脚本 |
-| `install.sh` | 通用一键安装主脚本 | 全平台统一一键部署主脚本（自动识别 PVE / iStoreOS / 飞牛 / Docker / Linux） |
+| `install.sh` | 通用一键安装主脚本 | 通用 Linux / PVE / 飞牛 / OpenWrt Docker / 爱快 KVM 虚拟机统一部署主脚本（⚠️ 爱快官方宿主机无 Root SSH，不支持直接运行） |
 | `SHA256SUMS` | 全平台校验文件 | 全部 15 项发布产物完整性 SHA256 校验清单（含 14 条资产摘要） |
 
 ---
@@ -473,19 +474,22 @@ sh install.sh --uninstall --purge      # 彻底卸载并清空服务、规则与
 
 <a id="deploy-ikuai"></a>
 
-### 方式 C：爱快 iKuai 64位 主路由 Docker 部署 (保姆级 3 步搞定)
+### 方式 C：爱快 iKuai 64位 主路由部署（原生容器离线导入 / KVM 虚拟机）
 
-爱快主路由的七层流控非常强，通过 Docker 跑 CubeX，不仅能保留爱快原汁原味的流控，国内流量还能跑满物理线速！
+> [!IMPORTANT]
+> **⚠️ 爱快宿主权限边界说明**：爱快（iKuai）官方系统不开放 Root SSH，**不支持直接在爱快宿主机运行 `install.sh`**！请按实际需求选择下方两条部署路径之一。
 
-#### 步骤 1：导入离线镜像
+爱快主路由的七层流控非常强，在爱快内以容器或轻量 KVM 虚拟机运行 CubeX，既能保留爱快原汁原味的流控，国内流量还能跑满物理线速！
 
-1. 在上方清单下载最新版 `CubeX-*-docker-amd64.tar.gz`；
+#### 路径 ①：爱快原生容器部署（推荐 · 保姆级 3 步搞定）
 
-2. 登录爱快后台，进入【高级应用】➔【插件营销】➔【Docker】；
+##### 步骤 1：导入镜像（无代理离线导入 / 在线拉取二选一）
 
-3. 进入【镜像管理】➔ 点击【导入镜像】，上传刚刚下载的压缩包（导入后标签为 `cubex:latest`）。
+1. **无代理离线导入（推荐）**：在上方清单或 Releases 手动下载 `CubeX-v9.996-docker-amd64.tar.gz`（其他版本请对应替换版本号）；
+2. 登录爱快 Web 后台，进入 **【高级应用】➔【容器】➔【镜像管理】**（部分固件路径为【高级应用】➔【插件营销】➔【Docker】➔【镜像管理】）；
+3. 上传刚刚下载的 `CubeX-v9.996-docker-amd64.tar.gz` 完成离线导入（若爱快容器已配置国内加速源，也可直接在线拉取 `fyasshole/cubex:latest`；导入后标签为 `fyasshole/cubex:latest` / `cubex:latest`）。
 
-#### 步骤 2：创建并启动容器
+##### 步骤 2：创建并启动容器
 
 1. 进入【网络设置】（接口旁路），添加一个 `macvlan` 网络，绑定你的内网 LAN 口（网段按自己家里的填，如 `192.168.x.0/24`，网关填爱快自身的真实 LAN IP）；
 
@@ -493,7 +497,7 @@ sh install.sh --uninstall --purge      # 彻底卸载并清空服务、规则与
 
    - **名称**：填 `cubex`；
 
-   - **镜像**：选择 `cubex:latest`；
+   - **镜像**：选择 `fyasshole/cubex:latest`（或 `cubex:latest`）；
 
    - **网络类型**：选择刚刚建好的 macvlan，给它填一个专属 IP（例如 `192.168.x.11`）；
 
@@ -507,7 +511,7 @@ sh install.sh --uninstall --purge      # 彻底卸载并清空服务、规则与
 
 3. 点击保存并启动！打开浏览器访问 `http://<host-ip>:2026` 即可看到控制台。
 
-#### 步骤 3：爱快后台设置回指（网关与 DNS 全双双指爱快主路由）
+##### 步骤 3：爱快后台设置回指（终端网关与 DHCP DNS 永远指向爱快主路由）
 
 1. 进入爱快【网络设置】➔【静态路由】➔ 点击【添加】：
 
@@ -520,6 +524,17 @@ sh install.sh --uninstall --purge      # 彻底卸载并清空服务、规则与
 3. **爱快自身的 DHCP 设置里的网关和首选 DNS 绝对保持爱快自身真实 LAN IP 不变！**
 
    *(偷懒捷径)*：或者直接进入 CubeX 控制台左侧【宿主共生凭据】，选爱快填入管理密码，点击**【⚡ 立即自愈】**，系统通过 RPC 自动帮你把路由和 DNS 全配好！
+
+#### 路径 ②：爱快 KVM 虚拟机部署（适合使用 `install.sh` 一键脚本）
+
+1. 登录爱快 Web 后台，进入 **【高级应用】➔【虚拟机】**，新建一台轻量 **Debian / Alpine** KVM 虚拟机（建议 1 核 256MB~512MB 内存，网卡桥接内网 LAN）；
+2. 通过 SSH 登录该 Debian / Alpine 虚拟机内部终端，运行统一 `install.sh` 一键脚本即可全自动部署并注入爱快旁路加固：
+
+```bash
+curl -4 -fsSL https://gh-proxy.com/https://raw.githubusercontent.com/zyeyefyass/CubeX/main/install.sh | sh
+```
+
+部署完成后同样在 CubeX 控制台【宿主共生凭据】填入爱快 IP 与管理密码点击 **【⚡ 立即自愈】** 即可。
 
 ---
 
