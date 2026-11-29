@@ -58,7 +58,7 @@ def get_tag():
 
 TAG = get_tag()
 
-RELEASE_TITLE = f"CubeX {TAG} · 准 LTS 稳定性加固 · 三巨头实机边界修复 · 界面降噪 · 全平台脚本合一版"
+RELEASE_TITLE = f"CubeX {TAG} · 界面纯净单色图标 · 跨底座热升级自愈 · 发布资产精简至 15 项版"
 
 RELEASE_BODY = f"""### 🧭 我该下载哪个文件？
 
@@ -71,10 +71,9 @@ RELEASE_BODY = f"""### 🧭 我该下载哪个文件？
 
 ---
 
-1. **底层稳定性与并发加固**：修复双核切换回滚 `RWMutex` 自死锁与切核误清熔断历史问题，修复广告过滤重载未落盘、Clash API 缺鉴权与连接泄漏、多处 Goroutine/Ticker 泄漏及数据竞争，通过 Linux 41/41 包 `go test -race` 零竞态验证。
-2. **三巨头与跨宿主边界修复**：修复 RouterOS 7.16 `/container` 语法兼容、非 `"bridge"` 命名网桥 IPv6 解析、`TriggerPreShutdownFailover` `/ip/dns/set` 回退与黑洞路由保护；修复 OpenWrt `fw4` 嵌套与 Flow Offloading 精确豁免、爱快 Option 6 与双 `/16` 自愈巡检及多表彻底清理；修复动态 IPv6 `nftables` 同步与 Fail-Open 恢复。
-3. **界面降噪与交互修复**：彻底移除高危冗余「系统出厂初始化向导」及出厂重置前后端链路，重排系统页为等高双栏 Bento；清除旧暗色底纹与刺眼荧光渐变按钮，严守方案 A/C 双主题并锁死宽屏上限与三层圆角；修复锁屏 401 轮询风暴、平滑热重载 `ReferenceError` 与定时器卸载泄漏，生产构建彻底剥离 `mock.js`。
-4. **安装脚本清盘与 Release 资产瘦身**：全平台收敛至单一 POSIX `install.sh`（自动识别 PVE/Linux/飞牛/OpenWrt、支持无代理离线/国内镜像先就绪再停旧容器、内置 `--uninstall --purge` 与 `:2026/api/health` 强制探活）与唯一 RouterOS 脚本 `setup-routeros-v7.rsc`；彻底移除 5 个历史跳转壳与冗余独立 CLI 资产，Release 精简至 15 项核心产物。
+1. **界面纯净度与交互修复**：彻底移除冗余悬浮视图入口与残余样式；全站页签及模态框统一收口为单色 `<CbxIcon />` 图标（严守方案 A/C 双主题）；修复冻结遥测对象测速写入抛只读 `TypeError` 问题，修复“设为主出口”误切国内直连/广告拦截等系统默认组问题。
+2. **热升级与核心清淤**：修复面板一键热升级硬编码重启 `cubexd` 导致 Linux 原生 `cubex.service` 重启失效的问题，改为按 `systemd` / `OpenRC` / `procd` 动态识别重启，并将前端 3 秒盲刷改为 `/api/health` 就绪轮询平滑刷新；修复内网/回环/自定义更新源错误套用 GitHub 镜像代理导致超时的问题；完成 `GO-10` 剩余非核心路径、端口与示例私网段硬编码动态化改造。
+3. **发版资产极致瘦身（21 项 → 15 项）**：彻底清除已弃用旧平台入口与冗余独立 CLI 资产；RouterOS 脚本二合一唯一保留全自动 `setup-routeros-v7.rsc`；清除 `install.sh` 中无效的 404 死降级分支；GitHub Release 正文新增「我该下载哪个文件？」速查表；全量通过 Linux 41/41 包 `go test -race` 零竞态及 3 站纯国内无代理实机闭环回归。
 
 ---
 
