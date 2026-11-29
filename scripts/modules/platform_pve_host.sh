@@ -452,7 +452,11 @@ MIGRATE_EOF
 
     msg "   -> ${BOLD}[5.4/5.4] 正在拉取并释放 CubeX ${CUSTOM_VER:-latest} 双核完整发布包 (${PVE_ARCH})...${NC}"
     CHOSEN_ZIP=""
-    if [ -n "${CUSTOM_PKG:-}" ] && [ -f "$CUSTOM_PKG" ] && zip_is_valid "$CUSTOM_PKG"; then
+    if [ -n "${CUSTOM_PKG:-}" ]; then
+        if [ ! -f "$CUSTOM_PKG" ] || [ ! -r "$CUSTOM_PKG" ] || ! zip_is_valid "$CUSTOM_PKG"; then
+            msg "${RED}❌ 指定的离线发布包不存在、不可读或 CRC 校验损坏: ${CUSTOM_PKG}${NC}" >&2
+            exit 1
+        fi
         CHOSEN_ZIP="$CUSTOM_PKG"
     else
         _pve_sd="${CURRENT_SCRIPT_DIR:-.}"
@@ -685,17 +689,50 @@ run_platform_pve_uninstall() {
     fi
     _pve_uid="${CUSTOM_VMID:-}"
     if [ -z "$_pve_uid" ] && command -v pct >/dev/null 2>&1; then
+        _pve_matches=""
+        _pve_match_cnt=0
         for _cid in $(pct list 2>/dev/null | awk 'NR>1 {print $1}'); do
-            if pct exec "$_cid" -- test -f /opt/CubeX/bin/cubexd >/dev/null 2>&1 || \
-               pct exec "$_cid" -- test -f /opt/cubex/bin/cubexd >/dev/null 2>&1 || \
-               pct exec "$_cid" -- test -f /opt/CubeX/uninstall.sh >/dev/null 2>&1; then
-                _pve_uid="$_cid"
-                break
+            _pve_hit=0
+            if [ -f "/etc/pve/lxc/${_cid}.conf" ] && grep -qi 'cubex' "/etc/pve/lxc/${_cid}.conf" 2>/dev/null; then
+                _pve_hit=1
+            elif [ "$(pct status "$_cid" 2>/dev/null | awk '{print $2}')" = "running" ]; then
+                if pct exec "$_cid" -- test -f /opt/CubeX/bin/cubexd >/dev/null 2>&1 || \
+                   pct exec "$_cid" -- test -f /opt/cubex/bin/cubexd >/dev/null 2>&1 || \
+                   pct exec "$_cid" -- test -f /opt/CubeX/uninstall.sh >/dev/null 2>&1; then
+                    _pve_hit=1
+                fi
+            fi
+            if [ "$_pve_hit" -eq 1 ]; then
+                _pve_matches="${_pve_matches} ${_cid}"
+                _pve_match_cnt=$((_pve_match_cnt + 1))
             fi
         done
+        if [ "$_pve_match_cnt" -eq 0 ]; then
+            msg "${RED}❌ 未找到运行或已安装的 CubeX PVE LXC 容器，可通过 --vmid=<ID> 显式指定。${NC}" >&2
+            exit 1
+        elif [ "$_pve_match_cnt" -gt 1 ]; then
+            msg "${RED}❌ 检测到多台 CubeX 容器 (VMID:${_pve_matches})，已阻断自动卸载！请显式传入 --vmid=<ID> 指定目标容器。${NC}" >&2
+            exit 1
+        else
+            _pve_uid=$(printf '%s\n' "$_pve_matches" | awk '{print $1}')
+            if [ ! -t 0 ] || [ ! -r /dev/tty ]; then
+                msg "${RED}❌ 非交互模式下未指定 --vmid，已拒绝盲删单一容器 CT ${_pve_uid}，请显式传入 --vmid=${_pve_uid}！${NC}" >&2
+                exit 1
+            fi
+            if [ "${AUTO_CONFIRM:-0}" -ne 1 ]; then
+                prompt_read "检测到唯一 CubeX 容器 CT ${_pve_uid}，确认卸载? [y/N]: "
+                case "$REPLY" in
+                    y|Y|yes|YES) ;;
+                    *)
+                        msg "${YELLOW}已取消卸载 CT ${_pve_uid}。${NC}"
+                        exit 1
+                        ;;
+                esac
+            fi
+        fi
     fi
     if [ -z "$_pve_uid" ]; then
-        msg "${RED}❌ 未找到运行 CubeX 的 PVE LXC 容器，可通过 --vmid=<ID> 显式指定。${NC}"
+        msg "${RED}❌ 未找到运行 CubeX 的 PVE LXC 容器，可通过 --vmid=<ID> 显式指定。${NC}" >&2
         exit 1
     fi
     msg "${YELLOW}🧹 正在清理 PVE LXC 容器 CT ${_pve_uid} 中的 CubeX...${NC}"

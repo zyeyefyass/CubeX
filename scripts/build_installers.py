@@ -48,7 +48,7 @@ def build_install_sh() -> str:
 {AUTO_HEADER_SH}# ═════════════════════════════════════════════════════════════════════════════
 # 🌌 CubeX Universal Deployer · 次世代双擎高可用旁路网关一键极速安装程序
 # Target Version: {ver}
-# Supported Hosts: 爱快 iKuai (KVM/Docker/主路由联动), 飞牛 fnOS, RouterOS, PVE, OpenWrt, Linux
+# Supported Hosts: PVE (LXC), 通用 Linux, 飞牛 fnOS, OpenWrt Docker, 爱快 KVM 虚拟机 (注: 爱快原生容器走后台导 .tar.gz; RouterOS 用 setup-routeros-v7.rsc)
 # ═════════════════════════════════════════════════════════════════════════════
 set -e
 
@@ -150,8 +150,20 @@ for _arg in "$@"; do
             print_install_usage
             exit 0
             ;;
+        *)
+            msg "${{RED}}❌ 未知参数: $_arg${{NC}}" >&2
+            print_install_usage >&2
+            exit 2
+            ;;
     esac
 done
+
+if [ -n "$CUSTOM_PKG" ]; then
+    if [ ! -f "$CUSTOM_PKG" ] || [ ! -r "$CUSTOM_PKG" ] || [ ! -s "$CUSTOM_PKG" ]; then
+        msg "${{RED}}❌ 指定的离线安装包不存在、不可读或为空: $CUSTOM_PKG${{NC}}" >&2
+        exit 1
+    fi
+fi
 
 [ -z "$CUSTOM_VER" ] && CUSTOM_VER="${{CUBEX_VERSION:-}}"
 REL_TAG="{ver}"

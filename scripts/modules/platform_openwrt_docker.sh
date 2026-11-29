@@ -6,6 +6,13 @@ run_platform_openwrt_docker() {
 
     detect_target_arch
     ARCH="$TARGET_ARCH"
+    OW_PORT="${PORT:-${CUBEX_PORT:-2026}}"
+    case "$OW_PORT" in
+        ''|*[!0-9]*)
+            msg "${RED}❌ 无效端口号: ${OW_PORT}${NC}" >&2
+            exit 1
+            ;;
+    esac
     msg "${GREEN}✅ [1/6 硬件识别] 检测到宿主架构: $(uname -m) ➔ 匹配运行镜像架构: ${ARCH}${NC}"
 
     msg "${CYAN}🔍 [2/6 Docker检测] 正在巡检 OpenWrt Docker 服务与守护进程...${NC}"
@@ -169,12 +176,12 @@ run_platform_openwrt_docker() {
 
         uci -q delete firewall.cubex_dnat || true
         uci set firewall.cubex_dnat=redirect
-        uci set firewall.cubex_dnat.name='CubeX-Panel-2026'
+        uci set firewall.cubex_dnat.name="CubeX-Panel-${OW_PORT}"
         uci set firewall.cubex_dnat.src='lan'
-        uci set firewall.cubex_dnat.src_dport='2026'
+        uci set firewall.cubex_dnat.src_dport="$OW_PORT"
         uci set firewall.cubex_dnat.dest='lan'
         uci set firewall.cubex_dnat.dest_ip="$CUBEX_IP"
-        uci set firewall.cubex_dnat.dest_port='2026'
+        uci set firewall.cubex_dnat.dest_port="$OW_PORT"
         uci set firewall.cubex_dnat.proto='tcp'
         uci set firewall.cubex_dnat.target='DNAT'
 
@@ -183,7 +190,7 @@ run_platform_openwrt_docker() {
         uci set firewall.cubex_hairpin.name='CubeX-Hairpin-NAT'
         uci set firewall.cubex_hairpin.src='lan'
         uci set firewall.cubex_hairpin.dest_ip="$CUBEX_IP"
-        uci set firewall.cubex_hairpin.dest_port='2026'
+        uci set firewall.cubex_hairpin.dest_port="$OW_PORT"
         uci set firewall.cubex_hairpin.proto='tcp'
         uci set firewall.cubex_hairpin.target='MASQUERADE'
         uci commit firewall 2>/dev/null || true
@@ -244,6 +251,9 @@ RCEOF
         --cap-add=NET_ADMIN \
         --cap-add=NET_RAW \
         $DEV_TUN_OPT \
+        -e TZ=Asia/Shanghai \
+        -e CUBEX_PORT="${OW_PORT}" \
+        -e CUBEX_LISTEN=":${OW_PORT}" \
         -v "${OW_DATA_DIR}/data:/app/data" \
         -v "${OW_DATA_DIR}/etc:/app/etc" \
         "$IMAGE"
@@ -304,6 +314,7 @@ RCEOF
     uci set firewall.cubex_dns_redir_udp.dest_port='53'
     uci set firewall.cubex_dns_redir_udp.proto='udp'
     uci set firewall.cubex_dns_redir_udp.target='DNAT'
+    uci set firewall.cubex_dns_redir_udp.enabled='1'
 
     uci -q delete firewall.cubex_dns_redir_tcp || true
     uci set firewall.cubex_dns_redir_tcp=redirect
@@ -315,6 +326,7 @@ RCEOF
     uci set firewall.cubex_dns_redir_tcp.dest_port='53'
     uci set firewall.cubex_dns_redir_tcp.proto='tcp'
     uci set firewall.cubex_dns_redir_tcp.target='DNAT'
+    uci set firewall.cubex_dns_redir_tcp.enabled='1'
     uci commit firewall 2>/dev/null || true
 
     if [ "$(uci -q get firewall.@defaults[0].flow_offloading)" = "1" ] || [ "$(uci -q get firewall.@defaults[0].flow_offloading_hw)" = "1" ]; then
@@ -336,22 +348,43 @@ NFT_EOF
     cat << EOF > /usr/bin/cubex-watchdog.sh
 #!/bin/sh
 CUBEX_IP="${CUBEX_IP}"
+CUBEX_PORT="${OW_PORT}"
 BACKUP_DNS="223.5.5.5"
 CONTAINER_NAME="${CONTAINER_NAME}"
 EOF
     cat << 'EOF' >> /usr/bin/cubex-watchdog.sh
 
+_wd_probe_http() {
+    _wph_url="$1"
+    if command -v curl >/dev/null 2>&1; then
+        curl -fsS --connect-timeout 1 -m 1 "$_wph_url" >/dev/null 2>&1
+        return $?
+    elif command -v wget >/dev/null 2>&1; then
+        if wget --version 2>&1 | grep -qi "GNU Wget"; then
+            wget -q -t 1 -T 1 -O - "$_wph_url" >/dev/null 2>&1
+            return $?
+        fi
+        if command -v timeout >/dev/null 2>&1; then
+            timeout 2 wget -q -T 1 -O - "$_wph_url" >/dev/null 2>&1 || timeout -t 2 wget -q -T 1 -O - "$_wph_url" >/dev/null 2>&1
+            return $?
+        fi
+        wget -q -T 1 -O - "$_wph_url" >/dev/null 2>&1
+        return $?
+    fi
+    return 1
+}
+
 while true; do
     _wd_alive=0
-    if nc -z -w 1 "${CUBEX_IP}" 2026 >/dev/null 2>&1 || \
-       wget -q -T 1 -O - "http://${CUBEX_IP}:2026/api/health" >/dev/null 2>&1 || \
-       docker exec "${CONTAINER_NAME}" sh -c 'curl -fsSL -m 1 http://127.0.0.1:2026/api/health >/dev/null 2>&1 || wget -q -T 1 -O - http://127.0.0.1:2026/api/health >/dev/null 2>&1' >/dev/null 2>&1; then
+    if _wd_probe_http "http://${CUBEX_IP}:${CUBEX_PORT}/api/health" || \
+       docker exec "${CONTAINER_NAME}" sh -c 'if command -v curl >/dev/null 2>&1; then curl -fsS --connect-timeout 1 -m 1 http://127.0.0.1:'"${CUBEX_PORT}"'/api/health >/dev/null 2>&1; elif command -v wget >/dev/null 2>&1; then wget -q -T 1 -O - http://127.0.0.1:'"${CUBEX_PORT}"'/api/health >/dev/null 2>&1; else exit 1; fi' >/dev/null 2>&1; then
         _wd_alive=1
     fi
 
     _wd_route=$(ip route show 198.18.0.0/15 2>/dev/null || true)
     _wd_opts=$(uci -q get dhcp.lan.dhcp_option 2>/dev/null || true)
     _wd_redir=$(uci -q get firewall.cubex_dns_redir_udp.enabled 2>/dev/null || true)
+    [ -z "$_wd_redir" ] && _wd_redir="1"
 
     if [ "$_wd_alive" -eq 1 ]; then
         _need_restore=0
@@ -391,7 +424,7 @@ while true; do
         case " $_wd_opts " in
             *" 6,${CUBEX_IP} "*) _need_failover=1 ;;
         esac
-        [ "$_wd_redir" != "0" ] && [ -n "$_wd_redir" ] && _need_failover=1
+        [ "$_wd_redir" != "0" ] && _need_failover=1
 
         if [ "$_need_failover" -eq 1 ]; then
             logger -t cubex-watchdog "🚨 CubeX Gateway DOWN! 0-second failover: cutting Fake-IP route and switching to ${BACKUP_DNS}"
@@ -517,9 +550,9 @@ fi
 EOF
     chmod 755 "${OW_DATA_DIR}/uninstall.sh"
 
-    if ! cubex_verify_panel_alive "${CUBEX_IP}" "2026" "15" "docker exec ${CONTAINER_NAME}"; then
+    if ! cubex_verify_panel_alive "${CUBEX_IP}" "${OW_PORT}" "15" "docker exec ${CONTAINER_NAME}"; then
         msg "${RED}========================================================================${NC}"
-        msg "${RED}❌ [存活校验失败] 容器 ${CONTAINER_NAME} 的 2026 控制端口未就绪！${NC}"
+        msg "${RED}❌ [存活校验失败] 容器 ${CONTAINER_NAME} 的 ${OW_PORT} 控制端口未就绪！${NC}"
         msg "${YELLOW}--- 最近 20 行容器日志 ---${NC}"
         docker logs --tail 20 "${CONTAINER_NAME}" 2>&1 || true
         msg "${RED}========================================================================${NC}"
@@ -528,7 +561,7 @@ EOF
 
     msg "${GREEN}========================================================================${NC}"
     msg "${GREEN}🎉 恭喜！CubeX OpenWrt Docker 宿主共生系统已全自动部署并加固完毕！${NC}"
-    msg "${GREEN}👉 CubeX Web 控制台驾驶舱: http://${CUBEX_IP}:2026${NC}"
+    msg "${GREEN}👉 CubeX Web 控制台驾驶舱: http://${CUBEX_IP}:${OW_PORT}${NC}"
     msg "${GREEN}👉 主路由 OpenWrt 网关管理: http://${ROUTER_IP}${NC}"
     msg "${GREEN}👉 干净卸载器已落盘      : sh ${OW_DATA_DIR}/uninstall.sh [--purge]${NC}"
     msg "${YELLOW}💡 提示: 进入 CubeX 控制台联动主路由时，【宿主/主路由 IP】填写 OpenWrt IP (${ROUTER_IP})，切勿误填 CubeX 自身 IP (${CUBEX_IP})！${NC}"

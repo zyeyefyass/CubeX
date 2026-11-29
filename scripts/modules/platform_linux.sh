@@ -28,7 +28,7 @@ EOF
     msg "${BLUE}📁 自动匹配推荐部署路径: ${BOLD}${DEFAULT_INSTALL_DIR}${NC}"
     if [ "$IS_IKUAI_GATEWAY" -eq 1 ]; then
         msg "${PURPLE}🚀 嗅探到上级主路由为: ${BOLD}爱快 iKuai 企业级路由 (${DEFAULT_GW})${NC}"
-        msg "${CYAN}💡 【爱快宿主共生建议】: 部署完成后，在 CubeX 驾驶舱【宿主共生凭据】中填入爱快 IP (${DEFAULT_GW}) 与管理密码，系统将全自动下发 198.18.0.0/15 静态回指与 DHCP 联动加固！${NC}"
+        msg "${CYAN}💡 【爱快宿主共生建议】: 部署完成后，在 CubeX 驾驶舱【宿主共生凭据】中填入爱快 IP (${DEFAULT_GW}) 与管理密码，系统将全自动下发 198.18.0.0/15 静态回指与透明分流（终端网关与 DHCP DNS 保持指向爱快主路由）！${NC}"
     fi
 
     [ -n "$CUSTOM_DIR" ] && DEFAULT_INSTALL_DIR="$CUSTOM_DIR"
@@ -61,7 +61,7 @@ EOF
         if [ -z "$DEPLOY_MODE" ]; then
             echo ""
             msg "${BOLD}请选择运行部署模式:${NC}"
-            msg "  ${CYAN}1) Docker 容器化主旁一体部署 (推荐 · 隔离性好 · 飞牛/PVE/RouterOS/爱快首选)${NC}"
+            msg "  ${CYAN}1) Docker 容器化部署 (推荐 · 隔离性好 · 通用 Linux / 飞牛 NAS 适用)${NC}"
             msg "  ${PURPLE}2) 原生单二进制 Systemd/OpenRC 守护部署 (纯粹裸跑 · 极致轻量低开销 · 极客首选)${NC}"
             prompt_read "请输入选项 [1/2, 默认 1]: "
             case "$REPLY" in
@@ -85,15 +85,37 @@ EOF
     msg "${YELLOW}📁 [2/4] 初始化目录与数据包释放 (${INSTALL_DIR})...${NC}"
     mkdir -p "$INSTALL_DIR/bin" "$INSTALL_DIR/etc/rules" "$INSTALL_DIR/data"
 
-    CURRENT_SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
-    SRC_ETC=""
-    if [ -d "$CURRENT_SCRIPT_DIR/../etc" ]; then
-        SRC_ETC="$CURRENT_SCRIPT_DIR/../etc"
-    elif [ -d "$CURRENT_SCRIPT_DIR/etc" ]; then
-        SRC_ETC="$CURRENT_SCRIPT_DIR/etc"
-    elif [ -d "./etc" ]; then
-        SRC_ETC="./etc"
+    _pl_script_dir=$(dirname -- "$0" 2>/dev/null || printf '%s\n' ".")
+    CURRENT_SCRIPT_DIR=$(cd "$_pl_script_dir" 2>/dev/null && pwd -P || pwd -P)
+    _pl_install_etc_abs=""
+    if [ -d "$INSTALL_DIR/etc" ]; then
+        _pl_install_etc_abs=$(cd "$INSTALL_DIR/etc" 2>/dev/null && pwd -P || true)
     fi
+    SRC_ETC=""
+    for _pl_cand in "$CURRENT_SCRIPT_DIR/../etc" "$CURRENT_SCRIPT_DIR/etc" "./etc"; do
+        [ -d "$_pl_cand" ] || continue
+        _pl_cand_abs=$(cd "$_pl_cand" 2>/dev/null && pwd -P || true)
+        [ -n "$_pl_cand_abs" ] || continue
+        _pl_cand_parent=$(dirname -- "$_pl_cand_abs" 2>/dev/null || true)
+        case "$_pl_cand_abs" in
+            "/"|"/etc") continue ;;
+        esac
+        if [ "$_pl_cand_parent" = "/" ]; then
+            continue
+        fi
+        if [ -n "$_pl_install_etc_abs" ] && [ "$_pl_cand_abs" = "$_pl_install_etc_abs" ]; then
+            continue
+        fi
+        if [ -d "$_pl_cand_abs/rules" ] && { \
+            [ -f "$_pl_cand_parent/meta.json" ] || \
+            [ -f "$_pl_cand_parent/bin/cubexd" ] || \
+            [ -f "$_pl_cand_parent/data/config.ir.json" ] || \
+            [ -f "$_pl_cand_abs/GeoIP.dat" ] || \
+            [ -f "$_pl_cand_abs/geosite.dat" ]; }; then
+            SRC_ETC="$_pl_cand_abs"
+            break
+        fi
+    done
     if [ -n "$SRC_ETC" ]; then
         for _pl_item in "$SRC_ETC"/*; do
             [ -e "$_pl_item" ] || continue
@@ -206,7 +228,11 @@ EOF
         msg "${PURPLE}⚡ [3/4] 正在配置原生单二进制 Systemd/OpenRC 守护进程...${NC}"
         NEED_DOWNLOAD=1
         LOCAL_ZIP=""
-        if [ -n "${CUSTOM_PKG:-}" ] && [ -f "$CUSTOM_PKG" ] && zip_is_valid "$CUSTOM_PKG"; then
+        if [ -n "${CUSTOM_PKG:-}" ]; then
+            if [ ! -f "$CUSTOM_PKG" ] || [ ! -r "$CUSTOM_PKG" ] || ! zip_is_valid "$CUSTOM_PKG"; then
+                msg "${RED}❌ 指定的离线发布包不存在、不可读或 CRC 校验损坏: ${CUSTOM_PKG}${NC}" >&2
+                exit 1
+            fi
             LOCAL_ZIP="$CUSTOM_PKG"
         else
             LOCAL_ZIP=$(cubex_pick_latest_file \
@@ -340,7 +366,7 @@ EOF
             command -v rc-service >/dev/null 2>&1 && { rc-service cubex restart >/dev/null 2>&1 || rc-service cubex start >/dev/null 2>&1 || true; }
             msg "${GREEN}✅ OpenRC 服务已注册并启动 (/etc/init.d/cubex, 软上限: ${HOST_GOMEMLIMIT})${NC}"
         else
-            nohup "$INSTALL_DIR/bin/cubexd" -dir "$INSTALL_DIR" -listen ":${APP_PORT}" </dev/null >/var/log/cubexd.log 2>&1 &
+            nohup "$INSTALL_DIR/bin/cubexd" -dir "$INSTALL_DIR" -listen ":${APP_PORT}" </dev/null >/var/log/cubex.log 2>&1 &
             msg "${GREEN}✅ 后台守护进程已拉起 (PID: $!)${NC}"
         fi
     fi
@@ -422,8 +448,8 @@ EOF
             docker logs --tail 20 cubex 2>&1 || true
         elif command -v journalctl >/dev/null 2>&1 && systemctl list-units --type=service 2>/dev/null | grep -q cubex; then
             journalctl -u cubex -n 20 --no-pager 2>&1 || true
-        elif [ -f /var/log/cubexd.log ] || [ -f /var/log/cubexd.err ]; then
-            tail -n 20 /var/log/cubexd.log /var/log/cubexd.err 2>/dev/null || true
+        elif [ -f /var/log/cubex.log ] || [ -f /var/log/cubex.err ]; then
+            tail -n 20 /var/log/cubex.log /var/log/cubex.err 2>/dev/null || true
         else
             tail -n 20 "${INSTALL_DIR}/data/cubexd.log" 2>/dev/null || true
         fi
@@ -458,7 +484,7 @@ EOF
         msg "     1. 浏览器打开: ${CYAN}http://${LOCAL_IP}:${APP_PORT}${NC}"
         msg "     2. 进入左侧导航【宿主共生凭据】，选择【爱快 iKuai】"
         msg "     3. 填入爱快地址 (${DEFAULT_GW}) 与 Web 管理密码"
-        msg "     4. 点击【一键自愈与规则加固】，系统自动写入 198.18.0.0/15 静态回指与 DHCP 首选 DNS！"
+        msg "     4. 点击【一键自愈与规则加固】，系统自动写入 198.18.0.0/15 静态回指并配置主路由透明分流（终端网关与 DHCP DNS 保持指向爱快）！"
         msg "  💻 也可在当前终端执行: ${CYAN}cubex ikuai${NC} 触发自动同步"
     fi
     if [ -n "$RESOLV_LOOP_MATCHES" ]; then

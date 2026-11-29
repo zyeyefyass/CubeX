@@ -3,7 +3,7 @@
 # ═════════════════════════════════════════════════════════════════════════════
 # 🌌 CubeX Universal Deployer · 次世代双擎高可用旁路网关一键极速安装程序
 # Target Version: v9.996
-# Supported Hosts: 爱快 iKuai (KVM/Docker/主路由联动), 飞牛 fnOS, RouterOS, PVE, OpenWrt, Linux
+# Supported Hosts: PVE (LXC), 通用 Linux, 飞牛 fnOS, OpenWrt Docker, 爱快 KVM 虚拟机 (注: 爱快原生容器走后台导 .tar.gz; RouterOS 用 setup-routeros-v7.rsc)
 # ═════════════════════════════════════════════════════════════════════════════
 set -e
 
@@ -131,7 +131,7 @@ zip_is_valid() {
     _ziv_zf="$1"
     [ -s "$_ziv_zf" ] || return 1
     if command -v unzip >/dev/null 2>&1; then
-        unzip -t "$_ziv_zf" >/dev/null 2>&1 || unzip -l "$_ziv_zf" >/dev/null 2>&1
+        unzip -t "$_ziv_zf" >/dev/null 2>&1
         return $?
     elif command -v python3 >/dev/null 2>&1; then
         python3 -c 'import sys,zipfile; z=zipfile.ZipFile(sys.argv[1]); sys.exit(1 if z.testzip() else 0)' "$_ziv_zf" >/dev/null 2>&1
@@ -346,7 +346,11 @@ cubex_pull_or_load_docker_image() {
 
     # 1. Explicit --pkg tarball or local offline docker archive
     _cpdi_tar=""
-    if [ -n "$_cpdi_pkg" ] && [ -f "$_cpdi_pkg" ] && gzip_is_valid "$_cpdi_pkg"; then
+    if [ -n "$_cpdi_pkg" ]; then
+        if [ ! -f "$_cpdi_pkg" ] || [ ! -r "$_cpdi_pkg" ] || ! gzip_is_valid "$_cpdi_pkg"; then
+            msg "${RED}❌ 指定的离线镜像包不存在、不可读或 gzip 校验失败: ${_cpdi_pkg}${NC}" >&2
+            return 1
+        fi
         _cpdi_tar="$_cpdi_pkg"
     else
         _cpdi_sd="${CURRENT_SCRIPT_DIR:-.}"
@@ -894,6 +898,13 @@ run_platform_openwrt_docker() {
 
     detect_target_arch
     ARCH="$TARGET_ARCH"
+    OW_PORT="${PORT:-${CUBEX_PORT:-2026}}"
+    case "$OW_PORT" in
+        ''|*[!0-9]*)
+            msg "${RED}❌ 无效端口号: ${OW_PORT}${NC}" >&2
+            exit 1
+            ;;
+    esac
     msg "${GREEN}✅ [1/6 硬件识别] 检测到宿主架构: $(uname -m) ➔ 匹配运行镜像架构: ${ARCH}${NC}"
 
     msg "${CYAN}🔍 [2/6 Docker检测] 正在巡检 OpenWrt Docker 服务与守护进程...${NC}"
@@ -1057,12 +1068,12 @@ run_platform_openwrt_docker() {
 
         uci -q delete firewall.cubex_dnat || true
         uci set firewall.cubex_dnat=redirect
-        uci set firewall.cubex_dnat.name='CubeX-Panel-2026'
+        uci set firewall.cubex_dnat.name="CubeX-Panel-${OW_PORT}"
         uci set firewall.cubex_dnat.src='lan'
-        uci set firewall.cubex_dnat.src_dport='2026'
+        uci set firewall.cubex_dnat.src_dport="$OW_PORT"
         uci set firewall.cubex_dnat.dest='lan'
         uci set firewall.cubex_dnat.dest_ip="$CUBEX_IP"
-        uci set firewall.cubex_dnat.dest_port='2026'
+        uci set firewall.cubex_dnat.dest_port="$OW_PORT"
         uci set firewall.cubex_dnat.proto='tcp'
         uci set firewall.cubex_dnat.target='DNAT'
 
@@ -1071,7 +1082,7 @@ run_platform_openwrt_docker() {
         uci set firewall.cubex_hairpin.name='CubeX-Hairpin-NAT'
         uci set firewall.cubex_hairpin.src='lan'
         uci set firewall.cubex_hairpin.dest_ip="$CUBEX_IP"
-        uci set firewall.cubex_hairpin.dest_port='2026'
+        uci set firewall.cubex_hairpin.dest_port="$OW_PORT"
         uci set firewall.cubex_hairpin.proto='tcp'
         uci set firewall.cubex_hairpin.target='MASQUERADE'
         uci commit firewall 2>/dev/null || true
@@ -1132,6 +1143,9 @@ RCEOF
         --cap-add=NET_ADMIN \
         --cap-add=NET_RAW \
         $DEV_TUN_OPT \
+        -e TZ=Asia/Shanghai \
+        -e CUBEX_PORT="${OW_PORT}" \
+        -e CUBEX_LISTEN=":${OW_PORT}" \
         -v "${OW_DATA_DIR}/data:/app/data" \
         -v "${OW_DATA_DIR}/etc:/app/etc" \
         "$IMAGE"
@@ -1192,6 +1206,7 @@ RCEOF
     uci set firewall.cubex_dns_redir_udp.dest_port='53'
     uci set firewall.cubex_dns_redir_udp.proto='udp'
     uci set firewall.cubex_dns_redir_udp.target='DNAT'
+    uci set firewall.cubex_dns_redir_udp.enabled='1'
 
     uci -q delete firewall.cubex_dns_redir_tcp || true
     uci set firewall.cubex_dns_redir_tcp=redirect
@@ -1203,6 +1218,7 @@ RCEOF
     uci set firewall.cubex_dns_redir_tcp.dest_port='53'
     uci set firewall.cubex_dns_redir_tcp.proto='tcp'
     uci set firewall.cubex_dns_redir_tcp.target='DNAT'
+    uci set firewall.cubex_dns_redir_tcp.enabled='1'
     uci commit firewall 2>/dev/null || true
 
     if [ "$(uci -q get firewall.@defaults[0].flow_offloading)" = "1" ] || [ "$(uci -q get firewall.@defaults[0].flow_offloading_hw)" = "1" ]; then
@@ -1224,22 +1240,43 @@ NFT_EOF
     cat << EOF > /usr/bin/cubex-watchdog.sh
 #!/bin/sh
 CUBEX_IP="${CUBEX_IP}"
+CUBEX_PORT="${OW_PORT}"
 BACKUP_DNS="223.5.5.5"
 CONTAINER_NAME="${CONTAINER_NAME}"
 EOF
     cat << 'EOF' >> /usr/bin/cubex-watchdog.sh
 
+_wd_probe_http() {
+    _wph_url="$1"
+    if command -v curl >/dev/null 2>&1; then
+        curl -fsS --connect-timeout 1 -m 1 "$_wph_url" >/dev/null 2>&1
+        return $?
+    elif command -v wget >/dev/null 2>&1; then
+        if wget --version 2>&1 | grep -qi "GNU Wget"; then
+            wget -q -t 1 -T 1 -O - "$_wph_url" >/dev/null 2>&1
+            return $?
+        fi
+        if command -v timeout >/dev/null 2>&1; then
+            timeout 2 wget -q -T 1 -O - "$_wph_url" >/dev/null 2>&1 || timeout -t 2 wget -q -T 1 -O - "$_wph_url" >/dev/null 2>&1
+            return $?
+        fi
+        wget -q -T 1 -O - "$_wph_url" >/dev/null 2>&1
+        return $?
+    fi
+    return 1
+}
+
 while true; do
     _wd_alive=0
-    if nc -z -w 1 "${CUBEX_IP}" 2026 >/dev/null 2>&1 || \
-       wget -q -T 1 -O - "http://${CUBEX_IP}:2026/api/health" >/dev/null 2>&1 || \
-       docker exec "${CONTAINER_NAME}" sh -c 'curl -fsSL -m 1 http://127.0.0.1:2026/api/health >/dev/null 2>&1 || wget -q -T 1 -O - http://127.0.0.1:2026/api/health >/dev/null 2>&1' >/dev/null 2>&1; then
+    if _wd_probe_http "http://${CUBEX_IP}:${CUBEX_PORT}/api/health" || \
+       docker exec "${CONTAINER_NAME}" sh -c 'if command -v curl >/dev/null 2>&1; then curl -fsS --connect-timeout 1 -m 1 http://127.0.0.1:'"${CUBEX_PORT}"'/api/health >/dev/null 2>&1; elif command -v wget >/dev/null 2>&1; then wget -q -T 1 -O - http://127.0.0.1:'"${CUBEX_PORT}"'/api/health >/dev/null 2>&1; else exit 1; fi' >/dev/null 2>&1; then
         _wd_alive=1
     fi
 
     _wd_route=$(ip route show 198.18.0.0/15 2>/dev/null || true)
     _wd_opts=$(uci -q get dhcp.lan.dhcp_option 2>/dev/null || true)
     _wd_redir=$(uci -q get firewall.cubex_dns_redir_udp.enabled 2>/dev/null || true)
+    [ -z "$_wd_redir" ] && _wd_redir="1"
 
     if [ "$_wd_alive" -eq 1 ]; then
         _need_restore=0
@@ -1279,7 +1316,7 @@ while true; do
         case " $_wd_opts " in
             *" 6,${CUBEX_IP} "*) _need_failover=1 ;;
         esac
-        [ "$_wd_redir" != "0" ] && [ -n "$_wd_redir" ] && _need_failover=1
+        [ "$_wd_redir" != "0" ] && _need_failover=1
 
         if [ "$_need_failover" -eq 1 ]; then
             logger -t cubex-watchdog "🚨 CubeX Gateway DOWN! 0-second failover: cutting Fake-IP route and switching to ${BACKUP_DNS}"
@@ -1405,9 +1442,9 @@ fi
 EOF
     chmod 755 "${OW_DATA_DIR}/uninstall.sh"
 
-    if ! cubex_verify_panel_alive "${CUBEX_IP}" "2026" "15" "docker exec ${CONTAINER_NAME}"; then
+    if ! cubex_verify_panel_alive "${CUBEX_IP}" "${OW_PORT}" "15" "docker exec ${CONTAINER_NAME}"; then
         msg "${RED}========================================================================${NC}"
-        msg "${RED}❌ [存活校验失败] 容器 ${CONTAINER_NAME} 的 2026 控制端口未就绪！${NC}"
+        msg "${RED}❌ [存活校验失败] 容器 ${CONTAINER_NAME} 的 ${OW_PORT} 控制端口未就绪！${NC}"
         msg "${YELLOW}--- 最近 20 行容器日志 ---${NC}"
         docker logs --tail 20 "${CONTAINER_NAME}" 2>&1 || true
         msg "${RED}========================================================================${NC}"
@@ -1416,7 +1453,7 @@ EOF
 
     msg "${GREEN}========================================================================${NC}"
     msg "${GREEN}🎉 恭喜！CubeX OpenWrt Docker 宿主共生系统已全自动部署并加固完毕！${NC}"
-    msg "${GREEN}👉 CubeX Web 控制台驾驶舱: http://${CUBEX_IP}:2026${NC}"
+    msg "${GREEN}👉 CubeX Web 控制台驾驶舱: http://${CUBEX_IP}:${OW_PORT}${NC}"
     msg "${GREEN}👉 主路由 OpenWrt 网关管理: http://${ROUTER_IP}${NC}"
     msg "${GREEN}👉 干净卸载器已落盘      : sh ${OW_DATA_DIR}/uninstall.sh [--purge]${NC}"
     msg "${YELLOW}💡 提示: 进入 CubeX 控制台联动主路由时，【宿主/主路由 IP】填写 OpenWrt IP (${ROUTER_IP})，切勿误填 CubeX 自身 IP (${CUBEX_IP})！${NC}"
@@ -1454,7 +1491,7 @@ EOF
     msg "${BLUE}📁 自动匹配推荐部署路径: ${BOLD}${DEFAULT_INSTALL_DIR}${NC}"
     if [ "$IS_IKUAI_GATEWAY" -eq 1 ]; then
         msg "${PURPLE}🚀 嗅探到上级主路由为: ${BOLD}爱快 iKuai 企业级路由 (${DEFAULT_GW})${NC}"
-        msg "${CYAN}💡 【爱快宿主共生建议】: 部署完成后，在 CubeX 驾驶舱【宿主共生凭据】中填入爱快 IP (${DEFAULT_GW}) 与管理密码，系统将全自动下发 198.18.0.0/15 静态回指与 DHCP 联动加固！${NC}"
+        msg "${CYAN}💡 【爱快宿主共生建议】: 部署完成后，在 CubeX 驾驶舱【宿主共生凭据】中填入爱快 IP (${DEFAULT_GW}) 与管理密码，系统将全自动下发 198.18.0.0/15 静态回指与透明分流（终端网关与 DHCP DNS 保持指向爱快主路由）！${NC}"
     fi
 
     [ -n "$CUSTOM_DIR" ] && DEFAULT_INSTALL_DIR="$CUSTOM_DIR"
@@ -1487,7 +1524,7 @@ EOF
         if [ -z "$DEPLOY_MODE" ]; then
             echo ""
             msg "${BOLD}请选择运行部署模式:${NC}"
-            msg "  ${CYAN}1) Docker 容器化主旁一体部署 (推荐 · 隔离性好 · 飞牛/PVE/RouterOS/爱快首选)${NC}"
+            msg "  ${CYAN}1) Docker 容器化部署 (推荐 · 隔离性好 · 通用 Linux / 飞牛 NAS 适用)${NC}"
             msg "  ${PURPLE}2) 原生单二进制 Systemd/OpenRC 守护部署 (纯粹裸跑 · 极致轻量低开销 · 极客首选)${NC}"
             prompt_read "请输入选项 [1/2, 默认 1]: "
             case "$REPLY" in
@@ -1511,15 +1548,37 @@ EOF
     msg "${YELLOW}📁 [2/4] 初始化目录与数据包释放 (${INSTALL_DIR})...${NC}"
     mkdir -p "$INSTALL_DIR/bin" "$INSTALL_DIR/etc/rules" "$INSTALL_DIR/data"
 
-    CURRENT_SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
-    SRC_ETC=""
-    if [ -d "$CURRENT_SCRIPT_DIR/../etc" ]; then
-        SRC_ETC="$CURRENT_SCRIPT_DIR/../etc"
-    elif [ -d "$CURRENT_SCRIPT_DIR/etc" ]; then
-        SRC_ETC="$CURRENT_SCRIPT_DIR/etc"
-    elif [ -d "./etc" ]; then
-        SRC_ETC="./etc"
+    _pl_script_dir=$(dirname -- "$0" 2>/dev/null || printf '%s\n' ".")
+    CURRENT_SCRIPT_DIR=$(cd "$_pl_script_dir" 2>/dev/null && pwd -P || pwd -P)
+    _pl_install_etc_abs=""
+    if [ -d "$INSTALL_DIR/etc" ]; then
+        _pl_install_etc_abs=$(cd "$INSTALL_DIR/etc" 2>/dev/null && pwd -P || true)
     fi
+    SRC_ETC=""
+    for _pl_cand in "$CURRENT_SCRIPT_DIR/../etc" "$CURRENT_SCRIPT_DIR/etc" "./etc"; do
+        [ -d "$_pl_cand" ] || continue
+        _pl_cand_abs=$(cd "$_pl_cand" 2>/dev/null && pwd -P || true)
+        [ -n "$_pl_cand_abs" ] || continue
+        _pl_cand_parent=$(dirname -- "$_pl_cand_abs" 2>/dev/null || true)
+        case "$_pl_cand_abs" in
+            "/"|"/etc") continue ;;
+        esac
+        if [ "$_pl_cand_parent" = "/" ]; then
+            continue
+        fi
+        if [ -n "$_pl_install_etc_abs" ] && [ "$_pl_cand_abs" = "$_pl_install_etc_abs" ]; then
+            continue
+        fi
+        if [ -d "$_pl_cand_abs/rules" ] && { \
+            [ -f "$_pl_cand_parent/meta.json" ] || \
+            [ -f "$_pl_cand_parent/bin/cubexd" ] || \
+            [ -f "$_pl_cand_parent/data/config.ir.json" ] || \
+            [ -f "$_pl_cand_abs/GeoIP.dat" ] || \
+            [ -f "$_pl_cand_abs/geosite.dat" ]; }; then
+            SRC_ETC="$_pl_cand_abs"
+            break
+        fi
+    done
     if [ -n "$SRC_ETC" ]; then
         for _pl_item in "$SRC_ETC"/*; do
             [ -e "$_pl_item" ] || continue
@@ -1632,7 +1691,11 @@ EOF
         msg "${PURPLE}⚡ [3/4] 正在配置原生单二进制 Systemd/OpenRC 守护进程...${NC}"
         NEED_DOWNLOAD=1
         LOCAL_ZIP=""
-        if [ -n "${CUSTOM_PKG:-}" ] && [ -f "$CUSTOM_PKG" ] && zip_is_valid "$CUSTOM_PKG"; then
+        if [ -n "${CUSTOM_PKG:-}" ]; then
+            if [ ! -f "$CUSTOM_PKG" ] || [ ! -r "$CUSTOM_PKG" ] || ! zip_is_valid "$CUSTOM_PKG"; then
+                msg "${RED}❌ 指定的离线发布包不存在、不可读或 CRC 校验损坏: ${CUSTOM_PKG}${NC}" >&2
+                exit 1
+            fi
             LOCAL_ZIP="$CUSTOM_PKG"
         else
             LOCAL_ZIP=$(cubex_pick_latest_file \
@@ -1766,7 +1829,7 @@ EOF
             command -v rc-service >/dev/null 2>&1 && { rc-service cubex restart >/dev/null 2>&1 || rc-service cubex start >/dev/null 2>&1 || true; }
             msg "${GREEN}✅ OpenRC 服务已注册并启动 (/etc/init.d/cubex, 软上限: ${HOST_GOMEMLIMIT})${NC}"
         else
-            nohup "$INSTALL_DIR/bin/cubexd" -dir "$INSTALL_DIR" -listen ":${APP_PORT}" </dev/null >/var/log/cubexd.log 2>&1 &
+            nohup "$INSTALL_DIR/bin/cubexd" -dir "$INSTALL_DIR" -listen ":${APP_PORT}" </dev/null >/var/log/cubex.log 2>&1 &
             msg "${GREEN}✅ 后台守护进程已拉起 (PID: $!)${NC}"
         fi
     fi
@@ -1848,8 +1911,8 @@ EOF
             docker logs --tail 20 cubex 2>&1 || true
         elif command -v journalctl >/dev/null 2>&1 && systemctl list-units --type=service 2>/dev/null | grep -q cubex; then
             journalctl -u cubex -n 20 --no-pager 2>&1 || true
-        elif [ -f /var/log/cubexd.log ] || [ -f /var/log/cubexd.err ]; then
-            tail -n 20 /var/log/cubexd.log /var/log/cubexd.err 2>/dev/null || true
+        elif [ -f /var/log/cubex.log ] || [ -f /var/log/cubex.err ]; then
+            tail -n 20 /var/log/cubex.log /var/log/cubex.err 2>/dev/null || true
         else
             tail -n 20 "${INSTALL_DIR}/data/cubexd.log" 2>/dev/null || true
         fi
@@ -1884,7 +1947,7 @@ EOF
         msg "     1. 浏览器打开: ${CYAN}http://${LOCAL_IP}:${APP_PORT}${NC}"
         msg "     2. 进入左侧导航【宿主共生凭据】，选择【爱快 iKuai】"
         msg "     3. 填入爱快地址 (${DEFAULT_GW}) 与 Web 管理密码"
-        msg "     4. 点击【一键自愈与规则加固】，系统自动写入 198.18.0.0/15 静态回指与 DHCP 首选 DNS！"
+        msg "     4. 点击【一键自愈与规则加固】，系统自动写入 198.18.0.0/15 静态回指并配置主路由透明分流（终端网关与 DHCP DNS 保持指向爱快）！"
         msg "  💻 也可在当前终端执行: ${CYAN}cubex ikuai${NC} 触发自动同步"
     fi
     if [ -n "$RESOLV_LOOP_MATCHES" ]; then
@@ -2359,7 +2422,11 @@ MIGRATE_EOF
 
     msg "   -> ${BOLD}[5.4/5.4] 正在拉取并释放 CubeX ${CUSTOM_VER:-latest} 双核完整发布包 (${PVE_ARCH})...${NC}"
     CHOSEN_ZIP=""
-    if [ -n "${CUSTOM_PKG:-}" ] && [ -f "$CUSTOM_PKG" ] && zip_is_valid "$CUSTOM_PKG"; then
+    if [ -n "${CUSTOM_PKG:-}" ]; then
+        if [ ! -f "$CUSTOM_PKG" ] || [ ! -r "$CUSTOM_PKG" ] || ! zip_is_valid "$CUSTOM_PKG"; then
+            msg "${RED}❌ 指定的离线发布包不存在、不可读或 CRC 校验损坏: ${CUSTOM_PKG}${NC}" >&2
+            exit 1
+        fi
         CHOSEN_ZIP="$CUSTOM_PKG"
     else
         _pve_sd="${CURRENT_SCRIPT_DIR:-.}"
@@ -2592,17 +2659,50 @@ run_platform_pve_uninstall() {
     fi
     _pve_uid="${CUSTOM_VMID:-}"
     if [ -z "$_pve_uid" ] && command -v pct >/dev/null 2>&1; then
+        _pve_matches=""
+        _pve_match_cnt=0
         for _cid in $(pct list 2>/dev/null | awk 'NR>1 {print $1}'); do
-            if pct exec "$_cid" -- test -f /opt/CubeX/bin/cubexd >/dev/null 2>&1 || \
-               pct exec "$_cid" -- test -f /opt/cubex/bin/cubexd >/dev/null 2>&1 || \
-               pct exec "$_cid" -- test -f /opt/CubeX/uninstall.sh >/dev/null 2>&1; then
-                _pve_uid="$_cid"
-                break
+            _pve_hit=0
+            if [ -f "/etc/pve/lxc/${_cid}.conf" ] && grep -qi 'cubex' "/etc/pve/lxc/${_cid}.conf" 2>/dev/null; then
+                _pve_hit=1
+            elif [ "$(pct status "$_cid" 2>/dev/null | awk '{print $2}')" = "running" ]; then
+                if pct exec "$_cid" -- test -f /opt/CubeX/bin/cubexd >/dev/null 2>&1 || \
+                   pct exec "$_cid" -- test -f /opt/cubex/bin/cubexd >/dev/null 2>&1 || \
+                   pct exec "$_cid" -- test -f /opt/CubeX/uninstall.sh >/dev/null 2>&1; then
+                    _pve_hit=1
+                fi
+            fi
+            if [ "$_pve_hit" -eq 1 ]; then
+                _pve_matches="${_pve_matches} ${_cid}"
+                _pve_match_cnt=$((_pve_match_cnt + 1))
             fi
         done
+        if [ "$_pve_match_cnt" -eq 0 ]; then
+            msg "${RED}❌ 未找到运行或已安装的 CubeX PVE LXC 容器，可通过 --vmid=<ID> 显式指定。${NC}" >&2
+            exit 1
+        elif [ "$_pve_match_cnt" -gt 1 ]; then
+            msg "${RED}❌ 检测到多台 CubeX 容器 (VMID:${_pve_matches})，已阻断自动卸载！请显式传入 --vmid=<ID> 指定目标容器。${NC}" >&2
+            exit 1
+        else
+            _pve_uid=$(printf '%s\n' "$_pve_matches" | awk '{print $1}')
+            if [ ! -t 0 ] || [ ! -r /dev/tty ]; then
+                msg "${RED}❌ 非交互模式下未指定 --vmid，已拒绝盲删单一容器 CT ${_pve_uid}，请显式传入 --vmid=${_pve_uid}！${NC}" >&2
+                exit 1
+            fi
+            if [ "${AUTO_CONFIRM:-0}" -ne 1 ]; then
+                prompt_read "检测到唯一 CubeX 容器 CT ${_pve_uid}，确认卸载? [y/N]: "
+                case "$REPLY" in
+                    y|Y|yes|YES) ;;
+                    *)
+                        msg "${YELLOW}已取消卸载 CT ${_pve_uid}。${NC}"
+                        exit 1
+                        ;;
+                esac
+            fi
+        fi
     fi
     if [ -z "$_pve_uid" ]; then
-        msg "${RED}❌ 未找到运行 CubeX 的 PVE LXC 容器，可通过 --vmid=<ID> 显式指定。${NC}"
+        msg "${RED}❌ 未找到运行 CubeX 的 PVE LXC 容器，可通过 --vmid=<ID> 显式指定。${NC}" >&2
         exit 1
     fi
     msg "${YELLOW}🧹 正在清理 PVE LXC 容器 CT ${_pve_uid} 中的 CubeX...${NC}"
@@ -2724,8 +2824,20 @@ for _arg in "$@"; do
             print_install_usage
             exit 0
             ;;
+        *)
+            msg "${RED}❌ 未知参数: $_arg${NC}" >&2
+            print_install_usage >&2
+            exit 2
+            ;;
     esac
 done
+
+if [ -n "$CUSTOM_PKG" ]; then
+    if [ ! -f "$CUSTOM_PKG" ] || [ ! -r "$CUSTOM_PKG" ] || [ ! -s "$CUSTOM_PKG" ]; then
+        msg "${RED}❌ 指定的离线安装包不存在、不可读或为空: $CUSTOM_PKG${NC}" >&2
+        exit 1
+    fi
+fi
 
 [ -z "$CUSTOM_VER" ] && CUSTOM_VER="${CUBEX_VERSION:-}"
 REL_TAG="v9.996"

@@ -122,7 +122,7 @@ zip_is_valid() {
     _ziv_zf="$1"
     [ -s "$_ziv_zf" ] || return 1
     if command -v unzip >/dev/null 2>&1; then
-        unzip -t "$_ziv_zf" >/dev/null 2>&1 || unzip -l "$_ziv_zf" >/dev/null 2>&1
+        unzip -t "$_ziv_zf" >/dev/null 2>&1
         return $?
     elif command -v python3 >/dev/null 2>&1; then
         python3 -c 'import sys,zipfile; z=zipfile.ZipFile(sys.argv[1]); sys.exit(1 if z.testzip() else 0)' "$_ziv_zf" >/dev/null 2>&1
@@ -337,7 +337,11 @@ cubex_pull_or_load_docker_image() {
 
     # 1. Explicit --pkg tarball or local offline docker archive
     _cpdi_tar=""
-    if [ -n "$_cpdi_pkg" ] && [ -f "$_cpdi_pkg" ] && gzip_is_valid "$_cpdi_pkg"; then
+    if [ -n "$_cpdi_pkg" ]; then
+        if [ ! -f "$_cpdi_pkg" ] || [ ! -r "$_cpdi_pkg" ] || ! gzip_is_valid "$_cpdi_pkg"; then
+            msg "${RED}❌ 指定的离线镜像包不存在、不可读或 gzip 校验失败: ${_cpdi_pkg}${NC}" >&2
+            return 1
+        fi
         _cpdi_tar="$_cpdi_pkg"
     else
         _cpdi_sd="${CURRENT_SCRIPT_DIR:-.}"
