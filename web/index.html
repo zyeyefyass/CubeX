@@ -12,15 +12,15 @@
     <meta name="apple-mobile-web-app-title" content="CubeX" />
     <meta name="application-name" content="CubeX" />
     <meta name="color-scheme" content="light dark" />
-    <meta name="msapplication-TileColor" content="#0D0D11" />
-    <meta name="theme-color" content="#0D0D11" />
+    <meta name="msapplication-TileColor" content="#111215" />
+    <meta name="theme-color" content="#111215" />
     <title>CubeX · 宿主共生零感网络系统</title>
     <script>
       (function () {
         try {
           var saved = localStorage.getItem('cubex_color_mode');
           var mode = (saved === 'light' || saved === 'dark') ? saved : 'dark';
-          var bg = mode === 'light' ? '#F4F4F9' : '#0D0D11';
+          var bg = mode === 'light' ? '#F5F6F8' : '#111215';
           var root = document.documentElement;
           root.setAttribute('data-theme', mode);
           root.style.colorScheme = mode;
@@ -32,12 +32,12 @@
         } catch (e) {
           document.documentElement.setAttribute('data-theme', 'dark');
           document.documentElement.style.colorScheme = 'dark';
-          document.documentElement.style.backgroundColor = '#0D0D11';
+          document.documentElement.style.backgroundColor = '#111215';
         }
       })();
     </script>
   </head>
-  <body class="antialiased selection:bg-sky-500/30">
+  <body class="antialiased selection:bg-blue-500/20">
     <div id="app"></div>
     <script type="module" src="/src/main.js"></script>
   </body>

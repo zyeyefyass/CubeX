@@ -32,11 +32,12 @@
       </video>
     </template>
 
-    <!-- Mode 2: 极简暮光双主题画布 (无高饱和光斑与点阵) -->
+    <!-- Mode 2: Calm Precision 纯哑光画布 (零彩色光斑与压层) -->
     <div v-else class="w-full h-full relative" style="background: var(--cbx-bg-canvas);"></div>
 
-    <!-- 柔和压暗/柔光垫层 (双主题自适应) -->
+    <!-- 仅在动态视频模式下叠加柔和压暗/柔光垫层 -->
     <div
+      v-if="activeTheme.type === 'video'"
       class="absolute inset-0 transition-all duration-500 pointer-events-none opacity-100"
       style="background-color: var(--cbx-bg-scrim);"
     ></div>

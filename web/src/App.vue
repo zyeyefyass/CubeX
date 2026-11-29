@@ -41,15 +41,15 @@
 
         <!-- Brand Hero -->
 
-        <div class="text-center border-b p-5 transition-all duration-300 relative" style="border-color: var(--cbx-border-soft);">
+        <div class="text-center border-b p-5 transition-colors duration-200 relative" style="border-color: var(--cbx-border-soft);">
 
-          <!-- Brand Logo (视觉核心醒目居中 · 柔和温润微光) -->
+          <!-- Brand Logo -->
 
-          <div class="relative mx-auto flex items-center justify-center group cursor-pointer transition-all duration-300 w-24 h-24 mb-2.5"
+          <div class="relative mx-auto flex items-center justify-center group cursor-pointer w-20 h-20 mb-2"
 
             @click="activeMasterTab = 'overview'" title="CubeX - 宿主共生零感网络系统">
 
-            <CubeXLogo :status="systemRunningStatus" :size="76" />
+            <CubeXLogo :status="systemRunningStatus" :size="68" />
 
           </div>
 
@@ -59,7 +59,7 @@
 
             <div class="flex items-center justify-center gap-1.5">
 
-              <h1 class="text-base sm:text-[18px] font-black tracking-widest cbx-text-main">
+              <h1 class="text-base sm:text-[17px] font-semibold tracking-wider cbx-text-main">
 
                 CubeX
 
@@ -69,9 +69,11 @@
 
             <div class="flex items-center justify-center pt-0.5">
 
-              <span class="inline-flex items-center text-xs sm:text-[13px] px-3 py-1 rounded-full cbx-badge-info border font-extrabold tracking-wide shadow-sm">
+              <span class="cbx-dot-badge">
 
-                宿主共生零感网络系统
+                <span class="cbx-dot" style="background: var(--cubex-primary);" aria-hidden="true"></span>
+
+                <span>宿主共生零感网络系统</span>
 
               </span>
 
@@ -81,13 +83,13 @@
 
         </div>
 
-        <!-- Master Navigation Hubs (四大一级主题强层级结构) -->
+        <!-- Master Navigation Hubs -->
 
-        <nav class="p-3 space-y-2">
+        <nav class="p-3 space-y-1.5">
 
           <div class="px-3 pt-1 pb-2 mb-1 border-b flex items-center justify-between" style="border-color: var(--cbx-border-soft);">
-            <span class="text-[11px] font-black uppercase tracking-widest cbx-text-muted">主控视图导航</span>
-            <span class="text-[10px] font-mono font-bold cbx-text-muted">4 HUBS</span>
+            <span class="text-[11px] font-semibold uppercase tracking-wider cbx-text-muted">主控视图导航</span>
+            <span class="text-[10px] font-mono font-medium cbx-text-muted">4 HUBS</span>
           </div>
 
           <button v-for="item in navItems" :key="item.id"
@@ -96,28 +98,26 @@
 
             :class="[
 
-              'w-full flex items-center rounded-xl transition-all duration-200 select-none group relative gap-3 px-3.5 py-3 border text-left cursor-pointer',
+              'w-full flex items-center rounded-lg transition-colors duration-150 select-none group relative gap-3 px-3 py-2.5 border text-left cursor-pointer',
 
               activeMasterTab === item.id
 
-                ? 'cbx-nav-active shadow-sm border-transparent'
+                ? 'cbx-nav-active'
 
                 : 'cbx-text-main hover:bg-[var(--cbx-surface-hover)] border-transparent'
 
             ]">
 
-            <CbxIcon :name="item.id" :active="activeMasterTab === item.id" :size="24" class="shrink-0 transition-transform group-hover:scale-110" />
+            <CbxIcon :name="item.id" :active="activeMasterTab === item.id" :size="20" class="shrink-0" :style="activeMasterTab === item.id ? { color: 'var(--cbx-active-indicator)' } : {}" />
 
             <div class="min-w-0 flex-1 leading-tight">
-              <div :class="['text-[15px] tracking-wide truncate cbx-text-main', activeMasterTab === item.id ? 'font-semibold' : 'font-extrabold']">
+              <div :class="['text-[14px] tracking-wide truncate cbx-text-main', activeMasterTab === item.id ? 'font-semibold' : 'font-medium']">
                 {{ item.label }}
               </div>
               <div class="text-[11px] mt-0.5 truncate cbx-text-sub font-normal">
                 {{ item.subtitle }}
               </div>
             </div>
-
-            <span v-if="activeMasterTab === item.id" class="ml-auto w-2 h-2 rounded-full shrink-0" style="background-color: var(--cbx-active-indicator);"></span>
 
           </button>
 
@@ -131,13 +131,14 @@
 
         <a href="https://github.com/zyeyefyass/CubeX" target="_blank" rel="noopener noreferrer"
 
-          class="w-full flex items-center justify-between px-3.5 py-2.5 cbx-sub-card hover:border-sky-400/50 cbx-text-main transition-all duration-300 group cursor-pointer"
+          class="w-full flex items-center justify-between px-3 py-2 rounded-lg border cbx-text-main hover:border-[var(--cbx-border-strong)] transition-colors duration-150 group cursor-pointer"
+          style="border-color: var(--cbx-border); background: var(--cbx-surface-sub);"
 
           title="访问 CubeX GitHub 官方开源仓库 (https://github.com/zyeyefyass/CubeX)">
 
           <div class="flex items-center gap-2.5 min-w-0">
 
-            <svg class="w-5 h-5 fill-current cbx-text-main group-hover:text-sky-500 group-hover:scale-110 transition-transform shrink-0" viewBox="0 0 24 24">
+            <svg class="w-4 h-4 fill-current cbx-text-main shrink-0" viewBox="0 0 24 24">
 
               <path fill-rule="evenodd" clip-rule="evenodd" d="M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.53 1.032 1.53 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0112 6.844c.85.004 1.705.115 2.504.337 1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.019 10.019 0 0022 12.017C22 6.484 17.522 2 12 2z"/>
 
@@ -145,7 +146,7 @@
 
             <div class="flex flex-col text-left leading-none min-w-0">
 
-              <span class="text-xs font-bold tracking-tight cbx-text-main group-hover:text-sky-500 transition-colors">GitHub 仓库</span>
+              <span class="text-xs font-semibold tracking-tight cbx-text-main">GitHub 仓库</span>
 
               <span class="text-[10px] cbx-text-muted font-mono tracking-tight mt-1 truncate">zyeyefyass/CubeX</span>
 
@@ -153,7 +154,7 @@
 
           </div>
 
-          <span class="cbx-text-muted group-hover:text-sky-500 text-xs font-mono font-bold group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-transform">↗</span>
+          <span class="cbx-text-muted text-xs font-mono">↗</span>
 
         </a>
 
@@ -167,32 +168,8 @@
 
     <!-- ════════════════════════════════════════════════════════════════════ -->
 
-    <!-- 离线失联感知遮罩与提示条 (连续 2 次探测失败触发 · 严防离线假在线) -->
-    <div v-if="!isBackendOnline" class="fixed inset-x-0 top-0 z-[9999] bg-rose-950/95 border-b border-rose-500/50 text-rose-200 px-4 py-2.5 shadow-2xl flex items-center justify-between gap-3 text-xs animate-in slide-in-from-top duration-300">
-      <div class="flex items-center gap-2 font-mono">
-        <span class="w-2.5 h-2.5 rounded-full bg-rose-500 animate-ping"></span>
-        <span class="font-bold text-white text-sm inline-flex items-center gap-1.5"><CbxIcon name="alert" :size="15" /><span>后端服务失联 (容器已停止或网络中断)</span></span>
-        <span class="text-rose-300 hidden sm:inline">| 当前界面为离线静态快照，控制已锁定。正在自动重连... (已重试 {{ offlineFailureCount }} 次)</span>
-      </div>
-      <button @click="checkBackendHeartbeat" class="px-3 py-1 rounded-lg bg-rose-800/80 hover:bg-rose-700 text-white font-semibold transition active:scale-95 text-xs shrink-0 cursor-pointer">
-        立即重试
-      </button>
-    </div>
-
-    <!-- 双核灾备熔断 / TUN 设备就绪异常可观测横幅 -->
-    <div v-else-if="systemStatus.engine_circuit_broken || systemStatus.tun_ready === false" class="w-full bg-amber-50 border-b border-amber-300 text-amber-950 px-4 py-2 flex flex-wrap items-center justify-between gap-2 text-xs z-30 shrink-0">
-      <div class="flex items-center gap-2 min-w-0">
-        <span class="font-bold text-amber-800 shrink-0 inline-flex items-center gap-1"><CbxIcon name="alert" :size="14" /><span>{{ systemStatus.engine_circuit_broken ? '双核容灾已熔断（已停止循环切换）' : 'TUN 设备预检异常' }}:</span></span>
-        <span class="font-mono text-amber-900 break-all">{{ systemStatus.engine_fault_reason || systemStatus.tun_detail || systemStatus.last_core_error }}</span>
-      </div>
-      <div class="flex items-center gap-2 shrink-0">
-        <button @click="showLogsModal = true" class="px-2.5 py-1 rounded border border-amber-400 bg-white hover:bg-amber-100 text-amber-900 font-semibold cursor-pointer">查看日志</button>
-        <button @click="switchEngine(activeEngine || 'mihomo')" class="px-2.5 py-1 rounded bg-amber-600 hover:bg-amber-700 text-white font-semibold cursor-pointer">重试拉起</button>
-      </div>
-    </div>
-
-    <div class="flex-1 min-h-0 flex flex-col h-full relative overflow-hidden w-full max-w-full transition-opacity duration-300">
-      <!-- 暮光冰晶固定顶栏 (Twilight Cockpit Topbar) -->
+    <div class="flex-1 min-h-0 flex flex-col h-full relative overflow-hidden w-full max-w-full transition-opacity duration-200">
+      <!-- 固定顶栏 (Twilight Cockpit Topbar) -->
       <TwilightTopBar
         :router-name="mainRouterPlatform.name"
         :router-version="mainRouterPlatform.version"
@@ -208,27 +185,70 @@
         @open-logs="showLogsModal = !showLogsModal"
       />
 
-      <!-- 宿主机关键环境阻断自检顶栏告警 + 一键复制脱敏诊断报告 -->
+      <!-- 离线失联通知条 (文档流占位 · 绝不遮挡顶栏) -->
       <div
-        v-if="requiredDoctorAlerts.length > 0 && !doctorBannerDismissed"
-        class="shrink-0 mx-3 sm:mx-5 mt-2 px-3 sm:px-4 py-2 rounded-xl cbx-badge-warn border text-xs flex flex-wrap items-center justify-between gap-2 shadow-lg backdrop-blur-md z-20"
+        v-if="!isBackendOnline"
+        class="shrink-0 w-full px-4 sm:px-6 py-2 border-b flex items-center justify-between gap-3 text-xs z-20"
+        style="background: var(--cbx-danger-bg); border-color: var(--cbx-danger-border); color: var(--cbx-danger-fg);"
+      >
+        <div class="flex items-center gap-2 min-w-0 font-mono">
+          <span class="w-1.5 h-1.5 rounded-full shrink-0" style="background: var(--cbx-danger-fg);" aria-hidden="true"></span>
+          <span class="font-semibold inline-flex items-center gap-1.5 shrink-0">
+            <CbxIcon name="alert" :size="14" />
+            <span>后端服务失联</span>
+          </span>
+          <span class="cbx-text-sub truncate hidden sm:inline">
+            当前为离线静态快照，控制已锁定 · 自动重连中 (已重试 {{ offlineFailureCount }} 次)
+          </span>
+        </div>
+        <button
+          @click="checkBackendHeartbeat"
+          class="px-2.5 py-1 rounded-md cbx-btn-ghost font-semibold text-xs shrink-0 cursor-pointer"
+        >
+          立即重试
+        </button>
+      </div>
+
+      <!-- 双核灾备熔断 / TUN 设备就绪异常可观测横幅 -->
+      <div
+        v-else-if="systemStatus.engine_circuit_broken || systemStatus.tun_ready === false"
+        class="shrink-0 w-full px-4 sm:px-6 py-2 border-b flex flex-wrap items-center justify-between gap-2 text-xs z-20"
+        style="background: var(--cbx-warn-bg); border-color: var(--cbx-warn-border); color: var(--cbx-warn-fg);"
       >
         <div class="flex items-center gap-2 min-w-0">
-          <span class="shrink-0 font-bold inline-flex items-center gap-1"><CbxIcon name="alert" :size="14" /><span>宿主机环境自检异常 ({{ requiredDoctorAlerts.length }} 项):</span></span>
+          <span class="font-semibold shrink-0 inline-flex items-center gap-1">
+            <CbxIcon name="alert" :size="14" />
+            <span>{{ systemStatus.engine_circuit_broken ? '双核容灾已熔断（已停止循环切换）' : 'TUN 设备预检异常' }}:</span>
+          </span>
+          <span class="font-mono cbx-text-main break-all">{{ systemStatus.engine_fault_reason || systemStatus.tun_detail || systemStatus.last_core_error }}</span>
+        </div>
+        <div class="flex items-center gap-2 shrink-0">
+          <button @click="showLogsModal = true" class="px-2.5 py-1 rounded-md cbx-btn-ghost font-semibold cursor-pointer">查看日志</button>
+          <button @click="switchEngine(activeEngine || 'mihomo')" class="px-2.5 py-1 rounded-md cbx-btn-primary font-semibold cursor-pointer">重试拉起</button>
+        </div>
+      </div>
+
+      <!-- 宿主机关键环境阻断自检告警 + 一键复制脱敏诊断报告 -->
+      <div
+        v-if="requiredDoctorAlerts.length > 0 && !doctorBannerDismissed"
+        class="shrink-0 mx-3 sm:mx-5 mt-2 px-3 sm:px-4 py-2 rounded-lg cbx-badge-warn border text-xs flex flex-wrap items-center justify-between gap-2 z-20"
+      >
+        <div class="flex items-center gap-2 min-w-0">
+          <span class="shrink-0 font-semibold inline-flex items-center gap-1"><CbxIcon name="alert" :size="14" /><span>宿主机环境自检异常 ({{ requiredDoctorAlerts.length }} 项):</span></span>
           <span class="truncate">{{ requiredDoctorAlerts.map(a => a.title + (a.detail ? ' — ' + a.detail : '')).join('；') }}</span>
         </div>
         <div class="flex items-center gap-2 shrink-0">
           <button
             @click="copyDoctorCard"
             :disabled="copyingDoctorCard"
-            class="px-2.5 py-1 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-[11px] transition-colors cursor-pointer inline-flex items-center gap-1"
+            class="px-2.5 py-1 rounded-md cbx-btn-ghost font-semibold text-[11px] cursor-pointer inline-flex items-center gap-1"
           >
             <CbxIcon name="clipboard" :size="12" />
             <span>{{ copyingDoctorCard ? '生成中...' : '复制诊断报告' }}</span>
           </button>
           <button
             @click="doctorBannerDismissed = true"
-            class="cbx-btn-ghost px-2 py-1 rounded-lg text-xs cursor-pointer"
+            class="cbx-btn-ghost px-2 py-1 rounded-md text-xs cursor-pointer"
             title="暂时收起"
           >✕</button>
         </div>
@@ -532,32 +552,36 @@
         <div v-if="activeMasterTab === 'overview'" class="space-y-6 animate-in fade-in">
 
           <!-- ════════════════════════════════════════════════════════════════ -->
-          <!-- 视区 1: 双核全息主控驾驶舱 (Twilight Crystal Bento Cockpit)         -->
+          <!-- 视区 1: 双核全息主控驾驶舱 (Calm Precision Cockpit)                   -->
           <!-- ════════════════════════════════════════════════════════════════ -->
-          <section :class="['rounded-3xl p-5 sm:p-7 transition shadow-lg cbx-card', activeEngine === 'singbox' ? 'ring-1 ring-sky-400/20' : 'ring-1 ring-purple-400/20']">
-            <div class="flex flex-col md:flex-row md:items-center justify-between gap-5 pb-5 border-b" style="border-color: var(--cbx-border-soft);">
-              <div class="flex items-start gap-4">
-                <div class="w-12 h-12 sm:w-14 sm:h-14 rounded-2xl cbx-badge-ok border flex items-center justify-center shrink-0 shadow-sm">
-                  <CbxIcon name="shield" :size="26" />
+          <section class="p-5 sm:p-6 cbx-card">
+            <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-4 border-b" style="border-color: var(--cbx-border-soft);">
+              <div class="flex items-start gap-3.5">
+                <div class="w-10 h-10 rounded-lg border flex items-center justify-center shrink-0" style="background: var(--cbx-surface-sub); border-color: var(--cbx-border); color: var(--cbx-ok-fg);">
+                  <CbxIcon name="shield" :size="20" />
                 </div>
                 <div>
                   <div class="flex items-center gap-2.5 flex-wrap">
-                    <h2 class="text-lg sm:text-xl font-black cbx-text-main tracking-wide">双核全息主控驾驶舱</h2>
-                    <span class="text-xs font-mono px-2.5 py-0.5 rounded-full cbx-badge-ok border font-bold flex items-center gap-1.5 shadow-sm">
-                      <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
-                      {{ healthRadar.overall_score || 98 }}分 · 全屋网络极速畅通
+                    <h2 class="text-base sm:text-lg font-semibold cbx-text-main tracking-wide">双核全息主控驾驶舱</h2>
+                    <span v-if="!isBackendOnline" class="cbx-dot-badge font-mono">
+                      <span class="cbx-dot" style="background: var(--cbx-danger-fg);" aria-hidden="true"></span>
+                      <span>离线静态快照 · 等待重连</span>
+                    </span>
+                    <span v-else class="cbx-dot-badge font-mono tabular-nums">
+                      <span class="cbx-dot" style="background: var(--cbx-ok-fg);" aria-hidden="true"></span>
+                      <span>{{ healthRadar.overall_score || 98 }} 分 · 网络畅通</span>
                     </span>
                   </div>
-                  <p class="text-xs sm:text-sm cbx-text-sub mt-1 font-medium font-sans">
+                  <p class="text-xs cbx-text-sub mt-1">
                     Universal IR 中间层驱动 · 遇到卡顿自动换线 · 故障保底直通不断网 · 零感自愈
                   </p>
                 </div>
               </div>
 
-              <!-- Top Actions -->
-              <div class="flex items-center gap-2.5 shrink-0 self-end md:self-center flex-wrap">
+              <!-- Top Actions (单区唯一主按钮 + 克制幽灵按钮) -->
+              <div class="flex items-center gap-2 shrink-0 self-start lg:self-center flex-wrap">
                 <button @click="triggerAllServiceProbes" :disabled="probingServiceLatencies"
-                  class="px-3.5 py-2 sm:py-1.5 rounded-xl bg-sky-600 hover:bg-sky-700 border border-sky-500 text-xs font-bold text-white flex items-center gap-1.5 transition active:scale-95 shadow-md cursor-pointer disabled:opacity-50"
+                  class="px-3.5 py-1.5 rounded-lg cbx-btn-primary text-xs font-semibold flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
                   title="立即对国内外主流网站重新测速">
                   <CbxIcon v-if="probingServiceLatencies" name="refresh" :size="14" class="animate-spin" />
                   <CbxIcon v-else name="bolt" :size="14" />
@@ -566,9 +590,9 @@
 
                 <button @click="toggleSafePauseProxy()" :disabled="togglingProxyPause"
                   :class="[
-                    'px-3.5 py-2 sm:py-1.5 rounded-xl border text-xs font-bold flex items-center gap-1.5 transition active:scale-95 shadow-sm cursor-pointer disabled:opacity-50',
+                    'px-3 py-1.5 rounded-lg border text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer disabled:opacity-50',
                     isProxyPaused
-                      ? 'bg-amber-600 hover:bg-amber-700 border-amber-500 text-white'
+                      ? 'cbx-badge-warn'
                       : 'cbx-btn-ghost'
                   ]"
                   :title="isProxyPaused ? '恢复原代理分流模式并重新启用 Fake-IP 分流' : '临时安全直通：保持 53 端口 DNS 与控制台在线，关闭 Fake-IP 返回真实 IP，全家直连上网'">
@@ -578,82 +602,85 @@
                 </button>
 
                 <button @click="triggerFastSelfHeal" :disabled="switchingEngine"
-                  class="px-3.5 py-2 sm:py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 border border-emerald-500 text-xs font-bold text-white flex items-center gap-1.5 transition active:scale-95 shadow-md cursor-pointer disabled:opacity-50"
+                  class="px-3 py-1.5 rounded-lg cbx-btn-ghost text-xs font-semibold flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
                   title="一键自愈策略路由与清算连接">
                   <CbxIcon name="wrench" :size="14" />
                   <span>自愈加固</span>
                 </button>
 
-                <label class="flex items-center gap-2 cursor-pointer select-none cbx-sub-card px-3 py-1.5 rounded-xl shadow-sm transition">
-                  <span class="text-xs font-bold cbx-text-main">自动省心</span>
+                <label class="flex items-center gap-2 cursor-pointer select-none px-2.5 py-1.5 rounded-lg border text-xs font-medium cbx-text-main" style="border-color: var(--cbx-border); background: var(--cbx-surface-sub);">
+                  <span>自动省心</span>
                   <div class="relative">
                     <input type="checkbox" v-model="autoPilotEnabled" class="sr-only" />
-                    <div :class="['w-10 h-5 rounded-full transition-colors duration-300', autoPilotEnabled ? 'bg-gradient-to-r from-emerald-500 to-teal-400 shadow-[0_0_10px_rgba(16,185,129,0.5)]' : 'bg-slate-400 dark:bg-slate-600']"></div>
-                    <div :class="['absolute top-0.5 left-0.5 w-4 h-4 rounded-full bg-white transition-transform duration-300 shadow-md', autoPilotEnabled ? 'translate-x-5' : 'translate-x-0']"></div>
+                    <div
+                      class="w-9 h-5 rounded-full transition-colors duration-200"
+                      :style="{ backgroundColor: autoPilotEnabled ? 'var(--cubex-primary)' : 'var(--cbx-border-strong)' }"
+                    ></div>
+                    <div :class="['absolute top-0.5 left-0.5 w-4 h-4 rounded-full bg-white transition-transform duration-200', autoPilotEnabled ? 'translate-x-4' : 'translate-x-0']"></div>
                   </div>
                 </label>
               </div>
             </div>
 
             <!-- 安全直通暂停模式横幅 -->
-            <div v-if="isProxyPaused" class="mt-4 p-4 rounded-2xl cbx-badge-warn border flex flex-col lg:flex-row lg:items-center justify-between gap-3 shadow-sm">
-              <div class="flex items-start gap-3">
-                <CbxIcon name="shield" :size="20" class="shrink-0 mt-0.5" />
+            <div v-if="isProxyPaused" class="mt-4 p-3.5 rounded-lg cbx-badge-warn border flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+              <div class="flex items-start gap-2.5">
+                <CbxIcon name="shield" :size="18" class="shrink-0 mt-0.5" />
                 <div class="space-y-1 text-xs">
-                  <div class="font-extrabold text-sm cbx-text-main flex items-center gap-2 flex-wrap">
+                  <div class="font-semibold text-sm cbx-text-main flex items-center gap-2 flex-wrap">
                     <span>当前处于【临时安全直通】模式（代理已暂停）</span>
-                    <span class="px-2 py-0.5 rounded-full cbx-badge-warn border font-mono text-[11px]">53 DNS 在线 · 已关闭 Fake-IP · 返回真实 IP</span>
+                    <span class="cbx-dot-badge font-mono">53 DNS 在线 · 已关闭 Fake-IP · 返回真实 IP</span>
                   </div>
-                  <p class="cbx-text-sub leading-relaxed font-medium">
+                  <p class="cbx-text-sub leading-relaxed">
                     <strong>临时安全直通</strong>不会关闭核心与 53 端口解析，终端不改主路由设置即可直接上网；如需彻底下线 CubeX，请使用「撤回主路由规则」清理主路由静态回指与 DNS 联动。
                   </p>
                 </div>
               </div>
               <div class="flex items-center gap-2 shrink-0 flex-wrap">
                 <button @click="toggleSafePauseProxy(false)" :disabled="togglingProxyPause"
-                  class="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold shadow-sm cursor-pointer transition active:scale-95 disabled:opacity-50 inline-flex items-center gap-1.5">
+                  class="px-3 py-1.5 rounded-lg cbx-btn-primary text-xs font-semibold cursor-pointer disabled:opacity-50 inline-flex items-center gap-1.5">
                   <CbxIcon name="play" :size="13" />
                   <span>恢复代理分流</span>
                 </button>
                 <button @click="withdrawHostBypass()" :disabled="withdrawingHostBypass"
-                  class="px-3.5 py-2 rounded-xl cbx-badge-danger border text-xs font-bold shadow-sm cursor-pointer transition active:scale-95 disabled:opacity-50 inline-flex items-center gap-1.5">
+                  class="px-3 py-1.5 rounded-lg cbx-badge-danger border text-xs font-semibold cursor-pointer disabled:opacity-50 inline-flex items-center gap-1.5">
                   <CbxIcon name="withdraw" :size="13" />
                   <span>{{ withdrawingHostBypass ? '正在撤回...' : '撤回主路由规则' }}</span>
                 </button>
               </div>
             </div>
 
-            <!-- 4 Plain-Talk Status Badges -->
-            <div class="grid grid-cols-2 lg:grid-cols-4 gap-3 pt-4">
-              <div class="p-3 cbx-sub-card shadow-sm flex items-center gap-3">
-                <CbxIcon name="bolt" :size="20" class="shrink-0" style="color: var(--cbx-ok-fg);" />
+            <!-- 4 格扁平状态条 (消除 Card-in-Card) -->
+            <div class="mt-4 grid grid-cols-2 lg:grid-cols-4 divide-y lg:divide-y-0 lg:divide-x rounded-lg border" style="border-color: var(--cbx-border); background: var(--cbx-surface-sub);">
+              <div class="px-3.5 py-3 flex items-center gap-2.5 min-w-0" style="border-color: var(--cbx-border-soft);">
+                <span class="cbx-dot" style="background: var(--cbx-ok-fg);" aria-hidden="true"></span>
                 <div class="min-w-0 leading-tight">
-                  <div class="text-[11px] cbx-text-sub font-medium">网页响应速度</div>
-                  <div class="text-xs sm:text-[13px] font-bold text-emerald-700 dark:text-emerald-300 truncate font-tabular">{{ currentActiveRoute.speedText }}</div>
+                  <div class="text-[11px] cbx-text-muted">网页响应速度</div>
+                  <div class="text-xs font-semibold cbx-text-main truncate font-tabular mt-0.5">{{ currentActiveRoute.speedText }}</div>
                 </div>
               </div>
 
-              <div class="p-3 cbx-sub-card shadow-sm flex items-center gap-3">
-                <CbxIcon name="shield" :size="20" class="shrink-0" style="color: var(--cbx-ok-fg);" />
+              <div class="px-3.5 py-3 flex items-center gap-2.5 min-w-0" style="border-color: var(--cbx-border-soft);">
+                <span class="cbx-dot" style="background: var(--cbx-ok-fg);" aria-hidden="true"></span>
                 <div class="min-w-0 leading-tight">
-                  <div class="text-[11px] cbx-text-sub font-medium">遇到卡顿自动换线</div>
-                  <div class="text-xs sm:text-[13px] font-bold text-emerald-700 dark:text-emerald-300 truncate">已自动避开卡顿线路</div>
+                  <div class="text-[11px] cbx-text-muted">遇到卡顿自动换线</div>
+                  <div class="text-xs font-semibold cbx-text-main truncate mt-0.5">已自动避开卡顿线路</div>
                 </div>
               </div>
 
-              <div class="p-3 cbx-sub-card shadow-sm flex items-center gap-3">
-                <CbxIcon name="refresh" :size="20" class="shrink-0" style="color: var(--cbx-accent-fg);" />
+              <div class="px-3.5 py-3 flex items-center gap-2.5 min-w-0" style="border-color: var(--cbx-border-soft);">
+                <span class="cbx-dot" style="background: var(--cbx-accent-fg);" aria-hidden="true"></span>
                 <div class="min-w-0 leading-tight">
-                  <div class="text-[11px] cbx-text-sub font-medium">切换线路防卡死</div>
-                  <div class="text-xs sm:text-[13px] font-bold text-sky-700 dark:text-cyan-300 truncate">极速重连已就绪</div>
+                  <div class="text-[11px] cbx-text-muted">切换线路防卡死</div>
+                  <div class="text-xs font-semibold cbx-text-main truncate mt-0.5">极速重连已就绪</div>
                 </div>
               </div>
 
-              <div class="p-3 cbx-sub-card shadow-sm flex items-center gap-3">
-                <CbxIcon name="home" :size="20" class="shrink-0" :style="{ color: isFailOpenActive ? 'var(--cbx-warn-fg)' : 'var(--cbx-ok-fg)' }" />
+              <div class="px-3.5 py-3 flex items-center gap-2.5 min-w-0" style="border-color: var(--cbx-border-soft);">
+                <span class="cbx-dot" :style="{ background: isFailOpenActive ? 'var(--cbx-warn-fg)' : 'var(--cbx-ok-fg)' }" aria-hidden="true"></span>
                 <div class="min-w-0 leading-tight">
-                  <div class="text-[11px] cbx-text-sub font-medium">故障保底不断网</div>
-                  <div class="text-xs sm:text-[13px] font-bold truncate" :class="isFailOpenActive ? 'text-amber-700 dark:text-amber-300' : 'text-emerald-700 dark:text-emerald-300'">
+                  <div class="text-[11px] cbx-text-muted">故障保底不断网</div>
+                  <div class="text-xs font-semibold cbx-text-main truncate mt-0.5">
                     {{ isFailOpenActive ? '已开启直连逃生' : '国内网络正常用' }}
                   </div>
                 </div>
@@ -674,89 +701,95 @@
           />
 
           <!-- 视区 2: 常用主流网站响应速度 -->
-          <section :class="['rounded-2xl sm:rounded-3xl p-5 sm:p-6 space-y-4 transition shadow-lg relative cbx-card', activeProbeDropdown !== null ? 'z-40' : 'z-20', activeEngine === 'singbox' ? 'ring-1 ring-sky-400/20' : 'ring-1 ring-purple-400/20']">
+          <section :class="['p-5 space-y-4 relative overflow-visible cbx-card', activeProbeDropdown !== null ? 'z-40' : 'z-20']">
             <div class="flex items-center justify-between flex-wrap gap-3 pb-3 border-b" style="border-color: var(--cbx-border-soft);">
               <div>
                 <div class="flex items-center gap-3 flex-wrap">
-                  <h3 class="text-base sm:text-lg font-bold cbx-text-main tracking-wide flex items-center gap-2">
-                    <span class="flex items-center gap-2"><CbxIcon name="telemetry" :size="22" class="shrink-0" /><span>常用主流网站响应速度</span></span>
+                  <h3 class="text-sm sm:text-base font-semibold cbx-text-main tracking-wide flex items-center gap-2">
+                    <CbxIcon name="telemetry" :size="18" class="shrink-0" />
+                    <span>常用主流网站响应速度</span>
                   </h3>
                   <label class="flex items-center gap-2 cursor-pointer select-none">
-                    <span class="text-xs cbx-text-sub font-medium">自动测速</span>
+                    <span class="text-xs cbx-text-sub">自动测速</span>
                     <div class="relative">
                       <input type="checkbox" v-model="autoSpeedtestEnabled" class="sr-only" @change="onToggleAutoSpeedtest" />
-                      <div :class="['w-9 h-5 rounded-full transition-colors duration-300', autoSpeedtestEnabled ? 'bg-emerald-500 shadow-[0_0_8px_rgba(16,185,129,0.4)]' : 'bg-slate-400 dark:bg-slate-600']"></div>
-                      <div :class="['absolute top-0.5 left-0.5 w-4 h-4 rounded-full bg-white transition-transform duration-300 shadow-md', autoSpeedtestEnabled ? 'translate-x-4' : 'translate-x-0']"></div>
+                      <div
+                        class="w-8 h-4.5 rounded-full transition-colors duration-200"
+                        style="height: 18px;"
+                        :style="{ backgroundColor: autoSpeedtestEnabled ? 'var(--cubex-primary)' : 'var(--cbx-border-strong)' }"
+                      ></div>
+                      <div :class="['absolute top-[2px] left-[2px] w-3.5 h-3.5 rounded-full bg-white transition-transform duration-200', autoSpeedtestEnabled ? 'translate-x-3.5' : 'translate-x-0']"></div>
                     </div>
                   </label>
                 </div>
-                <p class="text-xs cbx-text-sub mt-1 font-medium font-sans">国内外主流业务实时多域延迟探针遥测 · 绿色秒开 / 蓝色顺畅 / 故障自动换线</p>
+                <p class="text-xs cbx-text-sub mt-1">国内外主流业务实时多域延迟探针遥测 · 绿色秒开 / 蓝色顺畅 / 故障自动换线</p>
               </div>
 
               <button @click="triggerAllServiceProbes" :disabled="probingServiceLatencies" title="立即刷新全部测速探针"
-                class="px-3 py-1.5 rounded-xl cbx-btn-ghost text-xs font-bold flex items-center gap-1.5 transition active:scale-95 shadow-sm cursor-pointer disabled:opacity-50">
-                <span :class="{'animate-spin': probingServiceLatencies}">↻</span>
+                class="px-3 py-1.5 rounded-lg cbx-btn-ghost text-xs font-semibold flex items-center gap-1.5 cursor-pointer disabled:opacity-50">
+                <CbxIcon name="refresh" :size="13" :class="{'animate-spin': probingServiceLatencies}" />
                 <span>刷新测速</span>
               </button>
             </div>
 
             <div v-if="activeProbeDropdown !== null" @click="activeProbeDropdown = null" class="fixed inset-0 z-30"></div>
 
-            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+            <div class="grid grid-cols-1 lg:grid-cols-2 min-[1360px]:grid-cols-4 gap-2.5">
               <div v-for="(item, bi) in serviceProbes" :key="bi"
-                class="min-h-[72px] py-3.5 px-3 cbx-sub-card hover:border-sky-400/60 transition flex items-center justify-between gap-1 shadow-sm group relative"
-                :class="activeProbeDropdown === bi ? 'z-50 ring-2 ring-sky-400/80 shadow-[0_0_20px_rgba(2,132,199,0.2)]' : 'z-0'">
+                class="min-h-[64px] py-3 px-3 rounded-lg border transition-colors flex items-center justify-between gap-2 group relative"
+                :style="{ background: 'var(--cbx-surface-sub)', borderColor: activeProbeDropdown === bi ? 'var(--cubex-primary)' : 'var(--cbx-border)' }"
+                :class="activeProbeDropdown === bi ? 'z-50' : 'z-0'">
 
-                <div class="flex items-center gap-1.5 shrink-0 min-w-0">
+                <div class="flex items-center gap-1.5 min-w-0 flex-1">
                   <button @click="probeSingleService(item)" title="点击立即重新测速"
-                    class="w-7 h-7 flex items-center justify-center shrink-0 group-hover:scale-110 active:scale-95 transition-transform duration-200 cursor-pointer overflow-hidden">
-                    <BrandLogo :name="item.logo || item.id" size="w-6 h-6" />
+                    class="w-6 h-6 flex items-center justify-center shrink-0 cursor-pointer overflow-hidden">
+                    <BrandLogo :name="item.logo || item.id" size="w-5 h-5" />
                   </button>
 
-                  <div class="relative min-w-0">
+                  <div class="relative min-w-0 flex-1">
                     <button @click.stop="toggleProbeDropdown(bi)" title="点击切换测速站点"
-                      class="flex items-center gap-1 px-2.5 py-1.5 rounded-xl border text-xs font-bold transition cursor-pointer select-none"
+                      class="max-w-full inline-flex items-center gap-1 px-2 py-1 rounded-md border text-xs font-semibold transition-colors cursor-pointer select-none"
                       :class="activeProbeDropdown === bi ? 'cbx-badge-info' : 'cbx-btn-ghost'">
-                      <span class="truncate max-w-[60px] sm:max-w-[72px]">{{ item.name }}</span>
-                      <span class="text-[11px] text-sky-600 dark:text-cyan-300 shrink-0 transition-transform duration-200" :class="activeProbeDropdown === bi ? 'rotate-180' : ''">▾</span>
+                      <span class="truncate">{{ item.name }}</span>
+                      <span class="text-[10px] cbx-text-muted shrink-0 transition-transform duration-150" :class="activeProbeDropdown === bi ? 'rotate-180' : ''">▾</span>
                     </button>
 
-                    <!-- Custom Dropdown Popover Menu (Click-triggered, zero hover close) -->
+                    <!-- Custom Dropdown Popover Menu -->
                     <div v-if="activeProbeDropdown === bi"
-                      class="absolute top-full mt-1.5 w-48 max-h-72 overflow-y-auto overscroll-contain cbx-modal-shell shadow-xl p-1.5 z-[100] space-y-0.5 custom-scrollbar animate-in fade-in zoom-in-95"
+                      class="absolute top-full mt-1.5 w-48 max-h-72 overflow-y-auto overscroll-contain cbx-modal-shell p-1.5 z-[100] space-y-0.5 custom-scrollbar"
                       :class="bi >= 2 ? 'right-0 sm:left-0' : 'left-0'">
                       <button v-for="target in availableProbeTargets" :key="target.id"
                         @click.stop="selectProbeTarget(bi, target)"
-                        class="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs transition text-left cursor-pointer border"
-                        :class="item.id === target.id ? 'cbx-badge-info font-bold shadow-sm' : 'border-transparent cbx-text-main hover:bg-sky-500/10'">
+                        class="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-md text-xs transition-colors text-left cursor-pointer border"
+                        :class="item.id === target.id ? 'cbx-badge-info font-semibold' : 'border-transparent cbx-text-main hover:bg-[var(--cbx-surface-hover)]'">
                         <BrandLogo :name="target.logo" size="w-4 h-4" class="shrink-0" />
                         <span class="truncate flex-1 font-medium">{{ target.name }}</span>
-                        <span v-if="item.id === target.id" class="text-sky-600 dark:text-cyan-300 text-xs font-bold shrink-0">✓</span>
+                        <span v-if="item.id === target.id" class="text-xs font-semibold shrink-0" style="color: var(--cbx-accent-fg);">✓</span>
                       </button>
                     </div>
                   </div>
                 </div>
 
                 <!-- Right: 8 Dynamic Pillars & Latency Value -->
-                <div @click="probeSingleService(item)" class="flex items-center gap-2 shrink-0 cursor-pointer select-none" title="点击立即重新测速">
-                  <div class="flex items-end gap-[2.5px] sm:gap-[3px] h-6 shrink-0 py-0.5" title="最近 8 次测速柱状走势">
+                <div @click="probeSingleService(item)" class="flex items-center gap-2 shrink-0 cursor-pointer select-none pl-1" title="点击立即重新测速">
+                  <div class="flex items-end gap-[2px] h-5 shrink-0 py-0.5" title="最近 8 次测速柱状走势">
                     <span v-for="(bar, hi) in (serviceProbesBars[bi] || [])" :key="hi"
-                      class="w-[3px] rounded-full transition-all duration-300"
+                      class="w-[2px] rounded-full transition-all duration-200"
                       :class="[bar.colorClass, probingServiceLatencies ? 'cbx-probe-bar-anim' : '']"
-                      :style="{ height: bar.height + 'px', animationDelay: `${hi * 60}ms` }"
+                      :style="{ height: Math.max(4, Math.round(bar.height * 0.85)) + 'px', animationDelay: `${hi * 60}ms` }"
                       :title="`第 ${hi + 1} 次: ${bar.val >= 999 ? '超时' : bar.val + 'ms'}`"></span>
                   </div>
 
-                  <div class="text-right min-w-[44px] pr-0.5">
+                  <div class="text-right min-w-[54px] pr-1 whitespace-nowrap">
                     <template v-if="!item.latency || item.latency <= 0 || item.latency >= 999 || item.error">
-                      <span class="text-xs sm:text-sm font-bold font-mono text-rose-600 dark:text-rose-400 animate-pulse">换线中</span>
+                      <span class="text-xs font-semibold font-mono" style="color: var(--cbx-danger-fg);">换线中</span>
                     </template>
                     <template v-else>
-                      <span class="text-sm sm:text-base font-black font-mono tracking-tight font-tabular"
-                        :class="item.latency > 150 ? 'text-amber-600 dark:text-amber-300' : (item.latency > 60 ? 'text-sky-600 dark:text-cyan-300' : 'text-emerald-600 dark:text-emerald-400')">
+                      <span class="text-sm font-semibold font-mono tracking-tight font-tabular"
+                        :style="{ color: item.latency > 150 ? 'var(--cbx-warn-fg)' : (item.latency > 60 ? 'var(--cbx-accent-fg)' : 'var(--cbx-ok-fg)') }">
                         {{ item.latency }}
                       </span>
-                      <span class="text-[10px] font-medium cbx-text-muted font-sans ml-0.5">ms</span>
+                      <span class="text-[10px] font-mono cbx-text-muted ml-0.5">ms</span>
                     </template>
                   </div>
                 </div>
@@ -765,51 +798,57 @@
           </section>
 
           <!-- ════════════════════════════════════════════════════════════════ -->
-          <!-- 视区 3: 全息局域网流量动态拓扑 + 全家设备单键分流控制台              -->
+          <!-- 视区 3: 局域网流量拓扑与设备控制台                                 -->
           <!-- ════════════════════════════════════════════════════════════════ -->
-          <section class="cbx-card p-5 sm:p-7 rounded-3xl space-y-6 shadow-lg relative overflow-hidden">
+          <section class="cbx-card p-5 space-y-5 relative overflow-hidden">
             <div class="flex flex-col xl:flex-row xl:items-center justify-between gap-3 border-b pb-4" style="border-color: var(--cbx-border-soft);">
               <div class="space-y-1">
                 <div class="flex items-center gap-2 flex-wrap">
-                  <h3 class="text-base sm:text-lg font-black cbx-text-main tracking-wide flex items-center gap-2">
-                    <CbxIcon name="sliders" :size="18" style="color: var(--cbx-accent-fg);" />
-                    <span>全息局域网流量拓扑与设备控制台</span>
+                  <h3 class="text-sm sm:text-base font-semibold cbx-text-main tracking-wide flex items-center gap-2">
+                    <CbxIcon name="sliders" :size="17" style="color: var(--cbx-accent-fg);" />
+                    <span>局域网流量拓扑与设备控制台</span>
                   </h3>
-                  <span class="px-2 py-0.5 rounded-full cbx-badge-info border text-[11px] font-bold">
-                    0秒免改网关
+                  <span class="cbx-dot-badge">
+                    <span class="cbx-dot" style="background: var(--cbx-accent-fg);" aria-hidden="true"></span>
+                    <span>0秒免改网关</span>
                   </span>
                 </div>
-                <p class="text-xs cbx-text-sub font-medium font-sans">
+                <p class="text-xs cbx-text-sub">
                   点击设备名称可就地改名持久化 · 自由微调【旁路加速】/【影音NAS专属】/【原生物理直连】
                 </p>
               </div>
 
               <div class="flex items-center gap-2 shrink-0 self-start xl:self-center flex-wrap">
-                <div class="inline-flex items-center p-1 rounded-xl cbx-sub-card text-xs font-mono shadow-sm flex-wrap gap-1">
-                  <span class="px-2.5 py-0.5 rounded-lg cbx-badge-ok font-bold border inline-flex items-center gap-1">
-                    <CbxIcon name="bolt" :size="12" /><span>旁路: {{ proxiedClientsCount }}</span>
+                <div class="inline-flex items-center gap-3 px-3 py-1.5 rounded-lg border text-xs font-mono tabular-nums" style="border-color: var(--cbx-border); background: var(--cbx-surface-sub);">
+                  <span class="inline-flex items-center gap-1.5 cbx-text-main">
+                    <span class="cbx-dot" style="background: var(--cbx-ok-fg);" aria-hidden="true"></span>
+                    <span>旁路 {{ proxiedClientsCount }}</span>
                   </span>
-                  <span class="px-2.5 py-0.5 rounded-lg cbx-badge-purple font-bold border inline-flex items-center gap-1">
-                    <CbxIcon name="film" :size="12" /><span>影音: {{ mediaClientsCount }}</span>
+                  <span class="cbx-text-muted">·</span>
+                  <span class="inline-flex items-center gap-1.5 cbx-text-main">
+                    <span class="cbx-dot" style="background: var(--cbx-purple-fg);" aria-hidden="true"></span>
+                    <span>影音 {{ mediaClientsCount }}</span>
                   </span>
-                  <span class="px-2.5 py-0.5 cbx-text-sub font-bold inline-flex items-center gap-1">
-                    <CbxIcon name="home" :size="12" /><span>直连: {{ directClientsCount }}</span>
+                  <span class="cbx-text-muted">·</span>
+                  <span class="inline-flex items-center gap-1.5 cbx-text-sub">
+                    <span class="cbx-dot" style="background: var(--cbx-text-muted);" aria-hidden="true"></span>
+                    <span>直连 {{ directClientsCount }}</span>
                   </span>
                 </div>
 
-                <div class="inline-flex items-center p-1 rounded-xl cbx-sub-card gap-1.5 shadow-sm">
+                <div class="inline-flex items-center gap-1.5">
                   <button @click="batchSetClients('all_proxy')" :disabled="batchProcessingClients"
-                    class="px-3 py-1.5 sm:py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-xs active:scale-95 transition flex items-center gap-1 cursor-pointer disabled:opacity-50 shadow-sm">
+                    class="px-3 py-1.5 rounded-lg cbx-btn-ghost font-semibold text-xs flex items-center gap-1 cursor-pointer disabled:opacity-50">
                     <CbxIcon name="bolt" :size="13" /><span>全屋加速</span>
                   </button>
 
                   <button @click="batchSetClients('all_direct')" :disabled="batchProcessingClients"
-                    class="px-3 py-1.5 sm:py-1 rounded-lg cbx-btn-ghost font-bold text-xs active:scale-95 transition flex items-center gap-1 cursor-pointer disabled:opacity-50 shadow-sm">
+                    class="px-3 py-1.5 rounded-lg cbx-btn-ghost font-semibold text-xs flex items-center gap-1 cursor-pointer disabled:opacity-50">
                     <CbxIcon name="home" :size="13" /><span>全体直连</span>
                   </button>
 
                   <button @click="fetchLanClients(false)" :disabled="fetchingClients"
-                    class="p-1.5 rounded-lg cbx-btn-ghost transition cursor-pointer inline-flex items-center justify-center"
+                    class="p-1.5 rounded-lg cbx-btn-ghost cursor-pointer inline-flex items-center justify-center"
                     title="刷新局域网设备列表">
                     <CbxIcon name="refresh" :size="14" :class="{'animate-spin': fetchingClients}" />
                   </button>
@@ -817,171 +856,180 @@
               </div>
             </div>
 
-            <!-- 全息局域网动态流光拓扑看板 -->
-            <div class="p-4 cbx-sub-card shadow-sm flex flex-col md:flex-row items-center justify-between gap-4 text-xs font-mono">
+            <!-- 扁平局域网拓扑流向条 -->
+            <div class="p-3.5 rounded-lg border flex flex-col md:flex-row items-center justify-between gap-4 text-xs font-mono" style="border-color: var(--cbx-border); background: var(--cbx-surface-sub);">
               <div class="flex items-center gap-3">
-                <div class="w-10 h-10 rounded-xl cbx-badge-info border flex items-center justify-center shadow-sm shrink-0">
-                  <CbxIcon name="device" :size="20" />
+                <div class="w-9 h-9 rounded-lg border flex items-center justify-center shrink-0" style="background: var(--cbx-surface-card); border-color: var(--cbx-border); color: var(--cbx-text-secondary);">
+                  <CbxIcon name="device" :size="18" />
                 </div>
                 <div>
-                  <div class="cbx-text-main font-extrabold text-sm">全屋在线终端</div>
-                  <div class="cbx-text-sub text-[11px] font-medium font-tabular">{{ lanClients.length }} 台设备在线 · 动态嗅探</div>
+                  <div class="cbx-text-main font-semibold text-xs sm:text-sm font-sans">全屋在线终端</div>
+                  <div class="cbx-text-muted text-[11px] font-tabular">{{ lanClients.length }} 台设备在线 · 动态嗅探</div>
                 </div>
               </div>
 
-              <div class="hidden md:flex flex-1 items-center justify-center px-2">
-                <div class="w-full flex items-center gap-1.5 cbx-text-sub">
-                  <div class="h-0.5 flex-1 bg-gradient-to-r from-indigo-400/60 via-sky-500/70 to-cyan-500"></div>
-                  <span class="text-[11px] text-sky-700 dark:text-cyan-300 font-bold font-sans">局域网流量 ➔</span>
+              <div class="hidden md:flex flex-1 items-center justify-center px-3">
+                <div class="w-full flex items-center gap-2">
+                  <div class="h-px flex-1" style="background: var(--cbx-border-strong);"></div>
+                  <span class="text-[11px] cbx-text-muted font-sans">局域网流量 →</span>
                 </div>
               </div>
 
-              <div class="flex items-center gap-3 px-3.5 py-2.5 rounded-xl cbx-sub-card border-sky-400/50 shrink-0 shadow-sm">
-                <div class="w-9 h-9 rounded-lg cbx-badge-info border flex items-center justify-center font-bold">
-                  <CbxIcon name="cube" :size="18" />
+              <div class="flex items-center gap-3 px-3 py-2 rounded-lg border shrink-0" style="background: var(--cbx-surface-card); border-color: var(--cbx-border-strong);">
+                <div class="w-8 h-8 rounded-md border flex items-center justify-center" style="background: var(--cbx-surface-sub); border-color: var(--cbx-border); color: var(--cbx-accent-fg);">
+                  <CbxIcon name="cube" :size="16" />
                 </div>
                 <div>
-                  <div class="cbx-text-main font-extrabold text-xs flex items-center gap-1.5">
-                    <span>CubeX 智能中枢</span>
-                    <span class="px-1.5 py-0.5 rounded bg-sky-600 text-white text-[10px] font-bold">{{ systemStatus?.host_ip || 'CubeX' }}</span>
+                  <div class="cbx-text-main font-semibold text-xs flex items-center gap-1.5 font-sans">
+                    <span>CubeX 中枢</span>
+                    <span class="px-1.5 py-0.5 rounded border text-[10px] font-mono tabular-nums cbx-text-sub" style="border-color: var(--cbx-border); background: var(--cbx-surface-sub);">{{ systemStatus?.host_ip || 'CubeX' }}</span>
                   </div>
-                  <div class="text-[11px] text-emerald-700 dark:text-emerald-300 font-bold font-tabular font-sans mt-0.5">
+                  <div class="text-[11px] font-mono font-tabular mt-0.5 cbx-text-sub">
                     ↓ {{ formatSpeed(liveDownSpeed) }} · ↑ {{ formatSpeed(liveUpSpeed) }}
                   </div>
                 </div>
               </div>
 
-              <div class="hidden md:flex flex-1 items-center justify-center px-2">
-                <div class="w-full flex items-center gap-1.5 cbx-text-sub">
-                  <div class="h-0.5 flex-1 bg-gradient-to-r from-cyan-500 via-emerald-500/70 to-amber-500/70"></div>
-                  <span class="text-[11px] text-emerald-700 dark:text-emerald-300 font-bold font-sans">双通道分流 ➔</span>
+              <div class="hidden md:flex flex-1 items-center justify-center px-3">
+                <div class="w-full flex items-center gap-2">
+                  <div class="h-px flex-1" style="background: var(--cbx-border-strong);"></div>
+                  <span class="text-[11px] cbx-text-muted font-sans">双通道分流 →</span>
                 </div>
               </div>
 
               <div class="flex items-center gap-2 shrink-0 flex-wrap justify-center">
-                <div class="p-2.5 rounded-xl cbx-badge-ok border text-right leading-tight shadow-sm">
-                  <div class="text-[11px] font-extrabold flex items-center justify-end gap-1">
-                    <CbxIcon name="home" :size="13" /><span>国内物理直连</span>
+                <div class="px-3 py-2 rounded-lg border text-right leading-tight" style="background: var(--cbx-surface-card); border-color: var(--cbx-border);">
+                  <div class="text-[11px] font-semibold font-sans cbx-text-main flex items-center justify-end gap-1.5">
+                    <span class="cbx-dot" style="background: var(--cbx-ok-fg);" aria-hidden="true"></span>
+                    <span>国内物理直连</span>
                   </div>
-                  <div class="text-[10px] font-medium font-sans mt-0.5 opacity-90">硬件芯片直出 0延迟</div>
+                  <div class="text-[10px] cbx-text-muted font-sans mt-0.5">原生出口 0 延迟</div>
                 </div>
 
-                <div class="p-2.5 rounded-xl cbx-badge-info border text-right leading-tight shadow-sm">
-                  <div class="text-[11px] font-extrabold flex items-center justify-end gap-1">
-                    <CbxIcon name="bolt" :size="13" /><span>海外规则加速</span>
+                <div class="px-3 py-2 rounded-lg border text-right leading-tight" style="background: var(--cbx-surface-card); border-color: var(--cbx-border);">
+                  <div class="text-[11px] font-semibold font-sans cbx-text-main flex items-center justify-end gap-1.5">
+                    <span class="cbx-dot" style="background: var(--cbx-accent-fg);" aria-hidden="true"></span>
+                    <span>海外规则加速</span>
                   </div>
-                  <div class="text-[10px] font-medium font-sans mt-0.5 opacity-90">双核智能极速分流</div>
+                  <div class="text-[10px] cbx-text-muted font-sans mt-0.5">双核智能分流</div>
                 </div>
               </div>
             </div>
 
-            <!-- 搜索与分类过滤器 -->
-            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-2">
-              <div class="flex items-center gap-1.5 cbx-sub-card rounded-xl p-1 text-xs flex-wrap shadow-sm">
+            <!-- 搜索与单色分段过滤器 -->
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div class="flex items-center gap-1 rounded-lg border p-1 text-xs flex-wrap" style="border-color: var(--cbx-border); background: var(--cbx-surface-sub);">
                 <button @click="clientFilterMode = 'all'"
-                  :class="['px-3 py-1.5 sm:py-1 rounded-lg transition font-bold cursor-pointer', clientFilterMode === 'all' ? 'bg-sky-600 text-white shadow-sm' : 'cbx-text-sub hover:cbx-text-main']">
+                  :class="['px-2.5 py-1 rounded-md transition-colors font-medium cursor-pointer border', clientFilterMode === 'all' ? 'cbx-text-main font-semibold' : 'border-transparent cbx-text-sub hover:cbx-text-main']"
+                  :style="clientFilterMode === 'all' ? { background: 'var(--cbx-surface-elevated)', borderColor: 'var(--cbx-border)' } : {}">
                   全部 ({{ lanClients.length }})
                 </button>
                 <button @click="clientFilterMode = 'proxy'"
-                  :class="['px-3 py-1.5 sm:py-1 rounded-lg transition font-bold cursor-pointer inline-flex items-center gap-1', clientFilterMode === 'proxy' ? 'bg-emerald-600 text-white shadow-sm' : 'cbx-text-sub hover:cbx-text-main']">
-                  <CbxIcon name="bolt" :size="12" /><span>旁路中 ({{ proxiedClientsCount }})</span>
+                  :class="['px-2.5 py-1 rounded-md transition-colors font-medium cursor-pointer inline-flex items-center gap-1.5 border', clientFilterMode === 'proxy' ? 'cbx-text-main font-semibold' : 'border-transparent cbx-text-sub hover:cbx-text-main']"
+                  :style="clientFilterMode === 'proxy' ? { background: 'var(--cbx-surface-elevated)', borderColor: 'var(--cbx-border)' } : {}">
+                  <span class="cbx-dot" style="background: var(--cbx-ok-fg);" aria-hidden="true"></span>
+                  <span>旁路中 ({{ proxiedClientsCount }})</span>
                 </button>
                 <button @click="clientFilterMode = 'media'"
-                  :class="['px-3 py-1.5 sm:py-1 rounded-lg transition font-bold cursor-pointer inline-flex items-center gap-1', clientFilterMode === 'media' ? 'bg-purple-600 text-white shadow-sm' : 'cbx-text-sub hover:cbx-text-main']">
-                  <CbxIcon name="film" :size="12" /><span>影音/NAS ({{ mediaClientsCount }})</span>
+                  :class="['px-2.5 py-1 rounded-md transition-colors font-medium cursor-pointer inline-flex items-center gap-1.5 border', clientFilterMode === 'media' ? 'cbx-text-main font-semibold' : 'border-transparent cbx-text-sub hover:cbx-text-main']"
+                  :style="clientFilterMode === 'media' ? { background: 'var(--cbx-surface-elevated)', borderColor: 'var(--cbx-border)' } : {}">
+                  <span class="cbx-dot" style="background: var(--cbx-purple-fg);" aria-hidden="true"></span>
+                  <span>影音/NAS ({{ mediaClientsCount }})</span>
                 </button>
                 <button @click="clientFilterMode = 'direct'"
-                  :class="['px-3 py-1.5 sm:py-1 rounded-lg transition font-bold cursor-pointer inline-flex items-center gap-1', clientFilterMode === 'direct' ? 'bg-slate-700 text-white shadow-sm' : 'cbx-text-sub hover:cbx-text-main']">
-                  <CbxIcon name="shield" :size="12" /><span>直连中 ({{ directClientsCount }})</span>
+                  :class="['px-2.5 py-1 rounded-md transition-colors font-medium cursor-pointer inline-flex items-center gap-1.5 border', clientFilterMode === 'direct' ? 'cbx-text-main font-semibold' : 'border-transparent cbx-text-sub hover:cbx-text-main']"
+                  :style="clientFilterMode === 'direct' ? { background: 'var(--cbx-surface-elevated)', borderColor: 'var(--cbx-border)' } : {}">
+                  <span class="cbx-dot" style="background: var(--cbx-text-muted);" aria-hidden="true"></span>
+                  <span>直连中 ({{ directClientsCount }})</span>
                 </button>
                 <button @click="clientFilterMode = 'online'"
-                  :class="['px-3 py-1.5 sm:py-1 rounded-lg transition font-bold cursor-pointer inline-flex items-center gap-1.5', clientFilterMode === 'online' ? 'bg-cyan-700 text-white shadow-sm' : 'cbx-text-sub hover:cbx-text-main']">
-                  <span class="w-2 h-2 rounded-full bg-emerald-400"></span><span>在线</span>
+                  :class="['px-2.5 py-1 rounded-md transition-colors font-medium cursor-pointer inline-flex items-center gap-1.5 border', clientFilterMode === 'online' ? 'cbx-text-main font-semibold' : 'border-transparent cbx-text-sub hover:cbx-text-main']"
+                  :style="clientFilterMode === 'online' ? { background: 'var(--cbx-surface-elevated)', borderColor: 'var(--cbx-border)' } : {}">
+                  <span class="cbx-dot" style="background: var(--cbx-accent-fg);" aria-hidden="true"></span>
+                  <span>在线</span>
                 </button>
               </div>
 
               <div class="relative sm:w-64">
                 <input v-model="clientSearchQuery" type="text" placeholder="搜索设备名 / IP / MAC..."
-                  class="w-full px-3 py-2 sm:py-1.5 pl-8 rounded-xl text-xs focus:outline-none transition shadow-sm" />
-                <CbxIcon name="search" :size="13" class="absolute left-2.5 top-2.5 sm:top-2 cbx-text-muted pointer-events-none" />
+                  class="w-full px-3 py-1.5 pl-8 rounded-lg text-xs focus:outline-none transition" />
+                <CbxIcon name="search" :size="13" class="absolute left-2.5 top-2 cbx-text-muted pointer-events-none" />
                 <button v-if="clientSearchQuery" @click="clientSearchQuery = ''" class="absolute right-2.5 top-1.5 text-xs cbx-text-muted hover:cbx-text-main cursor-pointer">✕</button>
               </div>
             </div>
 
-            <!-- 全家设备卡片流 (干净语义化纯色卡片 + 左侧状态色条，拒绝灰绿混浊渐变) -->
+            <!-- 全家设备卡片流 (去除单侧粗色条 · 统一 6px 语义圆点) -->
             <div v-if="filteredLanClients.length > 0" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
               <div v-for="dev in filteredLanClients" :key="dev.mac || dev.ip"
-                class="p-4 cbx-sub-card border-l-4 transition-all duration-200 relative group flex flex-col justify-between shadow-sm"
-                :class="(dev.mode === 'media' || dev.is_media) ? 'border-l-purple-500' : (dev.is_proxied && dev.mode !== 'direct') ? 'border-l-emerald-500' : 'border-l-slate-400'">
+                class="p-4 rounded-lg border transition-colors duration-150 relative group flex flex-col justify-between"
+                style="background: var(--cbx-surface-sub); border-color: var(--cbx-border);">
 
                 <!-- 设备头部 -->
                 <div class="flex items-start gap-3">
-                  <span class="w-10 h-10 rounded-xl cbx-btn-ghost flex items-center justify-center shrink-0">
-                    <CbxIcon :name="getDeviceIcon(dev)" :size="20" />
+                  <span class="w-9 h-9 rounded-lg border flex items-center justify-center shrink-0" style="background: var(--cbx-surface-card); border-color: var(--cbx-border); color: var(--cbx-text-secondary);">
+                    <CbxIcon :name="getDeviceIcon(dev)" :size="18" />
                   </span>
                   <div class="min-w-0 flex-1">
                     <div v-if="editingClientMAC === (dev.mac || dev.ip)" class="flex items-center gap-1.5">
                       <input v-model="editingClientName" @keyup.enter="saveClientAlias(dev)" @keyup.esc="editingClientMAC = ''"
-                        class="w-full px-2 py-1 rounded-lg text-xs focus:outline-none font-bold" />
-                      <button @click="saveClientAlias(dev)" class="px-2.5 py-1 rounded-lg bg-sky-600 text-white text-xs font-bold cursor-pointer">✓</button>
-                      <button @click="editingClientMAC = ''" class="px-2.5 py-1 rounded-lg cbx-btn-ghost text-xs font-bold cursor-pointer">✕</button>
+                        class="w-full px-2 py-1 rounded-md text-xs focus:outline-none font-semibold" />
+                      <button @click="saveClientAlias(dev)" class="px-2.5 py-1 rounded-md cbx-btn-primary text-xs font-semibold cursor-pointer">✓</button>
+                      <button @click="editingClientMAC = ''" class="px-2.5 py-1 rounded-md cbx-btn-ghost text-xs font-semibold cursor-pointer">✕</button>
                     </div>
                     <div v-else class="flex items-center justify-between gap-2">
                       <div @click="editingClientMAC = (dev.mac || dev.ip); editingClientName = (dev.name || dev.hostname || dev.ip)"
-                        class="font-black text-sm cbx-text-main truncate flex items-center gap-1.5 cursor-pointer hover:text-sky-600 dark:hover:text-cyan-300 transition" :title="'点击修改备注: ' + (dev.name || dev.ip)">
+                        class="font-semibold text-sm cbx-text-main truncate flex items-center gap-1.5 cursor-pointer" :title="'点击修改备注: ' + (dev.name || dev.ip)">
                         <span>{{ dev.name || dev.hostname || dev.ip }}</span>
-                        <span v-if="dev.is_custom" class="text-[10px] text-amber-600 dark:text-amber-400 font-bold">✎</span>
                       </div>
                       <button @click="editingClientMAC = (dev.mac || dev.ip); editingClientName = (dev.name || dev.hostname || dev.ip)"
-                        class="cbx-btn-ghost px-2 py-1 rounded-lg text-[11px] font-semibold transition shrink-0 cursor-pointer">
-                        编辑备注
+                        class="cbx-btn-ghost px-2 py-0.5 rounded-md text-[11px] font-medium transition shrink-0 cursor-pointer">
+                        备注
                       </button>
                     </div>
 
-                    <!-- IP 与 MAC 地址 (清晰高对比) -->
-                    <div class="text-[11px] font-mono cbx-text-sub flex items-center gap-2 mt-1 flex-wrap">
-                      <span class="text-sky-700 dark:text-cyan-300 font-bold font-tabular">{{ dev.ip }}</span>
-                      <span class="cbx-text-muted">·</span>
-                      <span class="cbx-text-sub truncate font-medium font-tabular">{{ dev.mac && dev.mac !== '-' ? dev.mac : '局域网终端' }}</span>
+                    <div class="text-[11px] font-mono cbx-text-muted flex items-center gap-2 mt-1 flex-wrap">
+                      <span class="cbx-text-sub font-medium font-tabular">{{ dev.ip }}</span>
+                      <span>·</span>
+                      <span class="truncate font-tabular">{{ dev.mac && dev.mac !== '-' ? dev.mac : '局域网终端' }}</span>
                     </div>
                   </div>
                 </div>
 
-                <!-- 分流控制 3 档极速模式开关组 -->
-                <div class="pt-3.5 mt-3.5 border-t flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2.5" style="border-color: var(--cbx-border-soft);">
+                <!-- 分流控制 3 档模式开关组 -->
+                <div class="pt-3 mt-3 border-t flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2.5" style="border-color: var(--cbx-border-soft);">
                   <div class="min-w-0">
-                    <div class="text-xs font-extrabold flex items-center gap-1.5"
-                      :class="(dev.mode === 'media' || dev.is_media) ? 'text-purple-700 dark:text-purple-300' : (dev.is_proxied && dev.mode !== 'direct') ? 'text-emerald-700 dark:text-emerald-300' : 'cbx-text-main'">
-                      <CbxIcon :name="(dev.mode === 'media' || dev.is_media) ? 'film' : (dev.is_proxied && dev.mode !== 'direct') ? 'bolt' : 'shield'" :size="13" class="shrink-0" />
-                      <span>{{ (dev.mode === 'media' || dev.is_media) ? '影音/NAS专属加速' : (dev.is_proxied && dev.mode !== 'direct') ? '旁路全功能加速' : '主路由原生直连' }}</span>
+                    <div class="text-xs font-semibold cbx-text-main flex items-center gap-1.5">
+                      <span
+                        class="cbx-dot"
+                        :style="{ background: (dev.mode === 'media' || dev.is_media) ? 'var(--cbx-purple-fg)' : (dev.is_proxied && dev.mode !== 'direct') ? 'var(--cbx-ok-fg)' : 'var(--cbx-text-muted)' }"
+                        aria-hidden="true"
+                      ></span>
+                      <span>{{ (dev.mode === 'media' || dev.is_media) ? '影音/NAS专属' : (dev.is_proxied && dev.mode !== 'direct') ? '旁路加速' : '主路由直连' }}</span>
                     </div>
-                    <div class="text-[10px] cbx-text-sub font-medium mt-0.5 font-sans truncate">
-                      {{ (dev.mode === 'media' || dev.is_media) ? '海报刮削加速 · PT下载物理直通' : (dev.is_proxied && dev.mode !== 'direct') ? '走 CubeX 智能分流与防泄露' : '走主路由默认物理网关直出' }}
+                    <div class="text-[10px] cbx-text-muted mt-0.5 truncate">
+                      {{ (dev.mode === 'media' || dev.is_media) ? '海报刮削加速 · PT直通' : (dev.is_proxied && dev.mode !== 'direct') ? '智能分流与防泄露' : '走主路由默认物理网关' }}
                     </div>
                   </div>
 
-                  <div class="inline-flex items-center p-0.5 rounded-xl cbx-sub-card shrink-0 self-end sm:self-auto">
+                  <div class="inline-flex items-center p-0.5 rounded-lg border shrink-0 self-end sm:self-auto" style="background: var(--cbx-surface-card); border-color: var(--cbx-border);">
                     <button @click="setClientMode(dev, 'proxy')" :disabled="togglingClientIP === dev.ip"
-                      class="px-2.5 py-1.5 sm:py-1 rounded-lg text-xs transition-all cursor-pointer flex items-center gap-1 font-bold"
-                      :class="(dev.is_proxied && dev.mode !== 'media' && dev.mode !== 'direct') ? 'bg-emerald-600 text-white shadow-sm' : 'cbx-text-sub hover:cbx-text-main'">
+                      class="px-2 py-1 rounded-md text-xs transition-colors cursor-pointer flex items-center gap-1 font-medium"
+                      :class="(dev.is_proxied && dev.mode !== 'media' && dev.mode !== 'direct') ? 'cbx-btn-primary' : 'cbx-text-sub hover:cbx-text-main'">
                       <CbxIcon v-if="togglingClientIP === dev.ip && targetTogglingMode === 'proxy'" name="refresh" :size="12" class="animate-spin" />
-                      <CbxIcon v-else name="bolt" :size="12" />
                       <span>旁路</span>
                     </button>
 
                     <button @click="setClientMode(dev, 'media')" :disabled="togglingClientIP === dev.ip"
-                      class="px-2.5 py-1.5 sm:py-1 rounded-lg text-xs transition-all cursor-pointer flex items-center gap-1 font-bold"
-                      :class="(dev.mode === 'media' || dev.is_media) ? 'bg-purple-600 text-white shadow-sm' : 'cbx-text-sub hover:cbx-text-main'">
+                      class="px-2 py-1 rounded-md text-xs transition-colors cursor-pointer flex items-center gap-1 font-medium"
+                      :class="(dev.mode === 'media' || dev.is_media) ? 'cbx-btn-primary' : 'cbx-text-sub hover:cbx-text-main'">
                       <CbxIcon v-if="togglingClientIP === dev.ip && targetTogglingMode === 'media'" name="refresh" :size="12" class="animate-spin" />
-                      <CbxIcon v-else name="film" :size="12" />
                       <span>影音</span>
                     </button>
 
                     <button @click="setClientMode(dev, 'direct')" :disabled="togglingClientIP === dev.ip"
-                      class="px-2.5 py-1.5 sm:py-1 rounded-lg text-xs transition-all cursor-pointer flex items-center gap-1 font-bold"
-                      :class="(!dev.is_proxied || dev.mode === 'direct') ? 'bg-slate-700 text-white shadow-sm' : 'cbx-text-sub hover:cbx-text-main'">
+                      class="px-2 py-1 rounded-md text-xs transition-colors cursor-pointer flex items-center gap-1 font-medium"
+                      :class="(!dev.is_proxied || dev.mode === 'direct') ? 'cbx-btn-primary' : 'cbx-text-sub hover:cbx-text-main'">
                       <CbxIcon v-if="togglingClientIP === dev.ip && targetTogglingMode === 'direct'" name="refresh" :size="12" class="animate-spin" />
-                      <CbxIcon v-else name="home" :size="12" />
                       <span>直连</span>
                     </button>
                   </div>
@@ -990,10 +1038,10 @@
             </div>
 
             <!-- 空状态提示 -->
-            <div v-else class="text-center py-10 space-y-2 cbx-sub-card flex flex-col items-center">
-              <CbxIcon name="search" :size="28" class="cbx-text-muted" />
-              <div class="text-sm font-bold cbx-text-main">未找到匹配的局域网终端</div>
-              <div class="text-xs cbx-text-sub">点击右上角刷新，或清除搜索条件</div>
+            <div v-else class="text-center py-8 space-y-1.5 rounded-lg border flex flex-col items-center" style="border-color: var(--cbx-border); background: var(--cbx-surface-sub);">
+              <CbxIcon name="search" :size="24" class="cbx-text-muted" />
+              <div class="text-sm font-semibold cbx-text-main">未找到匹配的局域网终端</div>
+              <div class="text-xs cbx-text-muted">点击右上角刷新，或清除搜索条件</div>
             </div>
           </section>
 
@@ -9924,11 +9972,11 @@ const ikuaiDockerRunCli = ref(`docker run -d \\
 
   -e CUBEX_HOST_PLATFORM=ikuai \\
 
-  -v /media/disk1/docker/cubex/data:/app/data \\
+  -v /docker/cubex/data:/app/data \\
 
-  -v /media/disk1/docker/cubex/etc:/app/etc \\
+  -v /docker/cubex/etc:/app/etc \\
 
-  ghcr.io/zyeyefyass/cubex:latest`)
+  fyasshole/cubex:latest`)
 
 const ikuaiDockerComposeYaml = ref(`version: '3.8'
 
@@ -9936,7 +9984,7 @@ services:
 
   cubex:
 
-    image: ghcr.io/zyeyefyass/cubex:latest
+    image: fyasshole/cubex:latest
 
     container_name: cubex
 
@@ -9956,9 +10004,9 @@ services:
 
     volumes:
 
-      - /media/disk1/docker/cubex/data:/app/data
+      - /docker/cubex/data:/app/data
 
-      - /media/disk1/docker/cubex/etc:/app/etc`)
+      - /docker/cubex/etc:/app/etc`)
 
 async function openIkuaiDockerModal() {
 

@@ -3,145 +3,145 @@
 @tailwind utilities;
 
 /* ══════════════════════════════════════════════════════════════════════ */
-/* 🎨 CubeX v9.994 「空间通透 & 深空钛金」双主题 Design Tokens            */
+/* CubeX v2.0 Calm Precision 双主题 Design Tokens (90/8/2 工业克制)       */
 /* ══════════════════════════════════════════════════════════════════════ */
 :root,
 [data-theme="light"] {
   color-scheme: light;
-  --cubex-primary: #007AFF;
-  --cubex-primary-hover: #0066D6;
-  --cubex-primary-glow: rgba(0, 122, 255, 0.16);
+  --cubex-primary: #0F62FE;
+  --cubex-primary-hover: #0353E9;
+  --cubex-primary-glow: rgba(15, 98, 254, 0.14);
   --cubex-secondary: #6d28d9;
 
-  /* 方案 A 柔光浅色（空间通透玻璃态） */
-  --cbx-bg-canvas: #F4F4F9;
-  --cbx-bg-ambient: radial-gradient(at top left, rgba(242,242,249,0.7), rgba(233,236,239,0.8));
+  /* Light 温润陶瓷灰 */
+  --cbx-bg-canvas: #F5F6F8;
+  --cbx-bg-ambient: #F5F6F8;
   --cbx-bg-canvas-radial: var(--cbx-bg-ambient);
-  --cbx-bg-scrim: rgba(244, 244, 249, 0.56);
+  --cbx-bg-scrim: transparent;
 
-  --cbx-surface-card: rgba(255, 255, 255, 0.65);
-  --cbx-surface-card-hover: rgba(255, 255, 255, 0.86);
-  --cbx-surface-sub: rgba(240, 243, 246, 0.7);
-  --cbx-surface-sub-hover: rgba(230, 235, 242, 0.92);
-  --cbx-surface-elevated: #ffffff;
-  --cbx-surface-sidebar: rgba(255, 255, 255, 0.72);
-  --cbx-surface-topbar: rgba(255, 255, 255, 0.74);
-  --cbx-surface-capsule: rgba(255, 255, 255, 0.78);
-  --cbx-surface-input: rgba(255, 255, 255, 0.90);
-  --cbx-surface-terminal: #0f172a;
-  --cbx-surface-hover: rgba(59, 130, 246, 0.1);
+  --cbx-surface-card: #FFFFFF;
+  --cbx-surface-card-hover: #FAFBFD;
+  --cbx-surface-sub: #F0F2F5;
+  --cbx-surface-sub-hover: #E6E9EE;
+  --cbx-surface-elevated: #FFFFFF;
+  --cbx-surface-sidebar: #F9FAFB;
+  --cbx-surface-topbar: rgba(255, 255, 255, 0.94);
+  --cbx-surface-capsule: #F0F2F5;
+  --cbx-surface-input: #FFFFFF;
+  --cbx-surface-terminal: #0F1115;
+  --cbx-surface-hover: rgba(15, 98, 254, 0.06);
 
-  --cbx-border: rgba(255, 255, 255, 0.7);
-  --cbx-border-outer: rgba(210, 215, 223, 0.3);
-  --cbx-border-sub: rgba(148, 163, 184, 0.28);
-  --cbx-border-soft: rgba(148, 163, 184, 0.24);
-  --cbx-border-strong: rgba(59, 130, 246, 0.42);
+  --cbx-border: #E2E6EC;
+  --cbx-border-outer: #D7DCE4;
+  --cbx-border-sub: #EBEEF2;
+  --cbx-border-soft: #EBEEF2;
+  --cbx-border-strong: #CBD2DC;
 
-  --cbx-text-primary: #1C1C1E;
-  --cbx-text-secondary: #4E4E52;
+  --cbx-text-primary: #181A1F;
+  --cbx-text-secondary: #525866;
   --cbx-text-sub: var(--cbx-text-secondary);
-  --cbx-text-muted: #8E8E93;
-  --cbx-text-subtle: #6E6E73;
-  --cbx-on-primary: #ffffff;
+  --cbx-text-muted: #68707D;
+  --cbx-text-subtle: #68707D;
+  --cbx-on-primary: #FFFFFF;
 
-  --cbx-active-pill: rgba(59, 130, 246, 0.15);
-  --cbx-active-indicator: #007AFF;
-  --cbx-glass-blur: blur(20px);
-  --cbx-shadow: 0 4px 30px rgba(0, 0, 0, 0.03), inset 0 1px 1px rgba(255, 255, 255, 0.8);
+  --cbx-active-pill: rgba(15, 98, 254, 0.08);
+  --cbx-active-indicator: #0F62FE;
+  --cbx-glass-blur: none;
+  --cbx-shadow: 0 1px 2px rgba(16, 24, 40, 0.04);
 
-  --cbx-accent-fg: #005EC4;
-  --cbx-accent-bg: rgba(0, 122, 255, 0.12);
-  --cbx-accent-border: rgba(0, 122, 255, 0.35);
+  --cbx-accent-fg: #0F62FE;
+  --cbx-accent-bg: rgba(15, 98, 254, 0.08);
+  --cbx-accent-border: rgba(15, 98, 254, 0.24);
 
-  --cbx-ok-fg: #047857;
-  --cbx-ok-bg: #d1fae5;
-  --cbx-ok-border: #6ee7b7;
+  --cbx-ok-fg: #15803D;
+  --cbx-ok-bg: rgba(21, 128, 61, 0.08);
+  --cbx-ok-border: rgba(21, 128, 61, 0.24);
 
-  --cbx-warn-fg: #b45309;
-  --cbx-warn-bg: #fef3c7;
-  --cbx-warn-border: #fcd34d;
+  --cbx-warn-fg: #B45309;
+  --cbx-warn-bg: rgba(180, 83, 9, 0.08);
+  --cbx-warn-border: rgba(180, 83, 9, 0.24);
 
-  --cbx-danger-fg: #be123c;
-  --cbx-danger-bg: #ffe4e6;
-  --cbx-danger-border: #fda4af;
+  --cbx-danger-fg: #BE123C;
+  --cbx-danger-bg: rgba(190, 18, 60, 0.08);
+  --cbx-danger-border: rgba(190, 18, 60, 0.24);
 
-  --cbx-purple-fg: #6d28d9;
-  --cbx-purple-bg: #ede9fe;
-  --cbx-purple-border: #c4b5fd;
+  --cbx-purple-fg: #6D28D9;
+  --cbx-purple-bg: rgba(109, 40, 217, 0.08);
+  --cbx-purple-border: rgba(109, 40, 217, 0.24);
 
   --cbx-shadow-card: var(--cbx-shadow);
-  --cbx-shadow-card-hover: 0 8px 32px rgba(0, 0, 0, 0.06), inset 0 1px 1px rgba(255, 255, 255, 0.9);
-  --cbx-scrollbar-thumb: rgba(100, 116, 139, 0.45);
-  --cbx-scrollbar-track: rgba(15, 23, 42, 0.04);
+  --cbx-shadow-card-hover: 0 2px 8px rgba(16, 24, 40, 0.06);
+  --cbx-scrollbar-thumb: rgba(134, 142, 155, 0.4);
+  --cbx-scrollbar-track: transparent;
 }
 
 [data-theme="dark"] {
   color-scheme: dark;
-  --cubex-primary: #38bdf8;
-  --cubex-primary-hover: #0ea5e9;
-  --cubex-primary-glow: rgba(56, 189, 248, 0.22);
-  --cubex-secondary: #a855f7;
+  --cubex-primary: #3B82F6;
+  --cubex-primary-hover: #2563EB;
+  --cubex-primary-glow: rgba(59, 130, 246, 0.18);
+  --cubex-secondary: #8b5cf6;
 
-  /* 方案 C 深夜暗色（深空黑钛金属风） */
-  --cbx-bg-canvas: #0D0D11;
-  --cbx-bg-ambient: radial-gradient(at top left, #121216, #0D0D11);
+  /* Dark 哑光石墨灰 */
+  --cbx-bg-canvas: #111215;
+  --cbx-bg-ambient: #111215;
   --cbx-bg-canvas-radial: var(--cbx-bg-ambient);
-  --cbx-bg-scrim: rgba(13, 13, 17, 0.54);
+  --cbx-bg-scrim: transparent;
 
-  --cbx-surface-card: rgba(20, 20, 25, 0.85);
-  --cbx-surface-card-hover: rgba(28, 28, 35, 0.94);
-  --cbx-surface-sub: rgba(28, 28, 35, 0.7);
-  --cbx-surface-sub-hover: rgba(38, 38, 48, 0.88);
-  --cbx-surface-elevated: #141419;
-  --cbx-surface-sidebar: rgba(16, 16, 21, 0.88);
-  --cbx-surface-topbar: rgba(16, 16, 21, 0.86);
-  --cbx-surface-capsule: rgba(28, 28, 35, 0.88);
-  --cbx-surface-input: #141419;
-  --cbx-surface-terminal: #08080c;
+  --cbx-surface-card: #17191D;
+  --cbx-surface-card-hover: #1C1F24;
+  --cbx-surface-sub: #1F2228;
+  --cbx-surface-sub-hover: #262A32;
+  --cbx-surface-elevated: #1E2025;
+  --cbx-surface-sidebar: #14161A;
+  --cbx-surface-topbar: rgba(20, 22, 26, 0.94);
+  --cbx-surface-capsule: #1C1F24;
+  --cbx-surface-input: #17191D;
+  --cbx-surface-terminal: #0B0C0F;
   --cbx-surface-hover: rgba(255, 255, 255, 0.05);
 
-  --cbx-border: rgba(34, 34, 42, 0.8);
-  --cbx-border-outer: rgba(0, 0, 0, 0.5);
-  --cbx-border-sub: rgba(255, 255, 255, 0.08);
-  --cbx-border-soft: rgba(255, 255, 255, 0.08);
-  --cbx-border-strong: rgba(255, 255, 255, 0.18);
+  --cbx-border: #262930;
+  --cbx-border-outer: #22252C;
+  --cbx-border-sub: #20232A;
+  --cbx-border-soft: #20232A;
+  --cbx-border-strong: #343944;
 
-  --cbx-text-primary: #F5F5F7;
-  --cbx-text-secondary: #A1A1A6;
+  --cbx-text-primary: #D8DCE2;
+  --cbx-text-secondary: #9BA3AE;
   --cbx-text-sub: var(--cbx-text-secondary);
-  --cbx-text-muted: #515156;
-  --cbx-text-subtle: #8E8E93;
-  --cbx-on-primary: #0D0D11;
+  --cbx-text-muted: #7E8694;
+  --cbx-text-subtle: #858D99;
+  --cbx-on-primary: #FFFFFF;
 
-  --cbx-active-pill: rgba(255, 255, 255, 0.08);
-  --cbx-active-indicator: #F5F5F7;
-  --cbx-glass-blur: blur(16px);
-  --cbx-shadow: 0 4px 30px rgba(0, 0, 0, 0.3), inset 0 1.5px 0px rgba(255, 255, 255, 0.05);
+  --cbx-active-pill: rgba(255, 255, 255, 0.06);
+  --cbx-active-indicator: #3B82F6;
+  --cbx-glass-blur: none;
+  --cbx-shadow: 0 1px 2px rgba(0, 0, 0, 0.25);
 
-  --cbx-accent-fg: #38bdf8;
-  --cbx-accent-bg: rgba(14, 165, 233, 0.18);
-  --cbx-accent-border: rgba(56, 189, 248, 0.38);
+  --cbx-accent-fg: #60A5FA;
+  --cbx-accent-bg: rgba(59, 130, 246, 0.12);
+  --cbx-accent-border: rgba(59, 130, 246, 0.28);
 
-  --cbx-ok-fg: #34d399;
-  --cbx-ok-bg: rgba(16, 185, 129, 0.16);
-  --cbx-ok-border: rgba(52, 211, 153, 0.36);
+  --cbx-ok-fg: #4ADE80;
+  --cbx-ok-bg: rgba(74, 222, 128, 0.10);
+  --cbx-ok-border: rgba(74, 222, 128, 0.26);
 
-  --cbx-warn-fg: #fbbf24;
-  --cbx-warn-bg: rgba(245, 158, 11, 0.18);
-  --cbx-warn-border: rgba(251, 191, 36, 0.38);
+  --cbx-warn-fg: #FBBF24;
+  --cbx-warn-bg: rgba(251, 191, 36, 0.10);
+  --cbx-warn-border: rgba(251, 191, 36, 0.26);
 
-  --cbx-danger-fg: #fb7185;
-  --cbx-danger-bg: rgba(244, 63, 94, 0.18);
-  --cbx-danger-border: rgba(251, 113, 133, 0.38);
+  --cbx-danger-fg: #F87171;
+  --cbx-danger-bg: rgba(248, 113, 113, 0.10);
+  --cbx-danger-border: rgba(248, 113, 113, 0.26);
 
-  --cbx-purple-fg: #c4b5fd;
-  --cbx-purple-bg: rgba(139, 92, 246, 0.18);
-  --cbx-purple-border: rgba(196, 181, 253, 0.36);
+  --cbx-purple-fg: #A78BFA;
+  --cbx-purple-bg: rgba(167, 139, 250, 0.10);
+  --cbx-purple-border: rgba(167, 139, 250, 0.26);
 
   --cbx-shadow-card: var(--cbx-shadow);
-  --cbx-shadow-card-hover: 0 10px 32px rgba(0, 0, 0, 0.42), inset 0 1.5px 0px rgba(255, 255, 255, 0.08);
-  --cbx-scrollbar-thumb: rgba(161, 161, 166, 0.35);
-  --cbx-scrollbar-track: rgba(255, 255, 255, 0.04);
+  --cbx-shadow-card-hover: 0 4px 12px rgba(0, 0, 0, 0.32);
+  --cbx-scrollbar-thumb: rgba(155, 163, 174, 0.28);
+  --cbx-scrollbar-track: transparent;
 }
 
 html {
@@ -159,7 +159,7 @@ body {
   -webkit-font-smoothing: auto;
   -moz-osx-font-smoothing: auto;
   overflow-wrap: break-word;
-  transition: background-color 0.25s ease, color 0.2s ease;
+  transition: background-color 0.2s ease, color 0.15s ease;
 }
 
 body::before {
@@ -171,14 +171,19 @@ body::before {
   pointer-events: none;
 }
 
-/* 🌿 去蓝光护眼滤镜 */
+::selection {
+  background: var(--cubex-primary-glow);
+  color: var(--cbx-text-primary);
+}
+
+/* 去蓝光护眼滤镜 */
 .anti-blue-active {
   filter: sepia(0.20) saturate(0.90) brightness(0.94) contrast(0.96) hue-rotate(-5deg);
   transition: filter 0.3s cubic-bezier(0.4, 0, 0.2, 1);
 }
 
 /* ══════════════════════════════════════════════════════════════════════ */
-/* 🧱 语义化容器与面板体系 (双主题自适应 · 零过度模糊性能损耗)            */
+/* 语义化哑光容器与扁平面板体系                                           */
 /* ══════════════════════════════════════════════════════════════════════ */
 .macos-glass-card,
 .macos-card,
@@ -186,31 +191,25 @@ body::before {
   background: var(--cbx-surface-card);
   border: 1px solid var(--cbx-border);
   border-bottom-color: var(--cbx-border-outer);
-  backdrop-filter: var(--cbx-glass-blur);
-  -webkit-backdrop-filter: var(--cbx-glass-blur);
-  border-radius: 14px;
+  border-radius: 12px;
   box-shadow: var(--cbx-shadow);
   color: var(--cbx-text-primary);
-  transform: translateZ(0);
-  transition: border-color 0.2s ease, box-shadow 0.2s ease, background-color 0.2s ease;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
 }
 
 .macos-glass-card:hover,
 .macos-card:hover,
 .cbx-card:hover {
-  background: var(--cbx-surface-card-hover);
   border-color: var(--cbx-border-strong);
-  box-shadow: var(--cbx-shadow-card-hover);
 }
 
 .macos-sub-card,
 .cbx-sub-card {
   background: var(--cbx-surface-sub);
-  border: 1px solid var(--cbx-border);
-  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.04);
-  border-radius: 10px;
+  border: 1px solid var(--cbx-border-soft);
+  border-radius: 8px;
   color: var(--cbx-text-primary);
-  transition: background-color 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
 }
 
 .macos-sub-card:hover,
@@ -222,8 +221,8 @@ body::before {
 .cbx-nav-active {
   background: var(--cbx-active-pill) !important;
   color: var(--cbx-text-primary) !important;
+  border-color: var(--cbx-border-strong) !important;
   font-weight: 600;
-  border-left: 3px solid var(--cbx-active-indicator);
 }
 
 .cbx-progress-track {
@@ -234,9 +233,9 @@ body::before {
 .cbx-modal-shell {
   background: var(--cbx-surface-elevated);
   border: 1px solid var(--cbx-border);
-  border-radius: 16px;
+  border-radius: 12px;
   color: var(--cbx-text-primary);
-  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.35);
+  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.35);
 }
 
 .cbx-modal-header {
@@ -251,33 +250,29 @@ body::before {
 .macos-sidebar {
   background: var(--cbx-surface-sidebar);
   border-right: 1px solid var(--cbx-border);
-  box-shadow: 2px 0 16px rgba(0, 0, 0, 0.06);
   color: var(--cbx-text-primary);
   contain: layout style;
-  transform: translateZ(0);
 }
 
 .macos-topbar {
   background: var(--cbx-surface-topbar);
   border-bottom: 1px solid var(--cbx-border);
-  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.05);
   color: var(--cbx-text-primary);
 }
 
 .macos-capsule {
   background: var(--cbx-surface-capsule);
   border: 1px solid var(--cbx-border);
-  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.04);
   color: var(--cbx-text-primary);
-  transition: background-color 0.2s ease, border-color 0.2s ease, transform 0.15s ease;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
 }
 
 .macos-capsule:hover {
-  background: var(--cbx-surface-card-hover);
+  background: var(--cbx-surface-sub-hover);
   border-color: var(--cbx-border-strong);
 }
 
-/* 语义文字与徽章辅助类 */
+/* 语义文字与按钮辅助类 */
 .cbx-text-main { color: var(--cbx-text-primary); }
 .cbx-text-sub { color: var(--cbx-text-secondary); }
 .cbx-text-muted { color: var(--cbx-text-muted); }
@@ -286,7 +281,7 @@ body::before {
   background: var(--cubex-primary);
   border: 1px solid transparent;
   color: var(--cbx-on-primary);
-  transition: background-color 0.15s ease, opacity 0.15s ease, transform 0.15s ease;
+  transition: background-color 0.15s ease, opacity 0.15s ease;
 }
 .cbx-btn-primary:hover:not(:disabled) {
   background: var(--cubex-primary-hover);
@@ -296,10 +291,32 @@ body::before {
   background: var(--cbx-surface-sub);
   border: 1px solid var(--cbx-border);
   color: var(--cbx-text-primary);
+  transition: background-color 0.15s ease, border-color 0.15s ease;
 }
-.cbx-btn-ghost:hover {
+.cbx-btn-ghost:hover:not(:disabled) {
   background: var(--cbx-surface-sub-hover);
   border-color: var(--cbx-border-strong);
+}
+
+/* Calm Precision 中性底 + 6px 语义圆点徽章 */
+.cbx-dot-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: var(--cbx-surface-sub);
+  border: 1px solid var(--cbx-border);
+  color: var(--cbx-text-secondary);
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.4;
+}
+.cbx-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 9999px;
+  flex-shrink: 0;
 }
 
 .cbx-badge-info {
@@ -328,31 +345,30 @@ body::before {
   border: 1px solid var(--cbx-purple-border);
 }
 
-/* 独立深色终端窗口（始终保持暗色高对比柔和终端质感） */
+/* 独立深色终端窗口 */
 .cbx-terminal-box,
 .bg-\[\#000d1a\] {
   color-scheme: dark;
   background: var(--cbx-surface-terminal);
-  border: 1px solid rgba(148, 163, 184, 0.22);
-  border-radius: 14px;
+  border: 1px solid var(--cbx-border);
+  border-radius: 10px;
   color: #e4e4e7;
 }
 .cbx-term-text { color: #e4e4e7; }
 .cbx-term-muted { color: #9ca3af; }
-.cbx-term-ok { color: #6ee7b7; }
-.cbx-term-info { color: #7dd3fc; }
-.cbx-term-warn { color: #fcd34d; }
-.cbx-term-danger { color: #fda4af; }
-.cbx-term-purple { color: #c4b5fd; }
+.cbx-term-ok { color: #4ade80; }
+.cbx-term-info { color: #60a5fa; }
+.cbx-term-warn { color: #fbbf24; }
+.cbx-term-danger { color: #f87171; }
+.cbx-term-purple { color: #a78bfa; }
 
 /* 输入控件规范 */
 input, select, textarea {
   background: var(--cbx-surface-input);
   border: 1px solid var(--cbx-border);
   color: var(--cbx-text-primary);
-  border-radius: 14px;
-  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.04);
-  transition: border-color 0.2s ease, box-shadow 0.2s ease, background-color 0.2s ease;
+  border-radius: 8px;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease, background-color 0.15s ease;
 }
 
 input::placeholder,
@@ -376,7 +392,7 @@ select option {
 .macos-title-shield {
   display: inline-block;
   padding: 10px 20px;
-  border-radius: 18px;
+  border-radius: 12px;
   background: var(--cbx-surface-card);
   border: 1px solid var(--cbx-border);
   box-shadow: var(--cbx-shadow-card);
@@ -389,30 +405,29 @@ h1, h2, h3, h4, .macos-title {
 }
 
 .macos-sidebar h1 {
-  background: linear-gradient(135deg, var(--cbx-text-primary) 0%, var(--cubex-primary) 100%);
-  -webkit-background-clip: text;
-  -webkit-text-fill-color: transparent;
+  color: var(--cbx-text-primary);
 }
 
-/* 地区徽章（深色背景图片叠层，固定白字高对比） */
+/* 地区徽章（深色背景图片叠层） */
 .region-badge {
-  background: rgba(15, 23, 42, 0.88);
-  border: 1px solid rgba(255, 255, 255, 0.22);
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.45);
-  color: #ffffff;
+  background: rgba(17, 18, 21, 0.88);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  color: #D8DCE2;
 }
 .region-badge * {
-  color: #ffffff;
+  color: #D8DCE2;
 }
 
 /* 顶部双核热切药丸 */
 #cubex-topbar-engine-switch button.active-engine {
-  background: var(--cbx-text-primary);
-  color: var(--cbx-surface-elevated);
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.22);
+  background: var(--cbx-surface-elevated);
+  color: var(--cbx-text-primary);
+  border: 1px solid var(--cbx-border-strong);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12);
 }
 #cubex-topbar-engine-switch button:not(.active-engine) {
   background: transparent;
+  border: 1px solid transparent;
   color: var(--cbx-text-secondary);
 }
 #cubex-topbar-engine-switch button:not(.active-engine):hover {
@@ -425,7 +440,7 @@ h1, h2, h3, h4, .macos-title {
   position: fixed;
   inset: 0;
   z-index: 12000;
-  background: rgba(8, 12, 22, 0.65);
+  background: rgba(17, 18, 21, 0.65);
   display: flex;
   align-items: flex-start;
   justify-content: center;
@@ -434,7 +449,7 @@ h1, h2, h3, h4, .macos-title {
 .cubex-cmd-modal {
   width: 100%;
   max-width: 36rem;
-  border-radius: 1.25rem;
+  border-radius: 12px;
   background: var(--cbx-surface-elevated);
   border: 1px solid var(--cbx-border-strong);
   color: var(--cbx-text-primary);
@@ -537,7 +552,7 @@ button, a, input, select, textarea, [role="button"] {
   contain: layout style;
 }
 
-/* 测速波形条纯 CSS 呼吸动效（替代模板 Math.random()） */
+/* 测速波形条纯 CSS 呼吸动效 */
 @keyframes cbxProbePulse {
   0%, 100% { transform: scaleY(0.55); opacity: 0.75; }
   50% { transform: scaleY(1.15); opacity: 1; }
@@ -560,5 +575,5 @@ dialog.modern-dialog {
 }
 
 dialog.modern-dialog::backdrop {
-  background: rgba(8, 12, 22, 0.62);
+  background: rgba(17, 18, 21, 0.62);
 }

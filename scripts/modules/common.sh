@@ -10,7 +10,7 @@ RED='\033[0;31m'
 NC='\033[0m'
 BOLD='\033[1m'
 
-CUBEX_DEFAULT_TAG="v9.997"
+CUBEX_DEFAULT_TAG="v9.998"
 CUBEX_GH_MIRRORS="https://ghfast.top https://ghproxy.net https://gh-proxy.com https://gh.ddlc.top DIRECT"
 CUBEX_FASTEST_MIRROR=""
 
@@ -310,9 +310,7 @@ cubex_download_with_mirrors() {
 }
 
 cubex_resolve_fnos_dir() {
-    if [ -d "/vol1/@appdata/cubex" ]; then
-        printf '%s\n' "/vol1/@appdata/cubex"
-    elif [ -d "/vol1/1000/docker/cubex" ]; then
+    if [ -d "/vol1/1000/docker/cubex" ]; then
         printf '%s\n' "/vol1/1000/docker/cubex"
     elif [ -d "/vol1/1000/cubex" ]; then
         printf '%s\n' "/vol1/1000/cubex"
@@ -533,15 +531,20 @@ cubex_run_uninstall() {
             fi
             ;;
         fnos)
-            _cru_fnos_dir=$(cubex_resolve_fnos_dir)
-            if [ -f "${_cru_fnos_dir}/uninstall.sh" ]; then
-                [ "$_cru_purge" -eq 1 ] && exec sh "${_cru_fnos_dir}/uninstall.sh" --purge
-                exec sh "${_cru_fnos_dir}/uninstall.sh"
-            fi
+            for _cru_fnos_cand in \
+                /vol1/1000/docker/cubex/uninstall.sh \
+                /vol1/1000/cubex/uninstall.sh \
+                "$(cubex_resolve_fnos_dir)/uninstall.sh" \
+                /vol1/@appdata/cubex/uninstall.sh; do
+                if [ -f "$_cru_fnos_cand" ]; then
+                    [ "$_cru_purge" -eq 1 ] && exec sh "$_cru_fnos_cand" --purge
+                    exec sh "$_cru_fnos_cand"
+                fi
+            done
             ;;
     esac
 
-    for _cru_cand in /opt/cubex/uninstall.sh /opt/CubeX/uninstall.sh /etc/cubex/uninstall.sh "$(cubex_resolve_fnos_dir)/uninstall.sh"; do
+    for _cru_cand in /opt/cubex/uninstall.sh /opt/CubeX/uninstall.sh /etc/cubex/uninstall.sh /vol1/1000/docker/cubex/uninstall.sh /vol1/1000/cubex/uninstall.sh "$(cubex_resolve_fnos_dir)/uninstall.sh" /vol1/@appdata/cubex/uninstall.sh; do
         if [ -f "$_cru_cand" ]; then
             [ "$_cru_purge" -eq 1 ] && exec sh "$_cru_cand" --purge
             exec sh "$_cru_cand"

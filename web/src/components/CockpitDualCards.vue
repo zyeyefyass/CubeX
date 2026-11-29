@@ -1,16 +1,17 @@
 <template>
   <section class="grid grid-cols-1 lg:grid-cols-2 gap-4">
-    <!-- 卡片 1: 一键连通性验收（三灯状态条 · 无代理验证） -->
-    <div class="cbx-card p-5 sm:p-6 space-y-4 flex flex-col justify-between">
+    <!-- 卡片 1: 一键连通性验收（扁平三栏分割 · 无代理验证） -->
+    <div class="cbx-card p-5 space-y-4 flex flex-col justify-between">
       <div class="flex flex-wrap items-center justify-between gap-3 border-b pb-3.5" style="border-color: var(--cbx-border-soft);">
         <div class="space-y-1 min-w-0">
           <div class="flex items-center gap-2 flex-wrap">
-            <h3 class="text-sm sm:text-base font-extrabold cbx-text-main tracking-wide">一键连通性验收</h3>
-            <span class="px-2 py-0.5 rounded-full text-[11px] font-bold cbx-badge-info border">
-              无代理验证
+            <h3 class="text-sm sm:text-base font-semibold cbx-text-main tracking-wide">一键连通性验收</h3>
+            <span class="cbx-dot-badge">
+              <span class="cbx-dot" style="background: var(--cbx-accent-fg);" aria-hidden="true"></span>
+              <span>无代理验证</span>
             </span>
           </div>
-          <p class="text-xs cbx-text-sub font-medium">
+          <p class="text-xs cbx-text-sub">
             本地直出三路探针并发验收：国内直连、国外加速与 Fake-IP DNS 映射
           </p>
         </div>
@@ -19,7 +20,7 @@
           type="button"
           @click="runThreeLightCheck"
           :disabled="checking"
-          class="px-3.5 py-2 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-extrabold transition active:scale-95 shadow-sm cursor-pointer disabled:opacity-50 flex items-center gap-1.5 shrink-0"
+          class="px-3 py-1.5 rounded-lg cbx-btn-ghost text-xs font-semibold transition cursor-pointer disabled:opacity-50 flex items-center gap-1.5 shrink-0"
         >
           <CbxIcon v-if="checking" name="refresh" :size="14" class="animate-spin" />
           <CbxIcon v-else name="radar" :size="14" />
@@ -27,33 +28,32 @@
         </button>
       </div>
 
-      <!-- 三灯状态条 -->
-      <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+      <!-- 扁平三列连通性指标条（消除 Card-in-Card） -->
+      <div class="grid grid-cols-1 sm:grid-cols-3 divide-y sm:divide-y-0 sm:divide-x rounded-lg border" style="border-color: var(--cbx-border); background: var(--cbx-surface-sub);">
         <div
           v-for="light in threeLights"
           :key="light.key"
-          class="cbx-sub-card p-3 rounded-xl space-y-1.5 transition"
-          :class="light.cardClass"
+          class="p-3.5 space-y-1.5 min-w-0"
+          style="border-color: var(--cbx-border-soft);"
         >
           <div class="flex items-center justify-between gap-2">
-            <span class="text-xs font-bold cbx-text-main flex items-center gap-1.5">
+            <span class="text-xs font-semibold cbx-text-main flex items-center gap-1.5">
               <span
-                class="w-2.5 h-2.5 rounded-full shrink-0"
-                :class="light.dotClass"
+                class="w-1.5 h-1.5 rounded-full shrink-0"
+                :style="{ backgroundColor: light.dotColor }"
                 aria-hidden="true"
               ></span>
               <span>{{ light.label }}</span>
             </span>
-            <span class="text-[11px] font-bold font-mono tabular-nums px-1.5 py-0.5 rounded" :class="light.badgeClass">
-              <span aria-hidden="true">{{ light.icon }}</span>
-              <span>{{ light.statusLabel }}</span>
+            <span class="text-[11px] font-medium font-mono tabular-nums cbx-text-sub">
+              {{ light.statusLabel }}
             </span>
           </div>
 
-          <div class="text-xs sm:text-sm font-black font-mono tabular-nums cbx-text-main truncate">
+          <div class="text-sm font-semibold font-mono tabular-nums cbx-text-main truncate">
             {{ light.metricText }}
           </div>
-          <div class="text-[11px] cbx-text-sub truncate" :title="light.detailText">
+          <div class="text-[11px] cbx-text-muted truncate" :title="light.detailText">
             {{ light.detailText }}
           </div>
         </div>
@@ -63,7 +63,7 @@
       <div
         v-if="threeLightResult.dual_proxy_hint"
         role="status"
-        class="p-3 rounded-xl cbx-badge-warn border text-xs font-bold flex items-center gap-2"
+        class="p-3 rounded-lg cbx-badge-warn border text-xs font-medium flex items-center gap-2"
       >
         <CbxIcon name="alert" :size="15" class="shrink-0" />
         <span>请确认电脑或手机已关闭 Clash/小火箭等客户端</span>
@@ -71,82 +71,78 @@
       <div
         v-else-if="checkError"
         role="alert"
-        class="p-3 rounded-xl cbx-badge-danger border text-xs font-semibold flex items-center gap-2"
+        class="p-3 rounded-lg cbx-badge-danger border text-xs font-medium flex items-center gap-2"
       >
         <span aria-hidden="true" class="shrink-0">✕</span>
         <span>{{ checkError }}</span>
       </div>
-      <div v-else class="text-[11px] cbx-text-sub flex items-center justify-between gap-2 font-mono">
+      <div v-else class="text-[11px] cbx-text-muted flex items-center justify-between gap-2 font-mono">
         <span>验证模式：独立网关原生探针（不经过浏览器代理）</span>
         <span v-if="lastCheckedAt" class="tabular-nums cbx-text-muted">上次验收 {{ lastCheckedAt }}</span>
       </div>
     </div>
 
-    <!-- 卡片 2: 宿主性能与速率（活跃出站吞吐 Sparkline） -->
-    <div class="cbx-card p-5 sm:p-6 space-y-4 flex flex-col justify-between">
+    <!-- 卡片 2: 宿主性能与速率（扁平列表行 · 活跃出站吞吐 Sparkline） -->
+    <div class="cbx-card p-5 space-y-4 flex flex-col justify-between">
       <div class="flex flex-wrap items-center justify-between gap-3 border-b pb-3.5" style="border-color: var(--cbx-border-soft);">
         <div class="space-y-1 min-w-0">
           <div class="flex items-center gap-2 flex-wrap">
-            <h3 class="text-sm sm:text-base font-extrabold cbx-text-main tracking-wide">宿主性能与速率</h3>
-            <span class="px-2 py-0.5 rounded-full text-[11px] font-bold font-mono tabular-nums cbx-badge-ok border">
-              {{ totalTrafficActive ? '实时吞吐活跃' : '空闲静默' }}
+            <h3 class="text-sm sm:text-base font-semibold cbx-text-main tracking-wide">宿主性能与速率</h3>
+            <span class="cbx-dot-badge font-mono tabular-nums">
+              <span
+                class="cbx-dot"
+                :style="{ background: totalTrafficActive ? 'var(--cbx-ok-fg)' : 'var(--cbx-text-muted)' }"
+                aria-hidden="true"
+              ></span>
+              <span>{{ totalTrafficActive ? '实时吞吐活跃' : '空闲静默' }}</span>
             </span>
           </div>
-          <p class="text-xs cbx-text-sub font-medium">
+          <p class="text-xs cbx-text-sub">
             活跃出站节点实时上下行吞吐 · 后台标签页自动挂起省电
           </p>
         </div>
 
-        <div class="flex items-center gap-2 text-xs font-mono tabular-nums shrink-0">
-          <span class="cbx-sub-card px-2.5 py-1 rounded-lg font-bold cbx-text-main">
-            CPU {{ hostCpu }}%
-          </span>
-          <span class="cbx-sub-card px-2.5 py-1 rounded-lg font-bold cbx-text-main">
-            {{ hostMemoryFree }}
-          </span>
-          <span class="cbx-sub-card px-2.5 py-1 rounded-lg font-bold cbx-text-sub">
-            {{ connectionsCount }} 连接
-          </span>
+        <div class="flex items-center gap-2 text-xs font-mono tabular-nums px-2.5 py-1 rounded-lg border shrink-0" style="border-color: var(--cbx-border); background: var(--cbx-surface-sub);">
+          <span class="font-medium cbx-text-main">CPU {{ hostCpu }}%</span>
+          <span class="cbx-text-muted">·</span>
+          <span class="font-medium cbx-text-main">{{ hostMemoryFree }}</span>
+          <span class="cbx-text-muted">·</span>
+          <span class="cbx-text-sub">{{ connectionsCount }} 连接</span>
         </div>
       </div>
 
-      <!-- 活跃出站节点速率列表 -->
-      <div v-if="activeRateRows.length > 0" class="space-y-2">
+      <!-- 活跃出站节点扁平列表 -->
+      <div v-if="activeRateRows.length > 0" class="rounded-lg border divide-y" style="border-color: var(--cbx-border); background: var(--cbx-surface-sub);">
         <div
           v-for="row in activeRateRows"
           :key="row.node"
-          class="cbx-sub-card px-3.5 py-2.5 rounded-xl flex items-center justify-between gap-3"
+          class="px-3.5 py-2.5 flex items-center justify-between gap-3"
+          style="border-color: var(--cbx-border-soft);"
         >
           <div class="flex items-center gap-2 min-w-0 flex-1">
             <span
-              class="w-2 h-2 rounded-full shrink-0"
-              :class="row.hasTraffic ? 'bg-emerald-500 animate-pulse' : 'bg-zinc-400'"
+              class="w-1.5 h-1.5 rounded-full shrink-0"
+              :style="{ backgroundColor: row.hasTraffic ? 'var(--cbx-ok-fg)' : 'var(--cbx-text-muted)' }"
               aria-hidden="true"
             ></span>
-            <span class="text-xs sm:text-[13px] font-bold cbx-text-main truncate" :title="row.node">
+            <span class="text-xs sm:text-[13px] font-medium cbx-text-main truncate" :title="row.node">
               {{ row.node }}
             </span>
           </div>
 
           <div v-if="row.hasTraffic" class="flex items-center gap-3 shrink-0">
             <svg viewBox="0 0 64 18" class="w-16 h-[18px] shrink-0 overflow-visible" aria-hidden="true">
-              <path
-                v-if="row.fillPath"
-                :d="row.fillPath"
-                fill="currentColor"
-                class="text-sky-500/15"
-              />
               <polyline
                 fill="none"
                 stroke="currentColor"
                 stroke-width="1.6"
                 stroke-linecap="round"
                 stroke-linejoin="round"
-                class="text-sky-500"
+                style="color: var(--cbx-accent-fg);"
                 :points="row.sparkPoints"
               />
             </svg>
-            <span class="text-xs font-mono font-bold tabular-nums cbx-text-main whitespace-nowrap">
+            <span class="text-xs font-mono font-medium tabular-nums cbx-text-main whitespace-nowrap">
               <span style="color: var(--cbx-ok-fg);">↓ {{ row.downText }}</span>
               <span class="mx-1.5 cbx-text-muted">/</span>
               <span style="color: var(--cbx-accent-fg);">↑ {{ row.upText }}</span>
@@ -161,14 +157,14 @@
       </div>
 
       <!-- 空闲静默态 -->
-      <div v-else class="cbx-sub-card p-4 flex items-center justify-between gap-3">
+      <div v-else class="p-3.5 rounded-lg border flex items-center justify-between gap-3" style="border-color: var(--cbx-border); background: var(--cbx-surface-sub);">
         <div class="flex items-center gap-2.5 min-w-0">
-          <span class="w-2 h-2 rounded-full bg-zinc-400 shrink-0" aria-hidden="true"></span>
+          <span class="w-1.5 h-1.5 rounded-full shrink-0" style="background-color: var(--cbx-text-muted);" aria-hidden="true"></span>
           <div class="min-w-0">
-            <div class="text-xs font-bold cbx-text-main truncate">
+            <div class="text-xs font-semibold cbx-text-main truncate">
               当前主线：{{ fallbackNodeName }}
             </div>
-            <div class="text-[11px] cbx-text-sub">暂无活跃出站数据流，已优雅退回静默低功耗态</div>
+            <div class="text-[11px] cbx-text-muted">暂无活跃出站数据流，已退回低功耗静默态</div>
           </div>
         </div>
         <span class="text-xs font-mono tabular-nums cbx-text-muted shrink-0">
@@ -176,7 +172,7 @@
         </span>
       </div>
 
-      <div class="text-[11px] cbx-text-sub flex items-center justify-between gap-2 font-mono tabular-nums">
+      <div class="text-[11px] cbx-text-muted flex items-center justify-between gap-2 font-mono tabular-nums">
         <span>总内存 {{ hostMemoryTotal }} · 引擎 {{ activeEngineLabel }}</span>
         <span>{{ activeRateRows.length }} 个活跃出站</span>
       </div>
@@ -282,28 +278,22 @@ function buildLightState(key, label, item, isDns = false) {
     return {
       key,
       label,
-      icon: '○',
       statusLabel: '待验收',
       metricText: isDns ? '—' : '-- ms',
-      detailText: '点击右上角按钮开始验收',
-      dotClass: 'bg-zinc-400',
-      badgeClass: 'cbx-btn-ghost',
-      cardClass: ''
+      detailText: '等待探针检测',
+      dotColor: 'var(--cbx-text-muted)'
     }
   }
   const ok = Boolean(item.ok)
   return {
     key,
     label,
-    icon: ok ? '✓' : '✕',
     statusLabel: ok ? '畅通' : '异常',
     metricText: isDns
       ? (item.resolved_ip || (ok ? '198.18.x.x' : '未命中'))
       : (item.latency_ms > 0 ? `${item.latency_ms} ms` : (ok ? '正常' : '超时')),
     detailText: item.detail || (ok ? '链路连通正常' : '探测失败'),
-    dotClass: ok ? 'bg-emerald-500' : 'bg-rose-500',
-    badgeClass: ok ? 'cbx-badge-ok border' : 'cbx-badge-danger border',
-    cardClass: ok ? 'border-emerald-500/30' : 'border-rose-500/40'
+    dotColor: ok ? 'var(--cbx-ok-fg)' : 'var(--cbx-danger-fg)'
   }
 }
 

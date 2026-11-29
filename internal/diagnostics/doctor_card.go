@@ -257,7 +257,7 @@ func checkPersistMountFrom(etcDir, dataDir, mountInfo string, inDocker bool) Che
 			item.Passed = false
 			item.Severity = "RECOMMENDED"
 			item.Detail = fmt.Sprintf("检测到容器内未独立挂载持久化卷 (%s)，重建或升级容器将丢失订阅与规则配置", strings.Join(missing, ", "))
-			item.Remediation = "【Docker / 飞牛 fnOS 修复】补充卷映射参数：\n-v /etc/cubex/data:/app/data -v /etc/cubex/etc:/app/etc"
+			item.Remediation = "【Docker / 飞牛 fnOS 修复】补充持久化卷映射（通用 Docker/OpenWrt 用 /etc/cubex，飞牛 Docker 用 /vol1/1000/docker/cubex，飞牛 .fpk 套件自动挂载 /vol1/@appdata/cubex）：\n-v /vol1/1000/docker/cubex/data:/app/data -v /vol1/1000/docker/cubex/etc:/app/etc"
 			return item
 		}
 		item.Passed = true

@@ -58,7 +58,7 @@ def get_tag():
 
 TAG = get_tag()
 
-RELEASE_TITLE = f"CubeX {TAG} · 安装脚本 P0 防误拷加固 · OpenWrt 看门狗修复 · 飞牛双路径对齐版"
+RELEASE_TITLE = f"CubeX {TAG} · 工业克制深浅双主题控制台大改版 · 飞牛多卷/防短路加固 · 爱快向导对齐"
 
 RELEASE_BODY = f"""### 🧭 我该下载哪个文件？
 
@@ -75,9 +75,9 @@ RELEASE_BODY = f"""### 🧭 我该下载哪个文件？
 
 ---
 
-1. **安装脚本 P0 安全防误拷与严格参数/压缩包校验**：`platform_linux.sh` 在拷贝本地配置前强制解析 `pwd -P` 物理路径并硬性封堵 `/etc`、`/` 与非发行包目录，杜绝从 `/root`、`/tmp` 或管道运行 `install.sh` 误拷宿主机 `/etc/*`；移除 `zip_is_valid()` 降级回退，严格校检 zip CRC；未知参数直接 `exit 2`，显式 `--pkg` 不存在或损坏即时报错退出。
-2. **PVE 卸载护栏与 OpenWrt `--port` / GNU Wget 看门狗修复**：PVE 卸载先只读扫描多容器并禁止非交互无 `--vmid` 盲删；OpenWrt Docker 全链路透传 `--port` 并修复 GNU `wget` 看门狗重试阻塞（3 站纯国内无代理隔离靶机实测完成 `8.6s` 故障逃生与 `2.2s` 自愈闭环验证）。
-3. **全平台文档与飞牛双路径口径统一**：明确区分飞牛 `.fpk` 套件（`/vol1/@appdata/cubex/{{etc,data}}`）与 SSH `install.sh` / Compose / Docker（`/vol1/1000/docker/cubex/{{etc,data}}`，兼容存量 `/vol1/1000/cubex`）；补全 OpenWrt Docker `/etc/cubex` 与 `install.sh` 4 类适用宿主及爱快边界，修正 `docker-compose.yml` 默认镜像与 `docs/QUICKSTART.md` 过时挂载路径。
+1. **工业克制深浅双主题控制台大改版**：全局升级哑光石墨深色与温润陶瓷浅色双主题，拍平多层嵌套卡片，状态标签收口为 6px 语义圆点，单视区唯一主按钮；修复离线提示条遮挡顶栏与窄屏测速卡文字截断问题。
+2. **飞牛路径防冲突、卸载防短路与套件多存储卷兼容**：`install.sh` 解除 `.fpk` 目录劫持并按序扫描卸载脚本防短路；`.fpk` 套件卷挂载升级为 `${{TRIM_PKGVAR:-/vol1/@appdata/cubex}}` 兼容非 `vol1` 存储卷，并修复 `app.json` 版本字段误替换问题。
+3. **诊断卡与爱快内置容器向导对齐**：修正 Docker / 飞牛持久化诊断提示；爱快面板内置容器向导统一切换为 `fyasshole/cubex:latest` 主镜像与 `/docker/cubex/{{data,etc}}` 挂载路径。
 
 ---
 

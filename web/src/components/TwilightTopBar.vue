@@ -1,16 +1,16 @@
 <template>
   <header
-    class="macos-topbar shrink-0 h-14 md:h-16 px-2.5 sm:px-5 md:px-6 flex items-center justify-between gap-1.5 sm:gap-3 select-none z-30 transition-all duration-200"
+    class="macos-topbar shrink-0 h-14 md:h-16 px-2.5 sm:px-5 md:px-6 flex items-center justify-between gap-1.5 sm:gap-3 select-none z-30 transition-colors duration-200"
     style="contain: layout style paint;"
   >
     <!-- 左侧：CubeX 品牌 -->
-    <div class="flex items-center gap-1.5 sm:gap-2.5 shrink-0 min-w-0">
+    <div class="flex items-center gap-2 sm:gap-2.5 shrink-0 min-w-0">
       <img
         src="/logo-cubex.svg"
-        class="w-7 h-7 sm:w-8 sm:h-8 shrink-0 hover:scale-105 transition-transform duration-200 cursor-pointer"
+        class="w-7 h-7 sm:w-8 sm:h-8 shrink-0 transition-transform duration-200 cursor-pointer"
         alt="CubeX Logo"
       />
-      <span class="text-sm md:text-base font-bold tracking-wider cbx-text-main font-mono hidden min-[360px]:inline">
+      <span class="text-sm md:text-base font-semibold tracking-wide cbx-text-main font-mono hidden min-[360px]:inline">
         CubeX
       </span>
     </div>
@@ -19,48 +19,48 @@
     <div class="flex-1 flex items-center justify-center px-1 sm:px-2 min-w-0">
       <div
         id="cubex-topbar-engine-switch"
-        class="flex items-center p-0.5 sm:p-1 rounded-full macos-capsule shadow-sm max-w-full"
+        class="flex items-center p-0.5 sm:p-1 rounded-full macos-capsule max-w-full"
       >
         <button
           @click="$emit('switch-engine', 'singbox')"
           :disabled="isSwitchingEngine"
           :class="[
-            'min-h-[34px] sm:min-h-[36px] px-2.5 sm:px-4 py-1 rounded-full text-[11px] sm:text-[13px] font-mono transition-all flex items-center gap-1.5 sm:gap-2 cursor-pointer select-none font-bold shrink-0',
-            activeEngine === 'singbox' ? 'active-engine shadow-sm' : ''
+            'min-h-[32px] sm:min-h-[34px] px-2.5 sm:px-3.5 py-1 rounded-full text-[11px] sm:text-xs font-mono transition-colors flex items-center gap-1.5 sm:gap-2 cursor-pointer select-none font-semibold shrink-0',
+            activeEngine === 'singbox' ? 'active-engine' : ''
           ]"
           :title="coreVersions?.sing_box ? `切换至 sing-box ${coreVersions.sing_box} 极速内核` : '切换至 sing-box 极速内核'"
         >
           <img
             src="/logo-singbox.svg"
-            class="w-4 h-4 sm:w-5 sm:h-5 object-contain shrink-0"
+            class="w-4 h-4 sm:w-4.5 sm:h-4.5 object-contain shrink-0"
             alt="sing-box"
           />
-          <span class="sm:hidden">SB</span>
-          <span class="hidden sm:inline">sing-box</span>
+          <span class="lg:hidden">SB</span>
+          <span class="hidden lg:inline">sing-box</span>
         </button>
         <button
           @click="$emit('switch-engine', 'mihomo')"
           :disabled="isSwitchingEngine"
           :class="[
-            'min-h-[34px] sm:min-h-[36px] px-2.5 sm:px-4 py-1 rounded-full text-[11px] sm:text-[13px] font-mono transition-all flex items-center gap-1.5 sm:gap-2 cursor-pointer select-none font-bold shrink-0',
-            activeEngine === 'mihomo' ? 'active-engine shadow-sm' : ''
+            'min-h-[32px] sm:min-h-[34px] px-2.5 sm:px-3.5 py-1 rounded-full text-[11px] sm:text-xs font-mono transition-colors flex items-center gap-1.5 sm:gap-2 cursor-pointer select-none font-semibold shrink-0',
+            activeEngine === 'mihomo' ? 'active-engine' : ''
           ]"
           :title="coreVersions?.mihomo ? `切换至 Mihomo ${coreVersions.mihomo} 规则完备内核` : '切换至 Mihomo 规则完备内核'"
         >
           <img
             src="/logo-mihomo.svg"
-            class="w-4 h-4 sm:w-5 sm:h-5 object-contain shrink-0"
+            class="w-4 h-4 sm:w-4.5 sm:h-4.5 object-contain shrink-0"
             alt="Mihomo"
           />
-          <span class="sm:hidden">MH</span>
-          <span class="hidden sm:inline">Mihomo</span>
+          <span class="lg:hidden">MH</span>
+          <span class="hidden lg:inline">Mihomo</span>
         </button>
       </div>
 
-      <!-- 热切中微脉冲提示 -->
+      <!-- 热切中状态提示 -->
       <span
         v-if="isSwitchingEngine"
-        class="text-[11px] font-mono font-bold animate-pulse ml-2 hidden lg:inline-flex items-center gap-1"
+        class="text-[11px] font-mono font-semibold ml-2 hidden lg:inline-flex items-center gap-1"
         style="color: var(--cbx-accent-fg);"
       >
         <CbxIcon name="refresh" :size="13" class="animate-spin" />
@@ -71,21 +71,21 @@
     <!-- 右侧：主路由胶囊 + 主题切换 -->
     <div class="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
       <div
-        class="flex items-center gap-1 sm:gap-1.5 px-2 sm:px-3 py-1 rounded-full macos-capsule text-xs select-none transition-all cursor-default max-w-[115px] sm:max-w-none"
+        class="flex items-center gap-1 sm:gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-full macos-capsule text-xs select-none transition-colors cursor-default max-w-[130px] sm:max-w-none"
         :title="`主路由: ${routerName} ${routerVersion}`"
       >
         <img :src="routerLogo" class="w-4 h-4 object-contain shrink-0" :alt="routerName" />
-        <span class="font-bold cbx-text-main hidden min-[420px]:inline truncate">{{ routerName }}</span>
-        <span class="cbx-text-muted font-mono text-[10px] hidden min-[420px]:inline">·</span>
-        <span class="font-mono text-[11px] font-extrabold truncate tabular-nums" style="color: var(--cbx-accent-fg);">{{ routerVersion }}</span>
+        <span class="font-semibold cbx-text-main hidden lg:inline truncate">{{ routerName }}</span>
+        <span class="cbx-text-muted font-mono text-[10px] hidden lg:inline">·</span>
+        <span class="font-mono text-[11px] font-semibold truncate tabular-nums" style="color: var(--cbx-accent-fg);">{{ routerVersion }}</span>
       </div>
 
-      <!-- 深色暮光 / 柔光浅色 一键切换 -->
+      <!-- 深色哑光 / 浅色陶瓷 一键切换 -->
       <button
         @click.stop="$emit('toggle-color-mode')"
-        class="w-9 h-9 rounded-full macos-capsule cbx-text-main flex items-center justify-center transition-transform duration-200 hover:scale-105 active:scale-95 cursor-pointer select-none shrink-0 cbx-touch-extend"
-        :aria-label="colorMode === 'dark' ? '切换为柔光浅色模式' : '切换为深色暮光模式'"
-        :title="colorMode === 'dark' ? '当前：深色暮光 · 点击切换为柔光浅色' : '当前：柔光浅色 · 点击切换为深色暮光'"
+        class="w-8 h-8 sm:w-9 sm:h-9 rounded-full macos-capsule cbx-text-main flex items-center justify-center transition-colors duration-150 cursor-pointer select-none shrink-0 cbx-touch-extend"
+        :aria-label="colorMode === 'dark' ? '切换为温润浅色模式' : '切换为哑光深色模式'"
+        :title="colorMode === 'dark' ? '当前：哑光深色 · 点击切换为温润浅色' : '当前：温润浅色 · 点击切换为哑光深色'"
       >
         <CbxIcon :name="colorMode === 'dark' ? 'sun' : 'moon'" :size="16" />
       </button>

@@ -20,10 +20,10 @@ TARGET_VER = f"v{CLEAN_NUM}"
 TARGET_TAG = f"v{CLEAN_NUM}"
 TARGET_WEB = CLEAN_NUM
 
-def replace_in_file(path, pattern, repl):
+def replace_in_file(path, pattern, repl, count=0):
     with open(path, 'r', encoding='utf-8') as f:
         content = f.read()
-    new_content = re.sub(pattern, repl, content)
+    new_content = re.sub(pattern, repl, content, count=count)
     if new_content != content:
         with open(path, 'w', encoding='utf-8', newline='') as f:
             f.write(new_content)
@@ -60,7 +60,7 @@ print("✓ Updated web/src/App.vue fallback versions")
 replace_in_file("scripts/modules/common.sh", r'CUBEX_DEFAULT_TAG="(?:Test-)?v?[0-9]+\.[0-9]+(?:\.[0-9]+)?"', f'CUBEX_DEFAULT_TAG="{TARGET_TAG}"')
 replace_in_file("scripts/modules/ros/common.rsc", r'CubeX-(?:Test-)?v?[0-9]+\.[0-9]+(?:\.[0-9]+)?-ros-', f'CubeX-{TARGET_TAG}-ros-')
 if os.path.exists("scripts/fnos/app.json"):
-    replace_in_file("scripts/fnos/app.json", r'"version":\s*"(?:Test\s+)?v?[0-9]+\.[0-9]+(?:\.[0-9]+)?"', f'"version": "{TARGET_VER}"')
+    replace_in_file("scripts/fnos/app.json", r'"version":\s*"(?:Test\s+)?v?[0-9]+\.[0-9]+(?:\.[0-9]+)?"', f'"version": "{TARGET_VER}"', count=1)
 if os.path.exists("scripts/fnos/docker-compose.yml"):
     replace_in_file("scripts/fnos/docker-compose.yml", r'\(v[0-9]+\.[0-9]+(?:\.[0-9]+)?\)', f'({TARGET_VER})')
 

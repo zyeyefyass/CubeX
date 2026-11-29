@@ -22,7 +22,7 @@ const colorMode = ref(getInitialColorMode())
 function applyColorMode(mode) {
   if (typeof document === 'undefined') return
   const normalized = mode === 'light' ? 'light' : 'dark'
-  const canvasColor = normalized === 'light' ? '#F4F4F9' : '#0D0D11'
+  const canvasColor = normalized === 'light' ? '#F5F6F8' : '#111215'
   const root = document.documentElement
   root.setAttribute('data-theme', normalized)
   root.style.colorScheme = normalized
@@ -112,7 +112,7 @@ export function useThemeEngine() {
   const activeTheme = computed(() => {
     return themes.value.find(t => t.id === activeThemeID.value) || themes.value.find(t => t.id === 'twilight-default') || themes.value[0] || {
       id: 'twilight-default',
-      name: '暮光冰晶 (默认)',
+      name: 'Calm Precision (默认)',
       type: 'vector',
       tier: 'builtin',
       assets: {},

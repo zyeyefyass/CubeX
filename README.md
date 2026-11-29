@@ -15,7 +15,7 @@
 <a href="#"><img src="https://img.shields.io/badge/Fail--Open-3s_内核逃生-7B2CBF?style=for-the-badge&logo=shield" alt="Fail-Open" /></a>
 <a href="#"><img src="https://img.shields.io/badge/Dual--Core-Mihomo_%C3%97_sing--box-0077B6?style=for-the-badge&logo=go" alt="Dual-Core" /></a>
 <a href="#"><img src="https://img.shields.io/badge/Doctor-15%2F15_满分通过-10B981?style=for-the-badge&logo=checkmarx" alt="Doctor" /></a>
-<a href="https://github.com/zyeyefyass/CubeX/releases/latest"><img src="https://img.shields.io/badge/Version-v9.997-007AFF?style=for-the-badge&logo=github" alt="Version" /></a>
+<a href="https://github.com/zyeyefyass/CubeX/releases/latest"><img src="https://img.shields.io/badge/Version-v9.998-007AFF?style=for-the-badge&logo=github" alt="Version" /></a>
 
 </p>
 
@@ -33,7 +33,7 @@
 | **🧩 iStoreOS / OpenWrt** | **原生直装首选** Releases 离线 `.run`（网页端上传或 `sh cubex_istoreos_*_amd64.run`）；**已装 Docker** 亦可在 SSH 运行 `install.sh`（自动识别 `openwrt-docker`，支持 Macvlan 与本地 `docker-*.tar.gz` 离线加载） |
 | **🐳 飞牛 fnOS / 通用 Docker** | 飞牛首选应用中心手动安装 `.fpk`（命令行亦可在飞牛 SSH 运行 `install.sh` 部署 Docker 版）；通用 Docker：`docker run -d --name cubex --restart unless-stopped --network host --privileged --cap-add=NET_ADMIN --device /dev/net/tun:/dev/net/tun -v /etc/cubex/data:/app/data -v /etc/cubex/etc:/app/etc fyasshole/cubex:latest` |
 | **📶 RouterOS v7 (单机容器)** | `/tool fetch url="https://gh-proxy.com/https://raw.githubusercontent.com/zyeyefyass/CubeX/main/setup-routeros-v7.rsc" mode=https dst-path=setup-routeros-v7.rsc; /import setup-routeros-v7.rsc` |
-| **🧭 爱快 iKuai (原生容器 / KVM)** | **原生容器（推荐）**：无代理环境下载 `CubeX-v9.997-docker-amd64.tar.gz` 在爱快 Web 后台「高级应用 → 容器 → 镜像管理」离线导入（或配置加速源拉取 `fyasshole/cubex:latest`）；**KVM 虚拟机**：新建 Debian/Alpine 虚拟机后在 SSH 内运行 `install.sh`（⚠️ 爱快官方系统无 Root SSH，不支持宿主机直接运行 `install.sh`） |
+| **🧭 爱快 iKuai (原生容器 / KVM)** | **原生容器（推荐）**：无代理环境下载 `CubeX-v9.998-docker-amd64.tar.gz` 在爱快 Web 后台「高级应用 → 容器 → 镜像管理」离线导入（或配置加速源拉取 `fyasshole/cubex:latest`）；**KVM 虚拟机**：新建 Debian/Alpine 虚拟机后在 SSH 内运行 `install.sh`（⚠️ 爱快官方系统无 Root SSH，不支持宿主机直接运行 `install.sh`） |
 
 > 💡 **国内极速通道**：以上在线命令已内嵌 `gh-proxy.com` 镜像节点；**iStoreOS 离线 `.run`、飞牛 `.fpk`、Docker/ROS 离线镜像均支持 100% 离线无代理部署**。（若宿主机系统时间异常或缺失根证书导致 SSL 报错，在线脚本可追加 `-k` 重试）
 
@@ -368,15 +368,15 @@
 ## 📢 核心演进与最新亮点 (完整记录见 [CHANGELOG.md](CHANGELOG.md) 与 [Releases 最新发布页](https://github.com/zyeyefyass/CubeX/releases/latest))
 
 > [!IMPORTANT]
-> ### 👑【v9.997 · 安装脚本安全防误拷 · OpenWrt 端口与看门狗修复 · 飞牛双路径对齐】
+> ### 👑【v9.998 · 工业克制深浅双主题控制台大改版 · 飞牛多卷/防短路加固 · 爱快向导对齐】
 >
-> | 核心能力模块 | v9.997 升级亮点与工程价值 |
+> | 核心能力模块 | v9.998 升级亮点与工程价值 |
 > | :--- | :--- |
-> | **🛡️ P0 `/etc` 防误拷与门禁加固** | `platform_linux.sh` 通过 `pwd -P` 严格校源目录并硬性拦截 `/etc`、`/` 与无标记目录；移除 `zip_is_valid` 兜底严格校 CRC；未知参数 `exit 2`、`--pkg` 损坏即时报错 |
-> | **🚧 PVE 卸载护栏与 OpenWrt 看门狗** | PVE `--uninstall` 只读扫描拦截多 CT 与无 `--vmid` 盲删；OpenWrt Docker 全链路透传 `--port` 并修复 GNU `wget` 看门狗重试阻塞（3 站纯国内无代理实测 `8.6s` 逃生 / `2.2s` 自愈） |
-> | **🧭 飞牛双路径与全平台文档对齐** | 显式区分飞牛 `.fpk`（`/vol1/@appdata/cubex`）与 Docker/Compose/`install.sh`（`/vol1/1000/docker/cubex`，兼容 `/vol1/1000/cubex`）；修正 `docker-compose.yml` 默认镜像与 `QUICKSTART.md` 过时路径 |
+> | **🎨 工业克制深浅双主题界面** | 全新哑光石墨深色与温润陶瓷浅色双主题，拍平嵌套卡片并收口为 6px 语义圆点徽章；修复离线提示条遮挡顶栏与窄屏测速卡截断问题 |
+> | **🐳 飞牛路径防短路与多卷兼容** | `install.sh` 解除 `.fpk` 目录劫持并支持卸载防短路；`.fpk` 套件升级 `${TRIM_PKGVAR:-/vol1/@appdata/cubex}` 兼容多存储卷 |
+> | **🧭 诊断卡与爱快向导全仓对齐** | 修正 Docker / 飞牛持久化诊断修复提示；爱快面板内置容器向导统一切换为 `fyasshole/cubex:latest` 与 `/docker/cubex/{data,etc}` |
 >
-> **前序亮点回顾 (v9.996)**：全站收口单色 `<CbxIcon />` 图标（严守方案 A/C 双主题），热升级按 `systemd` / `OpenRC` / `procd` 动态识别并平滑轮询 `/api/health`，发布资产精简至 15 项并上线选包速查表。
+> **前序亮点回顾 (v9.997)**：`platform_linux.sh` 严格防误拷 `/etc`、PVE `--uninstall` 多容器护栏、OpenWrt `--port` 与看门狗修复及飞牛双路径文档对齐。
 
 ---
 
@@ -485,9 +485,9 @@ sh install.sh --uninstall --purge      # 彻底卸载并清空服务、规则与
 
 ##### 步骤 1：导入镜像（无代理离线导入 / 在线拉取二选一）
 
-1. **无代理离线导入（推荐）**：在上方清单或 Releases 手动下载 `CubeX-v9.997-docker-amd64.tar.gz`（其他版本请对应替换版本号）；
+1. **无代理离线导入（推荐）**：在上方清单或 Releases 手动下载 `CubeX-v9.998-docker-amd64.tar.gz`（其他版本请对应替换版本号）；
 2. 登录爱快 Web 后台，进入 **【高级应用】➔【容器】➔【镜像管理】**（部分固件路径为【高级应用】➔【插件营销】➔【Docker】➔【镜像管理】）；
-3. 上传刚刚下载的 `CubeX-v9.997-docker-amd64.tar.gz` 完成离线导入（若爱快容器已配置国内加速源，也可直接在线拉取 `fyasshole/cubex:latest`；导入后标签为 `fyasshole/cubex:latest` / `cubex:latest`）。
+3. 上传刚刚下载的 `CubeX-v9.998-docker-amd64.tar.gz` 完成离线导入（若爱快容器已配置国内加速源，也可直接在线拉取 `fyasshole/cubex:latest`；导入后标签为 `fyasshole/cubex:latest` / `cubex:latest`）。
 
 ##### 步骤 2：创建并启动容器
 
@@ -574,7 +574,7 @@ curl -4 -fsSL https://gh-proxy.com/https://raw.githubusercontent.com/zyeyefyass/
 2. **无代理离线安装与卸载维护**：从 Releases 下载最新版 `CubeX-*-docker-amd64.tar.gz`（或 `arm64.tar.gz`）和统一安装主脚本 `install.sh`，上传至 OpenWrt 的 `/tmp` 目录后在终端执行：
 
    ```sh
-   cd /tmp && sh install.sh --platform=openwrt-docker --pkg=/tmp/CubeX-v9.997-docker-amd64.tar.gz --offline
+   cd /tmp && sh install.sh --platform=openwrt-docker --pkg=/tmp/CubeX-v9.998-docker-amd64.tar.gz --offline
    # 如需保留配置卸载或彻底清零，可执行：
    # sh /tmp/install.sh --platform=openwrt-docker --uninstall --purge
    ```
@@ -628,7 +628,7 @@ curl -4 -fsSL https://gh-proxy.com/https://raw.githubusercontent.com/zyeyefyass/
 # 在线一键部署（自动识别 fnos）：
 curl -4 -fsSL https://gh-proxy.com/https://raw.githubusercontent.com/zyeyefyass/CubeX/main/install.sh | sh
 # 无代理离线安装（传入下载的 docker-*.tar.gz）：
-# sh install.sh --platform=fnos --pkg=/tmp/CubeX-v9.997-docker-amd64.tar.gz --offline
+# sh install.sh --platform=fnos --pkg=/tmp/CubeX-v9.998-docker-amd64.tar.gz --offline
 # 保留配置卸载 / 彻底清空数据：
 # sh install.sh --platform=fnos --uninstall [--purge]
 ```

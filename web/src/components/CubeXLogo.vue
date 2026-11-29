@@ -249,12 +249,11 @@ const statusTitle = computed(() => {
 const ambientGlowClass = computed(() => {
   switch (props.status) {
     case 'healing':
-      return 'bg-amber-400/40 scale-110 animate-pulse'
+      return 'bg-amber-400/15 scale-105 animate-pulse'
     case 'idle':
-      return 'bg-slate-500/15'
     case 'running':
     default:
-      return 'bg-[#FF9E5E]/25 group-hover:bg-[#FF9E5E]/40'
+      return 'bg-transparent'
   }
 })
 

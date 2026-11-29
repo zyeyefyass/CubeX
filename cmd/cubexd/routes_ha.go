@@ -2794,8 +2794,8 @@ func (s *Server) handleIkuaiDockerParams(w http.ResponseWriter, r *http.Request)
 		cubexIP = detectOutboundIP()
 	}
 
-	image := "ghcr.io/zyeyefyass/cubex:latest"
-	imageFallback := "zyeyefyass/cubex:latest"
+	image := "fyasshole/cubex:latest"
+	imageFallback := "ghcr.io/zyeyefyass/cubex:latest"
 	containerName := "cubex"
 
 	dockerRunCLI := fmt.Sprintf(`docker run -d \
@@ -2806,8 +2806,8 @@ func (s *Server) handleIkuaiDockerParams(w http.ResponseWriter, r *http.Request)
   -e TZ=Asia/Shanghai \
   -e CUBEX_PORT=2026 \
   -e CUBEX_HOST_PLATFORM=ikuai \
-  -v /media/disk1/docker/cubex/data:/app/data \
-  -v /media/disk1/docker/cubex/etc:/app/etc \
+  -v /docker/cubex/data:/app/data \
+  -v /docker/cubex/etc:/app/etc \
   %s`, containerName, image)
 
 	dockerCompose := fmt.Sprintf(`version: '3.8'
@@ -2823,8 +2823,8 @@ services:
       - CUBEX_PORT=2026
       - CUBEX_HOST_PLATFORM=ikuai
     volumes:
-      - /media/disk1/docker/cubex/data:/app/data
-      - /media/disk1/docker/cubex/etc:/app/etc
+      - /docker/cubex/data:/app/data
+      - /docker/cubex/etc:/app/etc
 `, image, containerName)
 
 	macvlanRunCLI := fmt.Sprintf(`docker run -d \
@@ -2836,8 +2836,8 @@ services:
   -e TZ=Asia/Shanghai \
   -e CUBEX_PORT=2026 \
   -e CUBEX_HOST_PLATFORM=ikuai \
-  -v /media/disk1/docker/cubex/data:/app/data \
-  -v /media/disk1/docker/cubex/etc:/app/etc \
+  -v /docker/cubex/data:/app/data \
+  -v /docker/cubex/etc:/app/etc \
   %s`, containerName, cubexIP, image)
 
 	resp := map[string]any{
@@ -2856,13 +2856,13 @@ services:
 		},
 		"volumes": []map[string]string{
 			{
-				"host_path":      "/media/disk1/docker/cubex/data",
+				"host_path":      "/docker/cubex/data",
 				"container_path": "/app/data",
 				"mode":           "rw (读写)",
 				"desc":           "持久化存储：订阅节点、核心配置与自愈状态",
 			},
 			{
-				"host_path":      "/media/disk1/docker/cubex/etc",
+				"host_path":      "/docker/cubex/etc",
 				"container_path": "/app/etc",
 				"mode":           "rw (读写)",
 				"desc":           "引擎配置：Mihomo / sing-box 生成文件与规则缓存",
@@ -2883,7 +2883,7 @@ services:
 			{
 				"step":  "2",
 				"title": "拉取 CubeX 官方镜像",
-				"desc":  "进入【镜像管理】 -> 输入 ghcr.io/zyeyefyass/cubex:latest (备用源: zyeyefyass/cubex:latest) 点击拉取。",
+				"desc":  "进入【镜像管理】 -> 输入 fyasshole/cubex:latest (备用源: ghcr.io/zyeyefyass/cubex:latest) 点击拉取。",
 			},
 			{
 				"step":  "3",
