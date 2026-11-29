@@ -3,8 +3,10 @@ package ros
 import (
 	"crypto/tls"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -74,5 +76,38 @@ func TestResolveMixedProxyURL_NonDefaultPort(t *testing.T) {
 	mgr.SetMixedPortProvider(func() int { return 17891 })
 	if got := mgr.resolveMixedProxyURL(); got != "http://127.0.0.1:17891" {
 		t.Fatalf("resolveMixedProxyURL from provider = %q, want http://127.0.0.1:17891", got)
+	}
+}
+
+func TestDownloadFile_CustomAndLoopbackSkipsGitHubMirrors(t *testing.T) {
+	var requestedPaths []string
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requestedPaths = append(requestedPaths, r.URL.Path)
+		if r.URL.Path == "/download/v9.996/cubexd-linux-amd64" {
+			payload := make([]byte, 5*1024*1024+16)
+			copy(payload, []byte("ELF-MOCK"))
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write(payload)
+			return
+		}
+		http.NotFound(w, r)
+	}))
+	defer ts.Close()
+
+	mgr := NewManager(t.TempDir())
+	defer mgr.Close()
+
+	// Point mixed port to a failing sink to ensure loopback download does not proxy through it
+	mgr.SetMixedPortProvider(func() int { return 1 })
+	dest := filepath.Join(t.TempDir(), "cubexd.new")
+	start := time.Now()
+	if err := mgr.downloadFile(ts.URL+"/download/v9.996/cubexd-linux-amd64", dest); err != nil {
+		t.Fatalf("downloadFile failed: %v", err)
+	}
+	if time.Since(start) > 5*time.Second {
+		t.Fatalf("downloadFile took too long (%v), expected immediate direct loopback fetch", time.Since(start))
+	}
+	if len(requestedPaths) != 1 || !strings.HasSuffix(requestedPaths[0], "/cubexd-linux-amd64") {
+		t.Fatalf("unexpected requested paths: %v", requestedPaths)
 	}
 }

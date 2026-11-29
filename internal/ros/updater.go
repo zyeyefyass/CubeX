@@ -589,6 +589,7 @@ func (m *Manager) UpgradePanel(force bool, restartFn func() error) (string, erro
 
 	}
 
+	customBase := strings.TrimRight(strings.TrimSpace(os.Getenv("CUBEX_PANEL_UPDATE_BASE_URL")), "/")
 	binURL := fmt.Sprintf(
 
 		"https://github.com/zyeyefyass/CubeX/releases/download/%s/%s",
@@ -596,7 +597,7 @@ func (m *Manager) UpgradePanel(force bool, restartFn func() error) (string, erro
 		effectiveTag, assetName,
 	)
 
-	if customBase := strings.TrimRight(strings.TrimSpace(os.Getenv("CUBEX_PANEL_UPDATE_BASE_URL")), "/"); customBase != "" {
+	if customBase != "" {
 		binURL = fmt.Sprintf("%s/download/%s/%s", customBase, effectiveTag, assetName)
 	} else {
 		binURL = m.optimizeURL(binURL)
@@ -616,7 +617,12 @@ func (m *Manager) UpgradePanel(force bool, restartFn func() error) (string, erro
 
 		}
 
-		zipURL := m.optimizeURL(fmt.Sprintf("https://github.com/zyeyefyass/CubeX/releases/download/%s/%s", effectiveTag, zipPkgName))
+		zipURL := fmt.Sprintf("https://github.com/zyeyefyass/CubeX/releases/download/%s/%s", effectiveTag, zipPkgName)
+		if customBase != "" {
+			zipURL = fmt.Sprintf("%s/download/%s/%s", customBase, effectiveTag, zipPkgName)
+		} else {
+			zipURL = m.optimizeURL(zipURL)
+		}
 
 		targetBinName := "cubexd"
 
@@ -2294,36 +2300,51 @@ func (m *Manager) downloadFile(rawURL, destPath string) error {
 
 	}
 
-	// 1. If local mixed proxy is active, try direct download via local proxy first!
-
-	proxyURL, pErr := url.Parse(m.resolveMixedProxyURL())
-
-	if pErr == nil {
-
-		tr := &http.Transport{
-			Proxy:             http.ProxyURL(proxyURL),
-			TLSClientConfig:   &tls.Config{InsecureSkipVerify: true},
-			DisableKeepAlives: true,
+	isJsDelivrURL := strings.Contains(rawURL, "jsdelivr.net")
+	isGitHubHost := false
+	isLoopbackOrPrivateHost := false
+	if parsedRaw, parseErr := url.Parse(cleanGitHubURL); parseErr == nil {
+		host := strings.ToLower(parsedRaw.Hostname())
+		isGitHubHost = host == "github.com" || strings.HasSuffix(host, ".github.com") || strings.HasSuffix(host, ".githubusercontent.com")
+		if host == "localhost" || host == "::1" {
+			isLoopbackOrPrivateHost = true
+		} else if ip := net.ParseIP(host); ip != nil && (ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast()) {
+			isLoopbackOrPrivateHost = true
 		}
-		defer tr.CloseIdleConnections()
-		pClient := &http.Client{
-			Transport: tr,
-			Timeout:   timeout,
+	}
+
+	// 1. If local mixed proxy is active and target is public, try download via local proxy first.
+
+	if !isLoopbackOrPrivateHost {
+		proxyURL, pErr := url.Parse(m.resolveMixedProxyURL())
+
+		if pErr == nil {
+
+			tr := &http.Transport{
+				Proxy:             http.ProxyURL(proxyURL),
+				TLSClientConfig:   &tls.Config{InsecureSkipVerify: true},
+				DisableKeepAlives: true,
+			}
+			defer tr.CloseIdleConnections()
+			pClient := &http.Client{
+				Transport: tr,
+				Timeout:   timeout,
+			}
+
+			if err := streamDownload(pClient, cleanGitHubURL); err == nil {
+
+				return nil
+
+			}
+
 		}
-
-		if err := streamDownload(pClient, cleanGitHubURL); err == nil {
-
-			return nil
-
-		}
-
 	}
 
 	// 2. Candidates with fast CDN mirrors (ghproxy.cn excluded due to captive HTML challenge pages)
 
 	var candidates []string
 
-	if strings.Contains(rawURL, "jsdelivr.net") {
+	if isJsDelivrURL {
 
 		candidates = []string{
 
@@ -2334,7 +2355,7 @@ func (m *Manager) downloadFile(rawURL, destPath string) error {
 			strings.ReplaceAll(rawURL, "gcore.jsdelivr.net", "cdn.jsdelivr.net"),
 		}
 
-	} else {
+	} else if isGitHubHost {
 
 		candidates = []string{
 
@@ -2346,6 +2367,10 @@ func (m *Manager) downloadFile(rawURL, destPath string) error {
 
 			cleanGitHubURL,
 		}
+
+	} else {
+
+		candidates = []string{rawURL}
 
 	}
 
