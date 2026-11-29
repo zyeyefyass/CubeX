@@ -4,6 +4,16 @@
 
 ---
 
+## [v9.997] - 2026-11-30
+
+### 👑 安装脚本安全防误拷加固 · PVE/OpenWrt 护栏与看门狗修复 · 飞牛双路径全仓对齐
+
+1. **安装脚本 P0 安全防误拷与严格参数/压缩包校验**：`platform_linux.sh` 在拷贝本地配置前强制解析 `pwd -P` 物理路径，硬性拦截 `/etc`、`/` 及父目录为 `/` 的路径，并要求同时具备 `rules/` 与 CubeX 发行包标记，彻底封堵从 `/root`、`/tmp` 或管道执行安装时误拷宿主机 `/etc/*`；移除 `zip_is_valid()` 宽容兜底，严格依赖 `unzip -t` / `python zipfile` CRC 校验；`install.sh` 未知参数直接 `exit 2`，`--pkg` 缺失、不可读或损坏时快速报错失败。
+2. **PVE 多容器卸载护栏与 OpenWrt Docker 端口/看门狗修复**：`platform_pve_host.sh` 卸载前先只读扫描 `/etc/pve/lxc/*.conf`，发现多个容器或非交互无 `--vmid` 时强制拦截并列出所有 VMID；`platform_openwrt_docker.sh` 完整透传 `--port` 至 UCI DNAT/Hairpin、`docker run` 与看门狗探测，补全 DNS 重定向 `enabled='1'` 归一化，并用 `curl`/GNU `wget -t 1 -T 1` 探针替代超时挂起，3 站纯国内无代理隔离靶机实测完成 `8.6s` 故障逃生与 `2.2s` 自动恢复闭环验证。
+3. **全平台部署文档与飞牛双路径口径统一**：统一飞牛 fnOS 宿主机持久化路径说明（`.fpk` 应用中心套件为 `/vol1/@appdata/cubex/{etc,data}`，SSH `install.sh`/Compose/Docker 默认 `/vol1/1000/docker/cubex/{etc,data}` 并兼容存量 `/vol1/1000/cubex`）；补齐 OpenWrt Docker 默认 `/etc/cubex`、通用 Linux/iStoreOS `.run` `/opt/cubex` 与爱快 Web 容器边界说明；修正根目录 `docker-compose.yml` 默认镜像与推荐路径注释，全面更新 `docs/QUICKSTART.md` 过时挂载路径。
+
+---
+
 ## [v9.996] - 2026-11-29
 
 ### 👑 界面纯净单色图标 · 跨底座热升级自愈 · 发布资产精简至 15 项

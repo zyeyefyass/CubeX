@@ -17,7 +17,7 @@ import (
 )
 
 var (
-	version = "v9.996"
+	version = "v9.997"
 
 	startTime = time.Now()
 )

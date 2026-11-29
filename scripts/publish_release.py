@@ -58,7 +58,7 @@ def get_tag():
 
 TAG = get_tag()
 
-RELEASE_TITLE = f"CubeX {TAG} · 界面纯净单色图标 · 跨底座热升级自愈 · 发布资产精简至 15 项版"
+RELEASE_TITLE = f"CubeX {TAG} · 安装脚本 P0 防误拷加固 · OpenWrt 看门狗修复 · 飞牛双路径对齐版"
 
 RELEASE_BODY = f"""### 🧭 我该下载哪个文件？
 
@@ -75,9 +75,9 @@ RELEASE_BODY = f"""### 🧭 我该下载哪个文件？
 
 ---
 
-1. **界面纯净度与交互修复**：彻底移除冗余悬浮视图入口与残余样式；全站页签及模态框统一收口为单色 `<CbxIcon />` 图标（严守方案 A/C 双主题）；修复冻结遥测对象测速写入抛只读 `TypeError` 问题，修复“设为主出口”误切国内直连/广告拦截等系统默认组问题。
-2. **热升级与核心清淤**：修复面板一键热升级硬编码重启 `cubexd` 导致 Linux 原生 `cubex.service` 重启失效的问题，改为按 `systemd` / `OpenRC` / `procd` 动态识别重启，并将前端 3 秒盲刷改为 `/api/health` 就绪轮询平滑刷新；修复内网/回环/自定义更新源错误套用 GitHub 镜像代理导致超时的问题；完成 `GO-10` 剩余非核心路径、端口与示例私网段硬编码动态化改造。
-3. **发版资产极致瘦身（21 项 → 15 项）**：彻底清除已弃用旧平台入口与冗余独立 CLI 资产；RouterOS 脚本二合一唯一保留全自动 `setup-routeros-v7.rsc`；清除 `install.sh` 中无效的 404 死降级分支；GitHub Release 正文新增「我该下载哪个文件？」速查表；全量通过 Linux 41/41 包 `go test -race` 零竞态及 3 站纯国内无代理实机闭环回归。
+1. **安装脚本 P0 安全防误拷与严格参数/压缩包校验**：`platform_linux.sh` 在拷贝本地配置前强制解析 `pwd -P` 物理路径并硬性封堵 `/etc`、`/` 与非发行包目录，杜绝从 `/root`、`/tmp` 或管道运行 `install.sh` 误拷宿主机 `/etc/*`；移除 `zip_is_valid()` 降级回退，严格校检 zip CRC；未知参数直接 `exit 2`，显式 `--pkg` 不存在或损坏即时报错退出。
+2. **PVE 卸载护栏与 OpenWrt `--port` / GNU Wget 看门狗修复**：PVE 卸载先只读扫描多容器并禁止非交互无 `--vmid` 盲删；OpenWrt Docker 全链路透传 `--port` 并修复 GNU `wget` 看门狗重试阻塞（3 站纯国内无代理隔离靶机实测完成 `8.6s` 故障逃生与 `2.2s` 自愈闭环验证）。
+3. **全平台文档与飞牛双路径口径统一**：明确区分飞牛 `.fpk` 套件（`/vol1/@appdata/cubex/{{etc,data}}`）与 SSH `install.sh` / Compose / Docker（`/vol1/1000/docker/cubex/{{etc,data}}`，兼容存量 `/vol1/1000/cubex`）；补全 OpenWrt Docker `/etc/cubex` 与 `install.sh` 4 类适用宿主及爱快边界，修正 `docker-compose.yml` 默认镜像与 `docs/QUICKSTART.md` 过时挂载路径。
 
 ---
 
