@@ -352,23 +352,26 @@ for p, pat in files_to_verify.items():
 # 焊死 SHA256 脚本单一真理源门禁 (scripts/ -> 根目录物理副本一致性校验，绝无 Git symlink)
 import hashlib
 script_sync_errors = []
-for sname in ['install.sh', 'install_pve_lxc.sh', 'install_ros_container.rsc']:
-    src_f = os.path.join(ROOT, 'scripts', sname)
+for sname, src_rel in [('install.sh', 'scripts/install.sh'), ('setup-routeros-v7.rsc', 'scripts/ros/setup-routeros-v7.rsc')]:
+    src_f = os.path.join(ROOT, src_rel)
     dst_f = os.path.join(ROOT, sname)
+    if not os.path.exists(src_f):
+        script_sync_errors.append(f"{src_rel} missing")
+        continue
     if not os.path.exists(dst_f):
         script_sync_errors.append(f"Root {sname} missing")
         continue
     h_src = hashlib.sha256(open(src_f, 'rb').read()).hexdigest()
     h_dst = hashlib.sha256(open(dst_f, 'rb').read()).hexdigest()
     if h_src != h_dst:
-        script_sync_errors.append(f"{sname} SHA256 mismatch (scripts/{sname} vs root {sname})")
+        script_sync_errors.append(f"{sname} SHA256 mismatch ({src_rel} vs root {sname})")
 
 unique_versions = set(detected_versions.values())
 if len(unique_versions) == 1 and 'NOT_FOUND' not in unique_versions and not script_sync_errors:
     v_num = list(unique_versions)[0]
     display_tag = f"v{v_num}" if not v_num.startswith("v") else v_num
     print(f"  ✓ 100% Atomic Consistency PASS: All {len(files_to_verify)} core files strictly aligned at {display_tag} (Tag: {display_tag})")
-    print(f"  ✓ Single-Source-of-Truth SHA256 PASSED (install.sh, install_pve_lxc.sh & install_ros_container.rsc)")
+    print(f"  ✓ Single-Source-of-Truth SHA256 PASSED (install.sh & setup-routeros-v7.rsc)")
     results["checks"]["version_consistency"] = {"status": "PASS", "version": display_tag}
     results["passed"] += 1
 else:
@@ -446,11 +449,7 @@ sh_bin = find_shell_bin("sh")
 bash_bin = find_shell_bin("bash")
 posix_scripts = [
     "scripts/install.sh",
-    "scripts/install_pve_lxc.sh",
-    "install_pve_lxc.sh",
-    "scripts/openwrt/setup-openwrt.sh",
-    "scripts/install_openwrt_docker.sh",
-    "scripts/fnos/install-fnos.sh",
+    "install.sh",
     "scripts/docker/entrypoint.sh",
     "scripts/modules/istoreos_uninstall.sh",
 ]

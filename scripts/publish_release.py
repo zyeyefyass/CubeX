@@ -60,14 +60,25 @@ TAG = get_tag()
 
 RELEASE_TITLE = f"CubeX {TAG} · 准 LTS 稳定性加固 · 三巨头实机边界修复 · 界面降噪 · 全平台脚本合一版"
 
-RELEASE_BODY = f"""1. **底层稳定性与并发加固**：修复双核切换回滚 `RWMutex` 自死锁与切核误清熔断历史问题，修复广告过滤重载未落盘、Clash API 缺鉴权与连接泄漏、多处 Goroutine/Ticker 泄漏及数据竞争，通过 Linux 41/41 包 `go test -race` 零竞态验证。
-2. **三巨头与跨宿主边界修复**：修复 RouterOS 7.16 `/container` 语法兼容、非 `"bridge"` 命名网桥 IPv6 解析、`TriggerPreShutdownFailover` `/ip/dns/set` 回退与黑洞路由保护；修复 OpenWrt `fw4` 嵌套与 Flow Offloading 精确豁免、爱快 Option 6 与双 `/16` 自愈巡检及多表彻底清理；修复动态 IPv6 `nftables` 同步与 Fail-Open 恢复。
-3. **界面降噪与交互修复**：彻底移除高危冗余「系统出厂初始化向导」及出厂重置前后端链路，重排系统页为等高双栏 Bento；清除旧暗色底纹与刺眼荧光渐变按钮，严守方案 A/C 双主题并锁死宽屏上限与三层圆角；修复锁屏 401 轮询风暴、平滑热重载 `ReferenceError` 与定时器卸载泄漏，生产构建彻底剥离 `mock.js`。
-4. **安装脚本终态合一与无代理加固**：将全平台逻辑收敛至单一 POSIX `install.sh`（自动识别 PVE/Linux/飞牛/OpenWrt、支持无代理离线/国内镜像先就绪再停旧容器、内置 `--uninstall --purge` 与 `:2026/api/health` 强制探活）与 RouterOS `.rsc`，5 个旧专用脚本收敛为 1 个版本的 5 行弃用跳转壳；补齐 `.fpk` 双层脱敏/体积发布门禁，并通过 6 站纯国内无代理环境实机闭环验证。
+RELEASE_BODY = f"""### 🧭 我该下载哪个文件？
+
+| 你的宿主平台 | 推荐下载 / 部署方式 | 说明与用途 |
+| :--- | :--- | :--- |
+| **飞牛 fnOS NAS** | `cubex_fnos_{TAG}_{{amd64,arm64}}.fpk` | 飞牛应用中心「手动安装」直接上传即可 |
+| **iStoreOS / OpenWrt** | `cubex_istoreos_{TAG}_{{amd64,arm64}}.run` | 离线自包含安装包（网页端上传或 `sh *.run` 一键部署） |
+| **MikroTik RouterOS v7** | `CubeX-{TAG}-ros-{{amd64,arm64}}.tar` + `setup-routeros-v7.rsc` | `.tar` 拖入 WinBox `Files`，终端 `/import setup-routeros-v7.rsc` |
+| **PVE / 通用 Linux / 爱快** | 优先运行 `install.sh` 一键脚本自动拉取 | ⚠️ `cubexd-*` / `.zip` / `docker-*.tar.gz` 为**面板自更新与脚本自动拉取专用** |
 
 ---
 
-### 📦 资产下载与校验清单 (Release Assets)
+1. **底层稳定性与并发加固**：修复双核切换回滚 `RWMutex` 自死锁与切核误清熔断历史问题，修复广告过滤重载未落盘、Clash API 缺鉴权与连接泄漏、多处 Goroutine/Ticker 泄漏及数据竞争，通过 Linux 41/41 包 `go test -race` 零竞态验证。
+2. **三巨头与跨宿主边界修复**：修复 RouterOS 7.16 `/container` 语法兼容、非 `"bridge"` 命名网桥 IPv6 解析、`TriggerPreShutdownFailover` `/ip/dns/set` 回退与黑洞路由保护；修复 OpenWrt `fw4` 嵌套与 Flow Offloading 精确豁免、爱快 Option 6 与双 `/16` 自愈巡检及多表彻底清理；修复动态 IPv6 `nftables` 同步与 Fail-Open 恢复。
+3. **界面降噪与交互修复**：彻底移除高危冗余「系统出厂初始化向导」及出厂重置前后端链路，重排系统页为等高双栏 Bento；清除旧暗色底纹与刺眼荧光渐变按钮，严守方案 A/C 双主题并锁死宽屏上限与三层圆角；修复锁屏 401 轮询风暴、平滑热重载 `ReferenceError` 与定时器卸载泄漏，生产构建彻底剥离 `mock.js`。
+4. **安装脚本清盘与 Release 资产瘦身**：全平台收敛至单一 POSIX `install.sh`（自动识别 PVE/Linux/飞牛/OpenWrt、支持无代理离线/国内镜像先就绪再停旧容器、内置 `--uninstall --purge` 与 `:2026/api/health` 强制探活）与唯一 RouterOS 脚本 `setup-routeros-v7.rsc`；彻底移除 5 个历史跳转壳与冗余独立 CLI 资产，Release 精简至 15 项核心产物。
+
+---
+
+### 📦 资产下载与校验清单 (Release Assets · 共 15 项产物)
 
 > [!TIP]
 > **各平台底座发布物对照表**：请根据您的宿主底座与硬件架构选择对应的下载资产（完整包内置双核与全量 105 套规则）：
@@ -80,21 +91,15 @@ RELEASE_BODY = f"""1. **底层稳定性与并发加固**：修复双核切换回
 | `cubex_istoreos_{TAG}_arm64.run` | iStoreOS / OpenWrt (ARM64) | ARM64 离线自包含 `.run` 一键安装包（含 `procd` / LuCI / 干净卸载） |
 | `CubeX-{TAG}-ros-amd64.tar` | 软路由系统 (x86 软路由) | 软路由系统原生未压缩容器镜像（支持管理终端拖入直装） |
 | `CubeX-{TAG}-ros-arm64.tar` | 软路由系统 (RB5009/CCR/ARM) | 软路由系统 ARM64 原生容器镜像（适配 64 位 ARM 硬路由） |
-| `CubeX-{TAG}-docker-amd64.tar.gz` | Docker / 爱快 / 飞牛 / NAS / PVE | x86 容器离线镜像直装导入压缩包（内置双核与全量 105 套规则） |
-| `CubeX-{TAG}-docker-arm64.tar.gz` | Docker / 树莓派 / ARM64 NAS | ARM64 容器离线镜像直装导入压缩包（内置双核与全量 105 套规则） |
-| `CubeX-{TAG}-linux-amd64.zip` | 通用 Linux (x86_64 / Debian / PVE) | 完整离线发布归档包（含纯净版双核心、规则集与安装脚本） |
-| `CubeX-{TAG}-linux-arm64.zip` | 通用 Linux (ARM64 / aarch64) | ARM64 完整离线归档包（含纯净版双核心、规则集与安装脚本） |
-| `cubexd-linux-amd64` | Linux x86_64 (单二进制) | 后端控制面主守护进程单二进制（支持原地替换平滑热升级） |
-| `cubexd-linux-arm64` | Linux ARM64 (单二进制) | ARM64 后端控制面主守护进程单二进制（支持原地替换平滑热升级） |
-| `cubex-linux-amd64` | Linux x86_64 (CLI) | 命令行终端运维管理工具单二进制 |
-| `cubex-linux-arm64` | Linux ARM64 (CLI) | ARM64 命令行终端运维管理工具单二进制 |
-| `install_ros_container.rsc` | RouterOS v7 容器 | RouterOS 原生容器一键部署与看门狗配置脚本 |
-| `install_openwrt_docker.sh` | OpenWrt Docker (弃用跳转壳) | 5 行 POSIX 弃用跳转壳，转发至 `install.sh --platform=openwrt-docker`（下版移除） |
-| `setup-routeros-v7.rsc` | RouterOS 终端 | RouterOS 旁路策略路由与看门狗一键编排脚本 |
-| `setup-openwrt.sh` | OpenWrt 终端 (弃用跳转壳) | 5 行 POSIX 弃用跳转壳，转发至 `install.sh --platform=openwrt-docker`（下版移除） |
-| `install_pve_lxc.sh` | Proxmox VE (弃用跳转壳) | 5 行 POSIX 弃用跳转壳，转发至 `install.sh --platform=pve`（下版移除） |
+| `CubeX-{TAG}-docker-amd64.tar.gz` | Docker / 爱快 / 飞牛 / NAS / PVE | x86 容器离线镜像压缩包（脚本自动拉取与纯离线导入专用） |
+| `CubeX-{TAG}-docker-arm64.tar.gz` | Docker / 树莓派 / ARM64 NAS | ARM64 容器离线镜像压缩包（脚本自动拉取与纯离线导入专用） |
+| `CubeX-{TAG}-linux-amd64.zip` | 通用 Linux (x86_64 / Debian / PVE) | 完整离线归档包（脚本自动拉取与无代理离线放置专用，含 `bin/cubex` 与双核） |
+| `CubeX-{TAG}-linux-arm64.zip` | 通用 Linux (ARM64 / aarch64) | ARM64 完整离线归档包（脚本自动拉取与无代理离线放置专用，含 `bin/cubex` 与双核） |
+| `cubexd-linux-amd64` | Linux x86_64 (单二进制) | 后端控制面主守护进程单二进制（面板自更新原地热升级专用） |
+| `cubexd-linux-arm64` | Linux ARM64 (单二进制) | ARM64 后端控制面主守护进程单二进制（面板自更新原地热升级专用） |
+| `setup-routeros-v7.rsc` | RouterOS v7 全自动脚本 | RouterOS 容器自动部署、策略路由与看门狗合一编排脚本 |
 | `install.sh` | 统一全平台一键安装脚本 | 通用 Linux / PVE / fnOS / OpenWrt Docker 统一入口（支持 `--platform=` / `--uninstall` / `--purge`） |
-| `SHA256SUMS` | 全平台校验文件 | 全部 21 项发布产物完整性 SHA256 校验清单 |
+| `SHA256SUMS` | 全平台校验文件 | 全部 15 项发布产物完整性 SHA256 校验清单（含 14 条资产摘要） |
 """
 
 
@@ -375,13 +380,7 @@ def main():
         f"CubeX-{TAG}-linux-arm64.zip",
         "cubexd-linux-amd64",
         "cubexd-linux-arm64",
-        "cubex-linux-amd64",
-        "cubex-linux-arm64",
-        "install_ros_container.rsc",
-        "install_openwrt_docker.sh",
         "setup-routeros-v7.rsc",
-        "setup-openwrt.sh",
-        "install_pve_lxc.sh",
         "install.sh",
         "SHA256SUMS",
     ]
@@ -490,6 +489,9 @@ def _extract_changelog_highlights(tag: str) -> str:
                     return "\n".join(lines).strip()
         except Exception:
             pass
+    for part in [p.strip() for p in RELEASE_BODY.split("\n---\n") if p.strip()]:
+        if not part.startswith("### 🧭") and not part.startswith("### 📦"):
+            return part
     return RELEASE_BODY.split("\n---\n", 1)[0].strip()
 
 
@@ -684,12 +686,12 @@ sh /tmp/install.sh --platform=openwrt-docker --uninstall --purge
 
 ### 四、 MikroTik RouterOS v7 / 爱快 iKuai / Proxmox VE（LXC）
 
-- **MikroTik RouterOS v7 容器**：下载 `CubeX-{ver}-ros-amd64.tar`（或 `arm64.tar`）拖入 WinBox `Files` 目录，在 Terminal 导入一键脚本（详见 [Releases](https://github.com/zyeyefyass/CubeX/releases/latest) 中的 `install_ros_container.rsc` 与 `setup-routeros-v7.rsc`）：
+- **MikroTik RouterOS v7 容器**：下载 `CubeX-{ver}-ros-amd64.tar`（或 `arm64.tar`）拖入 WinBox `Files` 目录，在 Terminal 导入唯一全自动脚本 `setup-routeros-v7.rsc`（详见 [Releases](https://github.com/zyeyefyass/CubeX/releases/latest)）：
   ```routeros
-  /tool fetch url="https://gh-proxy.com/https://raw.githubusercontent.com/zyeyefyass/CubeX/main/install_ros_container.rsc" mode=https dst-path=install.rsc; /import install.rsc
+  /tool fetch url="https://gh-proxy.com/https://raw.githubusercontent.com/zyeyefyass/CubeX/main/setup-routeros-v7.rsc" mode=https dst-path=setup-routeros-v7.rsc; /import setup-routeros-v7.rsc
   ```
 - **爱快 iKuai Docker**：在爱快后台【镜像管理】导入 `CubeX-{ver}-docker-amd64.tar.gz`，新建 Macvlan 容器（勾选开机自启与特权模式，分别挂载到 `/app/etc` 与 `/app/data`），随后进入控制台填爱快管理凭据一键自愈即可。
-- **Proxmox VE（PVE）隔离 CT 容器（强烈推荐）**：在 PVE 节点 Shell 使用统一脚本 `install.sh` 一键创建并启动（支持 `sh install.sh --uninstall --purge` 彻底卸载；原 `install_pve_lxc.sh` 已转为 5 行过渡跳转壳）：
+- **Proxmox VE（PVE）隔离 CT 容器（强烈推荐）**：在 PVE 节点 Shell 使用统一脚本 `install.sh` 一键创建并启动（支持 `sh install.sh --uninstall --purge` 彻底卸载）：
   ```bash
   curl -4 -fsSL https://gh-proxy.com/https://raw.githubusercontent.com/zyeyefyass/CubeX/main/install.sh | sh -s -- --platform=pve
   ```

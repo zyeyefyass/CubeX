@@ -163,8 +163,8 @@ def prune_local_dist(keep_tags):
     print(f"   Found {len(files)} files in {dist_dir}.")
     # Keep only files belonging to latest versions or general installation scripts
     essential_scripts = {
-        'install.sh', 'install_pve_lxc.sh', 'setup-openwrt.sh', 'setup-routeros-v7.rsc',
-        'cubexd-linux-amd64', 'cubexd-linux-arm64', 'cubex-linux-amd64', 'cubex-linux-arm64'
+        'install.sh', 'setup-routeros-v7.rsc',
+        'cubexd-linux-amd64', 'cubexd-linux-arm64'
     }
     
     for f in files:

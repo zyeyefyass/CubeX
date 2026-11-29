@@ -142,17 +142,11 @@ def main():
     os.makedirs(release_dir, exist_ok=True)
 
     print(f"🛡️ Protecting deployment scripts for {CUR_VER}...")
-    # 1. Deprecated 5-line forwarding shims (synced from scripts/modules/ via build_installers.py)
     import shutil
     import subprocess
     subprocess.run([sys.executable, os.path.join(root, "scripts", "build_installers.py"), "--check"], check=True)
 
-    openwrt_src = os.path.join(root, "scripts", "openwrt", "setup-openwrt.sh")
-    openwrt_dst = os.path.join(release_dir, "setup-openwrt.sh")
-    shutil.copy2(openwrt_src, openwrt_dst)
-    print(f"  ✓ 5-line POSIX Shim {openwrt_src} -> {openwrt_dst} ({os.path.getsize(openwrt_dst)} bytes)")
-
-    # 2. Unified Linux/Multi-Platform install.sh (Single-Source-of-Truth SHA256 consistency)
+    # 1. Unified Linux/Multi-Platform install.sh (Single-Source-of-Truth SHA256 consistency)
     install_src = os.path.join(root, "scripts", "install.sh")
     install_dst = os.path.join(release_dir, "install.sh")
     root_install = os.path.join(root, "install.sh")
@@ -161,32 +155,13 @@ def main():
         shutil.copy2(install_src, root_install)
     print(f"  ✓ Unified Installer {install_src} -> {root_install} & {install_dst}")
 
-    # 3. PVE LXC 5-line forwarding shim (Single-Source-of-Truth SHA256 consistency)
-    pve_src = os.path.join(root, "scripts", "install_pve_lxc.sh")
-    pve_dst = os.path.join(release_dir, "install_pve_lxc.sh")
-    root_pve = os.path.join(root, "install_pve_lxc.sh")
-    shutil.copy2(pve_src, pve_dst)
-    if not (os.path.exists(root_pve) and open(root_pve, "rb").read() == open(pve_src, "rb").read()):
-        shutil.copy2(pve_src, root_pve)
-    print(f"  ✓ 5-line POSIX Shim {pve_src} -> {root_pve} & {pve_dst}")
-
-    # 4. RouterOS .rsc
+    # 2. Unified RouterOS v7 .rsc (Single-Source-of-Truth SHA256 consistency)
     ros_src = os.path.join(root, "scripts", "ros", "setup-routeros-v7.rsc")
     ros_dst = os.path.join(release_dir, "setup-routeros-v7.rsc")
+    root_ros = os.path.join(root, "setup-routeros-v7.rsc")
+    if not (os.path.exists(root_ros) and open(root_ros, "rb").read() == open(ros_src, "rb").read()):
+        shutil.copy2(ros_src, root_ros)
     protect_ros_script(ros_src, ros_dst)
-
-    # 5. RouterOS Standalone Container .rsc
-    ros_ct_src = os.path.join(root, "scripts", "install_ros_container.rsc")
-    ros_ct_dst = os.path.join(release_dir, "install_ros_container.rsc")
-    if os.path.exists(ros_ct_src):
-        protect_ros_script(ros_ct_src, ros_ct_dst)
-
-    # 6. OpenWrt Standalone Docker .sh
-    owrt_ct_src = os.path.join(root, "scripts", "install_openwrt_docker.sh")
-    owrt_ct_dst = os.path.join(release_dir, "install_openwrt_docker.sh")
-    if os.path.exists(owrt_ct_src):
-        shutil.copy2(owrt_ct_src, owrt_ct_dst)
-        print(f"  ✓ Native Direct Script {owrt_ct_src} -> {owrt_ct_dst} ({os.path.getsize(owrt_ct_dst)} bytes)")
 
     print("🛡️ Script protection complete!")
 

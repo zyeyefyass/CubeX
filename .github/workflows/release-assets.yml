@@ -13,7 +13,7 @@ on:
         required: true
         type: string
       publish:
-        description: 'Publish release (set draft=false) after verifying 21/21 assets'
+        description: 'Publish release (set draft=false) after verifying 15/15 assets'
         required: false
         default: true
         type: boolean
@@ -36,7 +36,7 @@ jobs:
         with:
           python-version: '3.11'
 
-      - name: Verify Modular Installer & 5-Line Shim Parity
+      - name: Verify Modular Installer Parity
         run: |
           python3 scripts/build_installers.py --check
 
@@ -172,7 +172,7 @@ jobs:
               print(f"Built {dst_zip} ({os.path.getsize(dst_zip):,} bytes)")
           PY
 
-      - name: Download 14 Small Assets, Generate SHA256SUMS, and Run Audit Gate
+      - name: Download 8 Small Assets, Generate SHA256SUMS, and Run Audit Gate
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ inputs.tag }}
@@ -205,13 +205,7 @@ jobs:
               f"cubex_istoreos_{tag}_arm64.run",
               "cubexd-linux-amd64",
               "cubexd-linux-arm64",
-              "cubex-linux-amd64",
-              "cubex-linux-arm64",
-              "install_ros_container.rsc",
-              "install_openwrt_docker.sh",
               "setup-routeros-v7.rsc",
-              "setup-openwrt.sh",
-              "install_pve_lxc.sh",
               "install.sh",
           }
 
@@ -252,7 +246,7 @@ jobs:
 
           python3 scripts/audit_release_artifacts.py dist/release --expected-version "${TAG}" --size-gate
 
-      - name: Upload 6 Large Archives + SHA256SUMS, Verify 21/21, and Publish
+      - name: Upload 6 Large Archives + SHA256SUMS, Verify 15/15, and Publish
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ inputs.tag }}
@@ -327,7 +321,7 @@ jobs:
               ], check=True)
               print(f"Uploaded {name} ({os.path.getsize(fpath):,} bytes)")
 
-          expected_21 = [
+          expected_15 = [
               f"cubex_fnos_{tag}_amd64.fpk",
               f"cubex_fnos_{tag}_arm64.fpk",
               f"cubex_istoreos_{tag}_amd64.run",
@@ -340,19 +334,13 @@ jobs:
               f"CubeX-{tag}-linux-arm64.zip",
               "cubexd-linux-amd64",
               "cubexd-linux-arm64",
-              "cubex-linux-amd64",
-              "cubex-linux-arm64",
-              "install_ros_container.rsc",
-              "install_openwrt_docker.sh",
               "setup-routeros-v7.rsc",
-              "setup-openwrt.sh",
-              "install_pve_lxc.sh",
               "install.sh",
               "SHA256SUMS",
           ]
           _, final_assets = api("GET", f"/releases/{rel_id}/assets?per_page=100")
           final_map = {a["name"]: a for a in final_assets}
-          for name in expected_21:
+          for name in expected_15:
               if name not in final_map:
                   raise RuntimeError(f"Missing final cloud asset: {name}")
               a = final_map[name]

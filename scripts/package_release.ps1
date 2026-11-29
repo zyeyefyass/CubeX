@@ -279,22 +279,6 @@ Copy-Item -Path "$DistDir\cubexd-linux-arm64" -Destination "$ReleaseDir\cubexd-l
 
 
 
-# Copy standalone CLI binaries
-
-if (Test-Path "$DistDir\cubex-linux-amd64") {
-
-    Copy-Item -Path "$DistDir\cubex-linux-amd64" -Destination "$ReleaseDir\cubex-linux-amd64" -Force
-
-}
-
-if (Test-Path "$DistDir\cubex-linux-arm64") {
-
-    Copy-Item -Path "$DistDir\cubex-linux-arm64" -Destination "$ReleaseDir\cubex-linux-arm64" -Force
-
-}
-
-
-
 # Protect & Encrypt deployment scripts (Zero Source Code Exposure)
 
 python "$RootDir\scripts\protect_script.py" | Out-Host

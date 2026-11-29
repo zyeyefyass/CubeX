@@ -81,11 +81,9 @@ python3 "$ROOT_DIR/scripts/build_fnos_fpk.py"
 [ -d "$ROOT_DIR/dist-fpk" ] && cp "$ROOT_DIR/dist-fpk/"*.fpk "$RELEASE_DIR/"
 python3 "$ROOT_DIR/scripts/build_installers.py" --build-istoreos-run
 
-# Copy standalone binaries
+# Copy standalone cubexd binaries
 cp "$DIST_DIR/cubexd-linux-amd64" "$RELEASE_DIR/cubexd-linux-amd64"
 cp "$DIST_DIR/cubexd-linux-arm64" "$RELEASE_DIR/cubexd-linux-arm64"
-[ -f "$DIST_DIR/cubex-linux-amd64" ] && cp "$DIST_DIR/cubex-linux-amd64" "$RELEASE_DIR/cubex-linux-amd64"
-[ -f "$DIST_DIR/cubex-linux-arm64" ] && cp "$DIST_DIR/cubex-linux-arm64" "$RELEASE_DIR/cubex-linux-arm64"
 
 # Protect deployment scripts
 python3 "$ROOT_DIR/scripts/protect_script.py"

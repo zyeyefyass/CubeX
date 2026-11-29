@@ -2,8 +2,8 @@
 # -*- coding: utf-8 -*-
 """
 CubeX Modular Installer Assembler & Parity Gate
-Assembles standalone POSIX sh / bash / RouterOS .rsc installers from scripts/modules/
-and ensures backward-compatible forwarding wrappers stay in sync.
+Assembles standalone POSIX sh / RouterOS .rsc installers from scripts/modules/
+and ensures root copies stay in sync.
 """
 import argparse
 import gzip
@@ -218,17 +218,6 @@ esac
     return body
 
 
-def build_forwarding_wrapper(old_name: str, platform: str) -> str:
-    lines = [
-        "#!/bin/sh",
-        f"# DEPRECATED: {old_name} will be removed in the next release; forwarding to install.sh --platform={platform}.",
-        f"printf '%s\\n' '[DEPRECATED] {old_name} 已弃用（下个版本彻底删除），正转发至 install.sh --platform={platform}...' >&2",
-        f'_D=$(dirname "$0" 2>/dev/null || echo .); for _p in "$_D/install.sh" "$_D/../install.sh" "$_D/../../install.sh" ./install.sh; do [ -f "$_p" ] && exec sh "$_p" --platform={platform} "$@"; done',
-        f'_T="/tmp/cubex_inst_$$.sh"; for _m in https://gh-proxy.com/ https://ghfast.top/ https://ghproxy.net/ https://gh.ddlc.top/ ""; do _u="${{_m}}https://raw.githubusercontent.com/zyeyefyass/CubeX/main/install.sh"; rm -f "$_T"; (curl -4 -fsSL --connect-timeout 5 -m 20 -o "$_T" "$_u" 2>/dev/null || wget -q -T 20 -O "$_T" "$_u" 2>/dev/null) && head -n1 "$_T" 2>/dev/null | grep -q \'^#!/bin/sh\' && {{ sh "$_T" --platform={platform} "$@"; _r=$?; rm -f "$_T"; exit "$_r"; }}; done; rm -f "$_T"; echo "❌ 无法拉取 install.sh" >&2; exit 1',
-    ]
-    return "\n".join(lines) + "\n"
-
-
 def build_rsc(template_rel: str) -> str:
     common_rsc = read_mod("ros/common.rsc").rstrip("\n")
     tpl = read_mod(template_rel)
@@ -262,36 +251,16 @@ def build_istoreos_run_header(
 {rendered}"""
 
 
-DEPRECATED_SHIM_PATHS = (
-    "install_pve_lxc.sh",
-    "scripts/install_pve_lxc.sh",
-    "scripts/openwrt/setup-openwrt.sh",
-    "scripts/install_openwrt_docker.sh",
-    "scripts/fnos/install-fnos.sh",
-)
-
-
 def expected_outputs() -> dict[str, str]:
     install_sh = build_install_sh()
-    pve_sh = build_forwarding_wrapper("install_pve_lxc.sh", "pve")
-    ros_container = build_rsc("ros/container.rsc")
-    ros_bypass = build_rsc("ros/bypass.rsc")
+    ros_setup = build_rsc("ros/bypass.rsc")
     istoreos_header = build_istoreos_run_header()
-    ow_setup = build_forwarding_wrapper("setup-openwrt.sh", "openwrt-docker")
-    ow_docker = build_forwarding_wrapper("install_openwrt_docker.sh", "openwrt-docker")
-    fnos_wrap = build_forwarding_wrapper("install-fnos.sh", "fnos")
     return {
         "scripts/install.sh": install_sh,
         "install.sh": install_sh,
-        "scripts/install_pve_lxc.sh": pve_sh,
-        "install_pve_lxc.sh": pve_sh,
-        "scripts/openwrt/setup-openwrt.sh": ow_setup,
         "scripts/openwrt/istoreos-run-header.sh": istoreos_header,
-        "scripts/install_openwrt_docker.sh": ow_docker,
-        "scripts/fnos/install-fnos.sh": fnos_wrap,
-        "scripts/install_ros_container.rsc": ros_container,
-        "install_ros_container.rsc": ros_container,
-        "scripts/ros/setup-routeros-v7.rsc": ros_bypass,
+        "scripts/ros/setup-routeros-v7.rsc": ros_setup,
+        "setup-routeros-v7.rsc": ros_setup,
     }
 
 
@@ -513,17 +482,13 @@ def main():
                 disk = f.read().decode("utf-8", errors="replace").replace("\r\n", "\n")
             if disk != content:
                 mismatches.append(rel)
-            if rel in DEPRECATED_SHIM_PATHS:
-                line_cnt = len(disk.splitlines())
-                if line_cnt != 5:
-                    mismatches.append(f"{rel} (expected strictly 5 lines, got {line_cnt})")
             if rel.endswith(".sh"):
                 verify_posix_shell_script(disk, rel)
         verify_posix_shell_script(read_mod("istoreos_uninstall.sh"), "scripts/modules/istoreos_uninstall.sh")
         if mismatches:
             print(f"❌ Installer parity check FAILED! Out-of-sync or invalid generated files: {mismatches}")
             sys.exit(1)
-        print(f"✓ Modular installer parity & POSIX/5-line shim check PASSED ({len(outputs)} files in sync with scripts/modules/)")
+        print(f"✓ Modular installer parity & POSIX check PASSED ({len(outputs)} files in sync with scripts/modules/)")
         return
 
     if args.build_istoreos_run:

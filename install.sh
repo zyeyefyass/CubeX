@@ -1687,13 +1687,12 @@ EOF
                 fi
                 msg "${GREEN}✅ 完整归档已成功释放至 ${INSTALL_DIR} (包含 Mihomo + sing-box 双核及全量规则)${NC}"
             else
-                msg "${YELLOW}⚠️ 完整归档拉取失败，尝试独立拉取控制面与双引擎独立内核...${NC}"
-                if command -v systemctl >/dev/null 2>&1; then systemctl stop cubex 2>/dev/null || true; fi
-                if command -v rc-service >/dev/null 2>&1; then rc-service cubex stop 2>/dev/null || rc-service cubexd stop 2>/dev/null || true; fi
-                pkill -x cubexd 2>/dev/null || true
-                cubex_download_with_mirrors "https://github.com/zyeyefyass/CubeX/releases/download/${REL_TAG}/cubexd-linux-${TARGET_ARCH}" "$INSTALL_DIR/bin/cubexd" "elf_is_valid" "120" "0" || true
-                cubex_download_with_mirrors "https://github.com/zyeyefyass/CubeX/releases/download/${REL_TAG}/sing-box-linux-${TARGET_ARCH}" "$INSTALL_DIR/bin/sing-box" "elf_is_valid" "120" "0" || true
-                cubex_download_with_mirrors "https://github.com/zyeyefyass/CubeX/releases/download/${REL_TAG}/mihomo-linux-${TARGET_ARCH}" "$INSTALL_DIR/bin/mihomo" "elf_is_valid" "120" "0" || true
+                msg "${RED}❌ 完整离线包 (${ZIP_NAME}) 全部镜像源拉取失败！（已保留现有服务与配置不变）${NC}"
+                msg "${YELLOW}👉 国内无代理环境离线部署指引:${NC}"
+                msg "   1. 从 GitHub Releases（或国内镜像）下载完整发布包: ${BOLD}${ZIP_NAME}${NC}"
+                msg "   2. 将其上传放置到宿主机 ${BOLD}/tmp/${ZIP_NAME}${NC} 或 ${BOLD}/root/${ZIP_NAME}${NC}"
+                msg "   3. 执行离线安装: ${CYAN}sh install.sh --platform=linux --native --pkg=/tmp/${ZIP_NAME} --offline${NC}"
+                exit 1
             fi
         fi
 
@@ -1783,14 +1782,6 @@ EOF
             break
         fi
     done
-
-    if [ "$CLI_INSTALLED" -eq 0 ]; then
-        msg "${CYAN}🌐 正在通过加速镜像源尝试拉取最新版原生运维 CLI (cubex-linux-${TARGET_ARCH})...${NC}"
-        if cubex_download_with_mirrors "https://github.com/zyeyefyass/CubeX/releases/latest/download/cubex-linux-$TARGET_ARCH" "/usr/local/bin/cubex" "elf_is_valid" "30" "0"; then
-            chmod +x /usr/local/bin/cubex 2>/dev/null || true
-            CLI_INSTALLED=1
-        fi
-    fi
 
     if [ "$CLI_INSTALLED" -eq 0 ]; then
         cat <<EOF > /usr/local/bin/cubex
@@ -2467,38 +2458,12 @@ with zipfile.ZipFile(zpath, "r") as z:
     fi
 
     if [ "$UNPACKED_OK" -eq 0 ] && [ "${OFFLINE_MODE:-0}" -ne 1 ]; then
-        msg "${YELLOW}⚠️ 完整包拉取受阻，启用宿主机独立拉取控制面与双内核降级策略...${NC}"
-        pct exec "$CT_ID" -- rc-service cubexd stop >/dev/null 2>&1 || true
-        pct exec "$CT_ID" -- mkdir -p /opt/CubeX/bin /opt/CubeX/etc/rules /opt/CubeX/data /usr/local/bin
-        if [ -z "${REL_TAG:-}" ]; then
-            cubex_resolve_latest_tag "${CUSTOM_VER:-}"
-        fi
-        REL_TAG="${CUSTOM_VER:-$REL_TAG}"
-
-        TMP_BIN="/tmp/cubexd_${PVE_ARCH}_$$"
-        if cubex_download_with_mirrors "https://github.com/zyeyefyass/CubeX/releases/download/${REL_TAG}/cubexd-linux-${PVE_ARCH}" "$TMP_BIN" "elf_is_valid" "60" "0"; then
-            pct push "$CT_ID" "$TMP_BIN" /opt/CubeX/bin/cubexd -perms 755
-        fi
-        rm -f "$TMP_BIN"
-
-        TMP_CLI="/tmp/cubex_cli_${PVE_ARCH}_$$"
-        if cubex_download_with_mirrors "https://github.com/zyeyefyass/CubeX/releases/download/${REL_TAG}/cubex-linux-${PVE_ARCH}" "$TMP_CLI" "elf_is_valid" "60" "0"; then
-            pct push "$CT_ID" "$TMP_CLI" /opt/CubeX/bin/cubex -perms 755
-            pct exec "$CT_ID" -- ln -sf /opt/CubeX/bin/cubex /usr/local/bin/cubex 2>/dev/null || true
-        fi
-        rm -f "$TMP_CLI"
-
-        TMP_SB="/tmp/sb_${PVE_ARCH}_$$"
-        if cubex_download_with_mirrors "https://github.com/zyeyefyass/CubeX/releases/download/${REL_TAG}/sing-box-linux-${PVE_ARCH}" "$TMP_SB" "elf_is_valid" "60" "0"; then
-            pct push "$CT_ID" "$TMP_SB" /opt/CubeX/bin/sing-box -perms 755
-        fi
-        rm -f "$TMP_SB"
-
-        TMP_MH="/tmp/mh_${PVE_ARCH}_$$"
-        if cubex_download_with_mirrors "https://github.com/zyeyefyass/CubeX/releases/download/${REL_TAG}/mihomo-linux-${PVE_ARCH}" "$TMP_MH" "elf_is_valid" "60" "0"; then
-            pct push "$CT_ID" "$TMP_MH" /opt/CubeX/bin/mihomo -perms 755
-        fi
-        rm -f "$TMP_MH"
+        msg "${RED}❌ 完整离线包 (CubeX-${REL_TAG:-latest}-linux-${PVE_ARCH}.zip) 全部镜像源拉取失败！（已中止写入，未损坏现有容器）${NC}"
+        msg "${YELLOW}👉 国内无代理环境离线部署指引:${NC}"
+        msg "   1. 从 GitHub Releases（或国内镜像）下载完整发布包: ${BOLD}CubeX-${REL_TAG:-latest}-linux-${PVE_ARCH}.zip${NC}"
+        msg "   2. 将其上传放置到 PVE 宿主机 ${BOLD}/tmp/${NC} 或 ${BOLD}/root/${NC} 目录"
+        msg "   3. 重新执行离线安装: ${CYAN}sh install.sh --platform=pve --pkg=/tmp/CubeX-${REL_TAG:-latest}-linux-${PVE_ARCH}.zip --offline${NC}"
+        exit 1
     fi
 
     if [ "$UNPACKED_OK" -eq 0 ]; then
