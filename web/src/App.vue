@@ -13132,15 +13132,13 @@ async function runAllLatencyTest() {
 
       if (ir.value && ir.value.proxies) {
 
+        const updates = {}
         for (const p of ir.value.proxies) {
-
           if (data.results[p.name] !== undefined) {
-
-            p.delay = data.results[p.name]
-
+            updates[p.name] = { delay: data.results[p.name] }
           }
-
         }
+        applyProxyLatencyUpdates(updates)
 
       }
 
@@ -13844,6 +13842,34 @@ async function saveCredentialsAndLinkHost() {
 
 // ── 4-Tier Upgrades ──
 
+async function waitForPanelRestartAndReload({ initialDelayMs = 1200, maxWaitMs = 25000, onStatus = null } = {}) {
+  await new Promise(resolve => setTimeout(resolve, initialDelayMs))
+  const startedAt = Date.now()
+  let sawDisconnect = false
+
+  while (Date.now() - startedAt < maxWaitMs) {
+    try {
+      const res = await fetch('/api/health', {
+        cache: 'no-store',
+        signal: AbortSignal.timeout(2500)
+      })
+      if (res.ok && (sawDisconnect || Date.now() - startedAt >= 3500)) {
+        location.reload()
+        return true
+      }
+      if (!res.ok) sawDisconnect = true
+    } catch (_) {
+      sawDisconnect = true
+    }
+    await new Promise(resolve => setTimeout(resolve, 800))
+  }
+
+  if (typeof onStatus === 'function') {
+    onStatus('控制面重连等待超时，新版本已写入磁盘，请手动刷新页面确认生效')
+  }
+  return false
+}
+
 async function triggerOneClickHotUpgrade(force = true) {
 
   if (upgradingPanel.value) return
@@ -13867,10 +13893,13 @@ async function triggerOneClickHotUpgrade(force = true) {
 
     if (data.status === 'upgraded') {
 
-      const waitMs = systemStatus.value?.in_docker ? 4500 : 3000
-      showToast(`🎉 恭喜！CubeX 控制面已平滑热更完成 (${data.version})，${Math.round(waitMs / 1000)}秒后自动刷新网页...`)
+      const initialDelayMs = systemStatus.value?.in_docker ? 2000 : 1200
+      showToast(`🎉 恭喜！CubeX 控制面已平滑热更完成 (${data.version})，正在等待服务重启恢复后自动刷新...`)
 
-      setTimeout(() => location.reload(), waitMs)
+      void waitForPanelRestartAndReload({
+        initialDelayMs,
+        onStatus: (msg) => showToast(msg, true)
+      })
 
     } else if (data.status === 'already_latest') {
 
@@ -13915,12 +13944,18 @@ async function upgradePanel(force = false) {
 
     if (data.status === 'upgraded') {
 
-      const waitMs = systemStatus.value?.in_docker ? 4500 : 3000
-      panelUpgradeLog.value = `🎉 升级成功！CubeX 已成功平滑热更至 ${data.version}，守护进程正在平滑重启生效...`
+      const initialDelayMs = systemStatus.value?.in_docker ? 2000 : 1200
+      panelUpgradeLog.value = `🎉 升级成功！CubeX 已成功平滑热更至 ${data.version}，正在等待守护进程重启恢复 (/api/health)...`
 
-      showToast(`🎉 升级成功！已热更至 ${data.version}，${Math.round(waitMs / 1000)}秒后自动刷新网页...`)
+      showToast(`🎉 升级成功！已热更至 ${data.version}，守护进程恢复后将自动刷新网页...`)
 
-      setTimeout(() => location.reload(), waitMs)
+      void waitForPanelRestartAndReload({
+        initialDelayMs,
+        onStatus: (msg) => {
+          panelUpgradeLog.value = `⚠️ ${msg}`
+          showToast(msg, true)
+        }
+      })
 
     } else if (data.status === 'already_latest') {
 
@@ -16400,15 +16435,21 @@ async function processSpeedtestQueue() {
 
       if (data.ok) {
         if (ir.value && ir.value.proxies && data.results) {
+          const updates = {}
           for (const p of ir.value.proxies) {
+            const patch = {}
             if (data.results[p.name] !== undefined) {
-              p.delay = data.results[p.name]
+              patch.delay = data.results[p.name]
             }
             if (data.diagnostics && data.diagnostics[p.name]) {
-              p.delay_status = data.diagnostics[p.name].status
-              p.delay_text = data.diagnostics[p.name].status_text
+              patch.delay_status = data.diagnostics[p.name].status
+              patch.delay_text = data.diagnostics[p.name].status_text
+            }
+            if (Object.keys(patch).length > 0) {
+              updates[p.name] = patch
             }
           }
+          applyProxyLatencyUpdates(updates)
         }
 
         task.testedCount = data.tested_count || nodeNames.length
@@ -19130,6 +19171,23 @@ function getSubTestedCount(sub) {
 
 }
 
+function applyProxyLatencyUpdates(updatesMap) {
+  if (!updatesMap || typeof updatesMap !== 'object' || Object.keys(updatesMap).length === 0) return
+  if (!ir.value || !Array.isArray(ir.value.proxies)) return
+
+  let changed = false
+  const nextProxies = ir.value.proxies.map((p) => {
+    const patch = p && p.name ? updatesMap[p.name] : null
+    if (!patch) return p
+    changed = true
+    return { ...p, ...patch }
+  })
+
+  if (changed) {
+    ir.value = { ...ir.value, proxies: freezeTelemetryPayload(nextProxies) }
+  }
+}
+
 async function testSingleNode(node) {
 
   if (!node) return
@@ -19146,17 +19204,19 @@ async function testSingleNode(node) {
 
       if (data.delay !== undefined) {
 
-        node.delay = data.delay
-
-        node.delay_status = data.status
-
-        node.delay_text = data.status_text
+        applyProxyLatencyUpdates({
+          [node.name]: {
+            delay: data.delay,
+            delay_status: data.status,
+            delay_text: data.status_text
+          }
+        })
 
         syncRegionLatenciesFromProxies()
 
         if (data.delay > 0) {
 
-          showToast(`「${node.name}」真实端到端延迟: ${node.delay}ms`)
+          showToast(`「${node.name}」真实端到端延迟: ${data.delay}ms`)
 
         } else {
 
@@ -19172,11 +19232,15 @@ async function testSingleNode(node) {
 
   } catch (e) {}
 
-  node.delay = 0
+  applyProxyLatencyUpdates({
+    [node.name]: {
+      delay: 0,
+      delay_status: 'timeout',
+      delay_text: '握手超时'
+    }
+  })
 
-  node.delay_status = 'timeout'
-
-  node.delay_text = '握手超时'
+  syncRegionLatenciesFromProxies()
 
   showToast(`「${node.name}」测速超时`)
 
@@ -19205,23 +19269,30 @@ async function testProviderNodes(nodes) {
 
     if (data.ok && data.results) {
 
+      const updates = {}
       for (const n of nodes) {
 
+        const patch = {}
         if (data.results[n.name] !== undefined) {
 
-          n.delay = data.results[n.name]
+          patch.delay = data.results[n.name]
 
         }
 
         if (data.diagnostics && data.diagnostics[n.name]) {
 
-          n.delay_status = data.diagnostics[n.name].status
+          patch.delay_status = data.diagnostics[n.name].status
 
-          n.delay_text = data.diagnostics[n.name].status_text
+          patch.delay_text = data.diagnostics[n.name].status_text
 
+        }
+        if (Object.keys(patch).length > 0) {
+          updates[n.name] = patch
         }
 
       }
+
+      applyProxyLatencyUpdates(updates)
 
       showToast(`测速完成！${data.online_count || 0}/${nodes.length} 节点在线，平均延迟 ${data.avg_delay || 0}ms`)
 
@@ -21374,6 +21445,30 @@ async function runSubSpeedTest(subId) {
 
 }
 
+function isAutoPolicyGroup(grp) {
+  if (!grp) return false
+  return /(自动|故转|容灾|fallback|url-test|urltest|load-balance)/i.test(grp.type || '') ||
+         /(自动|故转|容灾)/.test(grp.name || '')
+}
+
+function isSystemNonProxyGroup(grp) {
+  if (!grp) return true
+  if (isChinaGroup(grp)) return true
+  const rawName = String(grp.name || '').trim()
+  const lower = rawName.toLowerCase()
+  if (/(?:国内流量|全球直连|直连|广告拦截|广告过滤|去广告|局域网|内网|adblock|adguard)/i.test(lower)) {
+    return true
+  }
+  if (/^(?:[^\p{L}\p{N}]|\s)*(?:direct|reject|lan|private)(?:\s|$|[-_/:])/iu.test(rawName)) {
+    return true
+  }
+  if (Array.isArray(grp.proxies) && grp.proxies.length > 0) {
+    const allBuiltInDirectOrReject = grp.proxies.every((p) => /^(?:direct|reject)$/i.test(String(p || '').trim()))
+    if (allBuiltInDirectOrReject) return true
+  }
+  return false
+}
+
 async function setNodeAsPrimaryOutbound(nodeName) {
 
   if (!nodeName) return
@@ -21382,10 +21477,8 @@ async function setNodeAsPrimaryOutbound(nodeName) {
   let switchedCount = 0
 
   for (const grp of allGroups) {
-    // 排除自动测速与故障转移等非手动选择组
-    const isAutoGroup = /(自动|故转|容灾|fallback|url-test|urltest|load-balance)/i.test(grp.type || '') ||
-                        /(自动|故转|容灾)/.test(grp.name)
-    if (isAutoGroup) continue
+    // 排除自动测速、故障转移以及系统默认直连/拦截/局域网等非代理策略组
+    if (isAutoPolicyGroup(grp) || isSystemNonProxyGroup(grp)) continue
 
     // 如果该组包含该节点，或者是主力业务出站组（如节点选择、PROXY、GLOBAL、国外流量、漏网之鱼）
     const isPrimarySelector = /(节点选择|proxy|global|国外|海外|漏网)/i.test(grp.name) ||
@@ -21397,8 +21490,11 @@ async function setNodeAsPrimaryOutbound(nodeName) {
   }
 
   if (switchedCount === 0 && allGroups.length > 0) {
-    await selectGroupNode(allGroups[0].name, nodeName)
-    switchedCount++
+    const fallbackGroup = allGroups.find((g) => !isAutoPolicyGroup(g) && !isSystemNonProxyGroup(g))
+    if (fallbackGroup) {
+      await selectGroupNode(fallbackGroup.name, nodeName)
+      switchedCount++
+    }
   }
 
   activeSelectedNode.value = nodeName

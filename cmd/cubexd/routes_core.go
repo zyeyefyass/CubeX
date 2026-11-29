@@ -1892,6 +1892,99 @@ func executePanelRestart(
 	}
 }
 
+type hostServiceDeps struct {
+	lookPath   func(string) (string, error)
+	runCheck   func(name string, args ...string) error
+	startCmd   func(name string, args ...string) error
+	fileExists func(path string) bool
+}
+
+func defaultHostServiceDeps() hostServiceDeps {
+	return hostServiceDeps{
+		lookPath: exec.LookPath,
+		runCheck: func(name string, args ...string) error {
+			return exec.Command(name, args...).Run()
+		},
+		startCmd: func(name string, args ...string) error {
+			return exec.Command(name, args...).Start()
+		},
+		fileExists: func(path string) bool {
+			_, err := os.Stat(path)
+			return err == nil
+		},
+	}
+}
+
+func restartSystemdUnit(deps hostServiceDeps, unit string) bool {
+	if deps.startCmd != nil {
+		if err := deps.startCmd("systemctl", "restart", "--no-block", unit); err == nil {
+			log.Printf("[CubeX] Executing systemctl restart --no-block %s...", unit)
+			return true
+		}
+		if err := deps.startCmd("systemctl", "restart", unit); err == nil {
+			log.Printf("[CubeX] Executing systemctl restart %s...", unit)
+			return true
+		}
+	}
+	return false
+}
+
+func hasHostBinary(deps hostServiceDeps, bin string) bool {
+	if deps.lookPath == nil {
+		return false
+	}
+	_, err := deps.lookPath(bin)
+	return err == nil
+}
+
+// detectAndRestartHostService 按实际宿主 init 系统自动识别并重启 CubeX 守护服务。
+func detectAndRestartHostService(deps hostServiceDeps) (string, bool) {
+	if hasHostBinary(deps, "systemctl") {
+		systemdUnits := []string{"cubex.service", "cubexd.service"}
+		if deps.runCheck != nil {
+			for _, unit := range systemdUnits {
+				if deps.runCheck("systemctl", "is-active", "--quiet", unit) == nil {
+					if restartSystemdUnit(deps, unit) {
+						return unit, true
+					}
+				}
+			}
+			for _, unit := range systemdUnits {
+				if deps.runCheck("systemctl", "cat", unit) == nil {
+					if restartSystemdUnit(deps, unit) {
+						return unit, true
+					}
+				}
+			}
+		}
+	}
+
+	if hasHostBinary(deps, "rc-service") && deps.fileExists != nil && deps.startCmd != nil {
+		for _, svc := range []string{"cubexd", "cubex"} {
+			if deps.fileExists("/etc/init.d/" + svc) {
+				log.Printf("[CubeX] Executing rc-service %s restart...", svc)
+				if err := deps.startCmd("rc-service", svc, "restart"); err == nil {
+					return "openrc:" + svc, true
+				}
+			}
+		}
+	}
+
+	if deps.fileExists != nil && deps.startCmd != nil && deps.fileExists("/etc/init.d/cubex") {
+		log.Printf("[CubeX] Executing /etc/init.d/cubex restart (procd/init)...")
+		if err := deps.startCmd("/etc/init.d/cubex", "restart"); err == nil {
+			return "procd:cubex", true
+		}
+	}
+
+	return "", false
+}
+
+func restartDetectedHostService() bool {
+	_, ok := detectAndRestartHostService(defaultHostServiceDeps())
+	return ok
+}
+
 func (s *Server) handleUpgradePanel(w http.ResponseWriter, r *http.Request) {
 
 	if r.Method != http.MethodPost {
@@ -1907,25 +2000,11 @@ func (s *Server) handleUpgradePanel(w http.ResponseWriter, r *http.Request) {
 	ver, err := s.rosMgr.UpgradePanel(force, func() error {
 		log.Printf("[CubeX] Restarting process for upgrade...")
 		SafeGo("PanelRestart", func() {
-			time.Sleep(1200 * time.Millisecond)
+			time.Sleep(100 * time.Millisecond)
 			executePanelRestart(
 				s,
 				isSupervisedContainerEnv(),
-				func() bool {
-					if _, err := exec.LookPath("rc-service"); err == nil {
-						log.Printf("[CubeX] Executing rc-service cubexd restart...")
-						if err := exec.Command("rc-service", "cubexd", "restart").Start(); err == nil {
-							return true
-						}
-					}
-					if _, err := exec.LookPath("systemctl"); err == nil {
-						log.Printf("[CubeX] Executing systemctl restart cubexd...")
-						if err := exec.Command("systemctl", "restart", "cubexd").Start(); err == nil {
-							return true
-						}
-					}
-					return false
-				},
+				restartDetectedHostService,
 				func(exe string, args []string) error {
 					cmd := exec.Command(exe, args...)
 					cmd.Dir = filepath.Dir(exe)

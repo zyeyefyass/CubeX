@@ -680,7 +680,7 @@ func (m *Manager) UpgradePanel(force bool, restartFn func() error) (string, erro
 
 		go func() {
 
-			time.Sleep(2 * time.Second)
+			time.Sleep(400 * time.Millisecond)
 
 			_ = restartFn()
 
