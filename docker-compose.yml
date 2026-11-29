@@ -4,11 +4,11 @@
 services:
   cubex:
     # 镜像地址选择（国内推荐方式）：
-    # 方式 A (默认 GHCR): ghcr.io/zyeyefyass/cubex:latest
-    # 方式 B (DockerHub 官方公共库): fyasshole/cubex:latest
+    # 方式 A (默认 DockerHub 官方公共库): fyasshole/cubex:latest
+    # 方式 B (GHCR 镜像库): ghcr.io/zyeyefyass/cubex:latest
     # 方式 C (国内加速/直连): docker.m.daocloud.io/fyasshole/cubex:latest
     # 方式 D (本地导入 .tar): cubex:latest
-    image: ghcr.io/zyeyefyass/cubex:latest
+    image: fyasshole/cubex:latest
     container_name: cubex
     restart: unless-stopped
     
@@ -24,7 +24,7 @@ services:
       - /dev/net/tun:/dev/net/tun
       
     volumes:
-      # 飞牛 NAS (fnOS) 推荐挂载路径为 /vol1/1000/cubex/data 与 /vol1/1000/cubex/etc
+      # 飞牛 NAS (fnOS) 默认挂载路径为 /vol1/1000/docker/cubex/data 与 /vol1/1000/docker/cubex/etc（兼容存量 /vol1/1000/cubex 目录；.fpk 应用中心套件使用 /vol1/@appdata/cubex）
       # 其他 Linux 主机默认使用当前目录下的 ./data 与 ./etc
       - ${CUBEX_DATA_DIR:-./data}:/app/data
       - ${CUBEX_ETC_DIR:-./etc}:/app/etc

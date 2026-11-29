@@ -579,7 +579,7 @@ curl -4 -fsSL https://gh-proxy.com/https://raw.githubusercontent.com/zyeyefyass/
    # sh /tmp/install.sh --platform=openwrt-docker --uninstall --purge
    ```
 
-   脚本会在 30 秒内自动载入镜像、建好 Macvlan 容器、打通 `macvlan-shim` 互通接口、下发 `198.18.0.0/15` 回指路由并挂载 `cubex-watchdog` 0 秒逃生看门狗！
+   脚本会在 30 秒内自动载入镜像、建好 Macvlan 容器、打通 `macvlan-shim` 互通接口、下发 `198.18.0.0/15` 回指路由并挂载 `cubex-watchdog` 0 秒逃生看门狗！默认宿主机持久化目录为 `/etc/cubex`（挂载 `/etc/cubex/data` 与 `/etc/cubex/etc`，卸载器落盘于 `/etc/cubex/uninstall.sh`，区别于通用 Linux 与 iStoreOS 原生 `.run` 的 `/opt/cubex`）。
 
 ---
 
@@ -614,6 +614,7 @@ curl -4 -fsSL https://gh-proxy.com/https://raw.githubusercontent.com/zyeyefyass/
   - **海报墙极速刮削**：TMDB、TVDB、Fanart 封面与 Docker 镜像秒级拉取；
   - **大文件满血直连**：PT/BT 下载与局域网播放串流 100% 走本地直连直出，跑满万兆物理线速，绝不占用外部代理带宽！
 - **平滑升级与纯净卸载**：
+  - **持久化路径隔离**：飞牛应用中心 `.fpk` 套件的宿主机持久化目录为 **`/vol1/@appdata/cubex/etc` 与 `/vol1/@appdata/cubex/data`**（与下方 Docker / Compose / SSH `install.sh` 的 `/vol1/1000/docker/cubex` 相互独立）；
   - **在线升级**：新版本发布后，直接在应用中心再次手动安装新版 `.fpk`，原有规则与配置 100% 原生继承；
   - **彻底卸载**：应用中心点击【卸载】，全自动停止并清空容器沙盒，0 孤儿进程，0 宿主系统残留。
 
@@ -621,7 +622,7 @@ curl -4 -fsSL https://gh-proxy.com/https://raw.githubusercontent.com/zyeyefyass/
 
 #### 途径 ②：飞牛 SSH 命令行一键部署 Docker 版（`install.sh` 命令行备选）
 
-如果偏好在飞牛 SSH 终端通过命令行自动化部署、离线加载 Docker 归档或执行 `--uninstall --purge` 维护，可直接运行统一脚本 `install.sh`（自动识别飞牛 `fnos` 目录并挂载 `/app/etc` 与 `/app/data`）：
+如果偏好在飞牛 SSH 终端通过命令行自动化部署、离线加载 Docker 归档或执行 `--uninstall --purge` 维护，可直接运行统一脚本 `install.sh`（自动识别 `fnos`，新装默认落盘与挂载 **`/vol1/1000/docker/cubex/{etc,data}`** ➔ 容器 `/app/{etc,data}`；若检测到存量 `/vol1/1000/cubex` 目录则自动兼容沿用，亦支持 `--dir=` 自定义路径）：
 
 ```bash
 # 在线一键部署（自动识别 fnos）：
@@ -684,7 +685,7 @@ services:
 
     volumes:
 
-      # 持久化存储目录 (确保宿主重启数据与配置零丢失，飞牛用户可根据实际存储卷路径调整 /vol1/1000/...)
+      # 持久化存储目录 (Docker / Compose 新装默认 /vol1/1000/docker/cubex/{etc,data}，兼容存量 /vol1/1000/cubex；注意 .fpk 套件独立使用 /vol1/@appdata/cubex)
 
       - /vol1/1000/docker/cubex/etc:/app/etc
 
@@ -714,7 +715,7 @@ services:
 
 保存后执行 `docker compose up -d` 即可！
 
-#### 途径 ③：单行 Docker 命令直接运行 (Host 模式)
+#### 途径 ④：单行 Docker 命令直接运行 (Host 模式)
 
 ```bash
 
@@ -770,7 +771,7 @@ sh install.sh --uninstall              # 卸载服务（保留配置目录备份
 sh install.sh --uninstall --purge      # 彻底卸载并清空服务、规则与数据目录
 ```
 
-脚本会自动识别系统架构，配好 systemd 守护进程并启动后台服务。
+脚本会自动识别系统架构，默认安装至 `/opt/cubex`（区别于手工 `docker run` 示例的 `/etc/cubex`），配好 systemd/OpenRC 守护进程并启动后台服务。
 
 #### `install.sh` 统一入口适用宿主矩阵与常用参数
 

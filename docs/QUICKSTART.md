@@ -31,33 +31,36 @@
    EOF
    pct reboot 105
    ```
-3. 进入容器拉取并启动 `cubexd` 单二进制守护进程：
+3. 推荐使用统一一键脚本自动建容器部署；若需容器内手动启动 `cubexd`（容器内默认目录 `/opt/CubeX`，同时建 `/opt/cubex` 软链），可执行：
    ```bash
-   mkdir -p /var/lib/cubex && cd /var/lib/cubex
-   curl -L -o cubexd https://github.com/zyeyefyass/CubeX/releases/latest/download/cubexd-linux-amd64
-   chmod +x cubexd
-   CUBEX_HOST_IP="10.0.0.7" ./cubexd
+   mkdir -p /opt/cubex/bin /opt/cubex/etc /opt/cubex/data && cd /opt/cubex
+   curl -L -o bin/cubexd https://github.com/zyeyefyass/CubeX/releases/latest/download/cubexd-linux-amd64
+   chmod +x bin/cubexd
+   ./bin/cubexd -dir /opt/cubex -listen :2026
    ```
 
 ### 方案 B：OpenWrt / iStoreOS / 飞牛 fnOS / 群晖 (Docker 一键部署)
-在宿主机终端执行以下命令（使用 `host` 网络模式或 `macvlan`）：
+在宿主机终端执行以下命令（使用 `host` 网络模式；无 Docker 的 OpenWrt/iStoreOS 原生安装请使用 `.run` 安装包，默认 `/opt/cubex`）：
 ```bash
 docker run -d --name cubex \
   --restart always \
   --network host \
+  --privileged \
   --cap-add=NET_ADMIN \
   --cap-add=NET_RAW \
   --device /dev/net/tun:/dev/net/tun \
-  -e CUBEX_HOST_IP="10.0.0.7" \
-  -e CUBEX_CONTROL_ADDR=":2026" \
-  -e CUBEX_MEMORY_PROFILE="ultra-light" \
-  -v /etc/cubex:/var/lib/cubex \
-  ghcr.io/zyeyefyass/cubex:latest
+  -e TZ=Asia/Shanghai \
+  -e CUBEX_PORT="2026" \
+  -e CUBEX_LISTEN=":2026" \
+  -v /etc/cubex/data:/app/data \
+  -v /etc/cubex/etc:/app/etc \
+  fyasshole/cubex:latest
 ```
+> 各平台宿主机默认持久化路径参考：通用 Linux/OpenWrt Docker 为 `/etc/cubex/{data,etc}`（`install.sh` 原生 Linux 默认 `/opt/cubex`）；飞牛 fnOS Docker/Compose/`install.sh` 默认 `/vol1/1000/docker/cubex/{data,etc}`（兼容存量 `/vol1/1000/cubex`），飞牛 `.fpk` 应用中心套件为 `/vol1/@appdata/cubex/{data,etc}`；群晖 DSM 为 `/volume1/docker/cubex/{data,etc}`。
 
 ### 方案 C：RouterOS v7 原生容器 (RB5009 / CCR2004 / x86)
-1. 在 RouterOS 创建 `veth-cubex` 接口（IP `10.0.0.7/24`，网关 `10.0.0.1`）并加入 `bridge`。
-2. 拉取 `arm64` 或 `amd64` 镜像启动容器，挂载 `/var/lib/cubex` 持久化目录。
+1. 推荐直接使用 `setup-routeros-v7.rsc` 自动创建 `veth-cubex` 与策略路由表 `cubex`，并将容器 `root-dir` 自动部署至高速磁盘 `<slot>/cubex`（如 `disk1/cubex` 或 `usb1/cubex`）。
+2. 手动部署时选择 `arm64` 或 `amd64` `.tar` 镜像包，容器内配置与数据目录为 `/app/etc` 与 `/app/data`。
 
 ---
 

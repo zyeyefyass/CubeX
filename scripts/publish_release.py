@@ -64,7 +64,7 @@ RELEASE_BODY = f"""### 🧭 我该下载哪个文件？
 
 | 你的宿主平台 | 推荐下载 / 部署方式 | 说明与用途 |
 | :--- | :--- | :--- |
-| **飞牛 fnOS NAS** | `cubex_fnos_{TAG}_{{amd64,arm64}}.fpk` | 飞牛应用中心「手动安装」直接上传首选；命令行管理亦可在飞牛 SSH 运行 `install.sh`（自动识别 `fnos`）部署 Docker 版 |
+| **飞牛 fnOS NAS** | `cubex_fnos_{TAG}_{{amd64,arm64}}.fpk` | 飞牛应用中心「手动安装」直接上传首选（持久化目录 `/vol1/@appdata/cubex/{{etc,data}}`）；命令行亦可在飞牛 SSH 运行 `install.sh` 部署 Docker 版（新装默认 `/vol1/1000/docker/cubex/{{etc,data}}`，兼容存量 `/vol1/1000/cubex`） |
 | **iStoreOS / OpenWrt** | `cubex_istoreos_{TAG}_{{amd64,arm64}}.run` | 纯原生直装首选离线 `.run`（网页端上传或 `sh *.run`）；已装 Docker 偏好容器隔离可在 SSH 运行 `install.sh`（自动识别 `openwrt-docker`，无代理可搭配 `CubeX-{TAG}-docker-*.tar.gz` 离线加载） |
 | **MikroTik RouterOS v7** | `CubeX-{TAG}-ros-{{amd64,arm64}}.tar` + `setup-routeros-v7.rsc` | `.tar` 拖入 WinBox `Files`，终端 `/import setup-routeros-v7.rsc` |
 | **爱快 iKuai（Web 后台容器离线导入）** | `CubeX-{TAG}-docker-amd64.tar.gz` | 爱快官方无 Root SSH（不可直接跑 `install.sh`）；无代理环境在 Web 后台「高级应用 → 容器 → 镜像管理」离线导入（或拉取 `fyasshole/cubex:latest`），开启特权并挂载 `/app/data` 与 `/app/etc` |
@@ -581,15 +581,17 @@ def build_dockerhub_description(tag: str, highlights: str = "") -> tuple[str, st
 sudo appcenter-cli install-fpk cubex_fnos_{ver}_amd64.fpk
 ```
 
+> 宿主机持久化目录：`.fpk` 应用中心套件固定挂载 **`/vol1/@appdata/cubex/etc` 与 `/vol1/@appdata/cubex/data`**（与下方 Docker / Compose 路径相互独立）。
+
 #### 方式 2：飞牛单行一键 Compose 部署
-直接拉取官方对齐最新路径（`/app/etc`、`/app/data`）的编排模版并启动：
+直接拉取官方编排模版并启动（宿主机默认持久化路径 **`/vol1/1000/docker/cubex/{{etc,data}}`** ➔ 容器 `/app/{{etc,data}}`）：
 
 ```bash
 curl -fsSL https://gh-proxy.com/https://raw.githubusercontent.com/zyeyefyass/CubeX/main/scripts/docker/docker-compose-fnos.yml -o docker-compose.yml && docker compose up -d
 ```
 
 #### 方式 3：飞牛 SSH 命令行运行 `install.sh`（Docker 命令行备选）
-偏好 SSH 终端自动化或离线归档导入的飞牛用户，也可在飞牛 SSH 执行统一脚本 `install.sh`（自动识别 `fnos` 持久化路径）：
+偏好 SSH 终端自动化或离线归档导入的飞牛用户，也可在飞牛 SSH 执行统一脚本 `install.sh`（自动识别 `fnos`：新装默认 **`/vol1/1000/docker/cubex/{{etc,data}}`**，自动兼容已有 `/vol1/1000/cubex` 存量目录）：
 
 ```bash
 curl -4 -fsSL https://gh-proxy.com/https://raw.githubusercontent.com/zyeyefyass/CubeX/main/install.sh | sh
@@ -697,7 +699,7 @@ cd /tmp && sh install.sh --platform=openwrt-docker --pkg=/tmp/CubeX-{ver}-docker
 sh /tmp/install.sh --platform=openwrt-docker --uninstall --purge
 ```
 
-脚本将自动导入离线镜像、建立 Macvlan 独立旁路容器、打通宿主通信桥接、下发 `198.18.0.0/15` 回指路由并注入 `cubex-watchdog` 自动逃生与恢复看门狗。部署完毕访问控制台默认端口 `http://<CubeX容器IP>:2026`。
+脚本将自动导入离线镜像、建立 Macvlan 独立旁路容器、打通宿主通信桥接、下发 `198.18.0.0/15` 回指路由并注入 `cubex-watchdog` 自动逃生与恢复看门狗。默认宿主机持久化目录为 `/etc/cubex`（挂载 `/etc/cubex/data` 与 `/etc/cubex/etc`），部署完毕访问控制台默认端口 `http://<CubeX容器IP>:2026`。
 
 ---
 
