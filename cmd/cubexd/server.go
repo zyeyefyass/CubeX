@@ -108,10 +108,16 @@ func NewServer(dir string, listenAddr string) (*Server, error) {
 
 	ros.SetLocalPanelVersion(version)
 	rosMgr := ros.NewManager(dir)
+	rosMgr.SetMixedPortProvider(func() int {
+		if ir := engMgr.GetIR(); ir != nil {
+			return ir.Network.MixedPort
+		}
+		return 0
+	})
 
 	// Adblock & Domain Filter Manager
 
-	adblockMgr := adblock.NewManager(fmt.Sprintf("http://127.0.0.1:%d", cfgIR.Network.ClashAPIPort))
+	adblockMgr := adblock.NewManager(config.ResolveClashAPIBase(cfgIR.Network.ClashAPIPort))
 
 	adblockMgr.InitStorage(dir)
 
@@ -148,7 +154,7 @@ func NewServer(dir string, listenAddr string) (*Server, error) {
 
 	// LAN Device Discovery & Alias Manager
 
-	devMgr := device.NewManager(dir, rosMgr, fmt.Sprintf("http://127.0.0.1:%d", cfgIR.Network.ClashAPIPort))
+	devMgr := device.NewManager(dir, rosMgr, config.ResolveClashAPIBase(cfgIR.Network.ClashAPIPort))
 
 	// Ring Log Buffer (Fixed 500 entries FIFO, strict RAM <2MB)
 
@@ -168,7 +174,7 @@ func NewServer(dir string, listenAddr string) (*Server, error) {
 		}
 	}
 
-	themeMgr, err := themes.NewManager(filepath.Join(dir, "data", "themes"), filepath.Join(dir, "data", "wallpapers"))
+	themeMgr, err := themes.NewManagerFromWorkDir(dir)
 	if err != nil {
 		log.Printf("[Themes] Failed to initialize theme manager: %v", err)
 	}

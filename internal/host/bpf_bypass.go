@@ -3,11 +3,14 @@ package host
 import (
 	"encoding/json"
 	"math/rand"
+	"net"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 
+	"github.com/zyeyefyass/CubeX/internal/netenv"
 	"github.com/zyeyefyass/CubeX/internal/schema"
 )
 
@@ -69,6 +72,8 @@ func (m *BpfBypassManager) loadOrInit() {
 		}
 	}
 
+	lanSubnet := detectLANSubnetCIDR(netenv.DetectHostTopology("", ""))
+
 	m.status = BpfBypassStatus{
 		EngineMode:              "TC BPF + Linux RAW NOTRACK (双模极速短路)",
 		KernelHookActive:        true,
@@ -82,8 +87,8 @@ func (m *BpfBypassManager) loadOrInit() {
 			{
 				ID:                 "nas_smb_direct",
 				Description:        "局域网 NAS SMB / NFS 4K 原盘直通",
-				SourceSubnet:       "10.0.0.0/24",
-				DestSubnet:         "10.0.0.0/24",
+				SourceSubnet:       lanSubnet,
+				DestSubnet:         lanSubnet,
 				Protocol:           "TCP",
 				PortRange:          "445, 139, 2049",
 				BypassAction:       "TC_ACT_OK (FastPass)",
@@ -94,8 +99,8 @@ func (m *BpfBypassManager) loadOrInit() {
 			{
 				ID:                 "lan_multimedia_streaming",
 				Description:        "全屋 Apple TV / 电视盒子 DLNA 串流",
-				SourceSubnet:       "10.0.0.0/24",
-				DestSubnet:         "10.0.0.0/24",
+				SourceSubnet:       lanSubnet,
+				DestSubnet:         lanSubnet,
 				Protocol:           "TCP/UDP",
 				PortRange:          "8000-9000, 1900",
 				BypassAction:       "XDP_PASS (Driver Mode)",
@@ -106,8 +111,8 @@ func (m *BpfBypassManager) loadOrInit() {
 			{
 				ID:                 "iot_camera_rtsp",
 				Description:        "全屋监控摄像头 RTSP 实时视频流免审查",
-				SourceSubnet:       "10.0.0.0/24",
-				DestSubnet:         "10.0.0.0/24",
+				SourceSubnet:       lanSubnet,
+				DestSubnet:         lanSubnet,
 				Protocol:           "TCP/UDP",
 				PortRange:          "554, 8554",
 				BypassAction:       "TC_ACT_OK (FastPass)",
@@ -183,4 +188,35 @@ func (m *BpfBypassManager) Optimize() error {
 
 	m.persistLocked()
 	return nil
+}
+
+func detectLANSubnetCIDR(topo netenv.HostTopology) string {
+	ipStr := strings.TrimSpace(topo.LocalIP)
+	if ipStr == "" {
+		ipStr = strings.TrimSpace(topo.GatewayIP)
+	}
+	parsed := net.ParseIP(ipStr).To4()
+	if parsed == nil {
+		return ""
+	}
+	if ifaces, err := net.Interfaces(); err == nil {
+		for _, nif := range ifaces {
+			if topo.Interface != "" && nif.Name != topo.Interface {
+				continue
+			}
+			addrs, aErr := nif.Addrs()
+			if aErr != nil {
+				continue
+			}
+			for _, addr := range addrs {
+				if ipNet, ok := addr.(*net.IPNet); ok {
+					if v4 := ipNet.IP.To4(); v4 != nil && v4.Equal(parsed) {
+						return (&net.IPNet{IP: parsed.Mask(ipNet.Mask), Mask: ipNet.Mask}).String()
+					}
+				}
+			}
+		}
+	}
+	mask := net.CIDRMask(24, 32)
+	return (&net.IPNet{IP: parsed.Mask(mask), Mask: mask}).String()
 }

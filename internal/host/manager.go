@@ -98,7 +98,7 @@ func NewManager(rootDir string) *Manager {
 		configFile: filepath.Join(rootDir, "data", "host-config.json"),
 		config: HostConfig{
 			Enabled: false,
-			Host:    "172.17.0.1", // Standard Docker gateway / host IP
+			Host:    "",
 			Port:    22,
 			User:    "root",
 		},
@@ -913,7 +913,7 @@ func (m *Manager) ProbeHost() (*HostInfo, error) {
 	targetPort := cfg.Port
 	targetUser := cfg.User
 	targetPass := cfg.Password
-	if targetHost == "" || targetHost == "172.17.0.1" {
+	if targetHost == "" {
 		rosFile := filepath.Join(m.rootDir, "data", "ros-config.json")
 		if data, err := os.ReadFile(rosFile); err == nil {
 			var rosCfg map[string]string

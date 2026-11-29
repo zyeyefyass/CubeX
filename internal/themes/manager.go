@@ -11,6 +11,8 @@ import (
 	"regexp"
 	"strings"
 	"sync"
+
+	"github.com/zyeyefyass/CubeX/internal/config"
 )
 
 var (
@@ -37,26 +39,33 @@ type Manager struct {
 	cachedThemes  map[string]ThemeMeta
 }
 
+// NewManagerFromWorkDir derives theme and wallpaper storage paths from workDir dynamically.
+func NewManagerFromWorkDir(workDir string) (*Manager, error) {
+	workDir = strings.TrimSpace(workDir)
+	if workDir == "" {
+		workDir = config.ResolveDefaultWorkDir()
+	}
+	return NewManager(
+		filepath.Join(workDir, "data", "themes"),
+		filepath.Join(workDir, "data", "wallpapers"),
+	)
+}
+
 // NewManager creates and initializes the Theme Manager.
 func NewManager(baseDir, wallpapersDir string) (*Manager, error) {
+	baseDir = strings.TrimSpace(baseDir)
+	wallpapersDir = strings.TrimSpace(wallpapersDir)
+	defaultWorkDir := config.ResolveDefaultWorkDir()
+
 	if baseDir == "" {
-		baseDir = "/etc/cubex/data/themes"
+		baseDir = filepath.Join(defaultWorkDir, "data", "themes")
 	}
 	if wallpapersDir == "" {
-		wallpapersDir = "/etc/cubex/data/wallpapers"
-	}
-
-	// Smart fallback: if custom baseDir or wallpapersDir is empty, check system standard /etc/cubex/data
-	if baseDir != "/etc/cubex/data/themes" {
-		if entries, err := os.ReadDir(baseDir); err != nil || len(entries) == 0 {
-			if etcEntries, err := os.ReadDir("/etc/cubex/data/themes"); err == nil && len(etcEntries) > 0 {
-				baseDir = "/etc/cubex/data/themes"
-			}
-		}
-	}
-	if wallpapersDir != "/etc/cubex/data/wallpapers" {
-		if !hasLegacyWallpapers(wallpapersDir) && hasLegacyWallpapers("/etc/cubex/data/wallpapers") {
-			wallpapersDir = "/etc/cubex/data/wallpapers"
+		cleanBase := filepath.Clean(baseDir)
+		if filepath.Base(cleanBase) == "themes" {
+			wallpapersDir = filepath.Join(filepath.Dir(cleanBase), "wallpapers")
+		} else {
+			wallpapersDir = filepath.Join(cleanBase, "wallpapers")
 		}
 	}
 
@@ -75,6 +84,20 @@ func NewManager(baseDir, wallpapersDir string) (*Manager, error) {
 	m.loadConfig()
 	m.rescanThemesLocked()
 	return m, nil
+}
+
+// BaseDir returns the resolved themes directory path.
+func (m *Manager) BaseDir() string {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	return m.baseDir
+}
+
+// WallpapersDir returns the resolved legacy wallpapers directory path.
+func (m *Manager) WallpapersDir() string {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	return m.wallpapersDir
 }
 
 func (m *Manager) loadConfig() {
@@ -129,7 +152,7 @@ func (m *Manager) rescanThemesLocked() {
 		IsBuiltin: true,
 	}
 
-	// 2. Seamless v9.9.4 Legacy Wallpapers compatibility (/etc/cubex/data/wallpapers/)
+	// 2. Seamless v9.9.4 Legacy Wallpapers compatibility (derived from workDir/data/wallpapers)
 	if hasLegacyWallpapers(m.wallpapersDir) {
 		themes[LegacyThemeID] = ThemeMeta{
 			ID:          LegacyThemeID,

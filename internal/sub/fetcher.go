@@ -197,10 +197,7 @@ func (f *Fetcher) Fetch(urlStr string) (*FetchResult, error) {
 	}
 
 	// Automatic fallback to local core mixed-port if direct fetching times out or is blocked
-	mixedAddr := config.GlobalRuntimeSpec.MixedProxyAddr
-	if !strings.Contains(mixedAddr, "://") {
-		mixedAddr = "http://" + mixedAddr
-	}
+	mixedAddr := config.ResolveMixedProxyURL(0)
 	proxyURL, pErr := url.Parse(mixedAddr)
 	if pErr == nil {
 		proxyTr := &http.Transport{

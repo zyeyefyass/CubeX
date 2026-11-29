@@ -3,6 +3,8 @@ package ros
 import (
 	"crypto/tls"
 	"net/http"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 )
@@ -50,5 +52,27 @@ func TestHTTPTransportKeepAliveCleanup(t *testing.T) {
 
 	if !tr.DisableKeepAlives {
 		t.Fatal("expected DisableKeepAlives to be true to prevent idle connection goroutine leaks")
+	}
+}
+
+func TestResolveMixedProxyURL_NonDefaultPort(t *testing.T) {
+	tmpDir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(tmpDir, "data"), 0755); err != nil {
+		t.Fatalf("mkdir failed: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(tmpDir, "data", "config.ir.json"), []byte(`{"network":{"mixed_port":17892}}`), 0644); err != nil {
+		t.Fatalf("write config.ir.json failed: %v", err)
+	}
+
+	mgr := NewManager(tmpDir)
+	defer mgr.Close()
+
+	if got := mgr.resolveMixedProxyURL(); got != "http://127.0.0.1:17892" {
+		t.Fatalf("resolveMixedProxyURL from disk IR = %q, want http://127.0.0.1:17892", got)
+	}
+
+	mgr.SetMixedPortProvider(func() int { return 17891 })
+	if got := mgr.resolveMixedProxyURL(); got != "http://127.0.0.1:17891" {
+		t.Fatalf("resolveMixedProxyURL from provider = %q, want http://127.0.0.1:17891", got)
 	}
 }

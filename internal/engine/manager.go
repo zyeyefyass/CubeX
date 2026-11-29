@@ -226,7 +226,7 @@ func NewManager(workDir string, initialIR *schema.ConfigIR) *Manager {
 
 	}
 
-	apiAddr := fmt.Sprintf("http://127.0.0.1:%d", initialIR.Network.ClashAPIPort)
+	apiAddr := config.ResolveClashAPIBase(initialIR.Network.ClashAPIPort)
 
 	mgr := &Manager{
 
@@ -1177,7 +1177,7 @@ func (m *Manager) probeCoreHealthFor(proc *os.Process, procDone <-chan struct{},
 	backoff := 3 * time.Millisecond
 	maxBackoff := 25 * time.Millisecond
 
-	probeAddr := "127.0.0.1:9090"
+	probeAddr := config.ResolveClashAPIAddr(0)
 	if u, err := url.Parse(clashAPI); err == nil && u.Host != "" {
 		probeAddr = u.Host
 	}
@@ -2057,11 +2057,7 @@ func (m *Manager) StartEndToEndWatchdog() {
 					continue
 				}
 
-				proxyPort := 7890
-				if ir.Network.MixedPort > 0 {
-					proxyPort = ir.Network.MixedPort
-				}
-				proxyURL, err := url.Parse(fmt.Sprintf("http://127.0.0.1:%d", proxyPort))
+				proxyURL, err := url.Parse(config.ResolveMixedProxyURL(ir.Network.MixedPort))
 				if err != nil {
 					continue
 				}

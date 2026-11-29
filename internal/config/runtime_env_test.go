@@ -42,3 +42,40 @@ func TestResolveClashAPIBaseBuildsValidRequest(t *testing.T) {
 		t.Fatalf("base url must be requestable: %v", err)
 	}
 }
+
+func TestResolveMixedProxyAndClashAddr_NonDefaultPorts(t *testing.T) {
+	savedClash := GlobalRuntimeSpec.ClashAPIAddr
+	savedMixed := GlobalRuntimeSpec.MixedProxyAddr
+	defer func() {
+		GlobalRuntimeSpec.ClashAPIAddr = savedClash
+		GlobalRuntimeSpec.MixedProxyAddr = savedMixed
+	}()
+
+	GlobalRuntimeSpec.ClashAPIAddr = ""
+	GlobalRuntimeSpec.MixedProxyAddr = ""
+
+	if got := ResolveClashAPIAddr(0); got != "127.0.0.1:9090" {
+		t.Fatalf("default clash addr = %q, want 127.0.0.1:9090", got)
+	}
+	if got := ResolveClashAPIAddr(19091); got != "127.0.0.1:19091" {
+		t.Fatalf("non-default clash addr = %q, want 127.0.0.1:19091", got)
+	}
+
+	if got := ResolveMixedProxyAddr(0); got != "127.0.0.1:7890" {
+		t.Fatalf("default mixed addr = %q, want 127.0.0.1:7890", got)
+	}
+	if got := ResolveMixedProxyAddr(17891); got != "127.0.0.1:17891" {
+		t.Fatalf("non-default mixed addr = %q, want 127.0.0.1:17891", got)
+	}
+	if got := ResolveMixedProxyURL(17891); got != "http://127.0.0.1:17891" {
+		t.Fatalf("non-default mixed url = %q, want http://127.0.0.1:17891", got)
+	}
+
+	GlobalRuntimeSpec.MixedProxyAddr = NormalizeHostPort("http://127.0.0.1:27890/")
+	if got := ResolveMixedProxyAddr(17891); got != "127.0.0.1:27890" {
+		t.Fatalf("override mixed addr = %q, want 127.0.0.1:27890", got)
+	}
+	if got := ResolveMixedProxyURL(17891); got != "http://127.0.0.1:27890" {
+		t.Fatalf("override mixed url = %q, want http://127.0.0.1:27890", got)
+	}
+}

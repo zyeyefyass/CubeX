@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/zyeyefyass/CubeX/internal/config"
 	"github.com/zyeyefyass/CubeX/internal/netutil"
 	"github.com/zyeyefyass/CubeX/internal/ros"
 )
@@ -57,7 +58,7 @@ type Manager struct {
 // NewManager creates a new device Manager.
 func NewManager(rootDir string, rosMgr *ros.Manager, clashURL string) *Manager {
 	if clashURL == "" {
-		clashURL = "http://127.0.0.1:9090"
+		clashURL = config.ResolveClashAPIBase(0)
 	}
 	m := &Manager{
 		rootDir:    rootDir,

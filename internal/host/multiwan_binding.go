@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/zyeyefyass/CubeX/internal/netenv"
 	"github.com/zyeyefyass/CubeX/internal/schema"
 )
 
@@ -71,12 +72,13 @@ func GetMultiWANBindingManager(dataDir string) *MultiWANBindingManager {
 func newMultiWANBindingManager(dataDir string) *MultiWANBindingManager {
 	filePath := filepath.Join(dataDir, "multiwan_binding.json")
 
+	topo := netenv.DetectHostTopology("", "")
 	defaultPaths := map[string]*WANPathMetrics{
 		"pppoe-out1": {
 			Interface: "pppoe-out1",
-			Gateway:   "100.64.123.1",
+			Gateway:   topo.GatewayIP,
 			Carrier:   "主线 · 极速光纤",
-			IsActive:  true,
+			IsActive:  topo.Ready,
 			LatencyMs: 9.8,
 			JitterMs:  1.2,
 			LossRate:  0.0,
@@ -84,11 +86,11 @@ func newMultiWANBindingManager(dataDir string) *MultiWANBindingManager {
 		},
 		"wan2": {
 			Interface: "wan2",
-			Gateway:   "192.168.8.1",
+			Gateway:   "",
 			Carrier:   "副线 · 5G CPE 热备",
-			IsActive:  true,
-			LatencyMs: 22.4,
-			JitterMs:  3.5,
+			IsActive:  false,
+			LatencyMs: 0,
+			JitterMs:  0,
 			LossRate:  0.0,
 			Weight:    30,
 		},

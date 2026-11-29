@@ -2,6 +2,7 @@ package config
 
 import (
 	"encoding/json"
+	"net/url"
 	"os"
 	"strconv"
 	"strings"
@@ -61,7 +62,7 @@ type RuntimeSpec struct {
 	CubeXHostIP       string        `json:"cubex_host_ip"`       // 动态嗅探本机主网卡 IP，零假兜底
 	ControlListenAddr string        `json:"control_listen_addr"` // 默认 ":2026"
 	ClashAPIAddr      string        `json:"clash_api_addr"`      // 仅环境变量 CUBEX_CLASH_API 显式覆盖时非空（已规范化为 http://host:port）；为空时由 ResolveClashAPIBase 按 IR 端口推导
-	MixedProxyAddr    string        `json:"mixed_proxy_addr"`    // 默认 "127.0.0.1:7890"
+	MixedProxyAddr    string        `json:"mixed_proxy_addr"`    // 仅环境变量 CUBEX_MIXED_ADDR 显式覆盖时非空（host:port）；为空时由 ResolveMixedProxyAddr 按 IR 端口推导
 	DNSListenPort     int           `json:"dns_listen_port"`     // 默认 53
 	TunInterfaceName  string        `json:"tun_interface_name"`  // 默认 "cubex-tun"
 
@@ -99,7 +100,7 @@ func LoadRuntimeSpec() *RuntimeSpec {
 		CubeXHostIP:       hostIP,
 		ControlListenAddr: envOrDefault("CUBEX_CONTROL_ADDR", ":2026"),
 		ClashAPIAddr:      NormalizeBaseURL(envOrDefault("CUBEX_CLASH_API", "")),
-		MixedProxyAddr:    envOrDefault("CUBEX_MIXED_ADDR", "127.0.0.1:7890"),
+		MixedProxyAddr:    NormalizeHostPort(envOrDefault("CUBEX_MIXED_ADDR", "")),
 		DNSListenPort:     envIntOrDefault("CUBEX_DNS_PORT", 53),
 		TunInterfaceName:  envOrDefault("CUBEX_TUN_NAME", "cubex-tun"),
 		FallbackDNS:       envOrDefault("CUBEX_FALLBACK_DNS", "223.5.5.5,119.29.29.29"),
@@ -138,16 +139,54 @@ func NormalizeBaseURL(addr string) string {
 	return strings.TrimRight(addr, "/")
 }
 
+// NormalizeHostPort 将 "http://127.0.0.1:7890/" / "127.0.0.1:7890" 等形式统一规范为 "127.0.0.1:7890"。
+func NormalizeHostPort(addr string) string {
+	addr = strings.TrimSpace(addr)
+	if addr == "" {
+		return ""
+	}
+	if strings.Contains(addr, "://") {
+		if u, err := url.Parse(addr); err == nil && u.Host != "" {
+			return u.Host
+		}
+	}
+	return strings.TrimRight(addr, "/")
+}
+
 // ResolveClashAPIBase 返回内核 Clash API 的规范 Base URL：
 // 优先使用 CUBEX_CLASH_API 显式覆盖，否则按 IR 中配置的 ClashAPIPort（缺省 9090）推导本地回环地址。
 func ResolveClashAPIBase(irPort int) string {
 	if GlobalRuntimeSpec != nil && GlobalRuntimeSpec.ClashAPIAddr != "" {
-		return GlobalRuntimeSpec.ClashAPIAddr
+		return NormalizeBaseURL(GlobalRuntimeSpec.ClashAPIAddr)
 	}
 	if irPort <= 0 {
 		irPort = 9090
 	}
 	return "http://127.0.0.1:" + strconv.Itoa(irPort)
+}
+
+// ResolveClashAPIAddr 返回内核 Clash API 的 host:port 地址，供 TCP 探测等场景使用。
+func ResolveClashAPIAddr(irPort int) string {
+	return NormalizeHostPort(ResolveClashAPIBase(irPort))
+}
+
+// ResolveMixedProxyAddr 返回本地 Mixed 代理监听的 host:port 地址：
+// 优先使用 CUBEX_MIXED_ADDR 显式覆盖，否则按 IR 中配置的 MixedPort（缺省 7890）推导本地回环地址。
+func ResolveMixedProxyAddr(irPort int) string {
+	if GlobalRuntimeSpec != nil {
+		if override := NormalizeHostPort(GlobalRuntimeSpec.MixedProxyAddr); override != "" {
+			return override
+		}
+	}
+	if irPort <= 0 {
+		irPort = 7890
+	}
+	return "127.0.0.1:" + strconv.Itoa(irPort)
+}
+
+// ResolveMixedProxyURL 返回本地 Mixed 代理的规范 HTTP URL（例如 "http://127.0.0.1:7890"）。
+func ResolveMixedProxyURL(irPort int) string {
+	return NormalizeBaseURL(ResolveMixedProxyAddr(irPort))
 }
 
 func envOrDefault(key, def string) string {

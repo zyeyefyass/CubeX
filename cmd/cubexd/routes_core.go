@@ -770,7 +770,7 @@ func corsMiddleware(next http.Handler) http.Handler {
 
 
 func (s *Server) buildCapabilitiesPayload(ir *schema.ConfigIR) map[string]any {
-	sbVer, mhVer := config.MetaCoreVersions()
+	sbVer, mhVer := config.MetaCoreVersions(filepath.Join(s.workDir, "meta.json"))
 	platformID := runtime.GOOS
 	containerType := ""
 	if s.hostMgr != nil {
@@ -1329,7 +1329,7 @@ func (s *Server) handleBenchmark(w http.ResponseWriter, r *http.Request) {
 
 	}
 
-	res := engine.RunABBenchmark(targetNode, req.URL)
+	res := engine.RunABBenchmarkWithProxyPort(targetNode, req.URL, ir.Network.MixedPort)
 
 	_, _, totalOverhead := s.getLiveMemoryMetrics()
 
@@ -2065,13 +2065,24 @@ func (s *Server) handleSystemDiagnoseExport(w http.ResponseWriter, r *http.Reque
 
 	}
 
+	dnsPort := 53
+	clashPort := 0
+	mixedPort := 0
+	if ir := s.engMgr.GetIR(); ir != nil {
+		if ir.Network.DNSPort > 0 {
+			dnsPort = ir.Network.DNSPort
+		}
+		clashPort = ir.Network.ClashAPIPort
+		mixedPort = ir.Network.MixedPort
+	}
+
 	liveHealth := map[string]any{
 
-		"dns_53": probePort("udp", "127.0.0.1:53", 250*time.Millisecond),
+		"dns_53": probePort("udp", fmt.Sprintf("127.0.0.1:%d", dnsPort), 250*time.Millisecond),
 
-		"clash_api_9090": probePort("tcp", "127.0.0.1:9090", 250*time.Millisecond),
+		"clash_api_9090": probePort("tcp", config.ResolveClashAPIAddr(clashPort), 250*time.Millisecond),
 
-		"mixed_7890": probePort("tcp", "127.0.0.1:7890", 250*time.Millisecond),
+		"mixed_7890": probePort("tcp", config.ResolveMixedProxyAddr(mixedPort), 250*time.Millisecond),
 	}
 
 	engineStatus := map[string]any{

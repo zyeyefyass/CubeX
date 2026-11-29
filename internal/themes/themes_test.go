@@ -314,3 +314,43 @@ func TestThemesManager_HTTP206Range(t *testing.T) {
 		t.Errorf("last 512 bytes mismatch")
 	}
 }
+
+func TestThemesManager_DynamicWorkDir(t *testing.T) {
+	workDir := t.TempDir()
+	wallpapersDir := filepath.Join(workDir, "data", "wallpapers")
+	if err := os.MkdirAll(wallpapersDir, 0755); err != nil {
+		t.Fatalf("mkdir wallpapers failed: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(wallpapersDir, "bg-tab-overview.webp"), []byte("RIFFmockWEBP"), 0644); err != nil {
+		t.Fatalf("seed wallpaper failed: %v", err)
+	}
+
+	mgr, err := NewManagerFromWorkDir(workDir)
+	if err != nil {
+		t.Fatalf("NewManagerFromWorkDir failed: %v", err)
+	}
+	wantBase := filepath.Join(workDir, "data", "themes")
+	if mgr.BaseDir() != wantBase {
+		t.Fatalf("BaseDir() = %q, want %q", mgr.BaseDir(), wantBase)
+	}
+	if mgr.WallpapersDir() != wallpapersDir {
+		t.Fatalf("WallpapersDir() = %q, want %q", mgr.WallpapersDir(), wallpapersDir)
+	}
+
+	assetPath, err := mgr.GetThemeAsset(LegacyThemeID, "bg-tab-overview.webp")
+	if err != nil {
+		t.Fatalf("GetThemeAsset failed: %v", err)
+	}
+	if assetPath != filepath.Join(wallpapersDir, "bg-tab-overview.webp") {
+		t.Fatalf("unexpected asset path: %q", assetPath)
+	}
+
+	// Verify sibling derivation when wallpapersDir is omitted
+	mgrSibling, err := NewManager(wantBase, "")
+	if err != nil {
+		t.Fatalf("NewManager sibling failed: %v", err)
+	}
+	if mgrSibling.WallpapersDir() != wallpapersDir {
+		t.Fatalf("expected sibling wallpapersDir %q, got %q", wallpapersDir, mgrSibling.WallpapersDir())
+	}
+}

@@ -4,6 +4,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/zyeyefyass/CubeX/internal/netenv"
 )
 
 // WANInterfaceInfo 单个物理 WAN 口链路遥测信息
@@ -44,26 +46,30 @@ type MultiWANManager struct {
 
 // NewMultiWANManager 创建多 WAN 管理器
 func NewMultiWANManager() *MultiWANManager {
-	m := &MultiWANManager{
+	topo := netenv.DetectHostTopology("", "")
+	var wanList []WANInterfaceInfo
+	if topo.LocalIP != "" || topo.GatewayIP != "" {
+		ifName := topo.Interface
+		if ifName == "" {
+			ifName = "default"
+		}
+		wanList = []WANInterfaceInfo{
+			{
+				Name:      ifName,
+				Interface: topo.Interface,
+				IP:        topo.LocalIP,
+				Gateway:   topo.GatewayIP,
+				Online:    topo.Ready,
+				LastProbe: time.Now(),
+			},
+		}
+	}
+	return &MultiWANManager{
 		enabled:   true,
 		mode:      "isp_peering", // 默认启用同运营商对等分流直出
 		lastProbe: time.Now(),
-		wanList: []WANInterfaceInfo{
-			{
-				Name:       "pppoe-out1",
-				Interface:  "WAN",
-				IP:         "100.64.123.236",
-				Gateway:    "100.64.123.1",
-				ISP:        "telecom",
-				ISPName:    "中国电信 (高速低时延)",
-				Online:     true,
-				LatencyMs:  5.2,
-				PacketLoss: 0.0,
-				LastProbe:  time.Now(),
-			},
-		},
+		wanList:   wanList,
 	}
-	return m
 }
 
 // UpdateWANs 更新物理出口状态

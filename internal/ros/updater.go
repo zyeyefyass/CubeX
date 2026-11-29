@@ -87,6 +87,9 @@ type Manager struct {
 	URLOptimizer func(rawURL string) string
 	urlOptMu     sync.RWMutex
 
+	mixedPortProvider func() int
+	mixedPortMu       sync.RWMutex
+
 	lastConnected bool
 
 	lastConnectedAt time.Time
@@ -248,6 +251,36 @@ func (m *Manager) optimizeURL(rawURL string) string {
 		return fn(rawURL)
 	}
 	return rawURL
+}
+
+// SetMixedPortProvider injects a dynamic provider for the active IR mixed proxy port.
+func (m *Manager) SetMixedPortProvider(fn func() int) {
+	m.mixedPortMu.Lock()
+	m.mixedPortProvider = fn
+	m.mixedPortMu.Unlock()
+}
+
+func (m *Manager) resolveMixedProxyURL() string {
+	irPort := 0
+	m.mixedPortMu.RLock()
+	fn := m.mixedPortProvider
+	m.mixedPortMu.RUnlock()
+	if fn != nil {
+		irPort = fn()
+	}
+	if irPort <= 0 && m.dataDir != "" {
+		if data, err := os.ReadFile(filepath.Join(m.dataDir, "config.ir.json")); err == nil {
+			var ir struct {
+				Network struct {
+					MixedPort int `json:"mixed_port"`
+				} `json:"network"`
+			}
+			if json.Unmarshal(data, &ir) == nil && ir.Network.MixedPort > 0 {
+				irPort = ir.Network.MixedPort
+			}
+		}
+	}
+	return config.ResolveMixedProxyURL(irPort)
 }
 
 // Close stops background RouterOS manager workers cleanly.
@@ -1527,10 +1560,14 @@ func ShouldAllowPanelUpgrade(latestTag, currTag string, force bool) (bool, strin
 }
 
 func fetchGitHubLatestTag(repo string) (string, error) {
+	return fetchGitHubLatestTagWithProxy(repo, config.ResolveMixedProxyURL(0))
+}
 
-	// Tier 0: Direct query via local active proxy port (127.0.0.1:7890) if engine is running
+func fetchGitHubLatestTagWithProxy(repo, proxyURLStr string) (string, error) {
 
-	proxyURL, err := url.Parse("http://127.0.0.1:7890")
+	// Tier 0: Direct query via local active proxy port if engine is running
+
+	proxyURL, err := url.Parse(proxyURLStr)
 
 	if err == nil {
 
@@ -1782,7 +1819,7 @@ func (m *Manager) fetchLatestPanelVersion() (string, error) {
 		}
 	}
 
-	tag, err := fetchGitHubLatestTag("zyeyefyass/CubeX")
+	tag, err := fetchGitHubLatestTagWithProxy("zyeyefyass/CubeX", m.resolveMixedProxyURL())
 
 	if err != nil || tag == "" {
 
@@ -1826,7 +1863,7 @@ func (m *Manager) getLocalMihomoVersion() string {
 
 func (m *Manager) fetchLatestMihomoVersion() (string, error) {
 
-	tag, _ := fetchGitHubLatestTag("MetaCubeX/mihomo")
+	tag, _ := fetchGitHubLatestTagWithProxy("MetaCubeX/mihomo", m.resolveMixedProxyURL())
 
 	if tag != "" {
 
@@ -1903,7 +1940,7 @@ func (m *Manager) getLocalSingboxVersion() string {
 
 func (m *Manager) fetchLatestSingboxVersion() (string, error) {
 
-	tag, _ := fetchGitHubLatestTag("SagerNet/sing-box")
+	tag, _ := fetchGitHubLatestTagWithProxy("SagerNet/sing-box", m.resolveMixedProxyURL())
 
 	if tag != "" {
 
@@ -2257,9 +2294,9 @@ func (m *Manager) downloadFile(rawURL, destPath string) error {
 
 	}
 
-	// 1. If local proxy 127.0.0.1:7890 is active, try direct download via local proxy first!
+	// 1. If local mixed proxy is active, try direct download via local proxy first!
 
-	proxyURL, pErr := url.Parse("http://127.0.0.1:7890")
+	proxyURL, pErr := url.Parse(m.resolveMixedProxyURL())
 
 	if pErr == nil {
 
@@ -2354,9 +2391,9 @@ func (m *Manager) downloadAndDecompress(rawURL, destPath string) error {
 
 	}
 
-	// 1. Try high-speed download through local proxy 127.0.0.1:7890 if active (0-downtime hot download)
+	// 1. Try high-speed download through local mixed proxy if active (0-downtime hot download)
 
-	if proxyURL, pErr := url.Parse("http://127.0.0.1:7890"); pErr == nil {
+	if proxyURL, pErr := url.Parse(m.resolveMixedProxyURL()); pErr == nil {
 
 		tr := &http.Transport{
 			Proxy:             http.ProxyURL(proxyURL),
@@ -2565,9 +2602,9 @@ func (m *Manager) downloadAndExtractTarGz(rawURL, targetBinaryName, destPath str
 
 	}
 
-	// 1. Try high-speed download through local proxy 127.0.0.1:7890 if active (0-downtime hot download)
+	// 1. Try high-speed download through local mixed proxy if active (0-downtime hot download)
 
-	if proxyURL, pErr := url.Parse("http://127.0.0.1:7890"); pErr == nil {
+	if proxyURL, pErr := url.Parse(m.resolveMixedProxyURL()); pErr == nil {
 
 		tr := &http.Transport{
 			Proxy:             http.ProxyURL(proxyURL),

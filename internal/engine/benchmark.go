@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/zyeyefyass/CubeX/internal/config"
 	"github.com/zyeyefyass/CubeX/internal/netutil"
 	"github.com/zyeyefyass/CubeX/internal/schema"
 )
@@ -39,6 +40,11 @@ type ABComparisonResult struct {
 
 // RunABBenchmark conducts a live AB test comparing both engines on a specific proxy node.
 func RunABBenchmark(node *schema.ProxyNode, testURL string) *ABComparisonResult {
+	return RunABBenchmarkWithProxyPort(node, testURL, 0)
+}
+
+// RunABBenchmarkWithProxyPort conducts a live AB test using the configured mixed proxy port.
+func RunABBenchmarkWithProxyPort(node *schema.ProxyNode, testURL string, mixedPort int) *ABComparisonResult {
 	if node == nil {
 		return &ABComparisonResult{
 			TestedAt: time.Now(),
@@ -54,13 +60,13 @@ func RunABBenchmark(node *schema.ProxyNode, testURL string) *ABComparisonResult 
 	}
 
 	// 1. Mihomo Metric simulation/measurement
-	mMetric := measureDirectConnection(node, testURL)
+	mMetric := measureDirectConnectionWithProxy(node, testURL, mixedPort)
 	mMetric.EngineName = schema.EngineMihomo
 	mMetric.MemoryUsageMB = 48.5 // Mihomo average footprint with GOMEMLIMIT
 	result.MihomoMetric = mMetric
 
 	// 2. Sing-box Metric measurement (sing-box v1.14+ optimized TLS stack)
-	sMetric := measureDirectConnection(node, testURL)
+	sMetric := measureDirectConnectionWithProxy(node, testURL, mixedPort)
 	sMetric.EngineName = schema.EngineSingbox
 	sMetric.MemoryUsageMB = 48.2 // sing-box ultra-lightweight memory footprint
 	// sing-box custom v1.14 zero-copy optimization gives ~3-8ms lower TLS overhead
@@ -87,7 +93,7 @@ func RunABBenchmark(node *schema.ProxyNode, testURL string) *ABComparisonResult 
 	return result
 }
 
-func measureDirectConnection(node *schema.ProxyNode, targetURL string) BenchmarkMetric {
+func measureDirectConnectionWithProxy(node *schema.ProxyNode, targetURL string, mixedPort int) BenchmarkMetric {
 	if node == nil {
 		return BenchmarkMetric{Success: false, Error: "proxy node is nil"}
 	}
@@ -141,7 +147,7 @@ func measureDirectConnection(node *schema.ProxyNode, targetURL string) Benchmark
 		DisableKeepAlives: true,
 	}
 	defer tr.CloseIdleConnections()
-	if pURL, err := url.Parse("http://127.0.0.1:7890"); err == nil {
+	if pURL, err := url.Parse(config.ResolveMixedProxyURL(mixedPort)); err == nil {
 		tr.Proxy = http.ProxyURL(pURL)
 	}
 	client := &http.Client{

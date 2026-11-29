@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/zyeyefyass/CubeX/internal/config"
 	"github.com/zyeyefyass/CubeX/internal/netutil"
 	"github.com/zyeyefyass/CubeX/internal/probe"
 	"github.com/zyeyefyass/CubeX/internal/schema"
@@ -51,6 +52,38 @@ func (s *Server) getLiveMemoryMetrics() (appRSS float64, coreRSS float64, totalO
 
 
 
+func (s *Server) resolveClashAPIBaseAndSecret() (string, string) {
+	clashPort := 0
+	clashSecret := ""
+	if s != nil && s.engMgr != nil {
+		if ir := s.engMgr.GetIR(); ir != nil {
+			clashPort = ir.Network.ClashAPIPort
+			clashSecret = ir.Network.ClashSecret
+		}
+	}
+	return config.ResolveClashAPIBase(clashPort), clashSecret
+}
+
+func (s *Server) resolveMixedProxyAddr() string {
+	mixedPort := 0
+	if s != nil && s.engMgr != nil {
+		if ir := s.engMgr.GetIR(); ir != nil {
+			mixedPort = ir.Network.MixedPort
+		}
+	}
+	return config.ResolveMixedProxyAddr(mixedPort)
+}
+
+func (s *Server) resolveMixedProxyURL() string {
+	mixedPort := 0
+	if s != nil && s.engMgr != nil {
+		if ir := s.engMgr.GetIR(); ir != nil {
+			mixedPort = ir.Network.MixedPort
+		}
+	}
+	return config.ResolveMixedProxyURL(mixedPort)
+}
+
 func (s *Server) handleDiagnosticsReport(w http.ResponseWriter, r *http.Request) {
 	if s.diagEngine == nil {
 		sendJSON(w, map[string]any{"status": "error", "message": "diagnostic engine not initialized"})
@@ -63,7 +96,7 @@ func (s *Server) handleDiagnosticsReport(w http.ResponseWriter, r *http.Request)
 		if s.engMgr != nil {
 			activeEng = string(s.engMgr.GetActiveEngine())
 		}
-		fresh := s.diagEngine.RunFullDiagnostic(gatewayIP, "127.0.0.1:7890", activeEng)
+		fresh := s.diagEngine.RunFullDiagnostic(gatewayIP, s.resolveMixedProxyAddr(), activeEng)
 		rep = &fresh
 	}
 	sendJSON(w, map[string]any{"status": "ok", "report": rep})
@@ -81,7 +114,7 @@ func (s *Server) handleDiagnosticsRun(w http.ResponseWriter, r *http.Request) {
 	if s.engMgr != nil {
 		activeEng = string(s.engMgr.GetActiveEngine())
 	}
-	rep := s.diagEngine.RunFullDiagnostic(gatewayIP, "127.0.0.1:7890", activeEng)
+	rep := s.diagEngine.RunFullDiagnostic(gatewayIP, s.resolveMixedProxyAddr(), activeEng)
 	sendJSON(w, map[string]any{"status": "ok", "report": rep})
 }
 
@@ -94,7 +127,8 @@ func (s *Server) handleDiagnosticsHeal(w http.ResponseWriter, r *http.Request) {
 	}
 	msg := "全链路极速自愈完成！"
 	if s.diagEngine != nil {
-		if res, err := s.diagEngine.TriggerFastSelfHeal(); err == nil {
+		clashBase, _ := s.resolveClashAPIBaseAndSecret()
+		if res, err := s.diagEngine.TriggerFastSelfHealWithClashBase(clashBase); err == nil {
 			msg = res
 		}
 	}
@@ -328,20 +362,13 @@ func (s *Server) handleTelemetryTraffic(w http.ResponseWriter, r *http.Request) 
 
 	memMB, coreMem, totalOverhead := s.getLiveMemoryMetrics()
 
-	clashPort := 9090
-	clashSecret := ""
-	if ir := s.engMgr.GetIR(); ir != nil {
-		if ir.Network.ClashAPIPort > 0 {
-			clashPort = ir.Network.ClashAPIPort
-		}
-		clashSecret = ir.Network.ClashSecret
-	}
+	clashBase, clashSecret := s.resolveClashAPIBaseAndSecret()
 
 	connCount := 0
 	var uploadTotal, downloadTotal int64 = 0, 0
 	var upSpeed, downSpeed int64 = 0, 0
 
-	if req, reqErr := http.NewRequestWithContext(r.Context(), http.MethodGet, fmt.Sprintf("http://127.0.0.1:%d/connections", clashPort), nil); reqErr == nil {
+	if req, reqErr := http.NewRequestWithContext(r.Context(), http.MethodGet, clashBase+"/connections", nil); reqErr == nil {
 		if clashSecret != "" {
 			req.Header.Set("Authorization", "Bearer "+clashSecret)
 		}
@@ -446,18 +473,9 @@ func (s *Server) startTrafficCollector() {
 				continue
 			}
 
-			clashPort := 9090
-			clashSecret := ""
-			if s.engMgr != nil {
-				if ir := s.engMgr.GetIR(); ir != nil {
-					if ir.Network.ClashAPIPort > 0 {
-						clashPort = ir.Network.ClashAPIPort
-					}
-					clashSecret = ir.Network.ClashSecret
-				}
-			}
+			clashBase, clashSecret := s.resolveClashAPIBaseAndSecret()
 
-			reqURL := fmt.Sprintf("http://127.0.0.1:%d/traffic", clashPort)
+			reqURL := clashBase + "/traffic"
 
 			req, reqErr := http.NewRequest(http.MethodGet, reqURL, nil)
 			if reqErr != nil {
@@ -515,17 +533,8 @@ func (s *Server) startTrafficCollector() {
 						if s.engMgr != nil && (!s.engMgr.IsCoreReady() || s.engMgr.IsSwitchingInGracePeriod()) {
 							continue
 						}
-						cp := 9090
-						cs := ""
-						if s.engMgr != nil {
-							if ir := s.engMgr.GetIR(); ir != nil {
-								if ir.Network.ClashAPIPort > 0 {
-									cp = ir.Network.ClashAPIPort
-								}
-								cs = ir.Network.ClashSecret
-							}
-						}
-						if cReq, reqErr := http.NewRequest(http.MethodGet, fmt.Sprintf("http://127.0.0.1:%d/connections", cp), nil); reqErr == nil {
+						cb, cs := s.resolveClashAPIBaseAndSecret()
+						if cReq, reqErr := http.NewRequest(http.MethodGet, cb+"/connections", nil); reqErr == nil {
 							if cs != "" {
 								cReq.Header.Set("Authorization", "Bearer "+cs)
 							}
@@ -791,8 +800,8 @@ func (s *Server) handleDualCoreDiagnose(w http.ResponseWriter, r *http.Request) 
 		netutil.DrainAndCloseBody(directResp)
 	}
 
-	// 2. Proxy latency test (via local proxy port 7890)
-	proxyURL, _ := url.Parse("http://127.0.0.1:7890")
+	// 2. Proxy latency test (via dynamic local mixed proxy port)
+	proxyURL, _ := url.Parse(s.resolveMixedProxyURL())
 	pTr := &http.Transport{
 		Proxy:             http.ProxyURL(proxyURL),
 		DisableKeepAlives: true,
@@ -1075,12 +1084,8 @@ func (s *Server) handleHealthRadar(w http.ResponseWriter, r *http.Request) {
 		directStatus = fmt.Sprintf("%dms 极速", directLatency)
 	}
 
-	// 2. Proxy probe via 7890 (境外加速)
-	proxyPort := 7890
-	if s.engMgr.GetIR() != nil && s.engMgr.GetIR().Network.MixedPort > 0 {
-		proxyPort = s.engMgr.GetIR().Network.MixedPort
-	}
-	pURL, _ := url.Parse(fmt.Sprintf("http://127.0.0.1:%d", proxyPort))
+	// 2. Proxy probe via dynamic mixed port (境外加速)
+	pURL, _ := url.Parse(s.resolveMixedProxyURL())
 	pTr := &http.Transport{
 		Proxy:             http.ProxyURL(pURL),
 		DisableKeepAlives: true,
@@ -1192,13 +1197,10 @@ func (s *Server) handleHealthRadar(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) GetTelemetry() (map[string]any, error) {
 	memMB, coreMem, _ := s.getLiveMemoryMetrics()
-	clashPort := 9090
-	if ir := s.engMgr.GetIR(); ir != nil && ir.Network.ClashAPIPort > 0 {
-		clashPort = ir.Network.ClashAPIPort
-	}
+	clashBase, _ := s.resolveClashAPIBaseAndSecret()
 	connCount := 0
 	var uploadTotal, downloadTotal int64 = 0, 0
-	resp, err := s.httpClient.Get(fmt.Sprintf("http://127.0.0.1:%d/connections", clashPort))
+	resp, err := s.httpClient.Get(clashBase + "/connections")
 	if err == nil && resp.StatusCode == http.StatusOK {
 		var connResp struct {
 			DownloadTotal int64      `json:"downloadTotal"`
@@ -1328,7 +1330,7 @@ func (s *Server) handleSubQualityMatrix(w http.ResponseWriter, r *http.Request) 
 
 func (s *Server) handleProxyIPQuality(w http.ResponseWriter, r *http.Request) {
 	prober := probe.NewIPQualityProber()
-	proxyURL := "http://127.0.0.1:7890"
+	proxyURL := s.resolveMixedProxyURL()
 	ctx, cancel := context.WithTimeout(r.Context(), 6*time.Second)
 	defer cancel()
 

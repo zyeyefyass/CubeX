@@ -313,3 +313,10 @@ func TestDetectLocalSummary_NonBlockingWhenRemoteHostUnreachable(t *testing.T) {
 		t.Fatalf("DetectLocalSummary blocked for %v with unreachable remote host", elapsed)
 	}
 }
+
+func TestNewManager_DefaultHostEmpty(t *testing.T) {
+	m := NewManager(t.TempDir())
+	if got := m.GetConfig().Host; got != "" {
+		t.Fatalf("expected empty default host without hardcoded gateway IP, got %q", got)
+	}
+}

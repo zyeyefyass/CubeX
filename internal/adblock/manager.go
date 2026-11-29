@@ -14,6 +14,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/zyeyefyass/CubeX/internal/config"
 	"github.com/zyeyefyass/CubeX/internal/schema"
 )
 
@@ -131,7 +132,7 @@ type Manager struct {
 // NewManager creates an adblock manager instance.
 func NewManager(mihomoAPI string) *Manager {
 	if mihomoAPI == "" {
-		mihomoAPI = "http://127.0.0.1:9090"
+		mihomoAPI = config.ResolveClashAPIBase(0)
 	}
 	m := &Manager{
 		records:      make([]BlockedRecord, 0, 200),

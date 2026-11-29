@@ -4,6 +4,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/zyeyefyass/CubeX/internal/netenv"
 )
 
 func TestBpfBypassManager(t *testing.T) {
@@ -46,5 +48,17 @@ func TestBpfBypassManager(t *testing.T) {
 	filePath := filepath.Join(tempDir, "bpf_bypass.json")
 	if _, err := os.Stat(filePath); os.IsNotExist(err) {
 		t.Fatal("expected status file to be written")
+	}
+}
+
+func TestDetectLANSubnetCIDR_DynamicAndEmpty(t *testing.T) {
+	if got := detectLANSubnetCIDR(netenv.HostTopology{}); got != "" {
+		t.Fatalf("expected empty CIDR for empty topology, got %q", got)
+	}
+	if got := detectLANSubnetCIDR(netenv.HostTopology{LocalIP: "192.168.50.10"}); got != "192.168.50.0/24" {
+		t.Fatalf("expected 192.168.50.0/24, got %q", got)
+	}
+	if got := detectLANSubnetCIDR(netenv.HostTopology{GatewayIP: "192.168.88.1"}); got != "192.168.88.0/24" {
+		t.Fatalf("expected 192.168.88.0/24 from gateway, got %q", got)
 	}
 }

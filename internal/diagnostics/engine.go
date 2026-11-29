@@ -3,9 +3,11 @@ package diagnostics
 import (
 	"net"
 	"net/http"
+	"strings"
 	"sync"
 	"time"
 
+	"github.com/zyeyefyass/CubeX/internal/config"
 	"github.com/zyeyefyass/CubeX/internal/schema"
 )
 
@@ -136,8 +138,8 @@ func (e *Engine) RunFullDiagnostic(gatewayIP, proxyAddr, activeEngine string) Re
 		Name:     "国际业务协同与加速链路",
 		Category: "节点链路",
 	}
-	if proxyAddr == "" {
-		proxyAddr = "127.0.0.1:7890"
+	if strings.TrimSpace(proxyAddr) == "" {
+		proxyAddr = config.ResolveMixedProxyAddr(0)
 	}
 	t0 = time.Now()
 	pConn, err := net.DialTimeout("tcp", proxyAddr, 800*time.Millisecond)
@@ -207,8 +209,17 @@ func (e *Engine) GetCachedReport() *Report {
 
 // TriggerFastSelfHeal 执行极速自动化自愈
 func (e *Engine) TriggerFastSelfHeal() (string, error) {
+	return e.TriggerFastSelfHealWithClashBase("")
+}
+
+// TriggerFastSelfHealWithClashBase 使用指定的 Clash API Base URL（空时回退动态配置）执行极速自动化自愈
+func (e *Engine) TriggerFastSelfHealWithClashBase(clashAPIBase string) (string, error) {
+	base := config.NormalizeBaseURL(clashAPIBase)
+	if base == "" {
+		base = config.ResolveClashAPIBase(0)
+	}
 	// 触发全局连接清空与 DNS 缓存刷新
 	client := &http.Client{Timeout: 3 * time.Second}
-	_, _ = client.Post("http://127.0.0.1:9090/cache/fakeip/flush", "application/json", nil)
+	_, _ = client.Post(base+"/cache/fakeip/flush", "application/json", nil)
 	return "已全自动清空 Fake-IP 缓存池并重置僵尸连接，策略路由状态良好！", nil
 }
