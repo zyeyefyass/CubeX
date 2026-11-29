@@ -30,8 +30,8 @@
 | 宿主底座平台 | 一键部署 / 安装命令 (纯净零依赖 · 离线/直连友好) |
 | :--- | :--- |
 | **🥇 Proxmox VE (PVE CT)** | `curl -fsSL https://gh-proxy.com/https://raw.githubusercontent.com/zyeyefyass/CubeX/main/install.sh | sh` |
-| **🧩 iStoreOS / OpenWrt (离线 `.run`)** | 从 Releases 下载 `cubex_istoreos_*_amd64.run`（或 `arm64.run`），iStore 网页端上传或终端执行 `sh cubex_istoreos_*_amd64.run` |
-| **🐳 Docker / 飞牛 fnOS** | `docker run -d --name cubex --restart unless-stopped --network host --privileged --cap-add=NET_ADMIN --device /dev/net/tun:/dev/net/tun -v /etc/cubex/data:/app/data -v /etc/cubex/etc:/app/etc fyasshole/cubex:latest` |
+| **🧩 iStoreOS / OpenWrt** | **原生直装首选** Releases 离线 `.run`（网页端上传或 `sh cubex_istoreos_*_amd64.run`）；**已装 Docker** 亦可在 SSH 运行 `install.sh`（自动识别 `openwrt-docker`，支持 Macvlan 与本地 `docker-*.tar.gz` 离线加载） |
+| **🐳 飞牛 fnOS / 通用 Docker** | 飞牛首选应用中心手动安装 `.fpk`（命令行亦可在飞牛 SSH 运行 `install.sh` 部署 Docker 版）；通用 Docker：`docker run -d --name cubex --restart unless-stopped --network host --privileged --cap-add=NET_ADMIN --device /dev/net/tun:/dev/net/tun -v /etc/cubex/data:/app/data -v /etc/cubex/etc:/app/etc fyasshole/cubex:latest` |
 | **📶 RouterOS v7 (单机容器)** | `/tool fetch url="https://gh-proxy.com/https://raw.githubusercontent.com/zyeyefyass/CubeX/main/setup-routeros-v7.rsc" mode=https dst-path=setup-routeros-v7.rsc; /import setup-routeros-v7.rsc` |
 | **🧭 爱快 iKuai (原生容器 / KVM)** | **原生容器（推荐）**：无代理环境下载 `CubeX-v9.996-docker-amd64.tar.gz` 在爱快 Web 后台「高级应用 → 容器 → 镜像管理」离线导入（或配置加速源拉取 `fyasshole/cubex:latest`）；**KVM 虚拟机**：新建 Debian/Alpine 虚拟机后在 SSH 内运行 `install.sh`（⚠️ 爱快官方系统无 Root SSH，不支持宿主机直接运行 `install.sh`） |
 
@@ -401,7 +401,7 @@
 | `cubexd-linux-amd64` | Linux amd64 | 纯单二进制控制面（面板自更新原地平滑热更新专用） |
 | `cubexd-linux-arm64` | Linux arm64 | ARM64 单二进制核心控制面（面板自更新原地平滑热更新专用） |
 | `setup-routeros-v7.rsc` | RouterOS v7 全自动脚本 | RouterOS v7 全自动容器部署、策略路由与看门狗合一编排脚本 |
-| `install.sh` | 通用一键安装主脚本 | 通用 Linux / PVE / 飞牛 / OpenWrt Docker / 爱快 KVM 虚拟机统一部署主脚本（⚠️ 爱快官方宿主机无 Root SSH，不支持直接运行） |
+| `install.sh` | 通用一键安装主脚本 | 4 类宿主统一部署入口（PVE LXC / 通用 Linux 与爱快 KVM 虚拟机 / OpenWrt·iStoreOS Docker / 飞牛 fnOS SSH Docker；⚠️ 不适用于爱快物理宿主机、RouterOS、无 Docker 的 OpenWrt 纯原生直装） |
 | `SHA256SUMS` | 全平台校验文件 | 全部 15 项发布产物完整性 SHA256 校验清单（含 14 条资产摘要） |
 
 ---
@@ -542,11 +542,11 @@ curl -4 -fsSL https://gh-proxy.com/https://raw.githubusercontent.com/zyeyefyass/
 
 ### 方式 D：iStoreOS / OpenWrt 离线 `.run` 一键包与 Docker 部署 (原生 `procd` / LuCI / 0 秒逃生看门狗)
 
-针对 OpenWrt / iStoreOS 玩家，CubeX 提供 **纯离线自包含 `.run` 原生安装包**（推荐）与 **Macvlan Docker** 两种模式：
+针对 OpenWrt / iStoreOS 玩家，CubeX 提供 **纯离线自包含 `.run` 原生安装包**（无 Docker 环境首选，不走 `install.sh`）与 **Macvlan Docker（已装 Docker 偏好容器隔离时，通过 `install.sh` 部署）** 两种模式：
 
-#### 途径 ①：iStoreOS 离线 `.run` 自包含安装包 (🥇 零依赖首选 · 免 SSH · 无代理可用)
+#### 途径 ①：iStoreOS 离线 `.run` 自包含安装包 (🥇 无 Docker 纯原生首选 · 免 SSH · 无代理可用)
 
-- **全离线免代理安装**：从 [Releases](https://github.com/zyeyefyass/CubeX/releases/latest) 下载 `cubex_istoreos_*_amd64.run`（或 `arm64.run`，均 ≤ 32 MB）；**iStore 商店网页端【手动安装】上传**即可触发执行，免 SSH、纯离线无外网代理环境同样零障碍完成安装；
+- **全离线免代理安装**：从 [Releases](https://github.com/zyeyefyass/CubeX/releases/latest) 下载 `cubex_istoreos_*_amd64.run`（或 `arm64.run`，均 ≤ 32 MB）；**iStore 商店网页端【手动安装】上传**即可触发执行，免 SSH、纯离线无外网代理环境同样零障碍完成安装（注意：无 Docker 的纯原生安装请勿运行 `install.sh`，统一使用本 `.run` 包）；
 - **原生生态无缝集成**：自动写入 `procd` 开机自启守护、注册 LuCI 21.02+ 管理菜单直达控制台，并自动将持久化配置与规则写入 `/etc/sysupgrade.conf`，系统升级固件配置不丢失；
 - **完整性校验、命令行安装与干净卸载**（如需终端操作或维护）：
   ```sh
@@ -561,19 +561,25 @@ curl -4 -fsSL https://gh-proxy.com/https://raw.githubusercontent.com/zyeyefyass/
   sh /opt/cubex/uninstall.sh --purge  # 彻底清空配置与持久化数据
   ```
 
-#### 途径 ②：OpenWrt Docker 离线 2 步安装（Macvlan-Shim + 0 秒逃生看门狗）
+#### 途径 ②：OpenWrt / iStoreOS Docker 部署（已装 Docker 偏好容器隔离 · `install.sh` Macvlan + 0 秒逃生看门狗）
 
-1. 在上方资产清单下载最新版 `CubeX-*-docker-amd64.tar.gz`（或 `arm64.tar.gz`）和统一安装主脚本 `install.sh`；
-
-2. 上传至 OpenWrt 的 `/tmp` 目录，在终端执行：
+1. **在线一键安装**（在 OpenWrt / iStoreOS SSH 终端执行，脚本自动识别 `openwrt-docker` 底座）：
 
    ```sh
-   cd /tmp && sh install.sh --platform=openwrt-docker
+   curl -4 -fsSL https://gh-proxy.com/https://raw.githubusercontent.com/zyeyefyass/CubeX/main/install.sh | sh
+   # 或显式指定平台与自定义面板端口（例如 2028）：
+   # curl -4 -fsSL https://gh-proxy.com/https://raw.githubusercontent.com/zyeyefyass/CubeX/main/install.sh | sh -s -- --platform=openwrt-docker --port=2028
+   ```
+
+2. **无代理离线安装与卸载维护**：从 Releases 下载最新版 `CubeX-*-docker-amd64.tar.gz`（或 `arm64.tar.gz`）和统一安装主脚本 `install.sh`，上传至 OpenWrt 的 `/tmp` 目录后在终端执行：
+
+   ```sh
+   cd /tmp && sh install.sh --platform=openwrt-docker --pkg=/tmp/CubeX-v9.996-docker-amd64.tar.gz --offline
    # 如需保留配置卸载或彻底清零，可执行：
    # sh /tmp/install.sh --platform=openwrt-docker --uninstall --purge
    ```
 
-   脚本会在 30 秒内全自动建好 Macvlan 容器、打通互通接口、下发回指路由，并挂载 0 秒逃生看门狗！
+   脚本会在 30 秒内自动载入镜像、建好 Macvlan 容器、打通 `macvlan-shim` 互通接口、下发 `198.18.0.0/15` 回指路由并挂载 `cubex-watchdog` 0 秒逃生看门狗！
 
 ---
 
@@ -613,7 +619,20 @@ curl -4 -fsSL https://gh-proxy.com/https://raw.githubusercontent.com/zyeyefyass/
 
 ---
 
-#### 途径 ②：使用 Docker Compose 手动编排 (通用 Linux / 进阶用户)
+#### 途径 ②：飞牛 SSH 命令行一键部署 Docker 版（`install.sh` 命令行备选）
+
+如果偏好在飞牛 SSH 终端通过命令行自动化部署、离线加载 Docker 归档或执行 `--uninstall --purge` 维护，可直接运行统一脚本 `install.sh`（自动识别飞牛 `fnos` 目录并挂载 `/app/etc` 与 `/app/data`）：
+
+```bash
+# 在线一键部署（自动识别 fnos）：
+curl -4 -fsSL https://gh-proxy.com/https://raw.githubusercontent.com/zyeyefyass/CubeX/main/install.sh | sh
+# 无代理离线安装（传入下载的 docker-*.tar.gz）：
+# sh install.sh --platform=fnos --pkg=/tmp/CubeX-v9.996-docker-amd64.tar.gz --offline
+# 保留配置卸载 / 彻底清空数据：
+# sh install.sh --platform=fnos --uninstall [--purge]
+```
+
+#### 途径 ③：使用 Docker Compose 手动编排 (通用 Linux / 进阶用户)
 
 官方开箱即用模版文件：[scripts/docker/docker-compose-fnos.yml](https://github.com/zyeyefyass/CubeX/blob/main/scripts/docker/docker-compose-fnos.yml)
 
@@ -752,6 +771,27 @@ sh install.sh --uninstall --purge      # 彻底卸载并清空服务、规则与
 ```
 
 脚本会自动识别系统架构，配好 systemd 守护进程并启动后台服务。
+
+#### `install.sh` 统一入口适用宿主矩阵与常用参数
+
+- **支持运行 `install.sh` 的 4 类宿主**：
+  1. **Proxmox VE（PVE）宿主机**：自动创建 / 原地升级 / 卸载 Alpine LXC 旁路由沙盒（`--platform=pve`）；
+  2. **通用 Linux 与爱快 KVM 虚拟机**：支持原生 `systemd` / `OpenRC` 与 Docker 双模式（`--platform=linux`，自动注入爱快旁路加固）；
+  3. **OpenWrt / iStoreOS（已装 Docker）**：自动识别 `openwrt-docker`，自动编排 Macvlan 容器、回指路由与看门狗，支持本地 `docker-*.tar.gz` 离线加载；
+  4. **飞牛 fnOS（SSH 命令行 Docker 部署）**：作为应用中心 `.fpk` 的命令行备选，自动识别 `fnos` 持久化路径拉起 Docker 容器。
+- **明确不支持直接运行 `install.sh` 的 3 类场景**：
+  1. **爱快（iKuai）官方物理宿主机**：官方系统无 Root SSH，请使用 `CubeX-*-docker-amd64.tar.gz` 在爱快 Web 后台离线导入容器，或在爱快内新建 Debian/Alpine KVM 虚拟机运行 `install.sh`；
+  2. **MikroTik RouterOS**：请下载 `CubeX-*-ros-*.tar` 并使用专用脚本 `setup-routeros-v7.rsc`；
+  3. **无 Docker 的 OpenWrt / iStoreOS 纯原生安装**：请使用专用自包含离线安装包 `cubex_istoreos_*_{amd64,arm64}.run`。
+
+| 常用参数 | 作用与说明 |
+| :--- | :--- |
+| `--platform=<type>` | 指定平台：`auto`（默认自动识别）\| `linux` \| `pve` \| `fnos` \| `openwrt-docker` |
+| `--pkg=<path>` | 显式指定本地离线 `.zip` 或 `docker-*.tar.gz` 路径（不存在或校验损坏立即报错退出） |
+| `--offline` | 纯离线模式，禁止访问远程镜像源或 GitHub |
+| `--port=<port>` | 自定义 Web 控制台监听端口（默认 `2026`） |
+| `--uninstall [--purge]` | 干净卸载服务；追加 `--purge` 同步清空持久化配置与数据 |
+| `-y \| --yes` | 非交互自动确认模式 |
 
 ---
 
