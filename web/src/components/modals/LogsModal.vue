@@ -19,13 +19,15 @@
               <button @click="activeModalTab = 'logs'"
                 :class="['px-3 py-1 rounded-lg text-xs font-bold transition flex items-center gap-1.5 cursor-pointer',
                   activeModalTab === 'logs' ? 'cbx-btn-primary shadow-sm' : 'cbx-term-muted hover:text-white']">
-                <span>📜 系统日志</span>
+                <CbxIcon name="logs" :size="13" />
+                <span>系统日志</span>
                 <span class="text-[10px] px-1.5 py-0.2 rounded-full bg-black/40 font-mono tabular-nums">{{ app.displayedLogs.length }}</span>
               </button>
               <button @click="switchToConnections"
                 :class="['px-3 py-1 rounded-lg text-xs font-bold transition flex items-center gap-1.5 cursor-pointer',
                   activeModalTab === 'connections' ? 'cbx-btn-primary shadow-sm' : 'cbx-term-muted hover:text-white']">
-                <span>🌲 活跃连接树</span>
+                <CbxIcon name="tree" :size="13" />
+                <span>活跃连接树</span>
                 <span class="text-[10px] px-1.5 py-0.2 rounded-full bg-black/40 font-mono cbx-term-info font-bold tabular-nums">{{ connections.length }}</span>
                 <span v-if="connections.length > 0" class="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-ping"></span>
               </button>
@@ -33,7 +35,7 @@
 
             <!-- 当月代理出站流量概览 -->
             <div class="hidden lg:flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-white/[0.05] border border-white/10 text-[11px] font-mono cbx-term-text select-none tabular-nums">
-              <span class="cbx-term-info font-bold">📊 当月代理出站:</span>
+              <span class="cbx-term-info font-bold inline-flex items-center gap-1"><CbxIcon name="chart" :size="13" /><span>当月代理出站:</span></span>
               <span class="text-white font-bold tabular-nums">{{ monthlyTraffic.total_human || '0 B' }}</span>
               <span class="cbx-term-muted text-[10px] tabular-nums">(↑ {{ monthlyTraffic.uplink_human || '0 B' }} / ↓ {{ monthlyTraffic.downlink_human || '0 B' }})</span>
             </div>
@@ -49,18 +51,20 @@
                 {{ lvl }}
               </button>
             </div>
-            <button @click="app.clearSystemLogs" class="px-2.5 py-1.5 sm:py-1 rounded-xl bg-white/10 hover:bg-white/20 border border-white/20 cbx-term-text hover:text-white text-[11px] font-bold active:scale-95 transition cursor-pointer" title="清空日志">
-              🗑 清屏
+            <button @click="app.clearSystemLogs" class="px-2.5 py-1.5 sm:py-1 rounded-xl bg-white/10 hover:bg-white/20 border border-white/20 cbx-term-text hover:text-white text-[11px] font-bold active:scale-95 transition cursor-pointer inline-flex items-center gap-1" title="清空日志">
+              <CbxIcon name="trash" :size="12" />
+              <span>清屏</span>
             </button>
-            <button @click="app.fetchSystemLogs(true)" class="px-2.5 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 border border-white/20 cbx-term-text hover:text-white active:scale-95 transition cursor-pointer" title="立即刷新日志">
-              🔄
+            <button @click="app.fetchSystemLogs(true)" class="px-2.5 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 border border-white/20 cbx-term-text hover:text-white active:scale-95 transition cursor-pointer inline-flex items-center justify-center" title="立即刷新日志">
+              <CbxIcon name="refresh" :size="13" />
             </button>
             <button @click="app.copyDiagnosticMarkdown" class="px-3 py-1.5 sm:py-1 rounded-xl text-[11px] font-bold bg-white/10 hover:bg-white/20 border border-white/20 cbx-term-text active:scale-95 transition flex items-center gap-1 cursor-pointer" title="复制脱敏报告">
-              📋 复制报告
+              <CbxIcon name="clipboard" :size="12" />
+              <span>复制报告</span>
             </button>
             <button @click="app.uploadToGithubIssue" :disabled="app.creatingGithubIssue" class="px-3.5 py-1.5 sm:py-1 rounded-xl text-[11px] font-extrabold cbx-btn-primary active:scale-95 transition flex items-center gap-1.5 cursor-pointer shrink-0">
-              <span v-if="app.creatingGithubIssue" class="inline-block animate-spin mr-0.5">↻</span>
-              <span v-else>🚀</span>
+              <CbxIcon v-if="app.creatingGithubIssue" name="refresh" :size="12" class="animate-spin" />
+              <CbxIcon v-else name="rocket" :size="12" />
               <span>问题反馈</span>
             </button>
             <button @click="closeModal" class="px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 border border-white/20 cbx-term-text hover:text-white text-xs font-bold transition cursor-pointer" aria-label="关闭日志弹窗">
@@ -73,19 +77,22 @@
             <!-- View Mode Toggle -->
             <div class="flex items-center bg-white/5 p-0.5 rounded-xl border border-white/10 flex-wrap">
               <button @click="connViewMode = 'device'"
-                :class="['px-2.5 py-1.5 sm:py-1 rounded-lg text-[10px] font-bold transition cursor-pointer',
+                :class="['px-2.5 py-1.5 sm:py-1 rounded-lg text-[10px] font-bold transition cursor-pointer inline-flex items-center gap-1',
                   connViewMode === 'device' ? 'bg-sky-500/20 cbx-term-info border border-sky-400/40 shadow-sm' : 'cbx-term-muted hover:text-white']">
-                📱 终端设备 (MAC)
+                <CbxIcon name="device" :size="12" />
+                <span>终端设备 (MAC)</span>
               </button>
               <button @click="connViewMode = 'domain'"
-                :class="['px-2.5 py-1.5 sm:py-1 rounded-lg text-[10px] font-bold transition cursor-pointer',
+                :class="['px-2.5 py-1.5 sm:py-1 rounded-lg text-[10px] font-bold transition cursor-pointer inline-flex items-center gap-1',
                   connViewMode === 'domain' ? 'bg-sky-500/20 cbx-term-info border border-sky-400/40 shadow-sm' : 'cbx-term-muted hover:text-white']">
-                🌐 目标域名
+                <CbxIcon name="globe" :size="12" />
+                <span>目标域名</span>
               </button>
               <button @click="connViewMode = 'flat'"
-                :class="['px-2.5 py-1.5 sm:py-1 rounded-lg text-[10px] font-bold transition cursor-pointer',
+                :class="['px-2.5 py-1.5 sm:py-1 rounded-lg text-[10px] font-bold transition cursor-pointer inline-flex items-center gap-1',
                   connViewMode === 'flat' ? 'bg-sky-500/20 cbx-term-info border border-sky-400/40 shadow-sm' : 'cbx-term-muted hover:text-white']">
-                📋 平铺明细
+                <CbxIcon name="clipboard" :size="12" />
+                <span>平铺明细</span>
               </button>
             </div>
 
@@ -94,8 +101,8 @@
               class="px-2.5 py-1.5 sm:py-1 rounded-xl bg-black/40 border border-white/15 cbx-term-text text-[11px] focus:outline-none w-36 sm:w-40" />
 
             <!-- Refresh Button -->
-            <button @click="fetchConnections(true)" class="px-2.5 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 border border-white/20 cbx-term-text hover:text-white active:scale-95 transition cursor-pointer" title="刷新连接">
-              <span :class="{'inline-block animate-spin': loadingConns}">🔄</span>
+            <button @click="fetchConnections(true)" class="px-2.5 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 border border-white/20 cbx-term-text hover:text-white active:scale-95 transition cursor-pointer inline-flex items-center justify-center" title="刷新连接">
+              <CbxIcon name="refresh" :size="13" :class="{'animate-spin': loadingConns}" />
             </button>
             <button @click="closeModal" class="px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 border border-white/20 cbx-term-text hover:text-white text-xs font-bold transition cursor-pointer" aria-label="关闭连接树弹窗">
               ✕
@@ -106,7 +113,7 @@
         <!-- Inline Toast Notification -->
         <div v-if="toastMessage" class="px-4 py-1.5 bg-sky-950/90 border-b border-sky-400/30 flex items-center justify-between text-xs font-mono animate-in fade-in">
           <div class="flex items-center gap-2 cbx-term-info">
-            <span>⚡</span>
+            <CbxIcon name="bolt" :size="13" />
             <span>{{ toastMessage }}</span>
           </div>
           <button @click="toastMessage = ''" class="cbx-term-info hover:text-white font-bold text-xs">✕</button>
@@ -116,7 +123,7 @@
         <div v-if="activeModalTab === 'logs'" :ref="(el) => { app.logContainerRef = el }" class="h-[520px] max-h-[70vh] overflow-y-auto no-scrollbar p-3.5 sm:p-4 font-mono text-xs select-text transition-all" style="background-color: #05070e !important; color: #f8fafc !important;">
           <div class="space-y-1">
             <div v-if="app.displayedLogs.length === 0" class="h-full flex flex-col items-center justify-center cbx-term-muted space-y-2 py-12">
-              <span class="text-3xl">📜</span>
+              <CbxIcon name="logs" :size="32" class="opacity-60" />
               <span class="text-xs">当前过滤器下暂无日志记录</span>
               <button v-if="app.logFilterLevel !== 'ALL' || app.logFilterModule !== 'ALL' || app.logSearchQuery"
                 @click="app.logFilterLevel = 'ALL'; app.logFilterModule = 'ALL'; app.logSearchQuery = ''"
@@ -161,7 +168,7 @@
               <span class="cbx-term-muted">总上行: <strong class="cbx-term-info font-bold tabular-nums">{{ formatBytes(uploadTotal) }}</strong></span>
             </div>
             <div class="text-[11px] cbx-term-muted flex items-center gap-2">
-              <span>🛡️ 自定义分流置顶已生效 (仅对新连接生效，长连接0震荡)</span>
+              <span class="inline-flex items-center gap-1"><CbxIcon name="shield" :size="13" /><span>自定义分流置顶已生效 (仅对新连接生效，长连接0震荡)</span></span>
               <button @click="expandAll" class="cbx-term-info hover:underline cursor-pointer">全部展开</button>
               <span class="cbx-term-muted">|</span>
               <button @click="collapseAll" class="cbx-term-muted hover:underline cursor-pointer">全部折叠</button>
@@ -170,7 +177,7 @@
 
           <!-- Empty State -->
           <div v-if="filteredConnections.length === 0" class="flex flex-col items-center justify-center py-16 cbx-term-muted space-y-2">
-            <span class="text-3xl">🌲</span>
+            <CbxIcon name="tree" :size="32" class="opacity-60" />
             <span>当前暂无匹配的活跃网络连接</span>
             <span class="text-[11px] cbx-term-muted">当内网设备产生访问流量时将在此实时聚合显示</span>
           </div>
@@ -186,7 +193,7 @@
                   <span class="text-xs cbx-term-info font-bold transition-transform"
                     :class="{'rotate-90': isExpanded(devGroup.key)}">▶</span>
                   <span class="text-sm font-black text-white flex items-center gap-2">
-                    <span>{{ devGroup.icon || '📱' }}</span>
+                    <CbxIcon :name="devGroup.icon || 'device'" :size="15" />
                     <span>{{ devGroup.device_name }}</span>
                   </span>
                   <span class="text-[10px] font-mono px-2 py-0.2 rounded-full bg-white/10 cbx-term-text border border-white/15 tabular-nums">
@@ -229,19 +236,22 @@
                     <!-- One-Click Override Control -->
                     <div class="flex items-center gap-1.5 shrink-0">
                       <button @click.stop="quickOverride(domGroup.domain, 'DIRECT')"
-                        class="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-500/20 hover:bg-emerald-500/30 cbx-term-ok border border-emerald-400/30 active:scale-95 transition cursor-pointer"
+                        class="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-500/20 hover:bg-emerald-500/30 cbx-term-ok border border-emerald-400/30 active:scale-95 transition cursor-pointer inline-flex items-center gap-1"
                         title="一键改分流为直连 (仅对新连接生效)">
-                        ⚡ 改直连
+                        <CbxIcon name="bolt" :size="11" />
+                        <span>改直连</span>
                       </button>
                       <button @click.stop="quickOverride(domGroup.domain, 'PROXIES')"
-                        class="px-2 py-0.5 rounded text-[10px] font-bold bg-sky-500/20 hover:bg-sky-500/30 cbx-term-info border border-sky-400/30 active:scale-95 transition cursor-pointer"
+                        class="px-2 py-0.5 rounded text-[10px] font-bold bg-sky-500/20 hover:bg-sky-500/30 cbx-term-info border border-sky-400/30 active:scale-95 transition cursor-pointer inline-flex items-center gap-1"
                         title="一键改分流为代理 (仅对新连接生效)">
-                        🚀 改代理
+                        <CbxIcon name="rocket" :size="11" />
+                        <span>改代理</span>
                       </button>
                       <button @click.stop="quickOverride(domGroup.domain, 'REJECT')"
-                        class="px-2 py-0.5 rounded text-[10px] font-bold bg-rose-500/20 hover:bg-rose-500/30 cbx-term-danger border border-rose-400/30 active:scale-95 transition cursor-pointer"
+                        class="px-2 py-0.5 rounded text-[10px] font-bold bg-rose-500/20 hover:bg-rose-500/30 cbx-term-danger border border-rose-400/30 active:scale-95 transition cursor-pointer inline-flex items-center gap-1"
                         title="一键拦截屏蔽">
-                        🛡️ 屏蔽
+                        <CbxIcon name="block" :size="11" />
+                        <span>屏蔽</span>
                       </button>
                       <button v-if="domGroup.isOverridden" @click.stop="quickOverride(domGroup.domain, 'CLEAR')"
                         class="px-1.5 py-0.5 rounded text-[10px] cbx-term-muted hover:text-white cursor-pointer" title="清除覆写">
@@ -283,8 +293,9 @@
                 <div class="flex items-center gap-2.5 truncate">
                   <span class="text-xs cbx-term-info font-bold transition-transform"
                     :class="{'rotate-90': isExpanded('dom:' + domGroup.domain)}">▶</span>
-                  <span class="text-sm font-black text-white truncate max-w-[320px]">
-                    🌐 {{ domGroup.domain }}
+                  <span class="text-sm font-black text-white truncate max-w-[320px] inline-flex items-center gap-1.5">
+                    <CbxIcon name="globe" :size="14" class="shrink-0" />
+                    <span class="truncate">{{ domGroup.domain }}</span>
                   </span>
                   <span class="text-[10px] font-mono px-2 py-0.2 rounded-full bg-white/10 cbx-term-text tabular-nums">
                     {{ domGroup.conns.length }} 连接
@@ -297,16 +308,19 @@
                 </div>
                 <div class="flex items-center gap-2 shrink-0">
                   <button @click.stop="quickOverride(domGroup.domain, 'DIRECT')"
-                    class="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-500/20 hover:bg-emerald-500/30 cbx-term-ok border border-emerald-400/30 active:scale-95 transition cursor-pointer">
-                    ⚡ 改直连
+                    class="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-500/20 hover:bg-emerald-500/30 cbx-term-ok border border-emerald-400/30 active:scale-95 transition cursor-pointer inline-flex items-center gap-1">
+                    <CbxIcon name="bolt" :size="11" />
+                    <span>改直连</span>
                   </button>
                   <button @click.stop="quickOverride(domGroup.domain, 'PROXIES')"
-                    class="px-2 py-0.5 rounded text-[10px] font-bold bg-sky-500/20 hover:bg-sky-500/30 cbx-term-info border border-sky-400/30 active:scale-95 transition cursor-pointer">
-                    🚀 改代理
+                    class="px-2 py-0.5 rounded text-[10px] font-bold bg-sky-500/20 hover:bg-sky-500/30 cbx-term-info border border-sky-400/30 active:scale-95 transition cursor-pointer inline-flex items-center gap-1">
+                    <CbxIcon name="rocket" :size="11" />
+                    <span>改代理</span>
                   </button>
                   <button @click.stop="quickOverride(domGroup.domain, 'REJECT')"
-                    class="px-2 py-0.5 rounded text-[10px] font-bold bg-rose-500/20 hover:bg-rose-500/30 cbx-term-danger border border-rose-400/30 active:scale-95 transition cursor-pointer">
-                    🛡️ 屏蔽
+                    class="px-2 py-0.5 rounded text-[10px] font-bold bg-rose-500/20 hover:bg-rose-500/30 cbx-term-danger border border-rose-400/30 active:scale-95 transition cursor-pointer inline-flex items-center gap-1">
+                    <CbxIcon name="block" :size="11" />
+                    <span>屏蔽</span>
                   </button>
                   <button v-if="domGroup.isOverridden" @click.stop="quickOverride(domGroup.domain, 'CLEAR')"
                     class="px-1.5 py-0.5 rounded text-[10px] cbx-term-muted hover:text-white cursor-pointer" title="清除覆写">
@@ -371,6 +385,7 @@
 import { inject, ref, computed, onMounted, onUnmounted, watch, nextTick } from 'vue'
 import { formatBytes } from '../../utils/format'
 import { apiFetch } from '../../utils/apiFetch'
+import CbxIcon from '../CbxIcon.vue'
 
 const app = inject('cubexApp')
 
@@ -504,15 +519,15 @@ const deviceTree = computed(() => {
     const key = c.client_mac || c.source_ip || 'unknown'
     if (!map[key]) {
       let devName = c.client_device || c.source_ip
-      let icon = '📱'
+      let icon = 'device'
       const isInternal = c.source_ip === '172.19.0.1' || (c.source_ip && c.source_ip.startsWith('172.19.'))
       const isLoopback = c.source_ip === '127.0.0.1' || c.source_ip === '::1'
       if (isInternal) {
         devName = 'CubeX 旁路由系统内部 (TUN网卡回环)'
-        icon = '🖥️'
+        icon = 'desktop'
       } else if (isLoopback) {
         devName = 'CubeX 控制面服务 (Localhost)'
-        icon = '🖥️'
+        icon = 'desktop'
       }
       map[key] = {
         key: key,

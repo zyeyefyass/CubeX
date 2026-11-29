@@ -66,8 +66,8 @@
     </svg>
 
     <!-- 非背景小图标模式：全能同盟徽章 (Universal Alliance Mini Badge) -->
-    <div v-else-if="multiCodes.length >= 2" class="text-sm shrink-0 select-none">
-      🌐⚡
+    <div v-else-if="multiCodes.length >= 2" class="inline-flex items-center justify-center shrink-0 select-none">
+      <CbxIcon name="globe" :size="15" />
     </div>
 
     <!-- 1. 香港 (香港特别行政区区旗: 法定标准洋紫荆五瓣带五星矢量) -->
@@ -509,8 +509,8 @@
       <circle cx="24" cy="14" r="0.8" fill="#fef08a"/>
       <rect x="23.2" y="16.5" width="1.6" height="3" rx="0.5" fill="#78350f"/>
     </svg>
-    <div v-else-if="code === 'CUSTOM'" class="text-sm shrink-0">
-      🏠
+    <div v-else-if="code === 'CUSTOM'" class="inline-flex items-center justify-center shrink-0">
+      <CbxIcon name="home" :size="15" />
     </div>
 
     <!-- 33. 环球生态全景仪 / 其它与公海 (Zootopia World Biosphere Transit) -->
@@ -556,8 +556,8 @@
         <polygon points="0,-2.2 0.7,-0.7 2.2,0 0.7,0.7 0,2.2 -0.7,0.7 -2.2,0 -0.7,-0.7" fill="#ffffff"/>
       </g>
     </svg>
-    <div v-else-if="code === 'OTHERS'" class="text-sm shrink-0">
-      🌐
+    <div v-else-if="code === 'OTHERS'" class="inline-flex items-center justify-center shrink-0">
+      <CbxIcon name="globe" :size="15" />
     </div>
 
     <!-- 34. 动物城穿梭动车 / 网络订阅专属 (Zootopia Express Monorail Streamliner) -->
@@ -613,8 +613,8 @@
       <polygon points="30.2,13 38,11 38,15.5 30.2,13.5" fill="url(#ztp-headlight)"/>
       <circle cx="30.2" cy="13.2" r="0.5" fill="#ffffff"/>
     </svg>
-    <div v-else-if="code === 'SUB' || type === 'sub'" class="text-sm shrink-0">
-      ✈️
+    <div v-else-if="code === 'SUB' || type === 'sub'" class="inline-flex items-center justify-center shrink-0">
+      <CbxIcon name="plane" :size="15" />
     </div>
 
     <!-- 35. 动物城警察局警徽盾牌 / 规则拦截阻断 (ZPD Officer Star Badge & Security Shield) -->
@@ -673,8 +673,8 @@
         <polygon points="0,1 0.7,2 0,3 -0.7,2" fill="#ef4444"/>
       </g>
     </svg>
-    <div v-else-if="code === 'REJECT'" class="text-sm shrink-0">
-      🛑
+    <div v-else-if="code === 'REJECT'" class="inline-flex items-center justify-center shrink-0">
+      <CbxIcon name="block" :size="15" />
     </div>
 
     <!-- 35. 其它通用区旗后备 -->
@@ -689,6 +689,7 @@
 
 <script setup>
 import { computed } from 'vue'
+import CbxIcon from './CbxIcon.vue'
 
 const props = defineProps({
   id: { type: String, default: '' },
@@ -738,7 +739,7 @@ const code = computed(() => {
   if (props.id === 'REJECT' || props.name === '拒绝' || props.name === 'REJECT') return 'REJECT'
   if (props.id === 'CUSTOM' || props.countryCode === 'CUSTOM') return 'CUSTOM'
   if (props.id === 'OTHERS' || props.countryCode === 'OTHERS') return 'OTHERS'
-  if (props.type === 'sub' || props.flag === '✈️') return 'SUB'
+  if (props.type === 'sub' || props.flag === '\u2708\uFE0F' || props.flag === 'SUB') return 'SUB'
 
   let c = parseCountryCode(props.code)
   if (c) return c

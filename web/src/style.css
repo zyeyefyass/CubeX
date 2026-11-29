@@ -372,18 +372,6 @@ select option {
   padding: 6px 10px;
 }
 
-/* 一键赏景模式 (Peek Mode) */
-.cbx-peek-active,
-body.wallpaper-peek-mode .cbx-peek-active {
-  opacity: 0.15;
-  pointer-events: none;
-  transition: opacity 0.3s cubic-bezier(0.16, 1, 0.3, 1);
-}
-
-.cbx-peek-banner {
-  pointer-events: auto;
-}
-
 /* 标题光学衬底 */
 .macos-title-shield {
   display: inline-block;

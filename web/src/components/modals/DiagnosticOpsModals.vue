@@ -7,7 +7,9 @@
 
                 <div class="flex items-center gap-3 min-w-0">
 
-                  <span class="text-2xl shrink-0">{{ app.executionModal.status === 'success' ? '🛡️' : '⚠️' }}</span>
+                  <span class="p-2 rounded-xl inline-flex items-center justify-center shrink-0" :class="app.executionModal.status === 'success' ? 'cbx-badge-ok' : 'cbx-badge-warn'">
+                    <CbxIcon :name="app.executionModal.status === 'success' ? 'shield' : 'alert'" :size="20" />
+                  </span>
 
                   <div class="min-w-0">
 
@@ -95,7 +97,7 @@
 
                     class="flex items-start gap-2 p-2.5 rounded-xl cbx-badge-danger text-xs">
 
-                    <span class="shrink-0">⚠️</span>
+                    <CbxIcon name="alert" :size="14" class="shrink-0 mt-0.5" />
 
                     <span class="font-mono break-all">{{ err }}</span>
 
@@ -131,7 +133,9 @@
 
                 <div class="flex items-center gap-3 min-w-0">
 
-                  <span class="text-2xl shrink-0">🛡️</span>
+                  <span class="p-2 rounded-xl cbx-badge-ok inline-flex items-center justify-center shrink-0">
+                    <CbxIcon name="shield" :size="20" />
+                  </span>
 
                   <div class="min-w-0">
 
@@ -219,7 +223,9 @@
 
                 <div class="flex items-center gap-3 min-w-0">
 
-                  <span class="text-2xl sm:text-3xl p-2 rounded-xl cbx-badge-info shrink-0" :class="{'animate-spin': app.diagnosticModal.running}">🛡️</span>
+                  <span class="p-2.5 rounded-xl cbx-badge-info inline-flex items-center justify-center shrink-0">
+                    <CbxIcon name="shield" :size="22" :class="{'animate-spin': app.diagnosticModal.running}" />
+                  </span>
 
                   <div class="min-w-0">
 
@@ -265,7 +271,7 @@
 
                   <span class="flex items-center gap-1.5">
 
-                    <span>💡</span>
+                    <CbxIcon name="bulb" :size="14" style="color: var(--cbx-accent-fg);" />
 
                     <span>网络健康综合诊断：</span>
 
@@ -293,9 +299,10 @@
 
                     <div class="flex items-center gap-2 flex-wrap">
 
-                      <span :style="{ color: chk.status === 'pass' ? 'var(--cbx-ok-fg)' : 'var(--cbx-warn-fg)' }" class="text-xs font-bold">
+                      <span :style="{ color: chk.status === 'pass' ? 'var(--cbx-ok-fg)' : 'var(--cbx-warn-fg)' }" class="inline-flex items-center text-xs font-bold">
 
-                        {{ chk.status === 'pass' ? '✓' : '⚠️' }}
+                        <span v-if="chk.status === 'pass'">✓</span>
+                        <CbxIcon v-else name="alert" :size="13" />
 
                       </span>
 
@@ -331,7 +338,7 @@
 
                   class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-sm transition flex items-center gap-1.5 cursor-pointer">
 
-                  <span>⚡</span>
+                  <CbxIcon name="bolt" :size="14" />
 
                   <span>一键极速自愈修复</span>
 
@@ -367,7 +374,7 @@
 
           <h3 class="text-base font-bold cbx-text-main flex items-center gap-2">
 
-            <span style="color: var(--cbx-ok-fg);">🔀</span>
+            <CbxIcon name="shuffle" :size="16" style="color: var(--cbx-ok-fg);" />
 
             <span>{{ app.editingDnsRewriteRule.id ? '编辑 DNS 重写规则' : '新增 DNS 重写规则' }}</span>
 
@@ -441,7 +448,9 @@
 
           <h3 class="text-base font-bold cbx-text-main flex items-center gap-2">
 
-            <span>🛡️ {{ app.editingRuleSource.id ? '编辑规则源' : '添加域名过滤规则源' }}</span>
+            <CbxIcon name="shield" :size="16" style="color: var(--cbx-accent-fg);" />
+
+            <span>{{ app.editingRuleSource.id ? '编辑规则源' : '添加域名过滤规则源' }}</span>
 
           </h3>
 
@@ -509,7 +518,9 @@
 
           <h3 class="text-base font-bold cbx-text-main flex items-center gap-2 truncate">
 
-            <span>👁️ 规则源详情: {{ app.previewingSource.name }}</span>
+            <CbxIcon name="eye" :size="16" class="shrink-0" style="color: var(--cbx-accent-fg);" />
+
+            <span class="truncate">规则源详情: {{ app.previewingSource.name }}</span>
 
           </h3>
 
@@ -554,5 +565,6 @@
 
 <script setup>
 import { inject } from 'vue'
+import CbxIcon from '../CbxIcon.vue'
 const app = inject('cubexApp')
 </script>

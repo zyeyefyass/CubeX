@@ -43,9 +43,10 @@
           <button
             type="submit"
             :disabled="submitting || !loginPassword"
-            class="w-full py-2.5 rounded-xl bg-sky-600 hover:bg-sky-700 text-white font-extrabold text-sm transition active:scale-95 cursor-pointer shadow-md disabled:opacity-50"
+            class="w-full py-2.5 rounded-xl bg-sky-600 hover:bg-sky-700 text-white font-extrabold text-sm transition active:scale-95 cursor-pointer shadow-md disabled:opacity-50 flex items-center justify-center gap-1.5"
           >
-            {{ submitting ? '正在核验身份...' : '🔓 解锁进入控制台' }}
+            <CbxIcon v-if="!submitting" name="unlock" :size="15" />
+            <span>{{ submitting ? '正在核验身份...' : '解锁进入控制台' }}</span>
           </button>
         </form>
       </div>
@@ -60,7 +61,9 @@
       <div class="w-full max-w-md cbx-modal-shell p-6 space-y-5 relative overflow-hidden">
         <div class="flex items-center justify-between border-b pb-3.5" style="border-color: var(--cbx-border-sub);">
           <div class="flex items-center gap-2.5">
-            <span class="text-xl">🔐</span>
+            <span class="p-2 rounded-xl cbx-badge-info inline-flex items-center justify-center shrink-0">
+              <CbxIcon name="lock" :size="18" />
+            </span>
             <div>
               <h3 class="text-base font-bold cbx-text-main">控制台访问安全锁</h3>
               <p class="text-xs cbx-text-muted mt-0.5">
@@ -111,9 +114,10 @@
               type="button"
               @click="lockNow"
               :disabled="submitting"
-              class="px-3.5 py-2 rounded-xl cbx-badge-warn text-xs font-bold transition cursor-pointer"
+              class="px-3.5 py-2 rounded-xl cbx-badge-warn text-xs font-bold transition cursor-pointer inline-flex items-center gap-1.5"
             >
-              🔒 立即锁定
+              <CbxIcon name="lock" :size="13" />
+              <span>立即锁定</span>
             </button>
             <div class="flex items-center gap-2 ml-auto">
               <button
@@ -139,6 +143,7 @@
 <script setup>
 import { ref, watch } from 'vue'
 import { apiFetch } from '../../utils/apiFetch.js'
+import CbxIcon from '../CbxIcon.vue'
 
 const props = defineProps({
   mode: { type: String, default: 'login' },

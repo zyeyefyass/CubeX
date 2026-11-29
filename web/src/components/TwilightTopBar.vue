@@ -68,7 +68,7 @@
       </span>
     </div>
 
-    <!-- 右侧：主路由胶囊 + 主题切换 + 观景模式 -->
+    <!-- 右侧：主路由胶囊 + 主题切换 -->
     <div class="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
       <div
         class="flex items-center gap-1 sm:gap-1.5 px-2 sm:px-3 py-1 rounded-full macos-capsule text-xs select-none transition-all cursor-default max-w-[115px] sm:max-w-none"
@@ -88,16 +88,6 @@
         :title="colorMode === 'dark' ? '当前：深色暮光 · 点击切换为柔光浅色' : '当前：柔光浅色 · 点击切换为深色暮光'"
       >
         <CbxIcon :name="colorMode === 'dark' ? 'sun' : 'moon'" :size="16" />
-      </button>
-
-      <!-- 观景模式切换按钮 -->
-      <button
-        @click.stop="$emit('toggle-peek')"
-        class="w-9 h-9 rounded-full macos-capsule cbx-text-main flex items-center justify-center transition-transform duration-200 hover:scale-105 active:scale-95 cursor-pointer select-none pointer-events-auto z-50 shrink-0 cbx-touch-extend"
-        :aria-label="isPeekMode ? '退出背景展示' : '隐藏面板进入观景模式'"
-        :title="isPeekMode ? '退出背景展示 (或按 ESC / Alt+Z)' : '隐藏面板（观景模式）· 快捷键 Alt+Z'"
-      >
-        <CbxIcon name="eye" :size="16" />
       </button>
     </div>
   </header>
@@ -135,15 +125,11 @@ defineProps({
     type: Boolean,
     default: false
   },
-  isPeekMode: {
-    type: Boolean,
-    default: false
-  },
   colorMode: {
     type: String,
     default: 'dark'
   }
 })
 
-defineEmits(['switch-engine', 'toggle-peek', 'toggle-color-mode', 'open-logs'])
+defineEmits(['switch-engine', 'toggle-color-mode', 'open-logs'])
 </script>

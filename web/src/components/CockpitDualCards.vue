@@ -21,8 +21,8 @@
           :disabled="checking"
           class="px-3.5 py-2 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-extrabold transition active:scale-95 shadow-sm cursor-pointer disabled:opacity-50 flex items-center gap-1.5 shrink-0"
         >
-          <span v-if="checking" class="inline-block animate-spin">↻</span>
-          <span v-else aria-hidden="true">🚦</span>
+          <CbxIcon v-if="checking" name="refresh" :size="14" class="animate-spin" />
+          <CbxIcon v-else name="radar" :size="14" />
           <span>{{ checking ? '验收探测中...' : (hasChecked ? '重新验收' : '开始验收') }}</span>
         </button>
       </div>
@@ -65,7 +65,7 @@
         role="status"
         class="p-3 rounded-xl cbx-badge-warn border text-xs font-bold flex items-center gap-2"
       >
-        <span aria-hidden="true" class="shrink-0">⚠️</span>
+        <CbxIcon name="alert" :size="15" class="shrink-0" />
         <span>请确认电脑或手机已关闭 Clash/小火箭等客户端</span>
       </div>
       <div
@@ -187,6 +187,7 @@
 <script setup>
 import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
 import { apiFetch } from '../utils/apiFetch.js'
+import CbxIcon from './CbxIcon.vue'
 
 const props = defineProps({
   activeTab: { type: String, default: 'overview' },

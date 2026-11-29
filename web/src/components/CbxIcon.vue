@@ -185,6 +185,239 @@
       <path d="M10 12h4" />
     </svg>
 
+    <!-- alert / warning -->
+    <svg v-else-if="iconKey === 'alert' || iconKey === 'warning'" :width="computedSize" :height="computedSize" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z" />
+      <path d="M12 9v4" />
+      <path d="M12 17h.01" />
+    </svg>
+
+    <!-- check / success -->
+    <svg v-else-if="iconKey === 'check' || iconKey === 'success'" :width="computedSize" :height="computedSize" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <circle cx="12" cy="12" r="9" />
+      <path d="M8.5 12.5l2.5 2.5 4.5-5" />
+    </svg>
+
+    <!-- clipboard / copy -->
+    <svg v-else-if="iconKey === 'clipboard' || iconKey === 'copy'" :width="computedSize" :height="computedSize" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+      <rect x="8" y="2" width="8" height="4" rx="1" />
+      <path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2" />
+      <path d="M9 12h6M9 16h4" />
+    </svg>
+
+    <!-- play -->
+    <svg v-else-if="iconKey === 'play'" :width="computedSize" :height="computedSize" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+      <polygon points="7 4 20 12 7 20 7 4" />
+    </svg>
+
+    <!-- pause -->
+    <svg v-else-if="iconKey === 'pause'" :width="computedSize" :height="computedSize" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+      <rect x="6" y="4" width="4" height="16" rx="1" />
+      <rect x="14" y="4" width="4" height="16" rx="1" />
+    </svg>
+
+    <!-- wrench / tool / heal -->
+    <svg v-else-if="iconKey === 'wrench' || iconKey === 'tool' || iconKey === 'heal'" :width="computedSize" :height="computedSize" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z" />
+    </svg>
+
+    <!-- sliders / control -->
+    <svg v-else-if="iconKey === 'sliders' || iconKey === 'control'" :width="computedSize" :height="computedSize" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6" />
+    </svg>
+
+    <!-- film / media -->
+    <svg v-else-if="iconKey === 'film' || iconKey === 'media'" :width="computedSize" :height="computedSize" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+      <rect x="2" y="4" width="20" height="16" rx="2" />
+      <path d="M7 4v16M17 4v16M2 12h20M2 8h5M2 16h5M17 8h5M17 16h5" />
+    </svg>
+
+    <!-- home / direct -->
+    <svg v-else-if="iconKey === 'home' || iconKey === 'direct'" :width="computedSize" :height="computedSize" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M3 10.5L12 3l9 7.5" />
+      <path d="M5 9.5V20a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9.5" />
+      <path d="M9 21v-6h6v6" />
+    </svg>
+
+    <!-- device / phone -->
+    <svg v-else-if="iconKey === 'device' || iconKey === 'phone'" :width="computedSize" :height="computedSize" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+      <rect x="6" y="2" width="12" height="20" rx="2.5" />
+      <path d="M11 18h2" />
+    </svg>
+
+    <!-- cube / server / nas -->
+    <svg v-else-if="iconKey === 'cube' || iconKey === 'server' || iconKey === 'nas'" :width="computedSize" :height="computedSize" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z" />
+      <path d="M3.27 6.96L12 12.01l8.73-5.05M12 22.08V12" />
+    </svg>
+
+    <!-- block / stop / reject -->
+    <svg v-else-if="iconKey === 'block' || iconKey === 'stop' || iconKey === 'reject'" :width="computedSize" :height="computedSize" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+      <circle cx="12" cy="12" r="9" />
+      <path d="M5.64 5.64l12.72 12.72" />
+    </svg>
+
+    <!-- plus / add -->
+    <svg v-else-if="iconKey === 'plus' || iconKey === 'add'" :width="computedSize" :height="computedSize" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M12 5v14M5 12h14" />
+    </svg>
+
+    <!-- bulb / tip -->
+    <svg v-else-if="iconKey === 'bulb' || iconKey === 'tip'" :width="computedSize" :height="computedSize" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M9 18h6M10 21h4" />
+      <path d="M15.09 14c.18-.98.65-1.74 1.41-2.5A4.65 4.65 0 0 0 18 8 6 6 0 0 0 6 8c0 1 .23 2.23 1.5 3.5A4.61 4.61 0 0 1 8.91 14" />
+    </svg>
+
+    <!-- book / library -->
+    <svg v-else-if="iconKey === 'book' || iconKey === 'library'" :width="computedSize" :height="computedSize" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20" />
+      <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z" />
+    </svg>
+
+    <!-- plane / sub -->
+    <svg v-else-if="iconKey === 'plane' || iconKey === 'sub'" :width="computedSize" :height="computedSize" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M22 2L11 13" />
+      <path d="M22 2l-7 20-4-9-9-4 20-7z" />
+    </svg>
+
+    <!-- edit / pencil -->
+    <svg v-else-if="iconKey === 'edit' || iconKey === 'pencil'" :width="computedSize" :height="computedSize" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M12 20h9" />
+      <path d="M16.5 3.5a2.121 2.121 0 1 1 3 3L7 19l-4 1 1-4L16.5 3.5z" />
+    </svg>
+
+    <!-- trash / delete -->
+    <svg v-else-if="iconKey === 'trash' || iconKey === 'delete'" :width="computedSize" :height="computedSize" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M3 6h18" />
+      <path d="M8 6V4h8v2" />
+      <path d="M6 6l1 14h10l1-14" />
+      <path d="M10 11v5M14 11v5" />
+    </svg>
+
+    <!-- tag -->
+    <svg v-else-if="iconKey === 'tag'" :width="computedSize" :height="computedSize" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z" />
+      <circle cx="7" cy="7" r="1.2" fill="currentColor" />
+    </svg>
+
+    <!-- link -->
+    <svg v-else-if="iconKey === 'link'" :width="computedSize" :height="computedSize" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" />
+      <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" />
+    </svg>
+
+    <!-- sparkle -->
+    <svg v-else-if="iconKey === 'sparkle'" :width="computedSize" :height="computedSize" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8L12 3z" />
+      <path d="M19 16l.8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8L19 16z" />
+    </svg>
+
+    <!-- ai / bot -->
+    <svg v-else-if="iconKey === 'ai' || iconKey === 'bot'" :width="computedSize" :height="computedSize" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+      <rect x="4" y="7" width="16" height="12" rx="3" />
+      <path d="M12 3v4M9 13h.01M15 13h.01M9 16h6" />
+    </svg>
+
+    <!-- flame / hot -->
+    <svg v-else-if="iconKey === 'flame' || iconKey === 'hot'" :width="computedSize" :height="computedSize" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M12 2c.5 3.5-2 5.5-2 8.5a3.5 3.5 0 0 0 7 0c0-1.5-.8-2.8-1.5-3.8C18 8.5 20 11.5 20 14.5a8 8 0 1 1-16 0c0-4.5 3.5-8.5 8-12.5z" />
+    </svg>
+
+    <!-- target -->
+    <svg v-else-if="iconKey === 'target'" :width="computedSize" :height="computedSize" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+      <circle cx="12" cy="12" r="9" />
+      <circle cx="12" cy="12" r="5" />
+      <circle cx="12" cy="12" r="1.5" fill="currentColor" />
+    </svg>
+
+    <!-- pin -->
+    <svg v-else-if="iconKey === 'pin'" :width="computedSize" :height="computedSize" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M12 17v5" />
+      <path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z" />
+    </svg>
+
+    <!-- shuffle / rewrite -->
+    <svg v-else-if="iconKey === 'shuffle' || iconKey === 'rewrite'" :width="computedSize" :height="computedSize" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M16 3h5v5M4 20L21 3M21 16v5h-5M15 15l6 6M4 4l5 5" />
+    </svg>
+
+    <!-- message / comment -->
+    <svg v-else-if="iconKey === 'message' || iconKey === 'comment'" :width="computedSize" :height="computedSize" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z" />
+    </svg>
+
+    <!-- tree / connections -->
+    <svg v-else-if="iconKey === 'tree' || iconKey === 'connections'" :width="computedSize" :height="computedSize" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+      <rect x="3" y="3" width="6" height="6" rx="1" />
+      <rect x="15" y="3" width="6" height="6" rx="1" />
+      <rect x="15" y="15" width="6" height="6" rx="1" />
+      <path d="M6 9v9h9M6 12h9" />
+    </svg>
+
+    <!-- desktop / pc -->
+    <svg v-else-if="iconKey === 'desktop' || iconKey === 'pc'" :width="computedSize" :height="computedSize" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+      <rect x="2" y="3" width="20" height="14" rx="2" />
+      <path d="M8 21h8M12 17v4" />
+    </svg>
+
+    <!-- tv -->
+    <svg v-else-if="iconKey === 'tv'" :width="computedSize" :height="computedSize" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+      <rect x="2" y="7" width="20" height="14" rx="2" />
+      <path d="M17 2l-5 5-5-5" />
+    </svg>
+
+    <!-- gamepad / gaming -->
+    <svg v-else-if="iconKey === 'gamepad' || iconKey === 'gaming'" :width="computedSize" :height="computedSize" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+      <rect x="2" y="6" width="20" height="12" rx="4" />
+      <path d="M6 12h4M8 10v4M15 11h.01M18 13h.01" />
+    </svg>
+
+    <!-- speaker / audio -->
+    <svg v-else-if="iconKey === 'speaker' || iconKey === 'audio'" :width="computedSize" :height="computedSize" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+      <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
+      <path d="M15.54 8.46a5 5 0 0 1 0 7.07M19.07 4.93a10 10 0 0 1 0 14.14" />
+    </svg>
+
+    <!-- disc -->
+    <svg v-else-if="iconKey === 'disc'" :width="computedSize" :height="computedSize" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+      <circle cx="12" cy="12" r="9" />
+      <circle cx="12" cy="12" r="2.5" />
+    </svg>
+
+    <!-- plug -->
+    <svg v-else-if="iconKey === 'plug'" :width="computedSize" :height="computedSize" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M12 22v-5M9 8V2M15 8V2M7 8h10v4a5 5 0 0 1-10 0V8z" />
+    </svg>
+
+    <!-- inbox / empty -->
+    <svg v-else-if="iconKey === 'inbox' || iconKey === 'empty'" :width="computedSize" :height="computedSize" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+      <polyline points="22 12 16 12 14 15 10 15 8 12 2 12" />
+      <path d="M5.45 5.11L2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z" />
+    </svg>
+
+    <!-- eye-off -->
+    <svg v-else-if="iconKey === 'eye-off'" :width="computedSize" :height="computedSize" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-6.5 0-10-8-10-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c6.5 0 10 8 10 8a18.5 18.5 0 0 1-2.16 3.19" />
+      <path d="M14.12 14.12a3 3 0 1 1-4.24-4.24M2 2l20 20" />
+    </svg>
+
+    <!-- calendar -->
+    <svg v-else-if="iconKey === 'calendar'" :width="computedSize" :height="computedSize" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+      <rect x="3" y="4" width="18" height="18" rx="2" />
+      <path d="M16 2v4M8 2v4M3 10h18" />
+    </svg>
+
+    <!-- coin / finance -->
+    <svg v-else-if="iconKey === 'coin' || iconKey === 'finance'" :width="computedSize" :height="computedSize" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+      <circle cx="12" cy="12" r="9" />
+      <path d="M12 7v10M15 9.5c0-1.1-1.3-2-3-2s-3 .9-3 2 1.3 2 3 2 3 .9 3 2-1.3 2-3 2-3-.9-3-2" />
+    </svg>
+
+    <!-- cloud -->
+    <svg v-else-if="iconKey === 'cloud'" :width="computedSize" :height="computedSize" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M18 10h-1.26A8 8 0 1 0 9 20h9a5 5 0 0 0 0-10z" />
+    </svg>
+
     <!-- fallback -->
     <svg v-else :width="computedSize" :height="computedSize" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
       <circle cx="12" cy="12" r="8" />

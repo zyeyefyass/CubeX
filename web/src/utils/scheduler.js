@@ -119,32 +119,3 @@ export class UIFrameScheduler {
 }
 
 export const frameScheduler = new UIFrameScheduler()
-
-// 一键赏景模式 (Peek Mode) 控制器：支持快捷键 (Alt+Z / ESC) 与点击图标双向来回切换
-export function enablePeekModeWithGuard(onExitCallback) {
-  if (typeof document === 'undefined') return () => {}
-  document.body.classList.add('wallpaper-peek-mode')
-  const enteredAt = performance.now()
-
-  const cleanupAndExit = () => {
-    document.body.classList.remove('wallpaper-peek-mode')
-    window.removeEventListener('keydown', onKeyDown, true)
-    window.removeEventListener('mousedown', onPointerDown, true)
-    if (typeof onExitCallback === 'function') onExitCallback()
-  }
-
-  const onKeyDown = (e) => {
-    if (e.key === 'Escape' || (e.altKey && (e.key === 'z' || e.key === 'Z'))) {
-      cleanupAndExit()
-    }
-  }
-
-  const onPointerDown = () => {
-    if (performance.now() - enteredAt < 250) return // 过滤点击按钮本身的冒泡残余
-    cleanupAndExit()
-  }
-
-  window.addEventListener('keydown', onKeyDown, true)
-  window.addEventListener('mousedown', onPointerDown, true)
-  return cleanupAndExit
-}

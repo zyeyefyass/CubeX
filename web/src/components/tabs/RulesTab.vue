@@ -5,7 +5,7 @@
     <div class="p-5 sm:p-6 cbx-card shadow-lg flex flex-col lg:flex-row lg:items-center justify-between gap-4">
       <div class="space-y-1">
         <div class="flex items-center gap-2">
-          <span class="text-xl">🛡️</span>
+          <CbxIcon name="shield" :size="20" class="shrink-0" style="color: var(--cbx-accent-fg);" />
           <h2 class="text-base sm:text-lg font-black cbx-text-main tracking-wide">
             全维度防泄露安全雷达与自愈中心
           </h2>
@@ -19,13 +19,13 @@
       <div class="flex flex-wrap items-center gap-3">
         <button @click="app.runSecurityAudit" :disabled="app.securityAudit.loading"
           class="px-4 py-2 rounded-xl cbx-btn-primary text-xs font-extrabold active:scale-95 transition flex items-center gap-1.5 cursor-pointer">
-          <span v-if="app.securityAudit.loading" class="inline-block animate-spin">↻</span>
-          <span v-else>⚡</span>
+          <CbxIcon v-if="app.securityAudit.loading" name="refresh" :size="14" class="animate-spin" />
+          <CbxIcon v-else name="bolt" :size="14" />
           <span>一键全维度体检</span>
         </button>
 
         <div class="px-3 py-1.5 cbx-sub-card cbx-text-sub text-xs flex items-center gap-1.5 shadow-sm font-medium">
-          <span style="color: var(--cbx-ok-fg);">💡</span>
+          <CbxIcon name="bulb" :size="14" class="shrink-0" style="color: var(--cbx-ok-fg);" />
           <span>核心安全规则自愈已全量合入【宿主共生】一体化全链路自愈总线</span>
         </div>
       </div>
@@ -35,8 +35,8 @@
     <div class="p-5 sm:p-6 cbx-card shadow-lg relative overflow-hidden space-y-4">
       <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div class="flex items-center gap-3 min-w-0">
-          <div class="w-10 h-10 rounded-xl cbx-badge-info border flex items-center justify-center text-xl shrink-0 shadow-sm">
-            ➕
+          <div class="w-10 h-10 rounded-xl cbx-badge-info border flex items-center justify-center shrink-0 shadow-sm">
+            <CbxIcon name="plus" :size="20" />
           </div>
           <div class="min-w-0">
             <h3 class="text-base sm:text-lg font-black cbx-text-main tracking-wide flex items-center gap-2 flex-wrap">
@@ -70,19 +70,19 @@
         <div class="flex flex-wrap sm:flex-nowrap items-center gap-2 shrink-0">
           <button @click="handleQuickAdd('PROXIES')" :disabled="quickAdding || !quickDomainInput.trim()"
             class="flex-1 sm:flex-none h-11 px-4 rounded-xl cbx-btn-primary text-xs sm:text-[13px] font-extrabold flex items-center justify-center gap-1.5 active:scale-95 transition disabled:opacity-40 cursor-pointer">
-            <span>⚡</span>
+            <CbxIcon name="bolt" :size="14" />
             <span>强制走加速</span>
           </button>
 
           <button @click="handleQuickAdd('DIRECT')" :disabled="quickAdding || !quickDomainInput.trim()"
             class="flex-1 sm:flex-none h-11 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-[13px] font-extrabold flex items-center justify-center gap-1.5 active:scale-95 transition disabled:opacity-40 cursor-pointer">
-            <span>🏠</span>
+            <CbxIcon name="home" :size="14" />
             <span>强制走直连</span>
           </button>
 
           <button @click="handleQuickAdd('REJECT')" :disabled="quickAdding || !quickDomainInput.trim()"
             class="flex-1 sm:flex-none h-11 px-3.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs sm:text-[13px] font-extrabold flex items-center justify-center gap-1.5 active:scale-95 transition disabled:opacity-40 cursor-pointer">
-            <span>🛑</span>
+            <CbxIcon name="block" :size="14" />
             <span>屏蔽该网站</span>
           </button>
         </div>
@@ -96,7 +96,7 @@
         <div class="flex flex-wrap gap-2 max-h-40 overflow-y-auto custom-scrollbar pr-1">
           <span v-for="d in userOverrides.force_proxy_domains" :key="'p-' + d"
             class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl cbx-badge-info border text-xs font-mono shadow-sm">
-            <span class="text-[10px] font-bold">⚡ 加速</span>
+            <span class="text-[10px] font-bold inline-flex items-center gap-1"><CbxIcon name="bolt" :size="11" /><span>加速</span></span>
             <span class="font-bold">{{ d }}</span>
             <button @click="handleQuickClear(d)" title="删除此加速规则"
               class="ml-1 hover:opacity-75 rounded px-1 transition cursor-pointer font-bold">✕</button>
@@ -104,7 +104,7 @@
 
           <span v-for="d in userOverrides.force_direct_domains" :key="'d-' + d"
             class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl cbx-badge-ok border text-xs font-mono shadow-sm">
-            <span class="text-[10px] font-bold">🏠 直连</span>
+            <span class="text-[10px] font-bold inline-flex items-center gap-1"><CbxIcon name="home" :size="11" /><span>直连</span></span>
             <span class="font-bold">{{ d }}</span>
             <button @click="handleQuickClear(d)" title="删除此直连规则"
               class="ml-1 hover:opacity-75 rounded px-1 transition cursor-pointer font-bold">✕</button>
@@ -112,7 +112,7 @@
 
           <span v-for="d in userOverrides.force_reject_domains" :key="'r-' + d"
             class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl cbx-badge-danger border text-xs font-mono shadow-sm">
-            <span class="text-[10px] font-bold">🛑 屏蔽</span>
+            <span class="text-[10px] font-bold inline-flex items-center gap-1"><CbxIcon name="block" :size="11" /><span>屏蔽</span></span>
             <span class="font-bold">{{ d }}</span>
             <button @click="handleQuickClear(d)" title="删除此拦截规则"
               class="ml-1 hover:opacity-75 rounded px-1 transition cursor-pointer font-bold">✕</button>
@@ -223,7 +223,7 @@
           </div>
           <div class="text-[10px] cbx-text-muted font-mono font-medium flex items-center justify-between">
             <span>{{ item.recommendation }}</span>
-            <span v-if="item.remediated" class="font-bold" style="color: var(--cbx-ok-fg);">🛡️ 已加固</span>
+            <span v-if="item.remediated" class="font-bold inline-flex items-center gap-1" style="color: var(--cbx-ok-fg);"><CbxIcon name="shield" :size="12" /><span>已加固</span></span>
           </div>
         </div>
       </div>
@@ -388,7 +388,7 @@
         <div class="flex items-center justify-between flex-wrap gap-3 pb-3 border-b" style="border-color: var(--cbx-border-soft);">
           <div class="flex items-center gap-3 flex-wrap">
             <h3 class="text-base font-black cbx-text-main tracking-wide flex items-center gap-2">
-              <span style="color: var(--cbx-ok-fg);">🔀</span>
+              <CbxIcon name="shuffle" :size="18" style="color: var(--cbx-ok-fg);" />
               <span>DNS 重写和 局域网A 记录静态映射</span>
             </h3>
             <label class="relative inline-flex items-center cursor-pointer">
@@ -429,7 +429,7 @@
                 </span>
               </div>
               <div v-if="rule.comment" class="text-[11px] cbx-text-sub font-medium flex items-center gap-1.5">
-                <span class="cbx-text-muted">💬</span>
+                <CbxIcon name="message" :size="13" class="cbx-text-muted shrink-0" />
                 <span>{{ rule.comment }}</span>
               </div>
             </div>
@@ -587,7 +587,7 @@
             </div>
 
             <div v-else class="h-28 flex flex-col items-center justify-center text-center cbx-text-muted space-y-1">
-              <span class="text-lg">🛡️</span>
+              <CbxIcon name="shield" :size="20" style="color: var(--cbx-ok-fg);" />
               <span class="text-xs font-semibold cbx-text-sub">暂无高危拦截记录</span>
               <span class="text-[10px]">217heidai DNS 规则防线实时守卫中</span>
             </div>
@@ -601,7 +601,7 @@
       <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div class="space-y-1">
           <div class="flex items-center gap-2 flex-wrap">
-            <span class="text-lg">🎯</span>
+            <CbxIcon name="target" :size="18" style="color: var(--cbx-accent-fg);" />
             <h3 class="text-sm sm:text-base font-black cbx-text-main tracking-wide">
               Fake-IP 过滤白名单 (真实 IP 直连解析中枢)
             </h3>
@@ -622,8 +622,8 @@
           class="flex-1 px-3.5 py-2.5 sm:py-2 rounded-xl text-xs font-mono shadow-sm focus:outline-none transition" />
         <button @click="app.addFakeIpFilter" :disabled="app.fakeIpLoading || !app.newFakeIpInput.trim()"
           class="px-4 py-2.5 sm:py-2 rounded-xl cbx-btn-primary disabled:opacity-40 text-xs font-bold transition flex items-center justify-center gap-1.5 cursor-pointer shrink-0 active:scale-95">
-          <span v-if="app.fakeIpLoading" class="animate-spin">↻</span>
-          <span v-else>➕</span>
+          <CbxIcon v-if="app.fakeIpLoading" name="refresh" :size="14" class="animate-spin" />
+          <CbxIcon v-else name="plus" :size="14" />
           <span>添加直连白名单</span>
         </button>
       </div>
@@ -632,7 +632,8 @@
       <div class="space-y-2 pt-2 border-t" style="border-color: var(--cbx-border-soft);">
         <div class="flex items-center justify-between text-xs">
           <span class="cbx-text-main font-bold flex items-center gap-1.5">
-            <span>📌</span> 用户自定义直连域名 ({{ app.fakeIpFilters.length }} 项)
+            <CbxIcon name="pin" :size="14" style="color: var(--cbx-accent-fg);" />
+            <span>用户自定义直连域名 ({{ app.fakeIpFilters.length }} 项)</span>
           </span>
           <span class="text-[11px] cbx-text-muted font-medium">重启或更新永不丢失</span>
         </div>
@@ -653,7 +654,8 @@
       <div class="space-y-1.5 pt-2 border-t text-xs" style="border-color: var(--cbx-border-soft);">
         <div class="flex items-center justify-between gap-2 flex-wrap">
           <span class="cbx-text-sub font-semibold flex items-center gap-1.5">
-            <span>🛡️</span> 系统内置免 Fake-IP 直连项 ({{ app.fakeIpBuiltinCount || 32 }} 条 · {{ app.fakeIpBuiltinEnabled ? '已启用' : '已关闭' }}):
+            <CbxIcon name="shield" :size="14" style="color: var(--cbx-ok-fg);" />
+            <span>系统内置免 Fake-IP 直连项 ({{ app.fakeIpBuiltinCount || 32 }} 条 · {{ app.fakeIpBuiltinEnabled ? '已启用' : '已关闭' }}):</span>
           </span>
           <button
             type="button"
@@ -708,7 +710,7 @@ function cleanDomain(val) {
 async function handleQuickAdd(outbound) {
   const domain = cleanDomain(quickDomainInput.value)
   if (!domain || !domain.includes('.')) {
-    if (app && app.showToast) app.showToast('⚠️ 请输入有效的网址或域名 (如 example.com)', true)
+    if (app && app.showToast) app.showToast('请输入有效的网址或域名 (如 example.com)', true)
     return
   }
   quickAdding.value = true
@@ -721,13 +723,13 @@ async function handleQuickAdd(outbound) {
     if (data.ok) {
       quickDomainInput.value = ''
       await fetchUserOverrides()
-      const label = outbound === 'PROXIES' ? '⚡ 走加速' : outbound === 'DIRECT' ? '🏠 走直连' : '🛑 拦截屏蔽'
-      if (app && app.showToast) app.showToast(`✅ [${domain}] 已设置为【${label}】并即刻生效`)
+      const label = outbound === 'PROXIES' ? '走加速' : outbound === 'DIRECT' ? '走直连' : '拦截屏蔽'
+      if (app && app.showToast) app.showToast(`[${domain}] 已设置为【${label}】并即刻生效`)
     } else {
-      if (app && app.showToast) app.showToast('⚠️ 设置失败: ' + (data.error || '未知错误'), true)
+      if (app && app.showToast) app.showToast('设置失败: ' + (data.error || '未知错误'), true)
     }
   } catch (err) {
-    if (app && app.showToast) app.showToast('⚠️ 请求失败: ' + err.message, true)
+    if (app && app.showToast) app.showToast('请求失败: ' + err.message, true)
   } finally {
     quickAdding.value = false
   }
@@ -742,12 +744,12 @@ async function handleQuickClear(domain) {
     const data = await res.json()
     if (data.ok) {
       await fetchUserOverrides()
-      if (app && app.showToast) app.showToast(`🗑️ [${domain}] 已清除自定义分流，还原基础规则`)
+      if (app && app.showToast) app.showToast(`[${domain}] 已清除自定义分流，还原基础规则`)
     } else {
-      if (app && app.showToast) app.showToast('⚠️ 清除失败: ' + (data.error || '未知错误'), true)
+      if (app && app.showToast) app.showToast('清除失败: ' + (data.error || '未知错误'), true)
     }
   } catch (err) {
-    if (app && app.showToast) app.showToast('⚠️ 清除失败: ' + err.message, true)
+    if (app && app.showToast) app.showToast('清除失败: ' + err.message, true)
   }
 }
 

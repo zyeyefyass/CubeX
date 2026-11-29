@@ -4,8 +4,8 @@
       <!-- Header -->
       <div class="flex items-center justify-between border-b pb-4 gap-3" style="border-color: var(--cbx-border-sub);">
         <div class="flex items-center gap-3 min-w-0">
-          <div class="w-11 h-11 rounded-2xl cbx-badge-ok flex items-center justify-center text-2xl shrink-0">
-            🛡️
+          <div class="w-11 h-11 rounded-2xl cbx-badge-ok flex items-center justify-center shrink-0">
+            <CbxIcon name="shield" :size="22" />
           </div>
           <div class="min-w-0">
             <h3 class="text-base sm:text-lg font-bold cbx-text-main tracking-wide flex items-center gap-2 flex-wrap">
@@ -81,6 +81,8 @@
 </template>
 
 <script setup>
+import CbxIcon from '../CbxIcon.vue'
+
 defineProps({
   modelValue: {
     type: Boolean,

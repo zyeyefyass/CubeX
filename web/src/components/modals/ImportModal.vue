@@ -4,7 +4,9 @@
       <!-- Modal Header -->
       <div class="flex items-center justify-between gap-2 pb-3.5 border-b" style="border-color: var(--cbx-border-soft);">
         <div class="flex items-center gap-3 min-w-0">
-          <span class="text-xl p-2 rounded-xl cbx-badge-info shrink-0">⚡</span>
+          <span class="p-2 rounded-xl cbx-badge-info inline-flex items-center justify-center shrink-0">
+            <CbxIcon name="bolt" :size="18" />
+          </span>
           <div class="min-w-0">
             <h3 class="text-base font-black cbx-text-main flex items-center gap-2 flex-wrap">
               <span>订阅源与自建节点批量导入中枢</span>
@@ -21,21 +23,24 @@
       <!-- 3-Segment Navigation Capsule -->
       <div class="flex flex-wrap sm:flex-nowrap gap-1 p-1 cbx-sub-card text-xs font-mono shrink-0">
         <button @click="app.subModalTab = 'sub'" :class="['flex-1 min-w-[120px] py-2 px-2 rounded-lg font-bold transition flex items-center justify-center gap-1.5 cursor-pointer', app.subModalTab === 'sub' ? 'cbx-btn-primary' : 'cbx-text-sub hover:cbx-text-main']">
-          <span>🌐 批量导入订阅</span>
+          <CbxIcon name="globe" :size="14" />
+          <span>批量导入订阅</span>
           <span v-if="app.parsedBatchSubs.length > 0" class="px-1.5 py-0.5 rounded-full text-[10px] cbx-badge-ok font-mono tabular-nums">
             {{ app.parsedBatchSubs.length }}
           </span>
         </button>
 
         <button @click="app.subModalTab = 'node'" :class="['flex-1 min-w-[120px] py-2 px-2 rounded-lg font-bold transition flex items-center justify-center gap-1.5 cursor-pointer', app.subModalTab === 'node' ? 'cbx-btn-primary' : 'cbx-text-sub hover:cbx-text-main']">
-          <span>🔗 批量导入自建节点</span>
+          <CbxIcon name="link" :size="14" />
+          <span>批量导入自建节点</span>
           <span v-if="app.parsedBatchNodes.length > 0" class="px-1.5 py-0.5 rounded-full text-[10px] cbx-badge-purple font-mono tabular-nums">
             {{ app.parsedBatchNodes.length }}
           </span>
         </button>
 
         <button @click="app.subModalTab = 'list'" :class="['flex-1 min-w-[160px] py-2 px-2 rounded-lg font-bold transition flex items-center justify-center gap-1.5 cursor-pointer', app.subModalTab === 'list' ? 'cbx-btn-primary' : 'cbx-text-sub hover:cbx-text-main']">
-          <span class="truncate tabular-nums">📋 清单 ({{ app.ir.subscriptions?.length || 0 }} 订阅 · {{ app.customNodes.length }} 节点)</span>
+          <CbxIcon name="clipboard" :size="14" class="shrink-0" />
+          <span class="truncate tabular-nums">清单 ({{ app.ir.subscriptions?.length || 0 }} 订阅 · {{ app.customNodes.length }} 节点)</span>
         </button>
       </div>
 
@@ -44,7 +49,8 @@
         <!-- Format Helper Banner -->
         <div class="p-3 cbx-sub-card text-xs space-y-1.5">
           <div class="font-bold flex items-center gap-1.5 cbx-text-main font-mono">
-            <span>📋 多条订阅格式说明 (每行一条，可直接在行内指定自定义名称)：</span>
+            <CbxIcon name="clipboard" :size="14" class="shrink-0" />
+            <span>多条订阅格式说明 (每行一条，可直接在行内指定自定义名称)：</span>
           </div>
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-[11px] font-mono cbx-text-sub pl-1">
             <div>• <span class="cbx-text-main font-bold">名称, 订阅链接</span> (如: <code>香港主力, https://example.com/sub</code>)</div>
@@ -62,7 +68,7 @@
               <span class="text-[11px] cbx-text-muted font-normal">支持 Clash / sing-box / V2Ray 协议</span>
             </span>
             <span v-if="app.parsedBatchSubs.length > 0" class="font-mono text-xs font-bold flex items-center gap-1">
-              <span class="cbx-text-sub">⚡ 实时识别:</span>
+              <span class="cbx-text-sub inline-flex items-center gap-1"><CbxIcon name="bolt" :size="12" /><span>实时识别:</span></span>
               <span class="px-2 py-0.5 rounded border cbx-badge-ok tabular-nums">{{ app.parsedBatchSubs.length }} 条有效订阅</span>
             </span>
           </div>
@@ -75,15 +81,15 @@
         <!-- Real-time Live Preview List -->
         <div v-if="app.parsedBatchSubs.length > 0" class="space-y-1.5 cbx-sub-card p-3">
           <div class="text-[11px] font-bold cbx-text-main flex items-center justify-between font-mono">
-            <span class="tabular-nums">⚡ 实时解析预览 (共 {{ app.parsedBatchSubs.length }} 条订阅将一次性合并导入)：</span>
+            <span class="tabular-nums inline-flex items-center gap-1"><CbxIcon name="bolt" :size="12" /><span>实时解析预览 (共 {{ app.parsedBatchSubs.length }} 条订阅将一次性合并导入)：</span></span>
             <span class="cbx-text-muted text-[10px]">单次原子热重载 · 零频闪</span>
           </div>
           <div class="max-h-36 overflow-y-auto space-y-1.5 pr-1 font-mono text-[11px]">
             <div v-for="(item, idx) in app.parsedBatchSubs" :key="idx" class="flex items-center justify-between gap-2 p-2 cbx-sub-card">
               <div class="flex items-center gap-2 truncate">
                 <span class="cbx-text-muted text-[10px] w-5 text-right shrink-0 tabular-nums">{{ idx + 1 }}.</span>
-                <span class="px-2 py-0.5 rounded border cbx-badge-info text-xs font-bold shrink-0">
-                  ✈️ {{ item.name }}
+                <span class="px-2 py-0.5 rounded border cbx-badge-info text-xs font-bold shrink-0 inline-flex items-center gap-1">
+                  <CbxIcon name="plane" :size="11" /><span>{{ item.name }}</span>
                 </span>
                 <span class="cbx-text-sub truncate text-[11px]">{{ item.url }}</span>
               </div>
@@ -95,8 +101,9 @@
         <div class="flex flex-wrap gap-2 pt-2 border-t" style="border-color: var(--cbx-border-soft);">
           <button @click="app.submitBatchSubs" :disabled="app.parsedBatchSubs.length === 0 || app.batchImportingSubs"
             class="flex-1 min-w-[180px] py-2.5 px-4 rounded-xl cbx-btn-primary font-bold text-xs active:scale-95 transition flex items-center justify-center gap-1.5 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer">
-            <span v-if="app.batchImportingSubs" class="inline-block animate-spin">↻</span>
-            <span class="tabular-nums">{{ app.batchImportingSubs ? '正在并发拉取并解析所有订阅...' : `🚀 立即一键导入 (${app.parsedBatchSubs.length} 条订阅源)` }}</span>
+            <CbxIcon v-if="app.batchImportingSubs" name="refresh" :size="14" class="animate-spin" />
+            <CbxIcon v-else name="rocket" :size="14" />
+            <span class="tabular-nums">{{ app.batchImportingSubs ? '正在并发拉取并解析所有订阅...' : `立即一键导入 (${app.parsedBatchSubs.length} 条订阅源)` }}</span>
           </button>
           <button v-if="app.batchSubText" @click="app.batchSubText = ''" class="px-3.5 py-2.5 rounded-xl cbx-btn-ghost text-xs font-semibold transition cursor-pointer">
             清空
@@ -112,7 +119,8 @@
         <!-- Format Helper Banner -->
         <div class="p-3 cbx-sub-card text-xs space-y-1.5">
           <div class="font-bold flex items-center gap-1.5 cbx-text-main font-mono">
-            <span>📋 多条自建节点格式说明 (每行一条，可直接在行内指定自定义名称)：</span>
+            <CbxIcon name="clipboard" :size="14" class="shrink-0" />
+            <span>多条自建节点格式说明 (每行一条，可直接在行内指定自定义名称)：</span>
           </div>
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-[11px] font-mono cbx-text-sub pl-1">
             <div>• <span class="cbx-text-main font-bold">自定义标签, 节点链接</span> (如: <code>节点A, 协议://...</code>)</div>
@@ -130,7 +138,7 @@
               <span class="text-[11px] cbx-text-muted font-normal">支持 Shadowsocks, VMess, VLESS, Trojan, Hysteria2, TUIC</span>
             </span>
             <span v-if="app.parsedBatchNodes.length > 0" class="font-mono text-xs font-bold flex items-center gap-1">
-              <span class="cbx-text-sub">⚡ 实时识别:</span>
+              <span class="cbx-text-sub inline-flex items-center gap-1"><CbxIcon name="bolt" :size="12" /><span>实时识别:</span></span>
               <span class="px-2 py-0.5 rounded border cbx-badge-purple tabular-nums">{{ app.parsedBatchNodes.length }} 个有效节点</span>
             </span>
           </div>
@@ -143,7 +151,7 @@
         <!-- Real-time Live Preview List -->
         <div v-if="app.parsedBatchNodes.length > 0" class="space-y-1.5 cbx-sub-card p-3">
           <div class="text-[11px] font-bold cbx-text-main flex items-center justify-between font-mono">
-            <span class="tabular-nums">⚡ 实时解析预览 (共 {{ app.parsedBatchNodes.length }} 个节点将合并导入并归入「🏠 自建」集群)：</span>
+            <span class="tabular-nums inline-flex items-center gap-1"><CbxIcon name="bolt" :size="12" /><span>实时解析预览 (共 {{ app.parsedBatchNodes.length }} 个节点将合并导入并归入「自建」集群)：</span></span>
             <span class="cbx-text-muted text-[10px]">单次原子热重载 · 自动去重</span>
           </div>
           <div class="max-h-36 overflow-y-auto space-y-1.5 pr-1 font-mono text-[11px]">
@@ -153,8 +161,8 @@
                 <span class="px-1.5 py-0.5 rounded border cbx-badge-purple text-[10px] font-bold shrink-0 uppercase">
                   {{ item.protocol }}
                 </span>
-                <span class="px-2 py-0.5 rounded cbx-badge-info border text-xs font-bold shrink-0 truncate max-w-[140px]">
-                  🔗 {{ item.name }}
+                <span class="px-2 py-0.5 rounded cbx-badge-info border text-xs font-bold shrink-0 truncate max-w-[140px] inline-flex items-center gap-1">
+                  <CbxIcon name="link" :size="11" class="shrink-0" /><span class="truncate">{{ item.name }}</span>
                 </span>
                 <span class="cbx-text-sub truncate text-[11px]">{{ item.link }}</span>
               </div>
@@ -166,8 +174,9 @@
         <div class="flex flex-wrap gap-2 pt-2 border-t" style="border-color: var(--cbx-border-soft);">
           <button @click="app.submitBatchNodes" :disabled="app.parsedBatchNodes.length === 0 || app.batchAddingNodes"
             class="flex-1 min-w-[180px] py-2.5 px-4 rounded-xl cbx-btn-primary font-bold text-xs active:scale-95 transition flex items-center justify-center gap-1.5 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer">
-            <span v-if="app.batchAddingNodes" class="inline-block animate-spin">↻</span>
-            <span class="tabular-nums">{{ app.batchAddingNodes ? '正在添加自建节点并重载核心...' : `➕ 立即一键添加 (${app.parsedBatchNodes.length} 个节点)` }}</span>
+            <CbxIcon v-if="app.batchAddingNodes" name="refresh" :size="14" class="animate-spin" />
+            <CbxIcon v-else name="plus" :size="14" />
+            <span class="tabular-nums">{{ app.batchAddingNodes ? '正在添加自建节点并重载核心...' : `立即一键添加 (${app.parsedBatchNodes.length} 个节点)` }}</span>
           </button>
           <button v-if="app.batchNodeText" @click="app.batchNodeText = ''" class="px-3.5 py-2.5 rounded-xl cbx-btn-ghost text-xs font-semibold transition cursor-pointer">
             清空
@@ -184,11 +193,13 @@
         <div class="space-y-2">
           <div class="text-xs font-bold cbx-text-main flex items-center justify-between gap-2 flex-wrap">
             <span class="flex items-center gap-1.5">
-              <span>✈️ 已保存订阅源</span>
+              <CbxIcon name="plane" :size="14" style="color: var(--cbx-accent-fg);" />
+              <span>已保存订阅源</span>
               <span class="cbx-badge-ok border px-1.5 py-0.2 rounded font-mono text-[11px] tabular-nums">{{ app.ir.subscriptions?.length || 0 }} 个</span>
             </span>
-            <button @click="app.updateAllSubscriptions" class="cbx-btn-ghost px-2.5 py-1 rounded-lg text-[11px] font-mono flex items-center gap-1 font-bold cursor-pointer">
-              <span>🔄 并发拉取全部订阅源最新节点</span>
+            <button @click="app.updateAllSubscriptions" class="cbx-btn-ghost px-2.5 py-1 rounded-lg text-[11px] font-mono flex items-center gap-1.5 font-bold cursor-pointer">
+              <CbxIcon name="refresh" :size="12" />
+              <span>并发拉取全部订阅源最新节点</span>
             </button>
           </div>
 
@@ -199,7 +210,7 @@
               <div class="flex items-start justify-between gap-2 flex-wrap">
                 <div class="flex items-center gap-1.5 flex-wrap min-w-0">
                   <span class="text-xs font-black cbx-text-main flex items-center gap-1.5 truncate">
-                    <span>✈️</span>
+                    <CbxIcon name="plane" :size="13" class="shrink-0" style="color: var(--cbx-accent-fg);" />
                     <span class="truncate">{{ sub.name }}</span>
                   </span>
                   <span class="text-[10px] px-2 py-0.5 rounded-full font-mono cbx-badge-info border font-bold shrink-0 tabular-nums">
@@ -208,21 +219,26 @@
                   <span :class="['text-[10px] px-1.5 py-0.5 rounded-full font-mono border shrink-0', sub.enabled ? 'cbx-badge-ok' : 'cbx-btn-ghost']">
                     {{ sub.enabled ? '● 启用' : '○ 停用' }}
                   </span>
-                  <span v-if="app.subHealthMap[sub.id || sub.name]?.text" :class="['text-[10px] px-1.5 py-0.5 rounded-full font-mono font-bold border shrink-0', app.subHealthMap[sub.id || sub.name]?.class]">
-                    {{ app.subHealthMap[sub.id || sub.name]?.icon }} {{ app.subHealthMap[sub.id || sub.name]?.text }}
+                  <span v-if="app.subHealthMap[sub.id || sub.name]?.text" :class="['text-[10px] px-1.5 py-0.5 rounded-full font-mono font-bold border shrink-0 inline-flex items-center gap-1', app.subHealthMap[sub.id || sub.name]?.class]">
+                    <span class="w-1.5 h-1.5 rounded-full shrink-0" :class="app.subHealthMap[sub.id || sub.name]?.dotClass || 'bg-slate-400'"></span>
+                    <span>{{ app.subHealthMap[sub.id || sub.name]?.text }}</span>
                   </span>
                 </div>
 
                 <div class="flex items-center gap-1.5 shrink-0 font-mono">
                   <button @click="app.runSubSpeedTest(sub.id)" :disabled="app.subSpeedTesting[sub.id]" title="仅对该订阅源测速诊断"
-                    class="px-2 py-1 rounded-lg cbx-badge-ok border text-xs cursor-pointer">
-                    ⚡
+                    class="px-2 py-1 rounded-lg cbx-badge-ok border text-xs cursor-pointer inline-flex items-center justify-center">
+                    <CbxIcon name="bolt" :size="13" :class="{ 'animate-spin': app.subSpeedTesting[sub.id] }" />
                   </button>
-                  <button @click="app.updateSubscription(sub.id)" title="更新此订阅" class="px-2 py-1 rounded-lg cbx-btn-ghost text-xs cursor-pointer">🔄</button>
-                  <button @click="app.toggleSubscription(sub.id, !sub.enabled)" :title="sub.enabled ? '停用此订阅' : '启用此订阅'" class="px-2 py-1 rounded-lg cbx-btn-ghost text-xs cursor-pointer">
-                    {{ sub.enabled ? '👁️' : '🕶️' }}
+                  <button @click="app.updateSubscription(sub.id)" title="更新此订阅" class="px-2 py-1 rounded-lg cbx-btn-ghost text-xs cursor-pointer inline-flex items-center justify-center">
+                    <CbxIcon name="refresh" :size="13" />
                   </button>
-                  <button @click="app.deleteSubscription(sub.id)" title="删除此订阅" class="px-2 py-1 rounded-lg cbx-badge-danger border text-xs cursor-pointer">🗑️</button>
+                  <button @click="app.toggleSubscription(sub.id, !sub.enabled)" :title="sub.enabled ? '停用此订阅' : '启用此订阅'" class="px-2 py-1 rounded-lg cbx-btn-ghost text-xs cursor-pointer inline-flex items-center justify-center">
+                    <CbxIcon :name="sub.enabled ? 'eye' : 'eye-off'" :size="13" />
+                  </button>
+                  <button @click="app.deleteSubscription(sub.id)" title="删除此订阅" class="px-2 py-1 rounded-lg cbx-badge-danger border text-xs cursor-pointer inline-flex items-center justify-center">
+                    <CbxIcon name="trash" :size="13" />
+                  </button>
                 </div>
               </div>
 
@@ -244,8 +260,8 @@
                 </div>
 
                 <div class="flex items-center justify-between text-[10px] cbx-text-muted font-mono flex-wrap gap-1 tabular-nums">
-                  <span>📅 重置: {{ app.subMetaMap[sub.id]?.resetInfo }}</span>
-                  <span>⏱️ 更新于: {{ app.subMetaMap[sub.id]?.timeAgo }}</span>
+                  <span class="inline-flex items-center gap-1"><CbxIcon name="calendar" :size="11" /><span>重置: {{ app.subMetaMap[sub.id]?.resetInfo }}</span></span>
+                  <span class="inline-flex items-center gap-1"><CbxIcon name="clock" :size="11" /><span>更新于: {{ app.subMetaMap[sub.id]?.timeAgo }}</span></span>
                 </div>
               </div>
 
@@ -269,7 +285,7 @@
                   <div class="flex items-center gap-1.5 min-w-0 truncate">
                     <span class="cbx-text-muted text-[10px] shrink-0 tabular-nums">{{ nIdx + 1 }}.</span>
                     <span class="text-[10px] px-1.5 py-0.2 rounded uppercase cbx-badge-info border font-bold shrink-0">{{ node.type }}</span>
-                    <span v-if="node.ports || node.mport" class="text-[9px] px-1 py-0.2 rounded font-mono cbx-badge-warn border shrink-0" :title="'端口跳跃: ' + (node.ports || node.mport)">⚡跳跃</span>
+                    <span v-if="node.ports || node.mport" class="text-[9px] px-1 py-0.2 rounded font-mono cbx-badge-warn border shrink-0 inline-flex items-center gap-0.5" :title="'端口跳跃: ' + (node.ports || node.mport)"><CbxIcon name="bolt" :size="10" /><span>跳跃</span></span>
                     <span class="cbx-text-main text-[11px] truncate">{{ node.name }}</span>
                   </div>
                   <div class="flex items-center gap-1.5 shrink-0">
@@ -294,7 +310,8 @@
         <div class="space-y-2 pt-2 border-t" style="border-color: var(--cbx-border-soft);">
           <div class="text-xs font-bold cbx-text-main flex items-center justify-between">
             <span class="flex items-center gap-1.5">
-              <span>🔗 自建单节点清单</span>
+              <CbxIcon name="link" :size="14" style="color: var(--cbx-accent-fg);" />
+              <span>自建单节点清单</span>
               <span class="cbx-badge-purple border px-1.5 py-0.2 rounded font-mono text-[11px] tabular-nums">{{ app.customNodes.length }} 个</span>
             </span>
           </div>
@@ -306,14 +323,17 @@
                   <span class="text-[10px] px-1.5 py-0.5 rounded uppercase font-mono cbx-badge-purple border">
                     {{ node.type }}
                   </span>
-                  <span v-if="node.ports || node.mport" class="text-[11px] px-1.5 py-0.5 rounded font-mono cbx-badge-info border">
-                    ⚡ 跳频: {{ node.ports || node.mport }}
+                  <span v-if="node.ports || node.mport" class="text-[11px] px-1.5 py-0.5 rounded font-mono cbx-badge-info border inline-flex items-center gap-1">
+                    <CbxIcon name="bolt" :size="11" />
+                    <span>跳频: {{ node.ports || node.mport }}</span>
                   </span>
                   <span class="truncate">{{ node.name }}</span>
                 </div>
                 <div class="text-[10px] cbx-text-muted font-mono truncate mt-0.5 tabular-nums">{{ node.server }}:{{ node.port }}</div>
               </div>
-              <button @click="app.deleteNode(node.name)" title="删除此节点" class="p-1.5 rounded-lg cbx-badge-danger border text-xs shrink-0 cursor-pointer">🗑️</button>
+              <button @click="app.deleteNode(node.name)" title="删除此节点" class="p-1.5 rounded-lg cbx-badge-danger border text-xs shrink-0 cursor-pointer inline-flex items-center justify-center">
+                <CbxIcon name="trash" :size="13" />
+              </button>
             </div>
           </div>
 
@@ -328,5 +348,6 @@
 
 <script setup>
 import { inject } from 'vue'
+import CbxIcon from '../CbxIcon.vue'
 const app = inject('cubexApp')
 </script>

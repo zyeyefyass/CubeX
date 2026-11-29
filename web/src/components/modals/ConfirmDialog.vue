@@ -12,10 +12,10 @@
         <!-- Header -->
         <div class="flex items-start gap-3.5 relative z-10">
           <div
-            class="w-11 h-11 rounded-2xl flex items-center justify-center text-xl shrink-0"
+            class="w-11 h-11 rounded-2xl flex items-center justify-center shrink-0"
             :class="variantBadgeClass"
           >
-            {{ variantIcon }}
+            <CbxIcon :name="variantIcon" :size="22" />
           </div>
           <div class="min-w-0 flex-1">
             <h3 class="text-base font-black cbx-text-main tracking-wide">{{ title || '操作确认' }}</h3>
@@ -49,6 +49,7 @@
 
 <script setup>
 import { computed, onMounted, onUnmounted } from 'vue'
+import CbxIcon from '../CbxIcon.vue'
 
 const props = defineProps({
   modelValue: { type: Boolean, default: false },
@@ -63,9 +64,9 @@ const props = defineProps({
 const emit = defineEmits(['update:modelValue', 'confirm', 'cancel'])
 
 const variantIcon = computed(() => {
-  if (props.variant === 'danger') return '⚠️'
-  if (props.variant === 'info') return '💡'
-  return '🛡️'
+  if (props.variant === 'danger') return 'alert'
+  if (props.variant === 'info') return 'bulb'
+  return 'shield'
 })
 
 const variantBorderColor = computed(() => {

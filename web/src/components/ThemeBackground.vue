@@ -35,11 +35,10 @@
     <!-- Mode 2: 极简暮光双主题画布 (无高饱和光斑与点阵) -->
     <div v-else class="w-full h-full relative" style="background: var(--cbx-bg-canvas);"></div>
 
-    <!-- 柔和压暗/柔光垫层 (双主题自适应，赏景模式淡出至 0) -->
+    <!-- 柔和压暗/柔光垫层 (双主题自适应) -->
     <div
-      class="absolute inset-0 transition-all duration-500 pointer-events-none"
+      class="absolute inset-0 transition-all duration-500 pointer-events-none opacity-100"
       style="background-color: var(--cbx-bg-scrim);"
-      :class="isPeekMode ? 'opacity-0' : 'opacity-100'"
     ></div>
   </div>
 </template>
@@ -53,10 +52,6 @@ defineProps({
   activeMasterTab: {
     type: String,
     default: 'overview'
-  },
-  isPeekMode: {
-    type: Boolean,
-    default: false
   }
 })
 

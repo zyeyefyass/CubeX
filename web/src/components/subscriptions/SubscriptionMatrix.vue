@@ -4,9 +4,7 @@
     <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 relative z-10" :class="{ 'mb-4': isExpanded }">
       <div class="flex items-center space-x-3 cursor-pointer select-none min-w-0" @click="isExpanded = !isExpanded">
         <div class="w-8 h-8 rounded-xl cbx-badge-info border flex items-center justify-center shadow-inner shrink-0">
-          <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z" />
-          </svg>
+          <CbxIcon name="chart" :size="16" />
         </div>
         <div class="min-w-0">
           <div class="flex items-center gap-2 flex-wrap">
@@ -29,9 +27,7 @@
           class="px-3 py-1.5 text-xs rounded-lg cbx-badge-info border font-semibold transition-all flex items-center gap-1.5 disabled:opacity-50 cursor-pointer"
           title="重新评估所有订阅源质量"
         >
-          <svg class="w-3.5 h-3.5" :class="{ 'animate-spin': loading }" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
-          </svg>
+          <CbxIcon name="refresh" :size="14" :class="{ 'animate-spin': loading }" />
           <span>{{ loading ? '评估中...' : '刷新质量' }}</span>
         </button>
 
@@ -130,6 +126,7 @@
 <script setup>
 import { ref, computed, inject, onMounted } from 'vue'
 import { apiFetch } from '../../utils/apiFetch'
+import CbxIcon from '../CbxIcon.vue'
 
 const app = inject('cubexApp', null)
 const loading = ref(false)

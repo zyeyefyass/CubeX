@@ -12,7 +12,7 @@
       <div class="cbx-modal-header px-4 sm:px-5 py-3.5 sm:py-4 flex items-center justify-between gap-3 select-none">
         <div class="flex items-center gap-2.5 min-w-0">
           <div class="w-9 h-9 rounded-xl cbx-badge-info flex items-center justify-center font-bold shrink-0">
-            🔍
+            <CbxIcon name="search" :size="18" />
           </div>
           <div class="min-w-0">
             <div class="flex items-center gap-2 flex-wrap">
@@ -39,8 +39,8 @@
             class="min-h-[36px] sm:min-h-0 px-3 py-1.5 rounded-xl text-xs font-bold cbx-badge-warn flex items-center gap-1.5 transition active:scale-95 cursor-pointer font-tabular disabled:opacity-50"
             title="单次 ≤2MB 闪电突发测速，零额外流量损耗"
           >
-            <span v-if="testingBurst" class="inline-block animate-spin">↻</span>
-            <span v-else>⚡</span>
+            <CbxIcon v-if="testingBurst" name="refresh" :size="13" class="animate-spin" />
+            <CbxIcon v-else name="bolt" :size="13" />
             <span>{{ testingBurst ? '测速中...' : '闪电测速' }}</span>
           </button>
           <button
@@ -60,7 +60,7 @@
         </div>
 
         <div v-else-if="loadError && !perspectiveData" class="p-4 rounded-2xl cbx-badge-danger text-xs font-mono flex items-center justify-between gap-3">
-          <span>⚠️ {{ loadError }}</span>
+          <span class="flex items-center gap-1.5"><CbxIcon name="alert" :size="14" class="shrink-0" /><span>{{ loadError }}</span></span>
           <button @click="fetchPerspective(nodeName, true)" class="px-3 py-1 rounded-lg cbx-btn-ghost text-xs font-bold cursor-pointer">
             重试
           </button>
@@ -88,7 +88,7 @@
             <!-- Quadrant 1: Latency & Jitter -->
             <div class="p-4 rounded-2xl cbx-sub-card flex flex-col justify-between modern-cv-card">
               <div class="flex items-center justify-between gap-2 text-xs font-bold" style="color: var(--cbx-accent-fg);">
-                <span class="flex items-center gap-1.5">⏱ 延时中位数 & 抖动</span>
+                <span class="flex items-center gap-1.5"><CbxIcon name="clock" :size="14" /><span>延时中位数 & 抖动</span></span>
                 <span class="text-[11px] font-mono px-2 py-0.5 rounded-md cbx-badge-info font-tabular">
                   {{ q1.samples || 0 }}/10 采样
                 </span>
@@ -112,7 +112,7 @@
             <!-- Quadrant 2: Throughput & Passive Bandwidth -->
             <div class="p-4 rounded-2xl cbx-sub-card flex flex-col justify-between modern-cv-card">
               <div class="flex items-center justify-between gap-2 text-xs font-bold" style="color: var(--cbx-accent-fg);">
-                <span class="flex items-center gap-1.5">⚡ 被动吞吐 & 闪电测速</span>
+                <span class="flex items-center gap-1.5"><CbxIcon name="bolt" :size="14" /><span>被动吞吐 & 闪电测速</span></span>
                 <span
                   class="text-[11px] font-mono px-2 py-0.5 rounded-md font-tabular"
                   :class="q2.unmeasured ? 'cbx-btn-ghost cbx-text-muted' : 'cbx-badge-info'"
@@ -139,7 +139,7 @@
             <!-- Quadrant 3: IP & ASN Metadata -->
             <div class="p-4 rounded-2xl cbx-sub-card flex flex-col justify-between modern-cv-card">
               <div class="flex items-center justify-between gap-2 text-xs font-bold" style="color: var(--cbx-purple-fg);">
-                <span class="flex items-center gap-1.5">🌐 出口 IP 与 ASN 归属</span>
+                <span class="flex items-center gap-1.5"><CbxIcon name="globe" :size="14" /><span>出口 IP 与 ASN 归属</span></span>
                 <span class="text-[11px] font-mono px-2 py-0.5 rounded-md cbx-badge-purple">
                   {{ q3.country_code || 'UN' }}
                 </span>
@@ -163,7 +163,7 @@
             <!-- Quadrant 4: Cleanliness & Native Risk Assessment -->
             <div class="p-4 rounded-2xl cbx-sub-card flex flex-col justify-between modern-cv-card">
               <div class="flex items-center justify-between gap-2 text-xs font-bold" style="color: var(--cbx-ok-fg);">
-                <span class="flex items-center gap-1.5">🛡️ 纯净度与欺诈风险评估</span>
+                <span class="flex items-center gap-1.5"><CbxIcon name="shield" :size="14" /><span>纯净度与欺诈风险评估</span></span>
                 <span
                   class="text-[11px] font-mono px-2 py-0.5 rounded-md"
                   :class="q4.ip_type === 'Residential' ? 'cbx-badge-ok' : (q4.ip_type === 'Commercial' ? 'cbx-badge-info' : 'cbx-btn-ghost cbx-text-sub')"
@@ -203,6 +203,7 @@
 <script setup>
 import { ref, computed, watch, nextTick } from 'vue'
 import { apiFetch } from '../../utils/apiFetch'
+import CbxIcon from '../CbxIcon.vue'
 
 const props = defineProps({
   visible: Boolean,

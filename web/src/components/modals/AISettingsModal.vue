@@ -9,7 +9,9 @@
 
           <div class="flex items-center gap-2.5">
 
-            <span class="text-2xl p-2 rounded-2xl cbx-badge-purple">🤖</span>
+            <span class="p-2.5 rounded-2xl cbx-badge-purple inline-flex items-center justify-center shrink-0">
+              <CbxIcon name="ai" :size="20" />
+            </span>
 
             <div>
 
@@ -55,7 +57,7 @@
 
                 ]">
 
-                <span class="text-lg shrink-0 mt-0.5">{{ prov.icon }}</span>
+                <CbxIcon :name="prov.icon" :size="18" class="shrink-0 mt-0.5" style="color: var(--cbx-accent-fg);" />
 
                 <div class="min-w-0">
 
@@ -63,7 +65,7 @@
 
                     <span>{{ prov.name }}</span>
 
-                    <span v-if="app.aiConfig.provider === prov.id" class="text-[10px]" style="color: var(--cbx-ok-fg);">✔</span>
+                    <span v-if="app.aiConfig.provider === prov.id" class="text-[10px]" style="color: var(--cbx-ok-fg);">✓</span>
 
                   </div>
 
@@ -137,9 +139,11 @@
 
         <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-3 border-t" style="border-color: var(--cbx-border-sub);">
 
-          <div class="text-[11px] cbx-text-muted flex items-center gap-1 font-sans">
+          <div class="text-[11px] cbx-text-muted flex items-center gap-1.5 font-sans">
 
-            <span>💡 提示：零 Key 即时可用，配置 Key 解锁完整多轮对话</span>
+            <CbxIcon name="bulb" :size="14" class="shrink-0" style="color: var(--cbx-accent-fg);" />
+
+            <span>提示：零 Key 即时可用，配置 Key 解锁完整多轮对话</span>
 
           </div>
 
@@ -160,5 +164,6 @@
 
 <script setup>
 import { inject } from 'vue'
+import CbxIcon from '../CbxIcon.vue'
 const app = inject('cubexApp')
 </script>

@@ -9,7 +9,9 @@
 
                 <div class="flex items-center gap-3 min-w-0">
 
-                  <span class="text-2xl p-2 rounded-2xl cbx-badge-ok shrink-0">📚</span>
+                  <span class="p-2.5 rounded-2xl cbx-badge-ok inline-flex items-center justify-center shrink-0">
+                    <CbxIcon name="book" :size="20" />
+                  </span>
 
                   <div class="min-w-0">
 
@@ -275,9 +277,9 @@
 
                   <button @click="app.updateGeoData" :disabled="app.updatingGeo" class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs transition flex items-center gap-1.5 shadow-sm cursor-pointer disabled:opacity-50">
 
-                    <span v-if="app.updatingGeo" class="inline-block animate-spin mr-1">↻</span>
+                    <CbxIcon name="refresh" :size="14" :class="{ 'animate-spin': app.updatingGeo }" />
 
-                    <span>{{ app.updatingGeo ? '正在更新中...' : '🔄 立即一键更新' }}</span>
+                    <span>{{ app.updatingGeo ? '正在更新中...' : '立即一键更新' }}</span>
 
                   </button>
 
@@ -298,5 +300,6 @@
 
 <script setup>
 import { inject } from 'vue'
+import CbxIcon from '../CbxIcon.vue'
 const app = inject('cubexApp')
 </script>

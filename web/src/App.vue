@@ -10,8 +10,8 @@
 
   ]">
 
-    <!-- 🚀 v9.9.5 统一视效背景层 (支持动态视频 / 多标签海报 / 原创暮光冰晶矢量画布) -->
-    <ThemeBackground :active-master-tab="activeMasterTab" :is-peek-mode="isPeekMode" />
+    <!-- v9.9.5 统一视效背景层 (支持动态视频 / 多标签海报 / 原创暮光冰晶矢量画布) -->
+    <ThemeBackground :active-master-tab="activeMasterTab" />
 
     <!-- ════════════════════════════════════════════════════════════════════ -->
 
@@ -31,9 +31,7 @@
 
         'hidden md:flex md:flex-shrink-0 flex-col md:w-64 border-r transition-all duration-300 z-30 select-none h-full overflow-hidden',
 
-        sidebarBgClass,
-
-        isPeekMode ? 'cbx-peek-active' : ''
+        sidebarBgClass
 
       ]">
 
@@ -169,11 +167,11 @@
 
     <!-- ════════════════════════════════════════════════════════════════════ -->
 
-    <!-- ⚠️ 离线失联感知遮罩与提示条 (连续 2 次探测失败触发 · 严防离线假在线) -->
+    <!-- 离线失联感知遮罩与提示条 (连续 2 次探测失败触发 · 严防离线假在线) -->
     <div v-if="!isBackendOnline" class="fixed inset-x-0 top-0 z-[9999] bg-rose-950/95 border-b border-rose-500/50 text-rose-200 px-4 py-2.5 shadow-2xl flex items-center justify-between gap-3 text-xs animate-in slide-in-from-top duration-300">
       <div class="flex items-center gap-2 font-mono">
         <span class="w-2.5 h-2.5 rounded-full bg-rose-500 animate-ping"></span>
-        <span class="font-bold text-white text-sm">⚠️ 后端服务失联 (容器已停止或网络中断)</span>
+        <span class="font-bold text-white text-sm inline-flex items-center gap-1.5"><CbxIcon name="alert" :size="15" /><span>后端服务失联 (容器已停止或网络中断)</span></span>
         <span class="text-rose-300 hidden sm:inline">| 当前界面为离线静态快照，控制已锁定。正在自动重连... (已重试 {{ offlineFailureCount }} 次)</span>
       </div>
       <button @click="checkBackendHeartbeat" class="px-3 py-1 rounded-lg bg-rose-800/80 hover:bg-rose-700 text-white font-semibold transition active:scale-95 text-xs shrink-0 cursor-pointer">
@@ -181,10 +179,10 @@
       </button>
     </div>
 
-    <!-- ⚠️ 双核灾备熔断 / TUN 设备就绪异常可观测横幅 -->
+    <!-- 双核灾备熔断 / TUN 设备就绪异常可观测横幅 -->
     <div v-else-if="systemStatus.engine_circuit_broken || systemStatus.tun_ready === false" class="w-full bg-amber-50 border-b border-amber-300 text-amber-950 px-4 py-2 flex flex-wrap items-center justify-between gap-2 text-xs z-30 shrink-0">
       <div class="flex items-center gap-2 min-w-0">
-        <span class="font-bold text-amber-800 shrink-0">⚠️ {{ systemStatus.engine_circuit_broken ? '双核容灾已熔断（已停止循环切换）' : 'TUN 设备预检异常' }}:</span>
+        <span class="font-bold text-amber-800 shrink-0 inline-flex items-center gap-1"><CbxIcon name="alert" :size="14" /><span>{{ systemStatus.engine_circuit_broken ? '双核容灾已熔断（已停止循环切换）' : 'TUN 设备预检异常' }}:</span></span>
         <span class="font-mono text-amber-900 break-all">{{ systemStatus.engine_fault_reason || systemStatus.tun_detail || systemStatus.last_core_error }}</span>
       </div>
       <div class="flex items-center gap-2 shrink-0">
@@ -193,8 +191,8 @@
       </div>
     </div>
 
-    <div :class="['flex-1 min-h-0 flex flex-col h-full relative overflow-hidden w-full max-w-full transition-opacity duration-300', isPeekMode ? 'cbx-peek-active' : '']">
-      <!-- 🚀 暮光冰晶固定顶栏 (Twilight Cockpit Topbar) -->
+    <div class="flex-1 min-h-0 flex flex-col h-full relative overflow-hidden w-full max-w-full transition-opacity duration-300">
+      <!-- 暮光冰晶固定顶栏 (Twilight Cockpit Topbar) -->
       <TwilightTopBar
         :router-name="mainRouterPlatform.name"
         :router-version="mainRouterPlatform.version"
@@ -203,31 +201,30 @@
         :core-versions="systemStatus.core_versions || {}"
         :active-engine="activeEngine"
         :is-switching-engine="switchingEngine"
-        :is-peek-mode="isPeekMode"
         :color-mode="colorMode"
         @open-search="showCommandPalette = true"
         @switch-engine="switchEngine"
-        @toggle-peek="togglePeekMode"
         @toggle-color-mode="toggleColorMode"
         @open-logs="showLogsModal = !showLogsModal"
       />
 
-      <!-- 🩺 宿主机关键环境阻断自检顶栏告警 + 一键复制脱敏诊断报告 -->
+      <!-- 宿主机关键环境阻断自检顶栏告警 + 一键复制脱敏诊断报告 -->
       <div
         v-if="requiredDoctorAlerts.length > 0 && !doctorBannerDismissed"
         class="shrink-0 mx-3 sm:mx-5 mt-2 px-3 sm:px-4 py-2 rounded-xl cbx-badge-warn border text-xs flex flex-wrap items-center justify-between gap-2 shadow-lg backdrop-blur-md z-20"
       >
         <div class="flex items-center gap-2 min-w-0">
-          <span class="shrink-0 font-bold">⚠️ 宿主机环境自检异常 ({{ requiredDoctorAlerts.length }} 项):</span>
+          <span class="shrink-0 font-bold inline-flex items-center gap-1"><CbxIcon name="alert" :size="14" /><span>宿主机环境自检异常 ({{ requiredDoctorAlerts.length }} 项):</span></span>
           <span class="truncate">{{ requiredDoctorAlerts.map(a => a.title + (a.detail ? ' — ' + a.detail : '')).join('；') }}</span>
         </div>
         <div class="flex items-center gap-2 shrink-0">
           <button
             @click="copyDoctorCard"
             :disabled="copyingDoctorCard"
-            class="px-2.5 py-1 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-[11px] transition-colors cursor-pointer"
+            class="px-2.5 py-1 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-[11px] transition-colors cursor-pointer inline-flex items-center gap-1"
           >
-            {{ copyingDoctorCard ? '生成中...' : '📋 复制诊断报告' }}
+            <CbxIcon name="clipboard" :size="12" />
+            <span>{{ copyingDoctorCard ? '生成中...' : '复制诊断报告' }}</span>
           </button>
           <button
             @click="doctorBannerDismissed = true"
@@ -305,7 +302,7 @@
             @click="promptUnlockStoreMode"
             title="当前处于应用商店纯净合规模式 · 导入外部订阅后自动满血解锁"
             class="flex items-center px-2.5 sm:px-4 py-1 sm:py-2 rounded-xl sm:rounded-2xl transition-all duration-300 relative gap-1.5 sm:gap-2.5 macos-capsule select-none shrink-0 shadow-lg border border-cyan-400/30 bg-gradient-to-r from-sky-950/70 via-slate-900/80 to-cyan-950/70 cursor-pointer hover:border-cyan-400/60 group">
-            <span class="text-xs sm:text-sm font-black text-cyan-400 group-hover:scale-110 transition-transform">⚡</span>
+            <CbxIcon name="bolt" :size="14" class="text-cyan-400 group-hover:scale-110 transition-transform" />
             <div class="text-left leading-tight">
               <span class="text-[11px] sm:text-[13px] font-bold text-slate-900 tracking-wide">双栈智能路由与 DNS 优选引擎</span>
               <span class="hidden md:inline-block ml-2 text-[10px] px-1.5 py-0.5 rounded bg-cyan-500/20 text-cyan-300 border border-cyan-400/30 font-mono">官方合规态</span>
@@ -383,9 +380,10 @@
 
             </button>
 
-            <div v-if="switchingEngine" class="absolute inset-0 bg-white/10 border border-white/20 text-white/95 rounded-xl flex items-center justify-center text-[10px] sm:text-xs text-emerald-300 font-mono animate-pulse z-10">
+            <div v-if="switchingEngine" class="absolute inset-0 bg-white/10 border border-white/20 text-white/95 rounded-xl flex items-center justify-center gap-1.5 text-[10px] sm:text-xs text-emerald-300 font-mono animate-pulse z-10">
 
-              🔄 热切中...
+              <CbxIcon name="refresh" :size="12" class="animate-spin" />
+              <span>热切中...</span>
 
             </div>
 
@@ -393,23 +391,9 @@
 
         </div>
 
-        <!-- Right: 宿主机平台胶囊与一键赏景 -->
+        <!-- Right: 宿主机平台胶囊 -->
 
         <div class="flex items-center gap-1.5 sm:gap-2 shrink-0">
-
-          <!-- 🐰🦊 隐藏面板 (查看背景) -->
-          <button @click="togglePeekMode"
-            :title="isPeekMode ? '退出背景展示 (或按 ESC)' : '隐藏面板（查看背景）'"
-            :class="[
-              'h-[30px] sm:h-[42px] md:h-[46px] inline-flex items-center gap-1.5 px-2 sm:px-3 rounded-lg sm:rounded-2xl macos-capsule select-none transition-all duration-300 cursor-pointer shrink-0',
-              isPeekMode ? 'border-amber-400/60 bg-amber-500/20 text-amber-200' : 'hover:border-sky-400/50 text-sky-200'
-            ]">
-            <svg class="w-4 h-4 sm:w-5 sm:h-5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
-              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" />
-            </svg>
-            <span class="hidden lg:inline text-xs font-bold font-sans">隐藏面板</span>
-          </button>
 
           <button @click="activeMasterTab = 'system'"
 
@@ -434,12 +418,6 @@
         </div>
 
       </header>
-
-      <!-- 👁️ 赏景模式悬浮退出胶囊 -->
-      <div v-if="isPeekMode" @click="togglePeekMode" class="fixed bottom-10 left-1/2 -translate-x-1/2 z-50 px-6 py-3 rounded-full cbx-modal-shell text-xs sm:text-sm font-black shadow-2xl flex items-center gap-2.5 cursor-pointer select-none cbx-peek-banner">
-        <span class="text-base">👁️</span>
-        <span>已开启赏景模式 · 点击图标/任意处，或按快捷键 Alt+Z / ESC 来回切换</span>
-      </div>
 
     <transition-group name="speedtest-toast" tag="div"
 
@@ -559,8 +537,8 @@
           <section :class="['rounded-3xl p-5 sm:p-7 transition shadow-lg cbx-card', activeEngine === 'singbox' ? 'ring-1 ring-sky-400/20' : 'ring-1 ring-purple-400/20']">
             <div class="flex flex-col md:flex-row md:items-center justify-between gap-5 pb-5 border-b" style="border-color: var(--cbx-border-soft);">
               <div class="flex items-start gap-4">
-                <div class="w-12 h-12 sm:w-14 sm:h-14 rounded-2xl cbx-badge-ok border flex items-center justify-center shrink-0 shadow-sm text-2xl sm:text-3xl">
-                  🛡️
+                <div class="w-12 h-12 sm:w-14 sm:h-14 rounded-2xl cbx-badge-ok border flex items-center justify-center shrink-0 shadow-sm">
+                  <CbxIcon name="shield" :size="26" />
                 </div>
                 <div>
                   <div class="flex items-center gap-2.5 flex-wrap">
@@ -581,7 +559,8 @@
                 <button @click="triggerAllServiceProbes" :disabled="probingServiceLatencies"
                   class="px-3.5 py-2 sm:py-1.5 rounded-xl bg-sky-600 hover:bg-sky-700 border border-sky-500 text-xs font-bold text-white flex items-center gap-1.5 transition active:scale-95 shadow-md cursor-pointer disabled:opacity-50"
                   title="立即对国内外主流网站重新测速">
-                  <span :class="{'animate-spin': probingServiceLatencies}">⚡</span>
+                  <CbxIcon v-if="probingServiceLatencies" name="refresh" :size="14" class="animate-spin" />
+                  <CbxIcon v-else name="bolt" :size="14" />
                   <span>一键测快慢</span>
                 </button>
 
@@ -593,15 +572,16 @@
                       : 'cbx-btn-ghost'
                   ]"
                   :title="isProxyPaused ? '恢复原代理分流模式并重新启用 Fake-IP 分流' : '临时安全直通：保持 53 端口 DNS 与控制台在线，关闭 Fake-IP 返回真实 IP，全家直连上网'">
-                  <span v-if="togglingProxyPause" class="inline-block animate-spin">↻</span>
-                  <span v-else>{{ isProxyPaused ? '▶️' : '⏸️' }}</span>
+                  <CbxIcon v-if="togglingProxyPause" name="refresh" :size="14" class="animate-spin" />
+                  <CbxIcon v-else :name="isProxyPaused ? 'play' : 'pause'" :size="14" />
                   <span>{{ togglingProxyPause ? '切换中...' : (isProxyPaused ? '恢复运行' : '暂停代理') }}</span>
                 </button>
 
                 <button @click="triggerFastSelfHeal" :disabled="switchingEngine"
                   class="px-3.5 py-2 sm:py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 border border-emerald-500 text-xs font-bold text-white flex items-center gap-1.5 transition active:scale-95 shadow-md cursor-pointer disabled:opacity-50"
                   title="一键自愈策略路由与清算连接">
-                  <span>🛠️ 自愈加固</span>
+                  <CbxIcon name="wrench" :size="14" />
+                  <span>自愈加固</span>
                 </button>
 
                 <label class="flex items-center gap-2 cursor-pointer select-none cbx-sub-card px-3 py-1.5 rounded-xl shadow-sm transition">
@@ -618,7 +598,7 @@
             <!-- 安全直通暂停模式横幅 -->
             <div v-if="isProxyPaused" class="mt-4 p-4 rounded-2xl cbx-badge-warn border flex flex-col lg:flex-row lg:items-center justify-between gap-3 shadow-sm">
               <div class="flex items-start gap-3">
-                <span class="text-xl shrink-0 mt-0.5">🛡️</span>
+                <CbxIcon name="shield" :size="20" class="shrink-0 mt-0.5" />
                 <div class="space-y-1 text-xs">
                   <div class="font-extrabold text-sm cbx-text-main flex items-center gap-2 flex-wrap">
                     <span>当前处于【临时安全直通】模式（代理已暂停）</span>
@@ -631,12 +611,14 @@
               </div>
               <div class="flex items-center gap-2 shrink-0 flex-wrap">
                 <button @click="toggleSafePauseProxy(false)" :disabled="togglingProxyPause"
-                  class="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold shadow-sm cursor-pointer transition active:scale-95 disabled:opacity-50">
-                  ▶️ 恢复代理分流
+                  class="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold shadow-sm cursor-pointer transition active:scale-95 disabled:opacity-50 inline-flex items-center gap-1.5">
+                  <CbxIcon name="play" :size="13" />
+                  <span>恢复代理分流</span>
                 </button>
                 <button @click="withdrawHostBypass()" :disabled="withdrawingHostBypass"
-                  class="px-3.5 py-2 rounded-xl cbx-badge-danger border text-xs font-bold shadow-sm cursor-pointer transition active:scale-95 disabled:opacity-50">
-                  {{ withdrawingHostBypass ? '正在撤回...' : '🧹 撤回主路由规则' }}
+                  class="px-3.5 py-2 rounded-xl cbx-badge-danger border text-xs font-bold shadow-sm cursor-pointer transition active:scale-95 disabled:opacity-50 inline-flex items-center gap-1.5">
+                  <CbxIcon name="withdraw" :size="13" />
+                  <span>{{ withdrawingHostBypass ? '正在撤回...' : '撤回主路由规则' }}</span>
                 </button>
               </div>
             </div>
@@ -644,7 +626,7 @@
             <!-- 4 Plain-Talk Status Badges -->
             <div class="grid grid-cols-2 lg:grid-cols-4 gap-3 pt-4">
               <div class="p-3 cbx-sub-card shadow-sm flex items-center gap-3">
-                <span class="text-xl">⚡</span>
+                <CbxIcon name="bolt" :size="20" class="shrink-0" style="color: var(--cbx-ok-fg);" />
                 <div class="min-w-0 leading-tight">
                   <div class="text-[11px] cbx-text-sub font-medium">网页响应速度</div>
                   <div class="text-xs sm:text-[13px] font-bold text-emerald-700 dark:text-emerald-300 truncate font-tabular">{{ currentActiveRoute.speedText }}</div>
@@ -652,7 +634,7 @@
               </div>
 
               <div class="p-3 cbx-sub-card shadow-sm flex items-center gap-3">
-                <span class="text-xl">🛡️</span>
+                <CbxIcon name="shield" :size="20" class="shrink-0" style="color: var(--cbx-ok-fg);" />
                 <div class="min-w-0 leading-tight">
                   <div class="text-[11px] cbx-text-sub font-medium">遇到卡顿自动换线</div>
                   <div class="text-xs sm:text-[13px] font-bold text-emerald-700 dark:text-emerald-300 truncate">已自动避开卡顿线路</div>
@@ -660,7 +642,7 @@
               </div>
 
               <div class="p-3 cbx-sub-card shadow-sm flex items-center gap-3">
-                <span class="text-xl">🔄</span>
+                <CbxIcon name="refresh" :size="20" class="shrink-0" style="color: var(--cbx-accent-fg);" />
                 <div class="min-w-0 leading-tight">
                   <div class="text-[11px] cbx-text-sub font-medium">切换线路防卡死</div>
                   <div class="text-xs sm:text-[13px] font-bold text-sky-700 dark:text-cyan-300 truncate">极速重连已就绪</div>
@@ -668,7 +650,7 @@
               </div>
 
               <div class="p-3 cbx-sub-card shadow-sm flex items-center gap-3">
-                <span class="text-xl">🏠</span>
+                <CbxIcon name="home" :size="20" class="shrink-0" :style="{ color: isFailOpenActive ? 'var(--cbx-warn-fg)' : 'var(--cbx-ok-fg)' }" />
                 <div class="min-w-0 leading-tight">
                   <div class="text-[11px] cbx-text-sub font-medium">故障保底不断网</div>
                   <div class="text-xs sm:text-[13px] font-bold truncate" :class="isFailOpenActive ? 'text-amber-700 dark:text-amber-300' : 'text-emerald-700 dark:text-emerald-300'">
@@ -790,7 +772,7 @@
               <div class="space-y-1">
                 <div class="flex items-center gap-2 flex-wrap">
                   <h3 class="text-base sm:text-lg font-black cbx-text-main tracking-wide flex items-center gap-2">
-                    <span>🎛️</span>
+                    <CbxIcon name="sliders" :size="18" style="color: var(--cbx-accent-fg);" />
                     <span>全息局域网流量拓扑与设备控制台</span>
                   </h3>
                   <span class="px-2 py-0.5 rounded-full cbx-badge-info border text-[11px] font-bold">
@@ -798,38 +780,38 @@
                   </span>
                 </div>
                 <p class="text-xs cbx-text-sub font-medium font-sans">
-                  点击设备名称可就地改名持久化 · 自由微调【⚡ 旁路加速】/【🎬 影音NAS专属】/【🏠 原生物理直连】
+                  点击设备名称可就地改名持久化 · 自由微调【旁路加速】/【影音NAS专属】/【原生物理直连】
                 </p>
               </div>
 
               <div class="flex items-center gap-2 shrink-0 self-start xl:self-center flex-wrap">
                 <div class="inline-flex items-center p-1 rounded-xl cbx-sub-card text-xs font-mono shadow-sm flex-wrap gap-1">
-                  <span class="px-2.5 py-0.5 rounded-lg cbx-badge-ok font-bold border">
-                    ⚡ 旁路: {{ proxiedClientsCount }}
+                  <span class="px-2.5 py-0.5 rounded-lg cbx-badge-ok font-bold border inline-flex items-center gap-1">
+                    <CbxIcon name="bolt" :size="12" /><span>旁路: {{ proxiedClientsCount }}</span>
                   </span>
-                  <span class="px-2.5 py-0.5 rounded-lg cbx-badge-purple font-bold border">
-                    🎬 影音: {{ mediaClientsCount }}
+                  <span class="px-2.5 py-0.5 rounded-lg cbx-badge-purple font-bold border inline-flex items-center gap-1">
+                    <CbxIcon name="film" :size="12" /><span>影音: {{ mediaClientsCount }}</span>
                   </span>
-                  <span class="px-2.5 py-0.5 cbx-text-sub font-bold">
-                    🏠 直连: {{ directClientsCount }}
+                  <span class="px-2.5 py-0.5 cbx-text-sub font-bold inline-flex items-center gap-1">
+                    <CbxIcon name="home" :size="12" /><span>直连: {{ directClientsCount }}</span>
                   </span>
                 </div>
 
                 <div class="inline-flex items-center p-1 rounded-xl cbx-sub-card gap-1.5 shadow-sm">
                   <button @click="batchSetClients('all_proxy')" :disabled="batchProcessingClients"
                     class="px-3 py-1.5 sm:py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-xs active:scale-95 transition flex items-center gap-1 cursor-pointer disabled:opacity-50 shadow-sm">
-                    <span>⚡ 全屋加速</span>
+                    <CbxIcon name="bolt" :size="13" /><span>全屋加速</span>
                   </button>
 
                   <button @click="batchSetClients('all_direct')" :disabled="batchProcessingClients"
                     class="px-3 py-1.5 sm:py-1 rounded-lg cbx-btn-ghost font-bold text-xs active:scale-95 transition flex items-center gap-1 cursor-pointer disabled:opacity-50 shadow-sm">
-                    <span>🏠 全体直连</span>
+                    <CbxIcon name="home" :size="13" /><span>全体直连</span>
                   </button>
 
                   <button @click="fetchLanClients(false)" :disabled="fetchingClients"
-                    class="p-1.5 rounded-lg cbx-btn-ghost transition cursor-pointer"
+                    class="p-1.5 rounded-lg cbx-btn-ghost transition cursor-pointer inline-flex items-center justify-center"
                     title="刷新局域网设备列表">
-                    <span :class="{'inline-block animate-spin': fetchingClients}">↻</span>
+                    <CbxIcon name="refresh" :size="14" :class="{'animate-spin': fetchingClients}" />
                   </button>
                 </div>
               </div>
@@ -838,8 +820,8 @@
             <!-- 全息局域网动态流光拓扑看板 -->
             <div class="p-4 cbx-sub-card shadow-sm flex flex-col md:flex-row items-center justify-between gap-4 text-xs font-mono">
               <div class="flex items-center gap-3">
-                <div class="w-10 h-10 rounded-xl cbx-badge-info border flex items-center justify-center text-xl shadow-sm shrink-0">
-                  📱
+                <div class="w-10 h-10 rounded-xl cbx-badge-info border flex items-center justify-center shadow-sm shrink-0">
+                  <CbxIcon name="device" :size="20" />
                 </div>
                 <div>
                   <div class="cbx-text-main font-extrabold text-sm">全屋在线终端</div>
@@ -855,8 +837,8 @@
               </div>
 
               <div class="flex items-center gap-3 px-3.5 py-2.5 rounded-xl cbx-sub-card border-sky-400/50 shrink-0 shadow-sm">
-                <div class="w-9 h-9 rounded-lg cbx-badge-info border flex items-center justify-center text-lg font-bold">
-                  🧊
+                <div class="w-9 h-9 rounded-lg cbx-badge-info border flex items-center justify-center font-bold">
+                  <CbxIcon name="cube" :size="18" />
                 </div>
                 <div>
                   <div class="cbx-text-main font-extrabold text-xs flex items-center gap-1.5">
@@ -879,14 +861,14 @@
               <div class="flex items-center gap-2 shrink-0 flex-wrap justify-center">
                 <div class="p-2.5 rounded-xl cbx-badge-ok border text-right leading-tight shadow-sm">
                   <div class="text-[11px] font-extrabold flex items-center justify-end gap-1">
-                    <span>🏠 国内物理直连</span>
+                    <CbxIcon name="home" :size="13" /><span>国内物理直连</span>
                   </div>
                   <div class="text-[10px] font-medium font-sans mt-0.5 opacity-90">硬件芯片直出 0延迟</div>
                 </div>
 
                 <div class="p-2.5 rounded-xl cbx-badge-info border text-right leading-tight shadow-sm">
                   <div class="text-[11px] font-extrabold flex items-center justify-end gap-1">
-                    <span>⚡ 海外规则加速</span>
+                    <CbxIcon name="bolt" :size="13" /><span>海外规则加速</span>
                   </div>
                   <div class="text-[10px] font-medium font-sans mt-0.5 opacity-90">双核智能极速分流</div>
                 </div>
@@ -901,27 +883,27 @@
                   全部 ({{ lanClients.length }})
                 </button>
                 <button @click="clientFilterMode = 'proxy'"
-                  :class="['px-3 py-1.5 sm:py-1 rounded-lg transition font-bold cursor-pointer', clientFilterMode === 'proxy' ? 'bg-emerald-600 text-white shadow-sm' : 'cbx-text-sub hover:cbx-text-main']">
-                  ⚡ 旁路中 ({{ proxiedClientsCount }})
+                  :class="['px-3 py-1.5 sm:py-1 rounded-lg transition font-bold cursor-pointer inline-flex items-center gap-1', clientFilterMode === 'proxy' ? 'bg-emerald-600 text-white shadow-sm' : 'cbx-text-sub hover:cbx-text-main']">
+                  <CbxIcon name="bolt" :size="12" /><span>旁路中 ({{ proxiedClientsCount }})</span>
                 </button>
                 <button @click="clientFilterMode = 'media'"
-                  :class="['px-3 py-1.5 sm:py-1 rounded-lg transition font-bold cursor-pointer', clientFilterMode === 'media' ? 'bg-purple-600 text-white shadow-sm' : 'cbx-text-sub hover:cbx-text-main']">
-                  🎬 影音/NAS ({{ mediaClientsCount }})
+                  :class="['px-3 py-1.5 sm:py-1 rounded-lg transition font-bold cursor-pointer inline-flex items-center gap-1', clientFilterMode === 'media' ? 'bg-purple-600 text-white shadow-sm' : 'cbx-text-sub hover:cbx-text-main']">
+                  <CbxIcon name="film" :size="12" /><span>影音/NAS ({{ mediaClientsCount }})</span>
                 </button>
                 <button @click="clientFilterMode = 'direct'"
-                  :class="['px-3 py-1.5 sm:py-1 rounded-lg transition font-bold cursor-pointer', clientFilterMode === 'direct' ? 'bg-slate-700 text-white shadow-sm' : 'cbx-text-sub hover:cbx-text-main']">
-                  🛡️ 直连中 ({{ directClientsCount }})
+                  :class="['px-3 py-1.5 sm:py-1 rounded-lg transition font-bold cursor-pointer inline-flex items-center gap-1', clientFilterMode === 'direct' ? 'bg-slate-700 text-white shadow-sm' : 'cbx-text-sub hover:cbx-text-main']">
+                  <CbxIcon name="shield" :size="12" /><span>直连中 ({{ directClientsCount }})</span>
                 </button>
                 <button @click="clientFilterMode = 'online'"
-                  :class="['px-3 py-1.5 sm:py-1 rounded-lg transition font-bold cursor-pointer', clientFilterMode === 'online' ? 'bg-cyan-700 text-white shadow-sm' : 'cbx-text-sub hover:cbx-text-main']">
-                  🟢 在线
+                  :class="['px-3 py-1.5 sm:py-1 rounded-lg transition font-bold cursor-pointer inline-flex items-center gap-1.5', clientFilterMode === 'online' ? 'bg-cyan-700 text-white shadow-sm' : 'cbx-text-sub hover:cbx-text-main']">
+                  <span class="w-2 h-2 rounded-full bg-emerald-400"></span><span>在线</span>
                 </button>
               </div>
 
               <div class="relative sm:w-64">
                 <input v-model="clientSearchQuery" type="text" placeholder="搜索设备名 / IP / MAC..."
                   class="w-full px-3 py-2 sm:py-1.5 pl-8 rounded-xl text-xs focus:outline-none transition shadow-sm" />
-                <span class="absolute left-2.5 top-2 text-xs cbx-text-muted">🔍</span>
+                <CbxIcon name="search" :size="13" class="absolute left-2.5 top-2.5 sm:top-2 cbx-text-muted pointer-events-none" />
                 <button v-if="clientSearchQuery" @click="clientSearchQuery = ''" class="absolute right-2.5 top-1.5 text-xs cbx-text-muted hover:cbx-text-main cursor-pointer">✕</button>
               </div>
             </div>
@@ -934,8 +916,8 @@
 
                 <!-- 设备头部 -->
                 <div class="flex items-start gap-3">
-                  <span class="text-2xl p-2 rounded-xl cbx-btn-ghost shrink-0">
-                    {{ getDeviceIcon(dev) }}
+                  <span class="w-10 h-10 rounded-xl cbx-btn-ghost flex items-center justify-center shrink-0">
+                    <CbxIcon :name="getDeviceIcon(dev)" :size="20" />
                   </span>
                   <div class="min-w-0 flex-1">
                     <div v-if="editingClientMAC === (dev.mac || dev.ip)" class="flex items-center gap-1.5">
@@ -970,7 +952,8 @@
                   <div class="min-w-0">
                     <div class="text-xs font-extrabold flex items-center gap-1.5"
                       :class="(dev.mode === 'media' || dev.is_media) ? 'text-purple-700 dark:text-purple-300' : (dev.is_proxied && dev.mode !== 'direct') ? 'text-emerald-700 dark:text-emerald-300' : 'cbx-text-main'">
-                      <span>{{ (dev.mode === 'media' || dev.is_media) ? '🎬 影音/NAS专属加速' : (dev.is_proxied && dev.mode !== 'direct') ? '⚡ 旁路全功能加速' : '🛡️ 主路由原生直连' }}</span>
+                      <CbxIcon :name="(dev.mode === 'media' || dev.is_media) ? 'film' : (dev.is_proxied && dev.mode !== 'direct') ? 'bolt' : 'shield'" :size="13" class="shrink-0" />
+                      <span>{{ (dev.mode === 'media' || dev.is_media) ? '影音/NAS专属加速' : (dev.is_proxied && dev.mode !== 'direct') ? '旁路全功能加速' : '主路由原生直连' }}</span>
                     </div>
                     <div class="text-[10px] cbx-text-sub font-medium mt-0.5 font-sans truncate">
                       {{ (dev.mode === 'media' || dev.is_media) ? '海报刮削加速 · PT下载物理直通' : (dev.is_proxied && dev.mode !== 'direct') ? '走 CubeX 智能分流与防泄露' : '走主路由默认物理网关直出' }}
@@ -979,24 +962,27 @@
 
                   <div class="inline-flex items-center p-0.5 rounded-xl cbx-sub-card shrink-0 self-end sm:self-auto">
                     <button @click="setClientMode(dev, 'proxy')" :disabled="togglingClientIP === dev.ip"
-                      class="px-2.5 py-1.5 sm:py-1 rounded-lg text-xs transition-all cursor-pointer flex items-center gap-0.5 font-bold"
+                      class="px-2.5 py-1.5 sm:py-1 rounded-lg text-xs transition-all cursor-pointer flex items-center gap-1 font-bold"
                       :class="(dev.is_proxied && dev.mode !== 'media' && dev.mode !== 'direct') ? 'bg-emerald-600 text-white shadow-sm' : 'cbx-text-sub hover:cbx-text-main'">
-                      <span v-if="togglingClientIP === dev.ip && targetTogglingMode === 'proxy'" class="inline-block animate-spin text-[10px]">↻</span>
-                      <span>⚡ 旁路</span>
+                      <CbxIcon v-if="togglingClientIP === dev.ip && targetTogglingMode === 'proxy'" name="refresh" :size="12" class="animate-spin" />
+                      <CbxIcon v-else name="bolt" :size="12" />
+                      <span>旁路</span>
                     </button>
 
                     <button @click="setClientMode(dev, 'media')" :disabled="togglingClientIP === dev.ip"
-                      class="px-2.5 py-1.5 sm:py-1 rounded-lg text-xs transition-all cursor-pointer flex items-center gap-0.5 font-bold"
+                      class="px-2.5 py-1.5 sm:py-1 rounded-lg text-xs transition-all cursor-pointer flex items-center gap-1 font-bold"
                       :class="(dev.mode === 'media' || dev.is_media) ? 'bg-purple-600 text-white shadow-sm' : 'cbx-text-sub hover:cbx-text-main'">
-                      <span v-if="togglingClientIP === dev.ip && targetTogglingMode === 'media'" class="inline-block animate-spin text-[10px]">↻</span>
-                      <span>🎬 影音</span>
+                      <CbxIcon v-if="togglingClientIP === dev.ip && targetTogglingMode === 'media'" name="refresh" :size="12" class="animate-spin" />
+                      <CbxIcon v-else name="film" :size="12" />
+                      <span>影音</span>
                     </button>
 
                     <button @click="setClientMode(dev, 'direct')" :disabled="togglingClientIP === dev.ip"
-                      class="px-2.5 py-1.5 sm:py-1 rounded-lg text-xs transition-all cursor-pointer flex items-center gap-0.5 font-bold"
+                      class="px-2.5 py-1.5 sm:py-1 rounded-lg text-xs transition-all cursor-pointer flex items-center gap-1 font-bold"
                       :class="(!dev.is_proxied || dev.mode === 'direct') ? 'bg-slate-700 text-white shadow-sm' : 'cbx-text-sub hover:cbx-text-main'">
-                      <span v-if="togglingClientIP === dev.ip && targetTogglingMode === 'direct'" class="inline-block animate-spin text-[10px]">↻</span>
-                      <span>🏠 直连</span>
+                      <CbxIcon v-if="togglingClientIP === dev.ip && targetTogglingMode === 'direct'" name="refresh" :size="12" class="animate-spin" />
+                      <CbxIcon v-else name="home" :size="12" />
+                      <span>直连</span>
                     </button>
                   </div>
                 </div>
@@ -1004,8 +990,8 @@
             </div>
 
             <!-- 空状态提示 -->
-            <div v-else class="text-center py-10 space-y-2 cbx-sub-card">
-              <div class="text-3xl">🔍</div>
+            <div v-else class="text-center py-10 space-y-2 cbx-sub-card flex flex-col items-center">
+              <CbxIcon name="search" :size="28" class="cbx-text-muted" />
               <div class="text-sm font-bold cbx-text-main">未找到匹配的局域网终端</div>
               <div class="text-xs cbx-text-sub">点击右上角刷新，或清除搜索条件</div>
             </div>
@@ -1151,9 +1137,9 @@
 
                   class="min-h-[40px] px-3.5 rounded-2xl text-xs font-bold cbx-btn-ghost transition flex items-center gap-1.5 shadow-sm active:scale-95 whitespace-nowrap cursor-pointer">
 
-                  <span v-if="testingLatency" class="inline-block animate-spin">⏳</span>
+                  <CbxIcon v-if="testingLatency" name="refresh" :size="14" class="animate-spin" style="color: var(--cbx-accent-fg);" />
 
-                  <span v-else class="text-sky-600 dark:text-cyan-300">⚡</span>
+                  <CbxIcon v-else name="bolt" :size="14" style="color: var(--cbx-accent-fg);" />
 
                   <span>{{ testingLatency ? '测速中...' : '全员测速' }}</span>
 
@@ -1181,7 +1167,8 @@
 
                   class="min-h-[40px] px-4 rounded-xl text-xs font-bold cbx-btn-primary text-white active:scale-95 transition flex items-center gap-1.5 whitespace-nowrap cursor-pointer">
 
-                  <span>➕ 添加策略</span>
+                  <CbxIcon name="plus" :size="14" />
+                  <span>添加策略</span>
 
                 </button>
 
@@ -1209,15 +1196,17 @@
 
                     class="min-h-[40px] px-4 rounded-xl text-xs font-bold cbx-btn-primary text-white active:scale-95 transition flex items-center gap-1.5 whitespace-nowrap cursor-pointer">
 
-                    <span>➕ 添加分组</span>
+                    <CbxIcon name="plus" :size="14" />
+                    <span>添加分组</span>
 
                   </button>
 
                   <button @click="openImportModal('node')"
 
-                    class="min-h-[40px] px-3.5 rounded-2xl text-xs font-bold cbx-btn-ghost transition flex items-center gap-1 whitespace-nowrap cursor-pointer">
+                    class="min-h-[40px] px-3.5 rounded-2xl text-xs font-bold cbx-btn-ghost transition flex items-center gap-1.5 whitespace-nowrap cursor-pointer">
 
-                    <span>📥 导入节点</span>
+                    <CbxIcon name="download" :size="14" />
+                    <span>导入节点</span>
 
                   </button>
 
@@ -1227,7 +1216,8 @@
 
                   class="min-h-[40px] px-4 rounded-xl text-xs font-bold cbx-btn-primary text-white active:scale-95 transition flex items-center gap-1.5 whitespace-nowrap cursor-pointer">
 
-                  <span>➕ 导入订阅</span>
+                  <CbxIcon name="plus" :size="14" />
+                  <span>导入订阅</span>
 
                 </button>
 
@@ -1274,9 +1264,9 @@
                 </div>
               </div>
 
-              <div v-if="displayedPolicies.length === 0" class="p-8 text-center cbx-card cbx-text-sub">
+              <div v-if="displayedPolicies.length === 0" class="p-8 text-center cbx-card cbx-text-sub flex flex-col items-center gap-2">
 
-                <span class="text-2xl block mb-2">🔍</span>
+                <CbxIcon name="search" :size="24" class="cbx-text-muted" />
 
                 <span>{{ routingSearchQuery ? `未找到与「${routingSearchQuery}」匹配的分流策略` : '当前筛选条件下暂无匹配策略' }}</span>
 
@@ -1330,9 +1320,9 @@
 
                     </div>
 
-                    <div v-else class="text-amber-500/80 p-1 select-none text-xs shrink-0 font-mono" title="系统核心基石策略，位置常驻固定">
+                    <div v-else class="text-amber-500/80 p-1 select-none text-xs shrink-0 font-mono flex items-center" title="系统核心基石策略，位置常驻固定">
 
-                      🔒
+                      <CbxIcon name="lock" :size="14" />
 
                     </div>
 
@@ -1370,9 +1360,15 @@
 
                       <div class="text-xs font-mono cbx-text-sub flex items-center gap-1.5 truncate">
 
-                        <span class="cbx-text-muted">{{ candidateFlagMap[grp.now || grp.proxies?.[0]] || '🌐' }}</span>
+                        <CbxIcon
+                          v-if="candidateFlagMap[grp.now || grp.proxies?.[0]]?.icon"
+                          :name="candidateFlagMap[grp.now || grp.proxies?.[0]].icon"
+                          :size="13"
+                          class="cbx-text-muted shrink-0"
+                        />
+                        <span v-if="candidateFlagMap[grp.now || grp.proxies?.[0]]?.code" class="cbx-text-muted font-bold shrink-0">{{ candidateFlagMap[grp.now || grp.proxies?.[0]].code }}</span>
 
-                        <span class="text-emerald-700 dark:text-emerald-300 font-bold">{{ grp.now || grp.proxies?.[0] || 'DIRECT' }}</span>
+                        <span class="text-emerald-700 dark:text-emerald-300 font-bold">{{ cleanGroupNameMap[grp.now || grp.proxies?.[0]] || grp.now || grp.proxies?.[0] || 'DIRECT' }}</span>
 
                         <template v-if="resolveActualProxyNode(grp.now || grp.proxies?.[0]) && resolveActualProxyNode(grp.now || grp.proxies?.[0]) !== (grp.now || grp.proxies?.[0])">
 
@@ -1400,7 +1396,9 @@
 
                       <span class="w-1.5 h-1.5 rounded-full" :class="groupActiveLatencyDotClassMap[grp.name] || 'bg-slate-500'"></span>
 
-                      <span>{{ (groupActiveLatencyMap[grp.name] || 0) > 0 ? (groupActiveLatencyMap[grp.name] + 'ms') : (groupDirectMap[grp.name] ? '22ms' : '⚡ 优选') }}</span>
+                      <span v-if="(groupActiveLatencyMap[grp.name] || 0) > 0">{{ groupActiveLatencyMap[grp.name] }}ms</span>
+                      <span v-else-if="groupDirectMap[grp.name]">22ms</span>
+                      <span v-else class="inline-flex items-center gap-1"><CbxIcon name="bolt" :size="11" /><span>优选</span></span>
 
                     </span>
 
@@ -1410,7 +1408,7 @@
 
                       title="系统核心基石策略，受底层网络安全保护，不可删除">
 
-                      <span>🔒</span>
+                      <CbxIcon name="lock" :size="12" />
 
                       <span>核心基石</span>
 
@@ -1498,9 +1496,9 @@
 
                       </div>
 
-                      <span v-else class="text-[11px] text-emerald-300 font-mono font-bold px-1 rounded bg-emerald-900/80 border border-emerald-500/40">
+                      <span v-else class="text-[11px] text-emerald-300 font-mono font-bold p-1 rounded bg-emerald-900/80 border border-emerald-500/40 inline-flex items-center">
 
-                        🔒
+                        <CbxIcon name="lock" :size="11" />
 
                       </span>
 
@@ -1648,7 +1646,7 @@
 
                             <span v-if="regionTestingMap[reg.id]" class="w-2.5 h-2.5 border-2 border-amber-300 border-t-transparent rounded-full animate-spin"></span>
 
-                            <span v-else class="text-[8px] opacity-75">⚡</span>
+                            <CbxIcon v-else name="bolt" :size="10" class="opacity-80" />
 
                             <span>{{ regionTestingMap[reg.id] ? (regionTestingMap[reg.id] === 'retry' ? '复测中' : '测速中') : (getRegionLatency(reg) > 0 ? getRegionLatency(reg) + 'ms' : (regionSpeedtestFailedMap[reg.id] ? '超时' : '未测速')) }}</span>
 
@@ -1660,7 +1658,7 @@
 
                     </template>
 
-                    <!-- 3. 🛑 拒绝 (REJECT) - 仅在漏网之鱼中显示拒绝 -->
+                    <!-- 3. 拒绝 (REJECT) - 仅在漏网之鱼中显示拒绝 -->
 
                     <div v-if="grp.name.includes('漏网之鱼') && !isCandidateExcluded(grp.name, 'REJECT')"
 
@@ -1734,7 +1732,7 @@
 
                           <span v-if="isRejectActive(grp)" class="w-1.5 h-1.5 rounded-full bg-rose-400 shadow-[0_0_6px_rgba(244,63,94,0.9)] animate-pulse shrink-0"></span>
 
-                          <span v-else class="text-xs shrink-0">🛑</span>
+                          <CbxIcon v-else name="block" :size="12" class="text-rose-300 shrink-0" />
 
                           <span class="text-xs sm:text-[13px] font-black truncate text-rose-200 tracking-wide">
 
@@ -1770,7 +1768,7 @@
 
                       class="w-full aspect-[3/2] p-2 sm:p-2.5 rounded-2xl border border-dashed cbx-sub-card hover:border-sky-400/60 flex flex-col items-center justify-center transition select-none group">
 
-                      <span class="text-base cbx-text-sub group-hover:text-sky-600 dark:group-hover:text-cyan-300 mb-1 transition">➕</span>
+                      <CbxIcon name="plus" :size="18" class="cbx-text-sub group-hover:text-sky-600 dark:group-hover:text-cyan-300 mb-1 transition" />
 
                       <select
 
@@ -1788,11 +1786,11 @@
 
                         </option>
 
-                        <option v-if="canAddCandidate(grp, 'CUSTOM')" value="CUSTOM">🏠 自建</option>
+                        <option v-if="canAddCandidate(grp, 'CUSTOM')" value="CUSTOM">自建</option>
 
-                        <option v-if="canAddCandidate(grp, 'OTHERS')" value="OTHERS">🌐 其它</option>
+                        <option v-if="canAddCandidate(grp, 'OTHERS')" value="OTHERS">其它</option>
 
-                        <option v-if="grp.name.includes('漏网之鱼') && canAddCandidate(grp, 'REJECT')" value="REJECT">🛑 拒绝</option>
+                        <option v-if="grp.name.includes('漏网之鱼') && canAddCandidate(grp, 'REJECT')" value="REJECT">拒绝</option>
 
                       </select>
 
@@ -1810,9 +1808,9 @@
 
             <div v-else-if="routingSubTab === 'node'" class="space-y-3">
 
-              <div v-if="regionalAutoGroups.length === 0" class="p-8 text-center cbx-card cbx-text-sub">
+              <div v-if="regionalAutoGroups.length === 0" class="p-8 text-center cbx-card cbx-text-sub flex flex-col items-center gap-2">
 
-                <span class="text-2xl block mb-2">🔍</span>
+                <CbxIcon name="search" :size="24" class="cbx-text-muted" />
 
                 <span>未找到与「{{ routingSearchQuery }}」匹配的节点组</span>
 
@@ -1872,21 +1870,21 @@
 
                         <span class="text-sm sm:text-base font-bold cbx-text-main tracking-wide truncate max-w-[130px] sm:max-w-[180px]">{{ reg.name }}</span>
 
-                        <span v-if="reg.type === 'sub'" class="text-[10px] px-2 py-0.5 rounded-full font-mono font-bold cbx-badge-purple border whitespace-nowrap shrink-0">
+                        <span v-if="reg.type === 'sub'" class="text-[10px] px-2 py-0.5 rounded-full font-mono font-bold cbx-badge-purple border whitespace-nowrap shrink-0 inline-flex items-center gap-1">
 
-                          ✈️ 订阅源
-
-                        </span>
-
-                        <span v-else-if="reg.id === 'CUSTOM'" class="text-[10px] px-2 py-0.5 rounded-full font-mono font-bold cbx-badge-info border whitespace-nowrap shrink-0">
-
-                          🏠 自建
+                          <CbxIcon name="plane" :size="11" /><span>订阅源</span>
 
                         </span>
 
-                        <span v-else class="text-[10px] px-2 py-0.5 rounded-full font-mono font-bold cbx-badge-ok border whitespace-nowrap shrink-0">
+                        <span v-else-if="reg.id === 'CUSTOM'" class="text-[10px] px-2 py-0.5 rounded-full font-mono font-bold cbx-badge-info border whitespace-nowrap shrink-0 inline-flex items-center gap-1">
 
-                          🌍 地区
+                          <CbxIcon name="home" :size="11" /><span>自建</span>
+
+                        </span>
+
+                        <span v-else class="text-[10px] px-2 py-0.5 rounded-full font-mono font-bold cbx-badge-ok border whitespace-nowrap shrink-0 inline-flex items-center gap-1">
+
+                          <CbxIcon name="globe" :size="11" /><span>地区</span>
 
                         </span>
 
@@ -1912,15 +1910,18 @@
 
                         <span class="w-1.5 h-1.5 rounded-full" :class="reg.winnerLatency > 0 ? (reg.winnerLatency < 60 ? 'bg-emerald-500' : (reg.winnerLatency < 150 ? 'bg-cyan-500' : (reg.winnerLatency < 300 ? 'bg-amber-500' : 'bg-rose-500'))) : 'bg-slate-400'"></span>
 
-                        <span>{{ regionTestingMap[reg.id] ? '测速中...' : (reg.winnerLatency > 0 ? `${reg.winnerLatency}ms` : '⚡ 未测速') }}</span>
+                        <span v-if="regionTestingMap[reg.id]">测速中...</span>
+                        <span v-else-if="reg.winnerLatency > 0">{{ reg.winnerLatency }}ms</span>
+                        <span v-else class="inline-flex items-center gap-1"><CbxIcon name="bolt" :size="11" /><span>未测速</span></span>
 
                       </span>
 
                       <button @click.stop="testRegionGroupNodes(reg)" :disabled="regionTestingMap[reg.id]" title="并发测速该组全部节点"
 
-                        class="p-1.5 px-2.5 rounded-xl cbx-btn-ghost text-sky-600 dark:text-emerald-300 text-xs font-semibold transition active:scale-95 disabled:opacity-60 cursor-pointer">
+                        class="p-1.5 px-2.5 rounded-xl cbx-btn-ghost text-sky-600 dark:text-emerald-300 text-xs font-semibold transition active:scale-95 disabled:opacity-60 cursor-pointer inline-flex items-center justify-center">
 
-                        <span :class="{'inline-block animate-spin': regionTestingMap[reg.id]}">⚡</span>
+                        <CbxIcon v-if="regionTestingMap[reg.id]" name="refresh" :size="13" class="animate-spin" />
+                        <CbxIcon v-else name="bolt" :size="13" />
 
                       </button>
 
@@ -1962,11 +1963,11 @@
 
                         class="px-2.5 py-1.5 rounded-xl text-xs font-bold font-mono outline-none transition cursor-pointer shadow-sm">
 
-                        <option value="auto">⚡ 自动 (URLTest)</option>
+                        <option value="auto">自动 (URLTest)</option>
 
-                        <option value="fall">🔄 故转 (Fallback)</option>
+                        <option value="fall">故转 (Fallback)</option>
 
-                        <option value="disaster">🛡️ 容灾 (LoadBalance)</option>
+                        <option value="disaster">容灾 (LoadBalance)</option>
 
                       </select>
 
@@ -1992,8 +1993,8 @@
 
                   <div v-if="expandedRegion[reg.id]" class="pt-2.5 border-t space-y-2 animate-in fade-in duration-200" style="border-color: var(--cbx-border-soft);">
 
-                    <div v-if="!reg.providers || reg.providers.length === 0 || reg.totalCount === 0" class="py-6 text-center text-xs cbx-text-muted space-y-2 select-none">
-                      <div class="text-2xl">📭</div>
+                    <div v-if="!reg.providers || reg.providers.length === 0 || reg.totalCount === 0" class="py-6 text-center text-xs cbx-text-muted space-y-2 select-none flex flex-col items-center">
+                      <CbxIcon name="inbox" :size="26" class="cbx-text-muted" />
                       <div class="font-bold cbx-text-main">当前分组暂无可用节点</div>
                       <div class="text-[11px] cbx-text-sub">请在下方「订阅与节点管理」导入订阅或批量添加自建节点</div>
                     </div>
@@ -2068,15 +2069,15 @@
                                 {{ nodeScores[node.name].grade.split(' ')[0] }}
                               </span>
                               <button type="button" @click.stop="openIPPerspective(node.name)"
-                                class="cbx-touch-extend text-[10px] px-1.5 py-0.5 rounded cbx-btn-ghost font-semibold transition active:scale-95 cursor-pointer"
+                                class="cbx-touch-extend text-[10px] px-1.5 py-0.5 rounded cbx-btn-ghost font-semibold transition active:scale-95 cursor-pointer inline-flex items-center justify-center"
                                 title="点击打开 IP 透视四宫格详情"
                                 aria-label="查看节点透视详情">
-                                🔍
+                                <CbxIcon name="search" :size="12" />
                               </button>
                               <button type="button" @click.stop="triggerBurstSpeedtest(node.name)"
-                                class="cbx-touch-extend text-[10px] px-1.5 py-0.5 rounded cbx-badge-warn border font-bold transition active:scale-95 cursor-pointer"
+                                class="cbx-touch-extend text-[10px] px-1.5 py-0.5 rounded cbx-badge-warn border font-bold transition active:scale-95 cursor-pointer inline-flex items-center justify-center"
                                 title="触发单节点 ≤2MB 闪电测速">
-                                ⚡
+                                <CbxIcon name="bolt" :size="12" />
                               </button>
                               <button type="button" @click.stop="setNodeAsPrimaryOutbound(node.name)"
                                 class="cbx-touch-extend text-[10px] px-1.5 py-0.5 rounded cbx-badge-info border font-semibold transition active:scale-95 cursor-pointer whitespace-nowrap"
@@ -2100,13 +2101,15 @@
 
                               <span v-if="node.name.includes('原生') || (nodeScores[node.name] && nodeScores[node.name].ip_quality_score >= 90)" class="px-1 rounded text-[9px] cbx-badge-ok border">原生</span>
 
-                              <span v-if="node.ports || node.mport" class="px-1 rounded text-[9px] cbx-badge-info border font-mono" :title="'端口跳跃: ' + (node.ports || node.mport)">⚡跳</span>
+                              <span v-if="node.ports || node.mport" class="px-1 rounded text-[9px] cbx-badge-info border font-mono inline-flex items-center gap-0.5" :title="'端口跳跃: ' + (node.ports || node.mport)"><CbxIcon name="bolt" :size="10" /><span>跳</span></span>
 
                             </div>
 
-                            <span :class="['px-1.5 py-0.2 rounded font-bold font-tabular', getNodePillClass(node.delay, reg.winner === node.name, node.delay_status)]">
+                            <span :class="['px-1.5 py-0.2 rounded font-bold font-tabular inline-flex items-center', getNodePillClass(node.delay, reg.winner === node.name, node.delay_status)]">
 
-                              {{ node.delay > 0 ? `${node.delay}ms` : (node.delay_text || '⚡') }}
+                              <span v-if="node.delay > 0">{{ node.delay }}ms</span>
+                              <span v-else-if="node.delay_text">{{ node.delay_text }}</span>
+                              <CbxIcon v-else name="bolt" :size="11" />
 
                             </span>
 
@@ -2134,9 +2137,9 @@
 
               <!-- Empty State -->
 
-              <div v-if="filteredSubscriptions.length === 0" class="p-10 text-center cbx-card cbx-text-sub space-y-3">
+              <div v-if="filteredSubscriptions.length === 0" class="p-10 text-center cbx-card cbx-text-sub space-y-3 flex flex-col items-center">
 
-                <span class="text-3xl block">✈️</span>
+                <CbxIcon name="plane" :size="30" style="color: var(--cbx-accent-fg);" />
 
                 <div class="text-sm font-bold cbx-text-main">尚未接入订阅源或无匹配项</div>
 
@@ -2150,7 +2153,8 @@
 
                   class="px-4 py-2 rounded-xl text-xs font-bold cbx-btn-primary text-white active:scale-95 transition inline-flex items-center gap-1.5 cursor-pointer">
 
-                  <span>➕ 立即导入订阅源</span>
+                  <CbxIcon name="plus" :size="14" />
+                  <span>立即导入订阅源</span>
 
                 </button>
 
@@ -2174,7 +2178,7 @@
 
                           <span class="text-base font-bold cbx-text-main tracking-wide group-hover:text-sky-600 dark:group-hover:text-cyan-300 transition-colors">{{ sub.name }}</span>
 
-                          <span class="text-xs cbx-text-muted group-hover:text-sky-500 opacity-70 group-hover:opacity-100 transition-opacity">✏️</span>
+                          <CbxIcon name="edit" :size="13" class="cbx-text-muted group-hover:text-sky-500 opacity-70 group-hover:opacity-100 transition-opacity" />
 
                         </div>
 
@@ -2210,7 +2214,8 @@
 
                           class="p-1.5 px-2.5 rounded-xl cbx-badge-info border text-xs transition flex items-center gap-1 cursor-pointer">
 
-                          <span :class="{ 'inline-block animate-spin': subSpeedTesting[sub.id] }">⚡</span>
+                          <CbxIcon v-if="subSpeedTesting[sub.id]" name="refresh" :size="13" class="animate-spin" />
+                          <CbxIcon v-else name="bolt" :size="13" />
 
                           <span class="text-[10px] font-bold">测速</span>
 
@@ -2220,7 +2225,7 @@
 
                           class="p-1.5 px-2.5 rounded-xl cbx-btn-ghost text-xs transition flex items-center gap-1 cursor-pointer">
 
-                          <span>✏️</span>
+                          <CbxIcon name="edit" :size="13" />
 
                           <span class="text-[10px] font-bold">修改</span>
 
@@ -2230,7 +2235,7 @@
 
                           class="p-1.5 px-2.5 rounded-xl cbx-btn-ghost text-xs transition flex items-center gap-1 cursor-pointer">
 
-                          <span>🔄</span>
+                          <CbxIcon name="refresh" :size="13" />
 
                           <span class="text-[10px] font-bold">更新</span>
 
@@ -2238,17 +2243,17 @@
 
                         <button @click="toggleSubscription(sub.id, !sub.enabled)" :title="sub.enabled ? '停用此订阅' : '启用此订阅'"
 
-                          class="p-1.5 px-2 rounded-xl cbx-btn-ghost text-xs transition cursor-pointer">
+                          class="p-1.5 px-2 rounded-xl cbx-btn-ghost text-xs transition cursor-pointer inline-flex items-center justify-center">
 
-                          {{ sub.enabled ? '⏸️' : '▶️' }}
+                          <CbxIcon :name="sub.enabled ? 'pause' : 'play'" :size="13" />
 
                         </button>
 
                         <button @click="deleteSubscription(sub.id)" title="删除此订阅"
 
-                          class="p-1.5 px-2 rounded-xl cbx-badge-danger border text-xs transition cursor-pointer">
+                          class="p-1.5 px-2 rounded-xl cbx-badge-danger border text-xs transition cursor-pointer inline-flex items-center justify-center">
 
-                          🗑️
+                          <CbxIcon name="trash" :size="13" />
 
                         </button>
 
@@ -2282,7 +2287,7 @@
 
                       <div class="flex items-center gap-2">
 
-                        <span class="text-sm">✏️</span>
+                        <CbxIcon name="edit" :size="14" style="color: var(--cbx-accent-fg);" />
 
                         <span class="text-xs font-bold text-sky-600 dark:text-cyan-300">修改订阅配置</span>
 
@@ -2304,7 +2309,7 @@
 
                         <label class="text-[11px] cbx-text-main font-bold flex items-center gap-1">
 
-                          <span>🏷️</span> 订阅名称
+                          <CbxIcon name="tag" :size="12" /><span>订阅名称</span>
 
                         </label>
 
@@ -2320,7 +2325,7 @@
 
                         <label class="text-[11px] cbx-text-main font-bold flex items-center gap-1">
 
-                          <span>🔗</span> 订阅地址 (URL)
+                          <CbxIcon name="link" :size="12" /><span>订阅地址 (URL)</span>
 
                         </label>
 
@@ -2340,13 +2345,13 @@
 
                         <span v-if="editingSubSaving" class="text-sky-600 dark:text-cyan-300 flex items-center gap-1 font-mono">
 
-                          <span class="animate-spin">⏳</span> 正在验证新订阅链接并热重载核心...
+                          <CbxIcon name="refresh" :size="12" class="animate-spin" /><span>正在验证新订阅链接并热重载核心...</span>
 
                         </span>
 
-                        <span v-else class="cbx-text-muted">
+                        <span v-else class="cbx-text-muted inline-flex items-center gap-1">
 
-                          💡 提示：若仅改名称将秒级重命名；若修改链接将全自动抓取新节点并原子替换。
+                          <CbxIcon name="bulb" :size="12" /><span>提示：若仅改名称将秒级重命名；若修改链接将全自动抓取新节点并原子替换。</span>
 
                         </span>
 
@@ -2453,15 +2458,15 @@
                           {{ Math.round(triangleScores[node.name].total_score) }}分
                         </span>
                         <button type="button" @click.stop="openIPPerspective(node.name)"
-                          class="cbx-touch-extend text-[10px] px-1.5 py-0.5 rounded cbx-btn-ghost font-semibold transition active:scale-95 cursor-pointer"
+                          class="cbx-touch-extend text-[10px] px-1.5 py-0.5 rounded cbx-btn-ghost font-semibold transition active:scale-95 cursor-pointer inline-flex items-center justify-center"
                           title="点击打开 IP 透视四宫格详情"
                           aria-label="查看节点透视详情">
-                          🔍
+                          <CbxIcon name="search" :size="12" />
                         </button>
                         <button type="button" @click.stop="triggerBurstSpeedtest(node.name)"
-                          class="cbx-touch-extend text-[10px] px-1.5 py-0.5 rounded cbx-badge-warn border font-bold transition active:scale-95 cursor-pointer"
+                          class="cbx-touch-extend text-[10px] px-1.5 py-0.5 rounded cbx-badge-warn border font-bold transition active:scale-95 cursor-pointer inline-flex items-center justify-center"
                           title="触发单节点 ≤2MB 闪电测速">
-                          ⚡
+                          <CbxIcon name="bolt" :size="12" />
                         </button>
                       </div>
 
@@ -2473,15 +2478,17 @@
 
                         <span>{{ node.type || 'vless' }}</span>
 
-                        <span v-if="node.ports || node.mport || (node.server_ports && node.server_ports.length)" class="px-1 py-0.2 rounded text-[9px] cbx-badge-info border font-mono" :title="'端口跳跃: ' + (node.ports || node.mport || node.server_ports)">⚡跳跃</span>
+                        <span v-if="node.ports || node.mport || (node.server_ports && node.server_ports.length)" class="px-1 py-0.2 rounded text-[9px] cbx-badge-info border font-mono inline-flex items-center gap-0.5" :title="'端口跳跃: ' + (node.ports || node.mport || node.server_ports)"><CbxIcon name="bolt" :size="10" /><span>跳跃</span></span>
 
                         <span v-else>/ udp</span>
 
                       </div>
 
-                      <span :class="['px-1.5 py-0.2 rounded font-bold text-[11px] font-tabular', getNodePillClass(node.delay, false, node.delay_status)]">
+                      <span :class="['px-1.5 py-0.2 rounded font-bold text-[11px] font-tabular inline-flex items-center', getNodePillClass(node.delay, false, node.delay_status)]">
 
-                        {{ node.delay > 0 ? `${node.delay}ms` : (node.delay_text || '⚡') }}
+                        <span v-if="node.delay > 0">{{ node.delay }}ms</span>
+                        <span v-else-if="node.delay_text">{{ node.delay_text }}</span>
+                        <CbxIcon v-else name="bolt" :size="11" />
 
                       </span>
 
@@ -2555,7 +2562,7 @@
 
                 <div class="text-xs font-bold text-sky-700 dark:text-cyan-300 tracking-wider uppercase flex items-center gap-1.5">
 
-                  <span>✨</span>
+                  <CbxIcon name="sparkle" :size="14" />
 
                   <span>新版本核心升级亮点 (Changelog Highlights)</span>
 
@@ -2567,7 +2574,7 @@
 
                     <div class="font-bold text-amber-700 dark:text-amber-300 flex items-center gap-1.5">
 
-                      <span>🙇‍♂️</span>
+                      <CbxIcon name="wrench" :size="14" />
 
                       <span>全面根治历史网关与子网硬编码缺陷</span>
 
@@ -2585,7 +2592,7 @@
 
                     <div class="font-bold text-emerald-700 dark:text-emerald-300 flex items-center gap-1.5">
 
-                      <span>🛡️</span>
+                      <CbxIcon name="shield" :size="14" />
 
                       <span>双核端到端国际链路健康心跳与业务假死自动容灾倒换</span>
 
@@ -2603,7 +2610,7 @@
 
                     <div class="font-bold text-purple-700 dark:text-purple-300 flex items-center gap-1.5">
 
-                      <span>🔒</span>
+                      <CbxIcon name="lock" :size="14" />
 
                       <span>配置错误自动恢复与原子安全快照保护</span>
 
@@ -2621,7 +2628,7 @@
 
                     <div class="font-bold text-emerald-700 dark:text-emerald-300 flex items-center gap-1.5">
 
-                      <span>🌐</span>
+                      <CbxIcon name="globe" :size="14" />
 
                       <span>全息网络健康度动态跑分看板</span>
 
@@ -2643,9 +2650,9 @@
 
                   <div class="text-xs font-bold text-sky-700 dark:text-cyan-300 tracking-wider uppercase flex items-center gap-1.5">
 
-                    <span class="inline-block animate-spin" v-if="upgradingPanel">↻</span>
+                    <CbxIcon v-if="upgradingPanel" name="refresh" :size="14" class="animate-spin" />
 
-                    <span v-else>✅</span>
+                    <CbxIcon v-else name="check" :size="14" style="color: var(--cbx-ok-fg);" />
 
                     <span class="font-tabular">升级进度与实时执行状态 ({{ upgradeProgress }}%)</span>
 
@@ -2703,9 +2710,9 @@
 
                 <span class="text-xs cbx-text-sub">
 
-                  <span v-if="upgradingPanel" class="text-sky-600 dark:text-cyan-300 font-mono animate-pulse">⚡ 正在执行平滑热更，连接保持不断流...</span>
+                  <span v-if="upgradingPanel" class="text-sky-600 dark:text-cyan-300 font-mono animate-pulse inline-flex items-center gap-1.5"><CbxIcon name="bolt" :size="13" /><span>正在执行平滑热更，连接保持不断流...</span></span>
 
-                  <span v-else>💡 升级耗时约 3~5 秒，升级后自动保留现有所有策略与连接</span>
+                  <span v-else class="inline-flex items-center gap-1.5"><CbxIcon name="bulb" :size="13" style="color: var(--cbx-accent-fg);" /><span>升级耗时约 3~5 秒，升级后自动保留现有所有策略与连接</span></span>
 
                 </span>
 
@@ -2723,7 +2730,8 @@
 
                     class="px-5 py-2.5 rounded-xl cbx-btn-primary text-white font-bold text-xs active:scale-95 transition flex items-center gap-1.5 cursor-pointer disabled:opacity-50">
 
-                    <span>⚡ 确认立即平滑热更</span>
+                    <CbxIcon name="bolt" :size="14" />
+                    <span>确认立即平滑热更</span>
 
                   </button>
 
@@ -2731,7 +2739,8 @@
 
                     class="px-5 py-2.5 rounded-xl cbx-btn-primary text-white font-bold text-xs active:scale-95 transition flex items-center gap-1.5 cursor-pointer">
 
-                    <span>🔄 立即刷新体验新版</span>
+                    <CbxIcon name="refresh" :size="14" />
+                    <span>立即刷新体验新版</span>
 
                   </button>
 
@@ -2757,7 +2766,7 @@
 
                 <div class="flex items-center gap-2">
 
-                  <span class="text-xl">➕</span>
+                  <CbxIcon name="plus" :size="18" style="color: var(--cbx-accent-fg);" />
 
                   <h3 class="text-base font-bold cbx-text-main">手动添加应用分流策略组</h3>
 
@@ -2781,7 +2790,8 @@
 
                     :class="addGroupActiveTab === 'presets' ? 'cbx-badge-info shadow-sm' : 'cbx-btn-ghost'">
 
-                    <span>🔥 快捷常用应用</span>
+                    <CbxIcon name="flame" :size="13" />
+                    <span>快捷常用应用</span>
 
                     <span class="text-[10px] px-1.5 py-0.2 rounded-full cbx-btn-ghost font-mono font-tabular">{{ availablePresetServices.length }}</span>
 
@@ -2793,7 +2803,8 @@
 
                     :class="addGroupActiveTab === 'georules' ? 'cbx-badge-ok shadow-sm' : 'cbx-btn-ghost'">
 
-                    <span>📚 官方应用规则库</span>
+                    <CbxIcon name="book" :size="13" />
+                    <span>官方应用规则库</span>
 
                     <span class="text-[10px] px-1.5 py-0.2 rounded-full cbx-badge-ok border font-mono font-bold font-tabular">{{ allUniqueGeoRules.length }} 套</span>
 
@@ -2817,7 +2828,8 @@
 
                   <span class="cbx-text-sub font-mono flex items-center gap-1">
 
-                    <span>💡 快捷选自日常高频应用</span>
+                    <CbxIcon name="bulb" :size="13" style="color: var(--cbx-accent-fg);" />
+                    <span>快捷选自日常高频应用</span>
 
                     <span class="text-[10px] text-emerald-600 dark:text-emerald-300">(自动过滤已存在)</span>
 
@@ -2829,15 +2841,17 @@
 
                       class="text-[10px] text-emerald-600 dark:text-emerald-400 font-bold flex items-center gap-0.5 hover:underline cursor-pointer">
 
-                      ➕ 增加常用
+                      <CbxIcon name="plus" :size="11" />
+                      <span>增加常用</span>
 
                     </button>
 
                     <button type="button" @click="resetPresetsToDefault"
 
-                      class="text-[10px] cbx-text-muted hover:cbx-text-main font-mono hover:underline cursor-pointer">
+                      class="text-[10px] cbx-text-muted hover:cbx-text-main font-mono hover:underline cursor-pointer inline-flex items-center gap-0.5">
 
-                      🔄 恢复默认
+                      <CbxIcon name="refresh" :size="11" />
+                      <span>恢复默认</span>
 
                     </button>
 
@@ -2899,11 +2913,12 @@
 
                     <button type="button" @click.stop="quickAddPreset(preset)" :disabled="quickAddingId === preset.id"
 
-                      class="px-1.5 py-0.5 rounded text-[10px] font-bold cbx-badge-info border transition active:scale-95 shadow-sm cursor-pointer"
+                      class="px-1.5 py-0.5 rounded text-[10px] font-bold cbx-badge-info border transition active:scale-95 shadow-sm cursor-pointer inline-flex items-center gap-1"
 
                       title="一键立即添加并自动生效">
 
-                      {{ quickAddingId === preset.id ? '添加中...' : '⚡ 一键添加' }}
+                      <CbxIcon v-if="quickAddingId !== preset.id" name="bolt" :size="10" />
+                      <span>{{ quickAddingId === preset.id ? '添加中...' : '一键添加' }}</span>
 
                     </button>
 
@@ -2921,7 +2936,7 @@
 
                   <div v-if="availablePresetServices.length === 0" class="cbx-text-sub text-[11px] py-1 px-1">
 
-                    🎉 所有推荐的日常高频分流组已全量就绪！点击上方「📚 官方应用规则库」可挑选更多。
+                    所有推荐的日常高频分流组已全量就绪！点击上方「官方应用规则库」可挑选更多。
 
                   </div>
 
@@ -2929,7 +2944,7 @@
 
                 <div class="text-[10px] cbx-text-sub flex items-center justify-between p-2 cbx-sub-card rounded-lg">
 
-                  <span class="truncate">💡 看板已自动运行主流应用组。更多海量分流，请切换上方全量库：</span>
+                  <span class="truncate inline-flex items-center gap-1"><CbxIcon name="bulb" :size="12" class="shrink-0" style="color: var(--cbx-accent-fg);" /><span class="truncate">看板已自动运行主流应用组。更多海量分流，请切换上方全量库：</span></span>
 
                   <button type="button" @click="addGroupActiveTab = 'georules'" class="text-sky-600 dark:text-cyan-300 font-bold hover:underline shrink-0 ml-1 cursor-pointer">
 
@@ -2955,7 +2970,7 @@
 
                     :class="geoRulePickerCategory === cat.id ? 'cbx-badge-info shadow-sm' : 'cbx-btn-ghost'">
 
-                    <span>{{ cat.icon }}</span>
+                    <CbxIcon :name="cat.icon" :size="13" />
 
                     <span>{{ cat.name }}</span>
 
@@ -2969,9 +2984,10 @@
 
                   <div class="relative flex-1">
 
-                    <input v-model="geoRulePickerSearch" placeholder="🔍 快速搜索应用规则 (如 tiktok, discord, blizzard, gitlab)..."
+                    <input v-model="geoRulePickerSearch" placeholder="快速搜索应用规则 (如 tiktok, discord, blizzard, gitlab)..."
 
-                      class="w-full px-3 py-1.5 rounded-xl font-mono text-xs shadow-inner outline-none" />
+                      class="w-full px-3 py-1.5 pl-8 rounded-xl font-mono text-xs shadow-inner outline-none" />
+                    <CbxIcon name="search" :size="13" class="absolute left-2.5 top-2 cbx-text-muted pointer-events-none" />
 
                     <button v-if="geoRulePickerSearch" @click="geoRulePickerSearch = ''" class="absolute right-2.5 top-1.5 cbx-text-muted hover:cbx-text-main text-xs cursor-pointer">✕</button>
 
@@ -3011,9 +3027,10 @@
 
                       <button type="button" @click="quickAddGeoRule(rule)" :disabled="quickAddingId === rule.id"
 
-                        class="px-2 py-1 rounded-lg text-[10px] font-bold cbx-btn-primary text-white transition active:scale-95 cursor-pointer">
+                        class="px-2 py-1 rounded-lg text-[10px] font-bold cbx-btn-primary text-white transition active:scale-95 cursor-pointer inline-flex items-center gap-1">
 
-                        {{ quickAddingId === rule.id ? '添加中...' : '⚡ 添加' }}
+                        <CbxIcon v-if="quickAddingId !== rule.id" name="bolt" :size="10" />
+                        <span>{{ quickAddingId === rule.id ? '添加中...' : '添加' }}</span>
 
                       </button>
 
@@ -3061,35 +3078,35 @@
 
                     <optgroup v-for="reg in allRegionDefs" :key="reg.id" :label="`${reg.name}集群策略`">
 
-                      <option :value="reg.auto">{{ reg.auto }} (⚡ 地区自动)</option>
+                      <option :value="reg.auto">{{ reg.auto }} (地区自动)</option>
 
-                      <option :value="reg.fall">{{ reg.fall }} (🔄 地区故转)</option>
+                      <option :value="reg.fall">{{ reg.fall }} (地区故转)</option>
 
-                      <option :value="reg.disaster">{{ reg.disaster }} (🛡️ 地区容灾)</option>
-
-                    </optgroup>
-
-                    <optgroup v-if="!allRegionDefs.some(r => r.id === 'CUSTOM')" label="🏠 自建节点集群">
-
-                      <option value="🏠 自建自动">🏠 自建自动 (⚡ 自建自动)</option>
-
-                      <option value="🏠 自建故转">🏠 自建故转 (🔄 自建故转)</option>
-
-                      <option value="🏠 自建容灾">🏠 自建容灾 (🛡️ 自建容灾)</option>
+                      <option :value="reg.disaster">{{ reg.disaster }} (地区容灾)</option>
 
                     </optgroup>
 
-                    <optgroup v-if="!allRegionDefs.some(r => r.id === 'OTHERS')" label="🌐 其它节点集群">
+                    <optgroup v-if="!allRegionDefs.some(r => r.id === 'CUSTOM')" label="自建节点集群">
 
-                      <option value="🌐 其它自动">🌐 其它自动 (⚡ 其它自动)</option>
+                      <option value="🏠 自建自动">自建自动 (URLTest)</option>
 
-                      <option value="🌐 其它故转">🌐 其它故转 (🔄 其它故转)</option>
+                      <option value="🏠 自建故转">自建故转 (Fallback)</option>
 
-                      <option value="🌐 其它容灾">🌐 其它容灾 (🛡️ 其它容灾)</option>
+                      <option value="🏠 自建容灾">自建容灾 (LoadBalance)</option>
 
                     </optgroup>
 
-                    <optgroup label="⚡ 通用直连与全局">
+                    <optgroup v-if="!allRegionDefs.some(r => r.id === 'OTHERS')" label="其它节点集群">
+
+                      <option value="🌐 其它自动">其它自动 (URLTest)</option>
+
+                      <option value="🌐 其它故转">其它故转 (Fallback)</option>
+
+                      <option value="🌐 其它容灾">其它容灾 (LoadBalance)</option>
+
+                    </optgroup>
+
+                    <optgroup label="通用直连与全局">
 
                       <option value="DIRECT">DIRECT (国内直连绕过)</option>
 
@@ -3109,7 +3126,8 @@
 
                     <button type="button" @click="addGroupActiveTab = 'georules'" class="text-[11px] text-sky-600 dark:text-cyan-300 font-bold flex items-center gap-1 hover:underline cursor-pointer">
 
-                      <span>📚 从 105 套规则库快速挑选 ▾</span>
+                      <CbxIcon name="book" :size="12" />
+                      <span>从 105 套规则库快速挑选 ▾</span>
 
                     </button>
 
@@ -3157,7 +3175,7 @@
 
                 <div class="flex items-center gap-2">
 
-                  <span class="text-xl">➕</span>
+                  <CbxIcon name="plus" :size="18" style="color: var(--cbx-accent-fg);" />
 
                   <h3 class="text-base font-bold cbx-text-main">添加自定义节点分组</h3>
 
@@ -3181,7 +3199,7 @@
 
                         customNodeGroupForm.source_type === 'preset' ? 'cbx-badge-info shadow-sm' : 'cbx-btn-ghost']">
 
-                      <div class="font-bold flex items-center gap-1 text-[11px] truncate"><span>🌍 地区预设</span></div>
+                      <div class="font-bold flex items-center gap-1 text-[11px] truncate"><CbxIcon name="globe" :size="12" /><span>地区预设</span></div>
 
                       <div class="text-[11px] cbx-text-sub mt-0.5 truncate">多选批量建组</div>
 
@@ -3193,7 +3211,7 @@
 
                         customNodeGroupForm.source_type === 'sub' ? 'cbx-badge-info shadow-sm' : 'cbx-btn-ghost']">
 
-                      <div class="font-bold flex items-center gap-1 text-[11px] truncate"><span>✈️ 订阅专组</span></div>
+                      <div class="font-bold flex items-center gap-1 text-[11px] truncate"><CbxIcon name="plane" :size="12" /><span>订阅专组</span></div>
 
                       <div class="text-[11px] cbx-text-sub mt-0.5 truncate">按订阅源单独归集</div>
 
@@ -3205,7 +3223,7 @@
 
                         customNodeGroupForm.source_type === 'keyword' ? 'cbx-badge-info shadow-sm' : 'cbx-btn-ghost']">
 
-                      <div class="font-bold flex items-center gap-1 text-[11px] truncate"><span>🔍 关键词筛选</span></div>
+                      <div class="font-bold flex items-center gap-1 text-[11px] truncate"><CbxIcon name="search" :size="12" /><span>关键词筛选</span></div>
 
                       <div class="text-[11px] cbx-text-sub mt-0.5 truncate">多词 OR/AND</div>
 
@@ -3245,31 +3263,34 @@
 
                       <button type="button" @click="customNodeGroupForm.filter_logic = 'ALL'"
 
-                        :class="['px-2.5 py-1 rounded-lg text-xs font-bold transition cursor-pointer',
+                        :class="['px-2.5 py-1 rounded-lg text-xs font-bold transition cursor-pointer inline-flex items-center gap-1',
 
                           customNodeGroupForm.filter_logic === 'ALL' ? 'cbx-badge-warn border shadow-sm' : 'cbx-text-sub hover:cbx-text-main']">
 
-                        🌐 全部 (ALL)
+                        <CbxIcon name="globe" :size="12" />
+                        <span>全部 (ALL)</span>
 
                       </button>
 
                       <button type="button" @click="customNodeGroupForm.filter_logic = 'OR'"
 
-                        :class="['px-2.5 py-1 rounded-lg text-xs font-bold transition cursor-pointer',
+                        :class="['px-2.5 py-1 rounded-lg text-xs font-bold transition cursor-pointer inline-flex items-center gap-1',
 
                           customNodeGroupForm.filter_logic === 'OR' || (!customNodeGroupForm.filter_logic || customNodeGroupForm.filter_logic === '') ? 'cbx-badge-info border shadow-sm' : 'cbx-text-sub hover:cbx-text-main']">
 
-                        ⚡ 任一 (OR)
+                        <CbxIcon name="bolt" :size="12" />
+                        <span>任一 (OR)</span>
 
                       </button>
 
                       <button type="button" @click="customNodeGroupForm.filter_logic = 'AND'"
 
-                        :class="['px-2.5 py-1 rounded-lg text-xs font-bold transition cursor-pointer',
+                        :class="['px-2.5 py-1 rounded-lg text-xs font-bold transition cursor-pointer inline-flex items-center gap-1',
 
                           customNodeGroupForm.filter_logic === 'AND' ? 'cbx-badge-ok border shadow-sm' : 'cbx-text-sub hover:cbx-text-main']">
 
-                        🎯 全中 (AND)
+                        <CbxIcon name="target" :size="12" />
+                        <span>全中 (AND)</span>
 
                       </button>
 
@@ -3451,7 +3472,7 @@
 
                             customNodeGroupForm.multi_mode !== 'combine' ? 'cbx-badge-info font-bold' : 'cbx-btn-ghost']">
 
-                          <div>⚡ 批量创建各独立分组 (推荐)</div>
+                          <div class="flex items-center gap-1"><CbxIcon name="bolt" :size="12" /><span>批量创建各独立分组 (推荐)</span></div>
 
                           <div class="text-[11px] cbx-text-sub font-normal mt-0.5">一键生成 {{ customNodeGroupForm.selected_countries.length }} 个独立地区组</div>
 
@@ -3463,7 +3484,7 @@
 
                             customNodeGroupForm.multi_mode === 'combine' ? 'cbx-badge-info font-bold' : 'cbx-btn-ghost']">
 
-                          <div>🌐 合并为一个复合分组</div>
+                          <div class="flex items-center gap-1"><CbxIcon name="globe" :size="12" /><span>合并为一个复合分组</span></div>
 
                           <div class="text-[11px] cbx-text-sub font-normal mt-0.5">将这 {{ customNodeGroupForm.selected_countries.length }} 个地区节点归并为同一组</div>
 
@@ -3511,9 +3532,10 @@
 
                 </div>
 
-                <div v-else class="p-2.5 rounded-xl cbx-sub-card text-[11px] cbx-text-sub font-mono">
+                <div v-else class="p-2.5 rounded-xl cbx-sub-card text-[11px] cbx-text-sub font-mono flex items-center gap-1.5">
 
-                  💡 已启用批量独立建组模式：将自动按各国家法定名称分别命名，无需手动输入。
+                  <CbxIcon name="bulb" :size="13" class="shrink-0" style="color: var(--cbx-accent-fg);" />
+                  <span>已启用批量独立建组模式：将自动按各国家法定名称分别命名，无需手动输入。</span>
 
                 </div>
 
@@ -3525,11 +3547,11 @@
 
                     class="w-full px-3 py-2 rounded-xl outline-none font-mono">
 
-                    <option value="auto">⚡ 自动 (URLTest 最优延迟竞速)</option>
+                    <option value="auto">自动 (URLTest 最优延迟竞速)</option>
 
-                    <option value="fall">🔄 故转 (Fallback 顺位主备)</option>
+                    <option value="fall">故转 (Fallback 顺位主备)</option>
 
-                    <option value="disaster">🛡️ 容灾 (LoadBalance 故障容灾)</option>
+                    <option value="disaster">容灾 (LoadBalance 故障容灾)</option>
 
                   </select>
 
@@ -3551,33 +3573,35 @@
 
                   class="px-5 py-2.5 rounded-xl cbx-btn-primary text-white font-bold text-xs active:scale-95 transition flex items-center gap-1.5 cursor-pointer">
 
+                  <CbxIcon name="plus" :size="14" />
+
                   <span v-if="customNodeGroupForm.source_type === 'keyword'">
 
-                    ➕ 确定创建动态关键词分组 ({{ matchedKeywordNodes.length }} 个节点)
+                    确定创建动态关键词分组 ({{ matchedKeywordNodes.length }} 个节点)
 
                   </span>
 
                   <span v-else-if="(customNodeGroupForm.selected_countries || []).length > 1 && customNodeGroupForm.multi_mode !== 'combine'">
 
-                    ➕ 立即批量创建 ({{ customNodeGroupForm.selected_countries.length }} 个独立分组)
+                    立即批量创建 ({{ customNodeGroupForm.selected_countries.length }} 个独立分组)
 
                   </span>
 
                   <span v-else-if="(customNodeGroupForm.selected_countries || []).length > 1 && customNodeGroupForm.multi_mode === 'combine'">
 
-                    ➕ 合并创建为「{{ customNodeGroupForm.name || '复合' }}」分组
+                    合并创建为「{{ customNodeGroupForm.name || '复合' }}」分组
 
                   </span>
 
                   <span v-else-if="customNodeGroupForm.name">
 
-                    ➕ 确定创建「{{ customNodeGroupForm.name }}」节点组
+                    确定创建「{{ customNodeGroupForm.name }}」节点组
 
                   </span>
 
                   <span v-else>
 
-                    ➕ 确定创建
+                    确定创建
 
                   </span>
 
@@ -3649,8 +3673,8 @@
             >
               <div class="w-full max-w-md cbx-modal-shell p-5 sm:p-6 space-y-4">
                 <div class="flex items-start gap-3">
-                  <div class="w-10 h-10 rounded-xl cbx-badge-warn border flex items-center justify-center text-lg shrink-0" aria-hidden="true">
-                    🔐
+                  <div class="w-10 h-10 rounded-xl cbx-badge-warn border flex items-center justify-center shrink-0" aria-hidden="true">
+                    <CbxIcon name="lock" :size="18" />
                   </div>
                   <div class="min-w-0 flex-1 space-y-1">
                     <h3 id="cbx-pwd-tip-title" class="text-sm sm:text-base font-extrabold cbx-text-main">
@@ -3745,7 +3769,7 @@
   <div v-if="showCommandPalette" class="cubex-cmd-backdrop animate-in fade-in duration-150" @click.self="closeCommandPalette">
     <div class="cubex-cmd-modal cbx-modal-shell flex flex-col shadow-2xl overflow-hidden rounded-2xl">
       <div class="p-3.5 border-b flex items-center gap-3" style="border-color: var(--cbx-border-soft);">
-        <span class="text-lg">⚡</span>
+        <CbxIcon name="bolt" :size="18" class="shrink-0" style="color: var(--cbx-accent-fg);" />
         <input
           ref="commandPaletteInputRef"
           v-model="commandPaletteQuery"
@@ -3767,7 +3791,7 @@
           class="cubex-cmd-item p-2.5 rounded-lg flex items-center justify-between cursor-pointer transition select-none"
         >
           <div class="flex items-center gap-2.5">
-            <span class="text-base">{{ cmd.icon }}</span>
+            <CbxIcon :name="cmd.icon" :size="16" class="shrink-0" style="color: var(--cbx-accent-fg);" />
             <span class="text-xs font-semibold cbx-text-main tracking-wide">{{ cmd.title }}</span>
           </div>
           <span class="text-[10px] font-mono font-bold cbx-badge-info border px-1.5 py-0.5 rounded">
@@ -3807,7 +3831,7 @@ const GeodataDetailModal = defineAsyncComponent(() => import('./components/modal
 const DiagnosticOpsModals = defineAsyncComponent(() => import('./components/modals/DiagnosticOpsModals.vue'))
 const IPPerspectiveModal = defineAsyncComponent(() => import('./components/modals/IPPerspectiveModal.vue'))
 const ConsoleAuthModal = defineAsyncComponent(() => import('./components/modals/ConsoleAuthModal.vue'))
-import { frameScheduler, enablePeekModeWithGuard } from './utils/scheduler'
+import { frameScheduler } from './utils/scheduler'
 import { GeekCommandController, bindGeekCommandPalette } from './utils/command-palette'
 import { apiFetch, configureApiClient } from './utils/apiFetch'
 import { freezeTelemetryPayload } from './utils/perf-freeze.js'
@@ -4209,7 +4233,7 @@ const geekCommands = computed(() => [
     shortcut: 'S',
     keywords: 'switch core singbox 切换 内核',
     action: () => switchEngine('singbox'),
-    icon: '⚡'
+    icon: 'bolt'
   },
   {
     id: 'switch-mihomo',
@@ -4217,15 +4241,7 @@ const geekCommands = computed(() => [
     shortcut: 'M',
     keywords: 'switch core mihomo 切换 内核',
     action: () => switchEngine('mihomo'),
-    icon: '🛡️'
-  },
-  {
-    id: 'toggle-peek',
-    title: '隐藏面板 (查看背景)',
-    shortcut: 'P',
-    keywords: 'peek wallpaper 背景 隐藏 面板',
-    action: () => togglePeekMode(),
-    icon: '🐰🦊'
+    icon: 'shield'
   },
   {
     id: 'ha-drain',
@@ -4233,7 +4249,7 @@ const geekCommands = computed(() => [
     shortcut: 'D',
     keywords: 'drain ha maintenance 临时 关闭 代理 直连 维护',
     action: () => toggleHADrain(),
-    icon: '🛟'
+    icon: 'power'
   },
   {
     id: 'refresh-ewma',
@@ -4241,7 +4257,7 @@ const geekCommands = computed(() => [
     shortcut: 'E',
     keywords: 'probe matrix 选路 测速 智能 低延迟',
     action: () => fetchEWMAMatrix(),
-    icon: '🎯'
+    icon: 'target'
   },
   {
     id: 'diag-bundle',
@@ -4249,7 +4265,7 @@ const geekCommands = computed(() => [
     shortcut: 'X',
     keywords: 'diag bundle export 诊断包 日志 脱敏',
     action: () => window.open('/api/v1/diag/bundle', '_blank'),
-    icon: '📦'
+    icon: 'archive'
   }
 ])
 
@@ -4464,17 +4480,17 @@ const currentTabTitle = computed(() => {
 
 const healingSteps = [
 
-  '🛡️ ICMP 重定向封穴',
+  'ICMP 重定向封穴',
 
-  '🧭 table cubex 策略路由',
+  'table cubex 策略路由',
 
-  '⚡ FastTrack 硬件加速保全',
+  'FastTrack 硬件加速保全',
 
-  '🛰️ Netwatch 0秒逃生编排',
+  'Netwatch 0秒逃生编排',
 
-  '🔒 IPv6 RA 防侧漏锁定',
+  'IPv6 RA 防侧漏锁定',
 
-  '♻️ 双核热重载与僵尸清算'
+  '双核热重载与僵尸清算'
 
 ]
 
@@ -5806,28 +5822,7 @@ function toggleAntiBlueLight() {
 
 }
 
-// 🐰🦊 疯狂动物城一键赏景模式 (Peek Mode: 400ms 激活保护窗 + 45px 欧氏位移阈值防微抖)
-const isPeekMode = ref(false)
-let peekModeGuardCleanup = null
-
-function togglePeekMode() {
-  if (isPeekMode.value) {
-    if (peekModeGuardCleanup) {
-      peekModeGuardCleanup()
-      peekModeGuardCleanup = null
-    }
-    isPeekMode.value = false
-  } else {
-    isPeekMode.value = true
-    peekModeGuardCleanup = enablePeekModeWithGuard(() => {
-      isPeekMode.value = false
-      peekModeGuardCleanup = null
-    })
-    showToast('🐰🦊 已开启赏景模式 · 移动鼠标(>45px)、点击或按 ESC 恢复')
-  }
-}
-
-// ⚠️ 离线失联感知与自愈恢复心跳 (连续 2 次探测失败触发离线提示遮罩，严防静默假在线)
+// 离线失联感知与自愈恢复心跳 (连续 2 次探测失败触发离线提示遮罩，严防静默假在线)
 const isBackendOnline = ref(true)
 const offlineFailureCount = ref(0)
 let backendHeartbeatTimer = null
@@ -10869,25 +10864,25 @@ const executingAIActionId = ref('')
 
 const aiProviders = [
 
-  { id: 'deepseek', name: 'DeepSeek (深度求索)', icon: '🐋', desc: '首选高性价比 · 极速推理', defaultModel: 'deepseek-chat', defaultBase: 'https://api.deepseek.com/v1' },
+  { id: 'deepseek', name: 'DeepSeek (深度求索)', icon: 'sparkle', desc: '首选高性价比 · 极速推理', defaultModel: 'deepseek-chat', defaultBase: 'https://api.deepseek.com/v1' },
 
-  { id: 'qwen', name: '通义千问 (Qwen)', icon: '☁️', desc: '阿里云百炼官方端点', defaultModel: 'qwen-plus', defaultBase: 'https://dashscope.aliyuncs.com/compatible-mode/v1' },
+  { id: 'qwen', name: '通义千问 (Qwen)', icon: 'cloud', desc: '阿里云百炼官方端点', defaultModel: 'qwen-plus', defaultBase: 'https://dashscope.aliyuncs.com/compatible-mode/v1' },
 
-  { id: 'openai', name: 'OpenAI (ChatGPT)', icon: '⚡', desc: 'GPT-4o / GPT-4o-mini', defaultModel: 'gpt-4o-mini', defaultBase: 'https://api.openai.com/v1' },
+  { id: 'openai', name: 'OpenAI (ChatGPT)', icon: 'bolt', desc: 'GPT-4o / GPT-4o-mini', defaultModel: 'gpt-4o-mini', defaultBase: 'https://api.openai.com/v1' },
 
-  { id: 'claude', name: 'Claude (Anthropic)', icon: '🎭', desc: 'Claude 3.5 Sonnet / Haiku', defaultModel: 'claude-3-5-sonnet-20241022', defaultBase: 'https://api.anthropic.com' },
+  { id: 'claude', name: 'Claude (Anthropic)', icon: 'ai', desc: 'Claude 3.5 Sonnet / Haiku', defaultModel: 'claude-3-5-sonnet-20241022', defaultBase: 'https://api.anthropic.com' },
 
-  { id: 'gemini', name: 'Google Gemini', icon: '✨', desc: 'Gemini 2.0 Flash 极速官方端', defaultModel: 'gemini-2.0-flash', defaultBase: '' },
+  { id: 'gemini', name: 'Google Gemini', icon: 'sparkle', desc: 'Gemini 2.0 Flash 极速官方端', defaultModel: 'gemini-2.0-flash', defaultBase: '' },
 
-  { id: 'moonshot', name: '月之暗面 (Kimi)', icon: '🌙', desc: 'Moonshot 超长文本推理', defaultModel: 'moonshot-v1-8k', defaultBase: 'https://api.moonshot.cn/v1' },
+  { id: 'moonshot', name: '月之暗面 (Kimi)', icon: 'moon', desc: 'Moonshot 超长文本推理', defaultModel: 'moonshot-v1-8k', defaultBase: 'https://api.moonshot.cn/v1' },
 
-  { id: 'zhipu', name: '智谱清言 (GLM-4)', icon: '🧠', desc: 'GLM-4 认知大模型', defaultModel: 'glm-4-flash', defaultBase: 'https://open.bigmodel.cn/api/paas/v4' },
+  { id: 'zhipu', name: '智谱清言 (GLM-4)', icon: 'ai', desc: 'GLM-4 认知大模型', defaultModel: 'glm-4-flash', defaultBase: 'https://open.bigmodel.cn/api/paas/v4' },
 
-  { id: 'doubao', name: '火山引擎 (豆包)', icon: '🌋', desc: '字节跳动 Doubao-pro-32k', defaultModel: 'doubao-pro-32k', defaultBase: 'https://ark.cn-beijing.volces.com/api/v3' },
+  { id: 'doubao', name: '火山引擎 (豆包)', icon: 'flame', desc: '字节跳动 Doubao-pro-32k', defaultModel: 'doubao-pro-32k', defaultBase: 'https://ark.cn-beijing.volces.com/api/v3' },
 
-  { id: 'ollama', name: '本地 Ollama / LM Studio', icon: '🦙', desc: '局域网纯离线私有化', defaultModel: 'deepseek-r1:8b', defaultBase: 'http://127.0.0.1:11434/v1' },
+  { id: 'ollama', name: '本地 Ollama / LM Studio', icon: 'server', desc: '局域网纯离线私有化', defaultModel: 'deepseek-r1:8b', defaultBase: 'http://127.0.0.1:11434/v1' },
 
-  { id: 'custom', name: '自定义端点 (OpenAI 兼容)', icon: '🛠️', desc: '第三方反向代理/聚合端点', defaultModel: '', defaultBase: '' },
+  { id: 'custom', name: '自定义端点 (OpenAI 兼容)', icon: 'wrench', desc: '第三方反向代理/聚合端点', defaultModel: '', defaultBase: '' },
 
 ]
 
@@ -13427,17 +13422,17 @@ const directClientsCount = computed(() => {
 })
 
 function getDeviceIcon(client) {
-  if (!client) return '🔌'
+  if (!client) return 'plug'
   const name = ((client.name || '') + ' ' + (client.hostname || '') + ' ' + (client.vendor || '')).toLowerCase()
-  if (name.includes('蓝光') || name.includes('魅视') || name.includes('player') || name.includes('bd') || name.includes('bluray') || name.includes('oppo')) return '📀'
-  if (name.includes('回音壁') || name.includes('soundbar') || name.includes('sound') || name.includes('audio') || name.includes('speaker') || name.includes('q990') || name.includes('q930')) return '🔊'
-  if (name.includes('phone') || name.includes('s24') || name.includes('s23') || name.includes('s22') || name.includes('samsung') || name.includes('iphone') || name.includes('xiaomi') || name.includes('huawei') || name.includes('oppo') || name.includes('vivo') || name.includes('ipad') || name.includes('pad')) return '📱'
-  if (name.includes('tv') || name.includes('apple tv') || name.includes('box') || name.includes('sony') || name.includes('bravia') || name.includes('tcl') || name.includes('hisense')) return '📺'
-  if (name.includes('win11') || name.includes('win10') || name.includes('windows') || name.includes('pc') || name.includes('desktop') || name.includes('mac') || name.includes('laptop') || name.includes('workstation')) return '💻'
-  if (name.includes('nas') || name.includes('fnos') || name.includes('飞牛') || name.includes('synology') || name.includes('zspace') || name.includes('qnap') || name.includes('unraid') || name.includes('pve')) return '🗄️'
-  if (name.includes('ps5') || name.includes('playstation') || name.includes('switch') || name.includes('xbox')) return '🎮'
-  if (name.includes('router') || name.includes('ap') || name.includes('mesh') || name.includes('gateway')) return '🔀'
-  return '🔌'
+  if (name.includes('蓝光') || name.includes('魅视') || name.includes('player') || name.includes('bd') || name.includes('bluray') || name.includes('oppo')) return 'disc'
+  if (name.includes('回音壁') || name.includes('soundbar') || name.includes('sound') || name.includes('audio') || name.includes('speaker') || name.includes('q990') || name.includes('q930')) return 'speaker'
+  if (name.includes('phone') || name.includes('s24') || name.includes('s23') || name.includes('s22') || name.includes('samsung') || name.includes('iphone') || name.includes('xiaomi') || name.includes('huawei') || name.includes('oppo') || name.includes('vivo') || name.includes('ipad') || name.includes('pad')) return 'device'
+  if (name.includes('tv') || name.includes('apple tv') || name.includes('box') || name.includes('sony') || name.includes('bravia') || name.includes('tcl') || name.includes('hisense')) return 'tv'
+  if (name.includes('win11') || name.includes('win10') || name.includes('windows') || name.includes('pc') || name.includes('desktop') || name.includes('mac') || name.includes('laptop') || name.includes('workstation')) return 'desktop'
+  if (name.includes('nas') || name.includes('fnos') || name.includes('飞牛') || name.includes('synology') || name.includes('zspace') || name.includes('qnap') || name.includes('unraid') || name.includes('pve')) return 'server'
+  if (name.includes('ps5') || name.includes('playstation') || name.includes('switch') || name.includes('xbox')) return 'gamepad'
+  if (name.includes('router') || name.includes('ap') || name.includes('mesh') || name.includes('gateway')) return 'shuffle'
+  return 'plug'
 }
 
 async function fetchLanDevices() {
@@ -17637,27 +17632,27 @@ function getRegionLatencyById(id) {
 
 function getCandidateFlag(name) {
 
-  if (!name) return '🌐'
+  if (!name) return { icon: 'globe', code: '' }
 
-  if (name.includes('直连') || name === 'DIRECT') return '⚡直连'
+  if (name.includes('直连') || name === 'DIRECT') return { icon: 'bolt', code: '直连' }
 
-  if (name.includes('拒绝') || name === 'REJECT') return '🛑 拦截'
+  if (name.includes('拒绝') || name === 'REJECT') return { icon: 'block', code: '拦截' }
 
-  if (name.includes('港') || /hk/i.test(name)) return 'HK'
+  if (name.includes('港') || /hk/i.test(name)) return { icon: null, code: 'HK' }
 
-  if (name.includes('台') || /tw/i.test(name)) return 'TW'
+  if (name.includes('台') || /tw/i.test(name)) return { icon: null, code: 'TW' }
 
-  if (name.includes('新') || /sg/i.test(name)) return 'SG'
+  if (name.includes('新') || /sg/i.test(name)) return { icon: null, code: 'SG' }
 
-  if (name.includes('日') || /(jp|japan)/i.test(name)) return 'JP'
+  if (name.includes('日') || /(jp|japan)/i.test(name)) return { icon: null, code: 'JP' }
 
-  if (name.includes('韩') || /(kr|korea)/i.test(name)) return 'KR'
+  if (name.includes('韩') || /(kr|korea)/i.test(name)) return { icon: null, code: 'KR' }
 
-  if (name.includes('美') || /us/i.test(name)) return 'US'
+  if (name.includes('美') || /us/i.test(name)) return { icon: null, code: 'US' }
 
-  if (name.includes('自建') || name.includes('🏠')) return '自建'
+  if (name.includes('自建') || name.includes('🏠')) return { icon: 'home', code: '自建' }
 
-  return '🌐'
+  return { icon: 'globe', code: '' }
 
 }
 
@@ -19662,21 +19657,21 @@ const geoRuleCategories = computed(() => {
 
   return [
 
-    { id: 'all', name: '全部', icon: '🌐', count: all.length },
+    { id: 'all', name: '全部', icon: 'globe', count: all.length },
 
-    { id: 'ai', name: 'AI大模型', icon: '🤖', count: all.filter(r => r.catId === 'ai').length },
+    { id: 'ai', name: 'AI大模型', icon: 'ai', count: all.filter(r => r.catId === 'ai').length },
 
-    { id: 'media', name: '影音流媒体', icon: '🎬', count: all.filter(r => r.catId === 'media').length },
+    { id: 'media', name: '影音流媒体', icon: 'film', count: all.filter(r => r.catId === 'media').length },
 
-    { id: 'social', name: '社交通信', icon: '💬', count: all.filter(r => r.catId === 'social').length },
+    { id: 'social', name: '社交通信', icon: 'message', count: all.filter(r => r.catId === 'social').length },
 
-    { id: 'gaming', name: '游戏平台', icon: '🎮', count: all.filter(r => r.catId === 'gaming').length },
+    { id: 'gaming', name: '游戏平台', icon: 'gamepad', count: all.filter(r => r.catId === 'gaming').length },
 
-    { id: 'tech', name: '科技与云', icon: '💻', count: all.filter(r => r.catId === 'tech').length },
+    { id: 'tech', name: '科技与云', icon: 'desktop', count: all.filter(r => r.catId === 'tech').length },
 
-    { id: 'finance', name: '金融支付', icon: '💰', count: all.filter(r => r.catId === 'finance').length },
+    { id: 'finance', name: '金融支付', icon: 'coin', count: all.filter(r => r.catId === 'finance').length },
 
-    { id: 'cn', name: '国内生态', icon: 'cn', count: all.filter(r => r.catId === 'cn').length },
+    { id: 'cn', name: '国内生态', icon: 'home', count: all.filter(r => r.catId === 'cn').length },
 
   ]
 
@@ -20039,21 +20034,21 @@ function getGroupLogoType(item) {
 
 function getGroupIcon(name) {
 
-  if (name.includes('选择')) return '🚀'
+  if (name.includes('选择')) return 'rocket'
 
-  if (name.includes('自动') || name.includes('优选')) return '⚡'
+  if (name.includes('自动') || name.includes('优选')) return 'bolt'
 
-  if (name.includes('媒体') || name.includes('视频') || name.includes('流媒体')) return '🎬'
+  if (name.includes('媒体') || name.includes('视频') || name.includes('流媒体')) return 'film'
 
-  if (name.includes('游戏')) return '🎮'
+  if (name.includes('游戏')) return 'gamepad'
 
-  if (name.includes('AI') || name.includes('OpenAI')) return '🤖'
+  if (name.includes('AI') || name.includes('OpenAI')) return 'ai'
 
-  if (name.includes('直连')) return '直连'
+  if (name.includes('直连')) return 'home'
 
-  if (name.includes('漏网')) return '🐟'
+  if (name.includes('漏网')) return 'shield'
 
-  return '🌐'
+  return 'globe'
 
 }
 
@@ -20987,7 +20982,7 @@ function formatExpire(expireTimestamp) {
 
   if (!expireTimestamp || expireTimestamp <= 0) {
 
-    return { text: '♾️ 长期有效', badgeClass: 'text-emerald-400 bg-emerald-950/60 border-emerald-500/40', daysLeft: 9999 }
+    return { text: '∞ 长期有效', badgeClass: 'text-emerald-400 bg-emerald-950/60 border-emerald-500/40', daysLeft: 9999 }
 
   }
 
@@ -20999,13 +20994,13 @@ function formatExpire(expireTimestamp) {
 
   if (diffDays <= 0) {
 
-    return { text: `❌ 已过期 (${dateStr})`, badgeClass: 'text-rose-400 bg-rose-950/60 border-rose-500/40', daysLeft: diffDays }
+    return { text: `已过期 (${dateStr})`, badgeClass: 'text-rose-400 bg-rose-950/60 border-rose-500/40', daysLeft: diffDays }
 
   }
 
   if (diffDays <= 7) {
 
-    return { text: `⚠️ 剩 ${diffDays} 天 (${dateStr})`, badgeClass: 'text-amber-300 bg-amber-950/60 border-amber-500/40', daysLeft: diffDays }
+    return { text: `剩 ${diffDays} 天 (${dateStr})`, badgeClass: 'text-amber-300 bg-amber-950/60 border-amber-500/40', daysLeft: diffDays }
 
   }
 
@@ -21047,7 +21042,7 @@ function getSubQuota(sub) {
 
       hasQuota: false,
 
-      remStr: '♾️ 不限流量',
+      remStr: '∞ 不限流量',
 
       totalStr: '无限',
 
@@ -21167,7 +21162,7 @@ function getSubHealth(sub) {
 
   if (realNodes.length === 0) {
 
-    return { icon: '⚪', text: '无节点', class: 'text-slate-400 bg-slate-900 border-slate-800' }
+    return { dotClass: 'bg-slate-400', text: '无节点', class: 'text-slate-400 bg-slate-900 border-slate-800' }
 
   }
 
@@ -21175,7 +21170,7 @@ function getSubHealth(sub) {
 
   if (testedNodes.length === 0) {
 
-    return { icon: '⚪', text: '未测速', class: 'text-slate-400 bg-slate-900 border-slate-800' }
+    return { dotClass: 'bg-slate-400', text: '未测速', class: 'text-slate-400 bg-slate-900 border-slate-800' }
 
   }
 
@@ -21187,15 +21182,15 @@ function getSubHealth(sub) {
 
   if (rate >= 90) {
 
-    return { icon: '🟢', text: `极佳 ${rate}% (${avgDelay}ms)`, class: 'text-emerald-300 bg-emerald-950/80 border-emerald-500/40' }
+    return { dotClass: 'bg-emerald-400', text: `极佳 ${rate}% (${avgDelay}ms)`, class: 'text-emerald-300 bg-emerald-950/80 border-emerald-500/40' }
 
   } else if (rate >= 70) {
 
-    return { icon: '🟡', text: `良好 ${rate}% (${avgDelay}ms)`, class: 'text-emerald-300 bg-cyan-950/80 border-cyan-500/40' }
+    return { dotClass: 'bg-cyan-400', text: `良好 ${rate}% (${avgDelay}ms)`, class: 'text-emerald-300 bg-cyan-950/80 border-cyan-500/40' }
 
   } else {
 
-    return { icon: '🔴', text: `较弱 ${rate}% (${onlineNodes.length}/${realNodes.length})`, class: 'text-rose-400 bg-rose-950/80 border-rose-500/40' }
+    return { dotClass: 'bg-rose-400', text: `较弱 ${rate}% (${onlineNodes.length}/${realNodes.length})`, class: 'text-rose-400 bg-rose-950/80 border-rose-500/40' }
 
   }
 
@@ -21791,17 +21786,6 @@ onMounted(async () => {
         e.preventDefault()
         return
       }
-      if (isPeekMode.value) {
-        togglePeekMode()
-        e.preventDefault()
-        return
-      }
-      return
-    }
-
-    if (e.altKey && (e.key === 'z' || e.key === 'Z')) {
-      e.preventDefault()
-      togglePeekMode()
       return
     }
 
@@ -21933,10 +21917,6 @@ onUnmounted(() => {
   appLifecycleTimers.length = 0
   appIntervalIds.forEach(id => clearInterval(id))
   appIntervalIds.length = 0
-  if (peekModeGuardCleanup) {
-    peekModeGuardCleanup()
-    peekModeGuardCleanup = null
-  }
   disposeThemeStorageListener()
 })
 

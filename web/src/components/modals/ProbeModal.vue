@@ -9,7 +9,9 @@
 
           <div class="flex items-center gap-3 min-w-0">
 
-            <span class="text-2xl sm:text-3xl p-2 rounded-2xl cbx-badge-info shrink-0" :class="{'animate-spin': app.isProbingAll}">🛰️</span>
+            <span class="p-2.5 rounded-2xl cbx-badge-info inline-flex items-center justify-center shrink-0">
+              <CbxIcon name="radar" :size="22" :class="{'animate-spin': app.isProbingAll}" />
+            </span>
 
             <div class="min-w-0">
 
@@ -149,7 +151,7 @@
 
               <span class="text-xs font-bold cbx-text-main flex items-center gap-1.5 min-w-0">
 
-                <span>🛡️</span>
+                <CbxIcon name="shield" :size="15" class="shrink-0" style="color: var(--cbx-ok-fg);" />
 
                 <span class="truncate">217heidai 权威规则体系</span>
 
@@ -253,7 +255,7 @@
 
             <button @click="app.probeAllFourDimensions" :disabled="app.isProbingAll" class="cbx-btn-ghost px-3.5 py-2 rounded-xl text-xs font-bold transition cursor-pointer flex items-center gap-1.5">
 
-              <span :class="{'animate-spin': app.isProbingAll}">↻</span>
+              <CbxIcon name="refresh" :size="13" :class="{'animate-spin': app.isProbingAll}" />
 
               <span>重新体检</span>
 
@@ -276,5 +278,6 @@
 
 <script setup>
 import { inject } from 'vue'
+import CbxIcon from '../CbxIcon.vue'
 const app = inject('cubexApp')
 </script>
