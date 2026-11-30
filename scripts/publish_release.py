@@ -58,7 +58,7 @@ def get_tag():
 
 TAG = get_tag()
 
-RELEASE_TITLE = f"CubeX {TAG} · 工业克制深浅双主题控制台大改版 · 飞牛多卷/防短路加固 · 爱快向导对齐"
+RELEASE_TITLE = f"CubeX {TAG} · Issue #16 DNS/DoH/PT 闭环 · Mihomo 内存直降 45.5% · SLA 守恒与双核加固"
 
 RELEASE_BODY = f"""### 🧭 我该下载哪个文件？
 
@@ -75,9 +75,9 @@ RELEASE_BODY = f"""### 🧭 我该下载哪个文件？
 
 ---
 
-1. **工业克制深浅双主题控制台大改版**：全局升级哑光石墨深色与温润陶瓷浅色双主题，拍平多层嵌套卡片，状态标签收口为 6px 语义圆点，单视区唯一主按钮；修复离线提示条遮挡顶栏与窄屏测速卡文字截断问题。
-2. **飞牛路径防冲突、卸载防短路与套件多存储卷兼容**：`install.sh` 解除 `.fpk` 目录劫持并按序扫描卸载脚本防短路；`.fpk` 套件卷挂载升级为 `${{TRIM_PKGVAR:-/vol1/@appdata/cubex}}` 兼容非 `vol1` 存储卷，并修复 `app.json` 版本字段误替换问题。
-3. **诊断卡与爱快内置容器向导对齐**：修正 Docker / 飞牛持久化诊断提示；爱快面板内置容器向导统一切换为 `fyasshole/cubex:latest` 主镜像与 `/docker/cubex/{{data,etc}}` 挂载路径。
+1. **Issue #16 DNS/DoH/PT 闭环与双核生命周期加固**：修复海外 DoH 代理绑定与国内直连兜底，双核 `ResolveDomainDNSPolicy` 实现分流规则/`fake-ip-filter`/`nameserver-policy` 三位一体对齐；本机宿主 OS 与远程主路由 OS 严格拆分；Mihomo DNS 超时日志豁免过滤并支持有界落盘，并合入双核防僵尸、端口释放与即时 LKG 回退。
+2. **内存占用与代码深度减肥**：新增 Mihomo 对称 MRS `RulePruner`（33 套活跃规则稳态内存由 `76.23 MB` 降至 `41.55 MB`，降幅 `45.5%`）、分级 DNS 缓存及有界 `RingLogBuffer`/`delayCache`；清理 11 项历史冗余与测试模拟代码（释放 `3.74 MB`），剔除 10 个零引用重复 API 路由。
+3. **全息订阅源 SLA 守恒修复与 Calm Precision v2.0 收口**：前后端严格守恒 `在线 + 失联 + 未测速 === 总节点` 并合并 EWMA 超时记录，杜绝失联归零与假 100% 满分提示；移除 `|| 98`/`99`/`100` 假评分兜底，完成系统更新与维保页无紫色收口及 `768×1024` 响应式修复。
 
 ---
 
