@@ -50,6 +50,40 @@ func TestIssue16_StreamLogPipePreservesDNSDiagnosticsAndWritesBoundedLog(t *test
 	}
 }
 
+func TestV10_StreamLogPipeSuppressesDNSCanceledRaceNoise(t *testing.T) {
+	workDir := t.TempDir()
+	mgr := &Manager{workDir: workDir}
+
+	type logEntry struct {
+		level, module, msg string
+	}
+	var captured []logEntry
+	mgr.SetLogCallback(func(level, module, msg string) {
+		captured = append(captured, logEntry{level, module, msg})
+	})
+
+	input := strings.Join([]string{
+		`time="2026-12-01T00:10:00Z" level=warning msg="[DNS] dial tcp 223.5.5.5:443: error=context canceled"`,
+		`time="2026-12-01T00:10:01Z" level=warning msg="[DNS] doh https://dns.alidns.com/dns-query operation was canceled"`,
+		`time="2026-12-01T00:10:02Z" level=warning msg="[DNS] dial tcp 1.1.1.1:443: connection refused"`,
+		`time="2026-12-01T00:10:03Z" level=warning msg="[DNS] nameserver SERVFAIL on query"`,
+	}, "\n") + "\n"
+
+	mgr.streamLogPipe(schema.EngineMihomo, "stderr", strings.NewReader(input))
+
+	if len(captured) != 2 {
+		t.Fatalf("expected 2 real failures and 2 race-canceled lines suppressed, got %d: %+v", len(captured), captured)
+	}
+	for _, c := range captured {
+		if c.level != "ERROR" {
+			t.Fatalf("expected ERROR for real failure, got %+v", c)
+		}
+		if strings.Contains(c.msg, "canceled") {
+			t.Fatalf("race-canceled noise leaked into captured logs: %+v", c)
+		}
+	}
+}
+
 func TestIssue16_BoundedDiagLoggerRotatesWithinLimit(t *testing.T) {
 	logPath := filepath.Join(t.TempDir(), "core-diag.log")
 	logger := newBoundedDiagLogger(logPath, 256)
@@ -121,5 +155,20 @@ func TestPhase5Port_SwitchEngineRejectsInvalidPortWithoutStoppingActiveCore(t *t
 	}
 	if mgr.GetCurrentProcPID() != origPID || !mgr.IsCoreReady() {
 		t.Fatalf("expected active core PID %d to stay alive after pre-flight abort, got PID=%d ready=%v", origPID, mgr.GetCurrentProcPID(), mgr.IsCoreReady())
+	}
+}
+
+func TestV10_BoundedDiagLoggerRedactsSecrets(t *testing.T) {
+	logPath := filepath.Join(t.TempDir(), "core-diag.log")
+	logger := newBoundedDiagLogger(logPath, 4096)
+	logger.WriteLine("ERROR", "MIHOMO", "dns auth failed Bearer superSecretToken123 password=myPass99")
+
+	raw, err := os.ReadFile(logPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(raw)
+	if strings.Contains(text, "superSecretToken123") || strings.Contains(text, "myPass99") {
+		t.Fatalf("core-diag.log leaked plaintext secret:\n%s", text)
 	}
 }

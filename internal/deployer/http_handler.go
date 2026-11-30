@@ -16,10 +16,11 @@ import (
 
 // HTTPHandler 封装 `/api/v1/deployer/*` 全套 REST 与 SSE 实时流接口
 type HTTPHandler struct {
-	orch          *Orchestrator
-	guard         *TokenGuard
-	standalone    bool
-	enforceToken  bool
+	orch             *Orchestrator
+	guard            *TokenGuard
+	standalone       bool
+	enforceToken     bool
+	consoleAuthCheck func() bool
 }
 
 // NewHTTPHandler 创建 Deployer HTTP 网关处理器
@@ -31,6 +32,21 @@ func NewHTTPHandler(orch *Orchestrator, guard *TokenGuard, standalone, enforceTo
 		standalone:   standalone,
 		enforceToken: enforceToken,
 	}
+}
+
+// SetConsoleAuthChecker 注入集成模式下控制台访问口令启用状态探针，用于在免密模式下拦截高危远程写入
+func (h *HTTPHandler) SetConsoleAuthChecker(fn func() bool) {
+	h.consoleAuthCheck = fn
+}
+
+func (h *HTTPHandler) isPasswordlessRisk(r *http.Request) bool {
+	if h.enforceToken || h.consoleAuthCheck == nil {
+		return false
+	}
+	if h.consoleAuthCheck() {
+		return false
+	}
+	return r == nil || strings.TrimSpace(r.Header.Get("X-CubeX-Confirm-Passwordless")) != "1"
 }
 
 // RegisterRoutes 将 `/api/v1/deployer/*` 挂载至标准 http.ServeMux
@@ -73,11 +89,13 @@ func (h *HTTPHandler) handleAuthStatus(w http.ResponseWriter, r *http.Request) {
 	if h.standalone {
 		mode = "standalone"
 	}
+	passwordlessMode := !h.enforceToken && h.consoleAuthCheck != nil && !h.consoleAuthCheck()
 	writeJSON(w, http.StatusOK, map[string]any{
-		"ok":            true,
-		"mode":          mode,
-		"auth_required": h.enforceToken && h.guard != nil,
-		"authenticated": h.isAuthenticated(r),
+		"ok":                true,
+		"mode":              mode,
+		"auth_required":     h.enforceToken && h.guard != nil,
+		"authenticated":     h.isAuthenticated(r),
+		"passwordless_mode": passwordlessMode,
 	})
 }
 
@@ -212,6 +230,14 @@ func (h *HTTPHandler) handleJobs(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"ok": false, "error": "method not allowed"})
 		return
 	}
+	if h.isPasswordlessRisk(r) {
+		writeJSON(w, http.StatusForbidden, map[string]any{
+			"ok":                 false,
+			"passwordless_guard": true,
+			"error":              "当前控制台处于免密模式，远程部署属于高危写入操作；请先在控制台设置访问口令，或确认高危放行",
+		})
+		return
+	}
 	var req struct {
 		Target TargetSpec  `json:"target"`
 		Plan   *DeployPlan `json:"plan,omitempty"`
@@ -251,6 +277,14 @@ func (h *HTTPHandler) handleJobCurrent(w http.ResponseWriter, r *http.Request) {
 func (h *HTTPHandler) handleJobRollback(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"ok": false, "error": "method not allowed"})
+		return
+	}
+	if h.isPasswordlessRisk(r) {
+		writeJSON(w, http.StatusForbidden, map[string]any{
+			"ok":                 false,
+			"passwordless_guard": true,
+			"error":              "当前控制台处于免密模式，远程回滚属于高危写入操作；请先在控制台设置访问口令，或确认高危放行",
+		})
 		return
 	}
 	var req struct {

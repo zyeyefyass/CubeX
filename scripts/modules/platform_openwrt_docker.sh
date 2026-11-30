@@ -5,6 +5,7 @@ run_platform_openwrt_docker() {
     msg "${CYAN}========================================================================${NC}"
 
     detect_target_arch
+    cubex_preflight_check_deps
     ARCH="$TARGET_ARCH"
     OW_PORT="${PORT:-${CUBEX_PORT:-2026}}"
     case "$OW_PORT" in

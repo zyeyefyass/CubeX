@@ -148,3 +148,63 @@ func TestHTTPHandler_AuthCookieExchange_EndToEndRESTAndSSEStream(t *testing.T) {
 		t.Fatalf("doctor status=%d", docRes.StatusCode)
 	}
 }
+
+func TestV10_RegexRedactionAndPasswordlessGuard(t *testing.T) {
+	hub := NewEventHub(16)
+	pemSample := "-----BEGIN RSA PRIVATE KEY-----\nMIIEpAIBAAKCAQEAxyz\n-----END RSA PRIVATE KEY-----"
+	ev := hub.Publish(Event{
+		JobID:   "job-redact",
+		Type:    EventLog,
+		Message: "ssh failed password=MySecret99 Bearer eyJhbGciOiJIUzI1NiJ9 PVEAPIToken=root@pam!tok=abc123 " + pemSample,
+	})
+	for _, leaked := range []string{"MySecret99", "eyJhbGciOiJIUzI1NiJ9", "abc123", "MIIEpAIBAAKCAQEAxyz"} {
+		if strings.Contains(ev.Message, leaked) {
+			t.Fatalf("EventHub leaked secret %q in message: %s", leaked, ev.Message)
+		}
+	}
+
+	workDir := t.TempDir()
+	reg := NewRegistry()
+	orch := NewOrchestrator(workDir, "v9.999", reg)
+	handler := NewHTTPHandler(orch, nil, false, false)
+	authEnabled := false
+	handler.SetConsoleAuthChecker(func() bool { return authEnabled })
+
+	mux := http.NewServeMux()
+	handler.RegisterRoutes(mux)
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+
+	// Passwordless mode blocks POST /api/v1/deployer/jobs without explicit override
+	res, err := srv.Client().Post(srv.URL+"/api/v1/deployer/jobs", "application/json", strings.NewReader(`{"target":{"platform":"linux"}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	res.Body.Close()
+	if res.StatusCode != http.StatusForbidden {
+		t.Fatalf("expected HTTP 403 in passwordless mode, got %d", res.StatusCode)
+	}
+
+	// Explicit confirmation header or enabled console auth allows request past guard
+	req2, _ := http.NewRequest(http.MethodPost, srv.URL+"/api/v1/deployer/jobs/rollback", strings.NewReader(`{"job_id":"missing"}`))
+	req2.Header.Set("Content-Type", "application/json")
+	req2.Header.Set("X-CubeX-Confirm-Passwordless", "1")
+	res2, err := srv.Client().Do(req2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res2.Body.Close()
+	if res2.StatusCode == http.StatusForbidden {
+		t.Fatalf("expected X-CubeX-Confirm-Passwordless=1 to bypass passwordless guard")
+	}
+
+	authEnabled = true
+	res3, err := srv.Client().Post(srv.URL+"/api/v1/deployer/jobs/rollback", "application/json", strings.NewReader(`{"job_id":"missing"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	res3.Body.Close()
+	if res3.StatusCode == http.StatusForbidden {
+		t.Fatalf("expected enabled console auth to bypass passwordless guard")
+	}
+}

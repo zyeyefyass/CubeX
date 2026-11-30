@@ -15,6 +15,7 @@ EOF
         msg "${RED}[ERROR] 请使用 root 权限执行 PVE 宿主机部署。${NC}"
         exit 1
     fi
+    cubex_preflight_check_deps
 
     if ! command -v pveversion >/dev/null 2>&1 && [ ! -d /etc/pve ]; then
         msg "${RED}[ERROR] 检测到当前系统非 Proxmox VE 宿主机！${NC}"

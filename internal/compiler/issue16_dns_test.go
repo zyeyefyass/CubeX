@@ -226,3 +226,101 @@ func minInt(a, b int) int {
 	}
 	return b
 }
+
+func TestV10_DomesticDNSDirectBindingAndRealCoreValidation(t *testing.T) {
+	ir := schema.NewDefaultIR()
+	ir.Proxies = []schema.ProxyNode{
+		{Name: "HK-01", Type: "ss", Server: "hk.example.com", Port: 443, Cipher: "aes-128-gcm", Password: "secret"},
+	}
+	ir.Groups = []schema.StrategyGroup{
+		{Name: "🌐 国外流量", Type: "select", Proxies: []string{"HK-01"}},
+		{Name: "🎯 国内流量", Type: "select", Proxies: []string{"HK-01", "DIRECT"}},
+	}
+	schema.SyncAllStrategyGroups(ir)
+
+	if got := compiler.FormatMihomoDirectDNS("https://dns.alidns.com/dns-query"); got != "https://dns.alidns.com/dns-query#DIRECT&disable-qtype-65=true" {
+		t.Fatalf("FormatMihomoDirectDNS DoH mismatch: %q", got)
+	}
+	if got := compiler.FormatMihomoDirectDNS("223.5.5.5"); got != "223.5.5.5#DIRECT" {
+		t.Fatalf("FormatMihomoDirectDNS IP mismatch: %q", got)
+	}
+
+	mhBytes, err := compiler.BuildMihomo(ir)
+	if err != nil {
+		t.Fatalf("BuildMihomo failed: %v", err)
+	}
+	var mhCfg struct {
+		DNS struct {
+			DirectNameserver []string `yaml:"direct-nameserver"`
+			Nameserver       []string `yaml:"nameserver"`
+		} `yaml:"dns"`
+		ProxyGroups []struct {
+			Name    string   `yaml:"name"`
+			Proxies []string `yaml:"proxies"`
+		} `yaml:"proxy-groups"`
+		Rules []string `yaml:"rules"`
+	}
+	if err := yaml.Unmarshal(mhBytes, &mhCfg); err != nil {
+		t.Fatalf("unmarshal mihomo yaml failed: %v", err)
+	}
+	if len(mhCfg.DNS.DirectNameserver) < 2 || mhCfg.DNS.DirectNameserver[0] != "223.5.5.5#DIRECT" || mhCfg.DNS.DirectNameserver[1] != "119.29.29.29#DIRECT" {
+		t.Fatalf("expected direct-nameserver with #DIRECT, got %v", mhCfg.DNS.DirectNameserver)
+	}
+	has223Rule, has119Rule := false, false
+	for _, r := range mhCfg.Rules {
+		if r == "IP-CIDR,223.5.5.5/32,DIRECT,no-resolve" {
+			has223Rule = true
+		}
+		if r == "IP-CIDR,119.29.29.29/32,DIRECT,no-resolve" {
+			has119Rule = true
+		}
+	}
+	if !has223Rule || !has119Rule {
+		t.Fatalf("missing top IP-CIDR DIRECT rules for 223.5.5.5 / 119.29.29.29: %v", mhCfg.Rules[:minInt(10, len(mhCfg.Rules))])
+	}
+	for _, g := range mhCfg.ProxyGroups {
+		if g.Name == "🎯 国内流量" && (len(g.Proxies) == 0 || g.Proxies[0] != "DIRECT") {
+			t.Fatalf("expected Mihomo 🎯 国内流量 first=DIRECT, got %v", g.Proxies)
+		}
+	}
+
+	sbBytes, err := compiler.BuildSingBox(ir)
+	if err != nil {
+		t.Fatalf("BuildSingBox failed: %v", err)
+	}
+	sbStr := string(sbBytes)
+	if !strings.Contains(sbStr, `"detour":"direct"`) && !strings.Contains(sbStr, `"detour": "direct"`) {
+		t.Fatalf("expected sing-box domestic DNS detour: direct")
+	}
+
+	// Real dual-core validation when binaries exist in repo bin/
+	if mihomoBin := findRepoBin(t, "mihomo.exe"); mihomoBin != "" {
+		tmpDir := t.TempDir()
+		cfgPath := filepath.Join(tmpDir, "config.yaml")
+		if err := os.WriteFile(cfgPath, mhBytes, 0644); err != nil {
+			t.Fatal(err)
+		}
+		if out, err := exec.Command(mihomoBin, "-t", "-d", tmpDir, "-f", cfgPath).CombinedOutput(); err != nil {
+			t.Fatalf("bin/mihomo.exe -t failed: %v\n%s", err, string(out))
+		}
+	}
+	if sbBin := findRepoBin(t, "sing-box.exe"); sbBin != "" {
+		tmpDir := t.TempDir()
+		cfgPath := filepath.Join(tmpDir, "config.json")
+		if err := os.WriteFile(cfgPath, sbBytes, 0644); err != nil {
+			t.Fatal(err)
+		}
+		if out, err := exec.Command(sbBin, "check", "-c", cfgPath, "-D", filepath.Join("..", "..", "etc")).CombinedOutput(); err != nil {
+			t.Fatalf("bin/sing-box.exe check failed: %v\n%s", err, string(out))
+		}
+	}
+}
+
+func findRepoBin(t *testing.T, name string) string {
+	t.Helper()
+	p := filepath.Join("..", "..", "bin", name)
+	if fi, err := os.Stat(p); err == nil && !fi.IsDir() {
+		return p
+	}
+	return ""
+}

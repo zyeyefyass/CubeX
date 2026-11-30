@@ -270,6 +270,11 @@ func BuildMihomo(ir *schema.ConfigIR) ([]byte, error) {
 			directDNSList = customDirect
 		}
 	}
+	for i, d := range directDNSList {
+		if !isOverseasDNSEndpoint(d) {
+			directDNSList[i] = FormatMihomoDirectDNS(d)
+		}
+	}
 
 	hasRealProxy := hasUsableProxyNodes(ir)
 	hasProxyPath := !isDirectPassthrough && hasRealProxy && foreignGroup != "" && foreignGroup != "DIRECT" && foreignGroup != "REJECT"
@@ -311,10 +316,10 @@ func BuildMihomo(ir *schema.ConfigIR) ([]byte, error) {
 				fallbackDNSList = append(fallbackDNSList, ep)
 			}
 		}
-		addFallback("https://dns.alidns.com/dns-query#disable-qtype-65=true")
+		addFallback(FormatMihomoDirectDNS("https://dns.alidns.com/dns-query"))
 		for _, d := range directDNSList {
 			if !isOverseasDNSEndpoint(d) {
-				addFallback(d)
+				addFallback(FormatMihomoDirectDNS(d))
 			}
 		}
 	}
@@ -1276,9 +1281,16 @@ func BuildMihomo(ir *schema.ConfigIR) ([]byte, error) {
 			schema.SortNodesByQuality(proxies)
 		}
 
-		// If g.Now is specified, move it to the front of proxies list so Mihomo selects it by default
-		// Only apply to manual selector groups; url-test/fallback must preserve quality sort order
-		if gType != "url-test" && gType != "fallback" && g.Now != "" && validTargets[g.Now] && !schema.IsInformationalOrInvalidNode(g.Now) {
+		// Guarantee 🎯 国内流量 defaults to DIRECT at index 0 unless explicitly overridden
+		if g.Name == "🎯 国内流量" && (g.Now == "" || strings.EqualFold(g.Now, "DIRECT")) {
+			reordered := []string{"DIRECT"}
+			for _, p := range proxies {
+				if !strings.EqualFold(p, "DIRECT") {
+					reordered = append(reordered, p)
+				}
+			}
+			proxies = reordered
+		} else if gType != "url-test" && gType != "fallback" && g.Now != "" && validTargets[g.Now] && !schema.IsInformationalOrInvalidNode(g.Now) {
 			reordered := []string{g.Now}
 			for _, p := range proxies {
 				if p != g.Now {
@@ -1608,7 +1620,26 @@ func BuildMihomo(ir *schema.ConfigIR) ([]byte, error) {
 		}
 	}
 
-	// 0.5 Overseas DoH IP-CIDR proxy rules (prevents direct TCP 443 timeout when respect-rules=true)
+	// 0.5 Domestic & Overseas DNS IP-CIDR routing rules (prevents bypass/timeout when respect-rules=true)
+	seenDirectDNSIP := make(map[string]struct{}, 4)
+	addDirectDNSIPRule := func(ip string) {
+		if ip == "" {
+			return
+		}
+		if _, dup := seenDirectDNSIP[ip]; dup {
+			return
+		}
+		seenDirectDNSIP[ip] = struct{}{}
+		rulesList = append(rulesList, fmt.Sprintf("IP-CIDR,%s/32,DIRECT,no-resolve", ip))
+	}
+	addDirectDNSIPRule("223.5.5.5")
+	addDirectDNSIPRule("119.29.29.29")
+	for _, ep := range directDNSList {
+		if !isOverseasDNSEndpoint(ep) {
+			addDirectDNSIPRule(extractDNSIPv4Host(ep))
+		}
+	}
+
 	if hasProxyPath && validTargets[foreignGroup] {
 		seenDoHIP := make(map[string]struct{}, 4)
 		addDoHIPRule := func(ip string) {

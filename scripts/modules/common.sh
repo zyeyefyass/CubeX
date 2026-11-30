@@ -262,13 +262,100 @@ cubex_resolve_latest_tag() {
     [ -z "$REL_TAG" ] && REL_TAG="$CUBEX_DEFAULT_TAG"
 }
 
+cubex_sha256_file() {
+    _csf_f="$1"
+    [ -f "$_csf_f" ] || return 1
+    if command -v sha256sum >/dev/null 2>&1; then
+        sha256sum "$_csf_f" 2>/dev/null | awk '{print $1}' | tr 'A-F' 'a-f'
+        return 0
+    elif command -v openssl >/dev/null 2>&1; then
+        openssl dgst -sha256 "$_csf_f" 2>/dev/null | awk '{print $NF}' | tr 'A-F' 'a-f'
+        return 0
+    elif command -v python3 >/dev/null 2>&1; then
+        python3 -c 'import hashlib,sys;print(hashlib.sha256(open(sys.argv[1],"rb").read()).hexdigest().lower())' "$_csf_f" 2>/dev/null
+        return 0
+    fi
+    return 1
+}
+
+cubex_verify_sha256() {
+    _cvs_file="$1"
+    _cvs_expected=$(printf '%s' "$2" | tr 'A-F' 'a-f' | tr -d ' \r\n')
+    [ -n "$_cvs_expected" ] || return 0
+    _cvs_actual=$(cubex_sha256_file "$_cvs_file" || true)
+    [ -n "$_cvs_actual" ] || return 0
+    [ "$_cvs_actual" = "$_cvs_expected" ]
+}
+
+cubex_fetch_expected_sha256() {
+    _cfes_tag="$1"
+    _cfes_name="$2"
+    [ -n "$_cfes_tag" ] && [ -n "$_cfes_name" ] || return 0
+    _cfes_url="https://github.com/zyeyefyass/CubeX/releases/download/${_cfes_tag}/SHA256SUMS"
+    for _cfes_m in $(cubex_ordered_mirrors); do
+        if [ "$_cfes_m" != "DIRECT" ]; then
+            _cfes_link="${_cfes_m}/${_cfes_url}"
+        else
+            _cfes_link="${_cfes_url}"
+        fi
+        _cfes_body=$(_cubex_http_get "$_cfes_link" 6 || true)
+        if [ -n "$_cfes_body" ]; then
+            _cfes_hash=$(printf '%s\n' "$_cfes_body" | awk -v fn="$_cfes_name" '$2 == fn || $2 == ("*" fn) { print $1; exit }' | tr 'A-F' 'a-f')
+            if [ -n "$_cfes_hash" ]; then
+                printf '%s\n' "$_cfes_hash"
+                return 0
+            fi
+        fi
+    done
+    return 0
+}
+
+cubex_is_html_error_page() {
+    _cih_file="$1"
+    [ -s "$_cih_file" ] || return 0
+    if head -c 512 "$_cih_file" 2>/dev/null | grep -qiE '<!doctype html|<html'; then
+        return 0
+    fi
+    return 1
+}
+
+cubex_preflight_check_deps() {
+    _cpcd_missing=""
+    if ! command -v curl >/dev/null 2>&1 && ! command -v wget >/dev/null 2>&1; then
+        _cpcd_missing="${_cpcd_missing} curl/wget"
+    fi
+    if ! command -v tar >/dev/null 2>&1; then
+        _cpcd_missing="${_cpcd_missing} tar"
+    fi
+    if ! command -v ip >/dev/null 2>&1; then
+        _cpcd_missing="${_cpcd_missing} iproute2(ip)"
+    fi
+    if ! command -v nft >/dev/null 2>&1 && ! command -v iptables >/dev/null 2>&1; then
+        _cpcd_missing="${_cpcd_missing} nftables/iptables"
+    fi
+    if [ ! -f /etc/ssl/certs/ca-certificates.crt ] && [ ! -f /etc/ssl/cert.pem ] && [ ! -f /etc/pki/tls/certs/ca-bundle.crt ]; then
+        _cpcd_missing="${_cpcd_missing} ca-certificates"
+    fi
+    if [ -n "$_cpcd_missing" ]; then
+        msg "${YELLOW}⚠️ [依赖预检] 检测到宿主机缺少组件:${_cpcd_missing}${NC}"
+        msg "${YELLOW}   👉 建议安装: Debian/Ubuntu: apt-get install -y curl tar ca-certificates iproute2 nftables | Alpine: apk add curl tar ca-certificates iproute2 nftables | OpenWrt: opkg install curl tar ca-bundle ip-full nftables${NC}"
+    fi
+    return 0
+}
+
 cubex_download_with_mirrors() {
     _dwm_raw_url="$1"
     _dwm_dest="$2"
     _dwm_validator="$3"
     _dwm_max_time="${4:-180}"
     _dwm_show_prog="${5:-0}"
+    _dwm_expected_sha="${6:-}"
     _dwm_tmp="${_dwm_dest}.dl.$$"
+
+    if [ -z "$_dwm_expected_sha" ] && [ -n "${REL_TAG:-}" ]; then
+        _dwm_fname=$(basename "$_dwm_raw_url")
+        _dwm_expected_sha=$(cubex_fetch_expected_sha256 "$REL_TAG" "$_dwm_fname" || true)
+    fi
 
     cubex_probe_fastest_mirror
     for _dwm_m in $(cubex_ordered_mirrors); do
@@ -282,12 +369,17 @@ cubex_download_with_mirrors() {
         rm -f "$_dwm_tmp" 2>/dev/null || true
         if command -v curl >/dev/null 2>&1; then
             if [ "$_dwm_show_prog" = "1" ]; then
-                curl -4 --http1.1 -# -L --connect-timeout 8 -m "$_dwm_max_time" -o "$_dwm_tmp" "$_dwm_link" 2>&1 || true
+                curl -4 --http1.1 -f -# -L --connect-timeout 8 -m "$_dwm_max_time" -o "$_dwm_tmp" "$_dwm_link" 2>&1 || true
             else
-                curl -4 --http1.1 -fsSL --connect-timeout 6 -m "$_dwm_max_time" -o "$_dwm_tmp" "$_dwm_link" 2>/dev/null || true
+                curl -4 --http1.1 -fsSL --connect-timeout 8 -m "$_dwm_max_time" -o "$_dwm_tmp" "$_dwm_link" 2>/dev/null || true
             fi
         elif command -v wget >/dev/null 2>&1; then
             wget -q -T 30 -O "$_dwm_tmp" "$_dwm_link" 2>/dev/null || true
+        fi
+
+        if cubex_is_html_error_page "$_dwm_tmp"; then
+            rm -f "$_dwm_tmp" 2>/dev/null || true
+            continue
         fi
 
         _dwm_valid=0
@@ -297,6 +389,13 @@ cubex_download_with_mirrors() {
             fi
         elif [ -s "$_dwm_tmp" ]; then
             _dwm_valid=1
+        fi
+
+        if [ "$_dwm_valid" -eq 1 ] && [ -n "$_dwm_expected_sha" ]; then
+            if ! cubex_verify_sha256 "$_dwm_tmp" "$_dwm_expected_sha"; then
+                msg "${YELLOW}      ⚠️ SHA256 校验未通过，丢弃异常下载并切换下一镜像...${NC}"
+                _dwm_valid=0
+            fi
         fi
 
         if [ "$_dwm_valid" -eq 1 ]; then
@@ -342,6 +441,50 @@ cubex_copy_missing_tree() {
             cp -p "${_ccmt_src}/${_ccmt_rel}" "${_ccmt_dst}/${_ccmt_rel}" 2>/dev/null || cp "${_ccmt_src}/${_ccmt_rel}" "${_ccmt_dst}/${_ccmt_rel}" 2>/dev/null || true
         fi
     done
+}
+
+# Create timestamped rollback snapshot before migrating legacy data/etc into v10 single store
+cubex_backup_before_v10_migration() {
+    _cbm_work="$1"
+    _cbm_store="$2"
+    [ -n "$_cbm_work" ] && [ -n "$_cbm_store" ] || return 0
+    _cbm_ts=$(date -u +"%Y%m%d-%H%M%S" 2>/dev/null || echo "backup")
+    _cbm_snap="${_cbm_store}/migrations/pre-v10-${_cbm_ts}"
+    _cbm_has_legacy=0
+    [ -d "${_cbm_work}/data" ] && [ ! -L "${_cbm_work}/data" ] && _cbm_has_legacy=1
+    [ -d "${_cbm_work}/etc" ] && [ ! -L "${_cbm_work}/etc" ] && _cbm_has_legacy=1
+    if [ "$_cbm_has_legacy" -eq 0 ]; then
+        return 0
+    fi
+
+    if [ -f "${_cbm_work}/data/config.ir.json" ] && [ -f "${_cbm_store}/data/config.ir.json" ]; then
+        msg "${YELLOW}⚠️ 检测到双路径冲突风险: ${_cbm_work}/data 与 ${_cbm_store}/data 均存在 config.ir.json，将优先保留单卷 store 并生成回滚快照。${NC}"
+    fi
+
+    mkdir -p "$_cbm_snap" 2>/dev/null || return 1
+    if [ -d "${_cbm_work}/data" ] && [ ! -L "${_cbm_work}/data" ]; then
+        cubex_copy_missing_tree "${_cbm_work}/data" "${_cbm_snap}/data"
+    fi
+    if [ -d "${_cbm_work}/etc" ] && [ ! -L "${_cbm_work}/etc" ]; then
+        cubex_copy_missing_tree "${_cbm_work}/etc" "${_cbm_snap}/etc"
+    fi
+    CUBEX_LAST_MIGRATION_SNAP="$_cbm_snap"
+    return 0
+}
+
+cubex_rollback_v10_migration() {
+    _crm_snap="$1"
+    _crm_work="$2"
+    [ -n "$_crm_snap" ] && [ -d "$_crm_snap" ] && [ -n "$_crm_work" ] || return 1
+    if [ -d "${_crm_snap}/data" ]; then
+        mkdir -p "${_crm_work}/data" 2>/dev/null || true
+        cp -rf "${_crm_snap}/data/." "${_crm_work}/data/" 2>/dev/null || true
+    fi
+    if [ -d "${_crm_snap}/etc" ]; then
+        mkdir -p "${_crm_work}/etc" 2>/dev/null || true
+        cp -rf "${_crm_snap}/etc/." "${_crm_work}/etc/" 2>/dev/null || true
+    fi
+    return 0
 }
 
 cubex_json_escape() {

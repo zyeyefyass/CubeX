@@ -361,6 +361,10 @@ export function useDeployerState() {
         return false
       }
       activeJob.value = data.job
+      // 凭据即用即焚：作业提交后立即清空浏览器内存态口令/私钥/Token
+      targetForm.password = ''
+      targetForm.ssh_private_key = ''
+      targetForm.api_token = ''
       currentStep.value = 4
       connectJobStream(data.job.job_id)
       return true

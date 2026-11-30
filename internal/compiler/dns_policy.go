@@ -107,6 +107,53 @@ func FormatMihomoDoHWithProxy(rawURL, proxyGroup string) string {
 	return base + "#" + strings.Join(params, "&")
 }
 
+// FormatMihomoDirectDNS binds a domestic DNS endpoint explicitly to #DIRECT under respect-rules: true,
+// and attaches disable-qtype-65=true for HTTPS DoH endpoints.
+func FormatMihomoDirectDNS(rawEndpoint string) string {
+	s := strings.TrimSpace(rawEndpoint)
+	if s == "" {
+		return ""
+	}
+	base := s
+	frag := ""
+	if idx := strings.IndexByte(s, '#'); idx >= 0 {
+		base = s[:idx]
+		frag = s[idx+1:]
+	}
+
+	var params []string
+	hasGroupSeg := false
+	hasDisableQtype65 := false
+	if frag != "" {
+		for _, part := range strings.Split(frag, "&") {
+			part = strings.TrimSpace(part)
+			if part == "" {
+				continue
+			}
+			if strings.Contains(part, "=") {
+				if strings.EqualFold(part, "disable-qtype-65=true") {
+					hasDisableQtype65 = true
+				}
+				params = append(params, part)
+			} else {
+				hasGroupSeg = true
+				params = append(params, part)
+			}
+		}
+	}
+
+	if !hasGroupSeg {
+		params = append([]string{"DIRECT"}, params...)
+	}
+	if strings.HasPrefix(strings.ToLower(base), "https://") && !hasDisableQtype65 {
+		params = append(params, "disable-qtype-65=true")
+	}
+	if len(params) == 0 {
+		return base
+	}
+	return base + "#" + strings.Join(params, "&")
+}
+
 func isOverseasDNSEndpoint(raw string) bool {
 	s := strings.TrimSpace(raw)
 	if s == "" {

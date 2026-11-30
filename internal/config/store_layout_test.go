@@ -242,3 +242,52 @@ func TestResolveStorageLayout_InstallerManifestTopologies(t *testing.T) {
 		t.Fatalf("unexpected docker manifest fields: %+v", loadedDocker)
 	}
 }
+
+func TestV10_MigrationSnapshotDualPathConflictAndRollback(t *testing.T) {
+	root := t.TempDir()
+	storeDir := filepath.Join(root, "store")
+	legacyData := filepath.Join(root, "data")
+	legacyEtc := filepath.Join(root, "etc")
+	if err := os.MkdirAll(legacyData, 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(legacyEtc, 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(legacyData, "config.ir.json"), []byte(`{"version":"v9.999"}`), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(legacyEtc, "config.yaml"), []byte("mixed-port: 7890\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	t.Setenv("CUBEX_STORE_DIR", storeDir)
+	layout, err := EnsureStoreLayout(root)
+	if err != nil {
+		t.Fatalf("EnsureStoreLayout failed: %v", err)
+	}
+	if layout.MigrationSnapshotPath == "" {
+		t.Fatalf("expected non-empty MigrationSnapshotPath before migration")
+	}
+	if !fileExists(filepath.Join(layout.MigrationSnapshotPath, "snapshot.manifest.json")) {
+		t.Fatalf("expected snapshot.manifest.json inside %s", layout.MigrationSnapshotPath)
+	}
+	if layout.Conflict == nil || !layout.Conflict.HasConflict || len(layout.Conflict.ConflictingFiles) < 2 {
+		t.Fatalf("expected dual-path conflict detected when legacy and store both hold configs, got %+v", layout.Conflict)
+	}
+
+	// Simulate first-boot corruption of legacy config and verify atomic rollback from snapshot
+	if err := os.WriteFile(filepath.Join(legacyData, "config.ir.json"), []byte(`{"corrupted":true}`), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := RollbackMigrationSnapshot(layout.MigrationSnapshotPath, root); err != nil {
+		t.Fatalf("RollbackMigrationSnapshot failed: %v", err)
+	}
+	restored, err := os.ReadFile(filepath.Join(legacyData, "config.ir.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(restored) != `{"version":"v9.999"}` {
+		t.Fatalf("expected original v9.999 config restored, got %s", string(restored))
+	}
+}

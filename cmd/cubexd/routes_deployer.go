@@ -23,6 +23,9 @@ func (s *Server) registerDeployerRoutes(mux *http.ServeMux) {
 		orch := deployer.NewOrchestrator(s.workDir, version, reg)
 		// 集成模式下复用 cubexd 自身的 ConsoleAuthManager 中间件鉴权
 		s.deployerHandler = deployer.NewHTTPHandler(orch, nil, false, false)
+		s.deployerHandler.SetConsoleAuthChecker(func() bool {
+			return s.authMgr != nil && s.authMgr.IsEnabled()
+		})
 	})
 	if s.deployerHandler != nil {
 		s.deployerHandler.RegisterRoutes(mux)

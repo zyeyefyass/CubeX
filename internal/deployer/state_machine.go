@@ -534,6 +534,7 @@ func (o *Orchestrator) transitionActiveJob(jobID string, next JobPhase, progress
 }
 
 func (o *Orchestrator) failJob(jobID, reason string) {
+	reason = ScrubSensitiveText(reason)
 	o.mu.Lock()
 	var snap *JobSnapshot
 	if o.currentJob != nil && o.currentJob.JobID == jobID {

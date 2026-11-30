@@ -4,10 +4,23 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
 )
+
+var (
+	diagPEMRegex    = regexp.MustCompile(`(?s)-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----.*?-----END [A-Z0-9 ]*PRIVATE KEY-----`)
+	diagBearerRegex = regexp.MustCompile(`(?i)(Bearer\s+|PVEAPIToken=)[^\s;"']+`)
+	diagKVRegex     = regexp.MustCompile(`(?i)(password|passwd|api_token|ssh_private_key|private_key|secret|token)(\s*[:=]\s*)("[^"]*"|'[^']*'|[^\s,;&}]+)`)
+)
+
+func scrubDiagLogLine(msg string) string {
+	out := diagPEMRegex.ReplaceAllString(msg, "******")
+	out = diagBearerRegex.ReplaceAllString(out, "${1}******")
+	return diagKVRegex.ReplaceAllString(out, "${1}${2}******")
+}
 
 const defaultDiagLogMaxBytes int64 = 2 * 1024 * 1024 // 2 MiB active + 2 MiB rotated (.1) <= 4 MiB ceiling
 
@@ -33,7 +46,7 @@ func (l *boundedDiagLogger) WriteLine(level, module, msg string) {
 	if l == nil || strings.TrimSpace(l.path) == "" {
 		return
 	}
-	clean := strings.TrimSpace(msg)
+	clean := scrubDiagLogLine(strings.TrimSpace(msg))
 	if clean == "" {
 		return
 	}
@@ -62,7 +75,7 @@ func (m *Manager) writeDiagLog(level, module, msg string) {
 		return
 	}
 	m.diagLogOnce.Do(func() {
-		logPath := filepath.Join(m.workDir, "data", "logs", "core-diag.log")
+		logPath := filepath.Join(m.storageLayout().DataDir, "logs", "core-diag.log")
 		m.diagLogger = newBoundedDiagLogger(logPath, defaultDiagLogMaxBytes)
 	})
 	if m.diagLogger != nil {

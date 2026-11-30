@@ -91,10 +91,10 @@ func (h *EventHub) ClearSecrets() {
 }
 
 func (h *EventHub) scrubLocked(msg string) string {
-	if msg == "" || len(h.secrets) == 0 {
+	if msg == "" {
 		return msg
 	}
-	out := msg
+	out := ScrubSensitiveText(msg)
 	for sec := range h.secrets {
 		out = strings.ReplaceAll(out, sec, RedactedPlaceholder)
 	}

@@ -16,6 +16,7 @@ run_platform_fnos() {
     fi
 
     detect_target_arch
+    cubex_preflight_check_deps
     _fnos_port="${PORT:-${CUBEX_PORT:-2026}}"
 
     _fnos_def_route=$(ip route show default 2>/dev/null | head -n 1 || true)

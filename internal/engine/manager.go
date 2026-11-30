@@ -1055,27 +1055,26 @@ func (m *Manager) streamLogPipe(eng schema.EngineType, pipeType string, r io.Rea
 			strings.Contains(lower, "graceful shutdown")
 
 		isDNSDiagRelevant := isDNSDiagRelevantLine(lower)
+		isRealFailure := strings.Contains(lower, "context deadline exceeded") ||
+			strings.Contains(lower, "i/o timeout") ||
+			strings.Contains(lower, "connection refused") ||
+			strings.Contains(lower, "servfail")
+		isRaceCanceled := (strings.Contains(lower, "context canceled") ||
+			strings.Contains(lower, "operation was canceled")) && !isRealFailure
 
-		if isBenign && !isDNSDiagRelevant {
-
+		if isRaceCanceled {
 			continue
-
+		}
+		if isBenign && !isDNSDiagRelevant {
+			continue
 		} else if isLifecycleInfo {
-
 			level = "INFO"
-
-		} else if strings.Contains(lower, "error") || strings.Contains(lower, "fatal") || strings.Contains(lower, "panic") || strings.Contains(lower, "fail") || strings.Contains(lower, "servfail") || (isDNSDiagRelevant && (strings.Contains(lower, "timeout") || strings.Contains(lower, "deadline exceeded"))) {
-
+		} else if isRealFailure || strings.Contains(lower, "error") || strings.Contains(lower, "fatal") || strings.Contains(lower, "panic") || strings.Contains(lower, "fail") {
 			level = "ERROR"
-
 		} else if strings.Contains(lower, "warn") || isDNSDiagRelevant {
-
 			level = "WARN"
-
 		} else if strings.Contains(lower, "debug") {
-
 			level = "DEBUG"
-
 		}
 
 		if isDNSDiagRelevant || level == "ERROR" {
@@ -1572,12 +1571,6 @@ func (m *Manager) rollback(eng schema.EngineType, etcDir string, snapshot map[st
 		etcDir = layout.EtcDir
 	}
 	_ = os.MkdirAll(etcDir, 0700)
-	lkgIR := m.resolveLastKnownGoodIRLocked()
-
-	waitPorts := collectCorePorts(m.ir, lkgIR)
-	if len(waitPorts) > 0 && !m.waitForPortsRelease(waitPorts, 1500*time.Millisecond) {
-		log.Printf("⚠️ [Engine] Timeout waiting for ports %v release before rollback to %s", waitPorts, eng)
-	}
 
 	binName := "mihomo"
 	configFile := "config.yaml"

@@ -18,6 +18,7 @@ EOF
         msg "${YELLOW}👉 请使用: sudo sh $0${NC}"
         exit 1
     fi
+    cubex_preflight_check_deps
 
     detect_target_arch
     msg "${GREEN}🔍 检测到处理器架构: ${BOLD}${TARGET_ARCH}${NC}"

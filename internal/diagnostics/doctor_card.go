@@ -1,14 +1,21 @@
 package diagnostics
 
 import (
+	"bytes"
 	"context"
+	"crypto/tls"
+	"crypto/x509"
 	"fmt"
+	"io"
+	"net"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
 	"runtime"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/zyeyefyass/CubeX/internal/config"
@@ -53,7 +60,7 @@ func RunDoctorCardWithWorkDir(ctx context.Context, hostIP string, controlPort in
 		fakeIPSubnet = "198.18.0.0/15"
 	}
 
-	checks := make([]CheckItemStatus, 0, 7)
+	checks := make([]CheckItemStatus, 0, 12)
 	tunCheck := checkTunDevice()
 	checks = append(checks, tunCheck)
 	capCheck := checkNetAdminCapability(ctx)
@@ -65,6 +72,11 @@ func RunDoctorCardWithWorkDir(ctx context.Context, hostIP string, controlPort in
 	checks = append(checks, checkResolvConfSelfLoop(hostIP))
 	persistCheck := checkPersistMount(workDir)
 	checks = append(checks, persistCheck)
+	checks = append(checks, checkDoHTCP443Comparison(ctx))
+	checks = append(checks, checkHostIPForward())
+	checks = append(checks, checkPort53Listener(ctx))
+	checks = append(checks, checkCARootCerts())
+	checks = append(checks, checkDiskFreeSpace(workDir))
 
 	return &DoctorCardReport{
 		GeneratedAt:  time.Now(),
@@ -324,17 +336,307 @@ func checkPersistMountWithStore(storeDir, etcDir, dataDir, mountInfo string, inD
 	return item
 }
 
+// DoHProbeResult records the outcome of a direct TCP-443 RFC 8484 DoH probe bypassing Fake-IP.
+type DoHProbeResult struct {
+	Endpoint   string
+	Reachable  bool
+	HTTPStatus int
+	LatencyMs  int64
+	Err        string
+}
+
+var (
+	dohEndpointProber = probeDoHEndpointDirect
+	readIPForwardFunc = func() (string, error) {
+		b, err := os.ReadFile("/proc/sys/net/ipv4/ip_forward")
+		return strings.TrimSpace(string(b)), err
+	}
+	listPort53Func  = defaultListPort53
+	checkCABundleFunc = defaultCheckCABundle
+	diskFreeBytesFunc = getFreeDiskBytesOS
+)
+
+func buildRFC8484Query(domain string) []byte {
+	var pkt bytes.Buffer
+	// Header: ID=0x1337, RD=1, QDCOUNT=1
+	pkt.Write([]byte{0x13, 0x37, 0x01, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00})
+	for _, lbl := range strings.Split(strings.TrimSuffix(domain, "."), ".") {
+		if len(lbl) == 0 || len(lbl) > 63 {
+			continue
+		}
+		pkt.WriteByte(byte(len(lbl)))
+		pkt.WriteString(lbl)
+	}
+	pkt.Write([]byte{0x00, 0x00, 0x01, 0x00, 0x01}) // root label, QTYPE=A, QCLASS=IN
+	return pkt.Bytes()
+}
+
+func probeDoHEndpointDirect(ctx context.Context, ipLiteral, port, serverName, queryDomain string) DoHProbeResult {
+	if strings.TrimSpace(port) == "" {
+		port = "443"
+	}
+	res := DoHProbeResult{Endpoint: net.JoinHostPort(ipLiteral, port) + " (" + serverName + ")"}
+	pCtx, cancel := context.WithTimeout(ctx, 1800*time.Millisecond)
+	defer cancel()
+
+	dialer := &net.Dialer{Timeout: 1500 * time.Millisecond}
+	tr := &http.Transport{
+		Proxy: nil,
+		DialContext: func(dCtx context.Context, network, _ string) (net.Conn, error) {
+			return dialer.DialContext(dCtx, "tcp4", net.JoinHostPort(ipLiteral, port))
+		},
+		TLSClientConfig: &tls.Config{
+			ServerName: serverName,
+			MinVersion: tls.VersionTLS12,
+		},
+		DisableKeepAlives: true,
+	}
+	defer tr.CloseIdleConnections()
+
+	client := &http.Client{Transport: tr, Timeout: 1800 * time.Millisecond}
+	wire := buildRFC8484Query(queryDomain)
+	req, err := http.NewRequestWithContext(pCtx, http.MethodPost, "https://"+net.JoinHostPort(ipLiteral, port)+"/dns-query", bytes.NewReader(wire))
+	if err != nil {
+		res.Err = err.Error()
+		return res
+	}
+	req.Host = serverName
+	req.Header.Set("Content-Type", "application/dns-message")
+	req.Header.Set("Accept", "application/dns-message")
+
+	t0 := time.Now()
+	resp, err := client.Do(req)
+	res.LatencyMs = time.Since(t0).Milliseconds()
+	if err != nil {
+		res.Err = err.Error()
+		return res
+	}
+	defer resp.Body.Close()
+	res.HTTPStatus = resp.StatusCode
+	body, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
+	if resp.StatusCode == http.StatusOK && len(body) >= 12 {
+		res.Reachable = true
+	} else {
+		res.Err = fmt.Sprintf("HTTP %d (bytes=%d)", resp.StatusCode, len(body))
+	}
+	return res
+}
+
+func checkDoHTCP443Comparison(ctx context.Context) CheckItemStatus {
+	item := CheckItemStatus{
+		ID:       "doh_tcp443_comparison",
+		Title:    "真实 DoH (TCP 443) 绕过 Fake-IP 对比探针",
+		Severity: "RECOMMENDED",
+	}
+	pCtx, cancel := context.WithTimeout(ctx, 2200*time.Millisecond)
+	defer cancel()
+
+	var domRes, ovRes DoHProbeResult
+	var wg sync.WaitGroup
+	wg.Add(2)
+	go func() {
+		defer wg.Done()
+		domRes = dohEndpointProber(pCtx, "223.5.5.5", "443", "dns.alidns.com", "www.baidu.com")
+	}()
+	go func() {
+		defer wg.Done()
+		ovRes = dohEndpointProber(pCtx, "1.1.1.1", "443", "cloudflare-dns.com", "www.google.com")
+		if !ovRes.Reachable {
+			fb := dohEndpointProber(pCtx, "8.8.8.8", "443", "dns.google", "www.google.com")
+			if fb.Reachable {
+				ovRes = fb
+			}
+		}
+	}()
+	wg.Wait()
+
+	switch {
+	case domRes.Reachable && ovRes.Reachable:
+		item.Passed = true
+		item.Detail = fmt.Sprintf("国内外真实 DoH (TCP 443) 均畅通：国内 %s %dms | 海外 %s %dms", domRes.Endpoint, domRes.LatencyMs, ovRes.Endpoint, ovRes.LatencyMs)
+	case domRes.Reachable && !ovRes.Reachable:
+		item.Passed = false
+		item.Detail = fmt.Sprintf("国内 DoH 正常 (%s %dms)，但直连海外 DoH TCP 443 不可达 (%s: %s)——若未绑定代理组将导致 SERVFAIL", domRes.Endpoint, domRes.LatencyMs, ovRes.Endpoint, ovRes.Err)
+		item.Remediation = "【DNS 防超时修复】确保配置包含有效代理节点且 Mihomo fallback/remote DoH 已通过 #代理组&disable-qtype-65=true 绑定代理出口并配置 IP-CIDR,1.1.1.1/32 代理规则；纯直连无代理场景请使用国内 DoH。"
+	case !domRes.Reachable && ovRes.Reachable:
+		item.Passed = false
+		item.Detail = fmt.Sprintf("海外 DoH 可达 (%s %dms)，但国内 DoH TCP 443 异常 (%s: %s)", ovRes.Endpoint, ovRes.LatencyMs, domRes.Endpoint, domRes.Err)
+		item.Remediation = "请检查宿主运营商或本地防火墙是否阻断 223.5.5.5:443，或核对系统时间与 CA 根证书。"
+	default:
+		item.Passed = false
+		item.Detail = fmt.Sprintf("国内外真实 DoH (TCP 443) 均不可达：国内(%s) | 海外(%s)", domRes.Err, ovRes.Err)
+		item.Remediation = "请检查宿主机外网出站连通性、系统 NTP 时钟同步（TLS 校验依赖准确时间）及 ca-certificates 根证书包。"
+	}
+	return item
+}
+
+func checkHostIPForward() CheckItemStatus {
+	item := CheckItemStatus{
+		ID:       "host_ip_forward",
+		Title:    "宿主机 IPv4 转发内核参数 (ip_forward)",
+		Severity: "RECOMMENDED",
+	}
+	val, err := readIPForwardFunc()
+	if err != nil {
+		item.Passed = true
+		item.Detail = "当前系统无 /proc/sys/net/ipv4/ip_forward（非 Linux 宿主跳过）"
+		return item
+	}
+	if val == "1" {
+		item.Passed = true
+		item.Detail = "net.ipv4.ip_forward = 1（透明旁路转发已开启）"
+		return item
+	}
+	item.Passed = false
+	item.Detail = fmt.Sprintf("net.ipv4.ip_forward = %q（未开启，旁路包将被内核丢弃）", val)
+	item.Remediation = "sysctl -w net.ipv4.ip_forward=1 && grep -q '^net.ipv4.ip_forward=1' /etc/sysctl.conf || echo 'net.ipv4.ip_forward=1' >> /etc/sysctl.conf"
+	return item
+}
+
+func defaultListPort53(ctx context.Context) (string, error) {
+	cCtx, cancel := context.WithTimeout(ctx, 1500*time.Millisecond)
+	defer cancel()
+	if out, err := exec.CommandContext(cCtx, "ss", "-lntup").CombinedOutput(); err == nil {
+		return string(out), nil
+	}
+	out, err := exec.CommandContext(cCtx, "netstat", "-lntup").CombinedOutput()
+	return string(out), err
+}
+
+func checkPort53Listener(ctx context.Context) CheckItemStatus {
+	item := CheckItemStatus{
+		ID:       "port_53_listener",
+		Title:    "53 端口监听归属与冲突检测",
+		Severity: "RECOMMENDED",
+	}
+	out, err := listPort53Func(ctx)
+	if err != nil || strings.TrimSpace(out) == "" {
+		item.Passed = true
+		item.Detail = "未检测到 ss/netstat 53 端口冲突输出"
+		return item
+	}
+	var conflicts []string
+	var activeCores []string
+	for _, line := range strings.Split(out, "\n") {
+		if !strings.Contains(line, ":53 ") && !strings.Contains(line, ":53\t") {
+			continue
+		}
+		lower := strings.ToLower(line)
+		switch {
+		case strings.Contains(lower, "systemd-resolve"):
+			conflicts = append(conflicts, "systemd-resolved")
+		case strings.Contains(lower, "dnsmasq"):
+			conflicts = append(conflicts, "dnsmasq")
+		case strings.Contains(lower, "unbound"):
+			conflicts = append(conflicts, "unbound")
+		case strings.Contains(lower, "coredns"):
+			conflicts = append(conflicts, "coredns")
+		case strings.Contains(lower, "adguardhome"):
+			conflicts = append(conflicts, "AdGuardHome")
+		case strings.Contains(lower, "mihomo") || strings.Contains(lower, "sing-box") || strings.Contains(lower, "cubexd"):
+			activeCores = append(activeCores, strings.TrimSpace(line))
+		}
+	}
+	if len(conflicts) > 0 {
+		item.Passed = false
+		item.Detail = fmt.Sprintf("检测到 :53 端口被 %s 占用，可能与 CubeX DNS 监听冲突", strings.Join(conflicts, ", "))
+		item.Remediation = "【systemd-resolved 冲突】在 /etc/systemd/resolved.conf 设置 DNSStubListener=no 后执行 systemctl restart systemd-resolved；\n【dnsmasq 冲突】若与主路由 dnsmasq 共宿主，请在 /etc/dnsmasq.conf 设置 port=0 或改用独立容器 IP。"
+		return item
+	}
+	if len(activeCores) > 0 {
+		item.Passed = true
+		item.Detail = "53 端口已由 CubeX 代理内核正常接管"
+		return item
+	}
+	item.Passed = true
+	item.Detail = "53 端口空闲可用，无已知 DNS 服务冲突"
+	return item
+}
+
+func defaultCheckCABundle() (string, bool) {
+	for _, p := range []string{
+		"/etc/ssl/certs/ca-certificates.crt",
+		"/etc/ssl/cert.pem",
+		"/etc/pki/tls/certs/ca-bundle.crt",
+		"/etc/ssl/ca-bundle.pem",
+	} {
+		if fi, err := os.Stat(p); err == nil && !fi.IsDir() && fi.Size() > 0 {
+			return p, true
+		}
+	}
+	if pool, err := x509.SystemCertPool(); err == nil && pool != nil {
+		return "system-cert-pool", true
+	}
+	return "", false
+}
+
+func checkCARootCerts() CheckItemStatus {
+	item := CheckItemStatus{
+		ID:       "ca_root_certs",
+		Title:    "TLS / DoH CA 根证书可用性",
+		Severity: "RECOMMENDED",
+	}
+	if src, ok := checkCABundleFunc(); ok {
+		item.Passed = true
+		item.Detail = fmt.Sprintf("CA 根证书就绪 (%s)", src)
+		return item
+	}
+	item.Passed = false
+	item.Detail = "未找到可用的系统 CA 根证书包，DoH 与 HTTPS 订阅拉取将报 x509 校验失败"
+	item.Remediation = "Debian/Ubuntu: apt-get install -y ca-certificates | Alpine: apk add --no-cache ca-certificates | OpenWrt: opkg install ca-certificates ca-bundle"
+	return item
+}
+
+func checkDiskFreeSpace(workDir string) CheckItemStatus {
+	item := CheckItemStatus{
+		ID:       "disk_free_space",
+		Title:    "持久化分区磁盘剩余空间 (>= 128 MB)",
+		Severity: "RECOMMENDED",
+	}
+	base := strings.TrimSpace(workDir)
+	if base == "" {
+		base = config.ResolveDefaultWorkDir()
+	}
+	layout := config.ResolveStorageLayout(base)
+	targetDir := layout.DataDir
+	if _, err := os.Stat(targetDir); err != nil {
+		targetDir = base
+	}
+	freeBytes, err := diskFreeBytesFunc(targetDir)
+	if err != nil {
+		item.Passed = true
+		item.Detail = fmt.Sprintf("无法读取磁盘剩余空间（跳过）: %v", err)
+		return item
+	}
+	freeMB := freeBytes / (1024 * 1024)
+	if freeMB < 128 {
+		item.Passed = false
+		item.Detail = fmt.Sprintf("目录 %s 剩余空间仅 %d MB（低于 128 MB 安全基线）", targetDir, freeMB)
+		item.Remediation = "请清理宿主机旧日志或未使用容器镜像（docker system prune），确保持久化卷预留 >= 128 MB 空间。"
+		return item
+	}
+	item.Passed = true
+	item.Detail = fmt.Sprintf("持久化目录可用空间 %d MB 充足", freeMB)
+	return item
+}
+
 var (
 	privateIPv4Pattern = regexp.MustCompile(`\b(10\.\d{1,3}\.\d{1,3}\.\d{1,3}|172\.(?:1[6-9]|2\d|3[0-1])\.\d{1,3}\.\d{1,3}|192\.168\.\d{1,3}\.\d{1,3})\b`)
 	urlTokenPattern    = regexp.MustCompile(`https?://[^\s)"'` + "`" + `]+`)
+	pemSecretPattern   = regexp.MustCompile(`(?s)-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----.*?-----END [A-Z0-9 ]*PRIVATE KEY-----`)
+	bearerSecretPattern = regexp.MustCompile(`(?i)(Bearer\s+|PVEAPIToken=)[^\s;"']+`)
+	kvSecretPattern    = regexp.MustCompile(`(?i)(password|passwd|api_token|ssh_private_key|private_key|secret|token)(\s*[:=]\s*|\s*["']\s*:\s*)("[^"]*"|'[^']*'|[^\s,;&}]+)`)
 )
 
-// ScrubDiagnosticText 屏蔽导出诊断内容中的内网敏感 IP（保留首段定位类别）与外部订阅/URL
+// ScrubDiagnosticText 屏蔽导出诊断内容中的内网敏感 IP（保留首段定位类别）、外部订阅/URL 与凭据密钥
 func ScrubDiagnosticText(s string) string {
 	if s == "" {
 		return ""
 	}
-	masked := urlTokenPattern.ReplaceAllString(s, "https://<redacted-url>")
+	masked := pemSecretPattern.ReplaceAllString(s, "******")
+	masked = bearerSecretPattern.ReplaceAllString(masked, "${1}******")
+	masked = kvSecretPattern.ReplaceAllString(masked, "${1}${2}******")
+	masked = urlTokenPattern.ReplaceAllString(masked, "https://<redacted-url>")
 	masked = privateIPv4Pattern.ReplaceAllStringFunc(masked, func(ip string) string {
 		parts := strings.Split(ip, ".")
 		if len(parts) == 4 {

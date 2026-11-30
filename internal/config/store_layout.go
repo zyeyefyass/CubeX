@@ -23,12 +23,34 @@ const (
 
 // StoreLayout 描述解析后的运行时持久化路径布局
 type StoreLayout struct {
-	WorkDir      string      `json:"work_dir"`
-	Mode         StorageMode `json:"mode"`
-	StoreDir     string      `json:"store_dir,omitempty"`
-	DataDir      string      `json:"data_dir"`
-	EtcDir       string      `json:"etc_dir"`
-	ManifestPath string      `json:"manifest_path"`
+	WorkDir               string            `json:"work_dir"`
+	Mode                  StorageMode       `json:"mode"`
+	StoreDir              string            `json:"store_dir,omitempty"`
+	DataDir               string            `json:"data_dir"`
+	EtcDir                string            `json:"etc_dir"`
+	ManifestPath          string            `json:"manifest_path"`
+	MigrationSnapshotPath string            `json:"migration_snapshot_path,omitempty"`
+	Conflict              *DualPathConflict `json:"conflict,omitempty"`
+}
+
+// DualPathConflict 描述旧双路径 (data/ + etc/) 与单卷路径 (store/{data,etc}) 并存导致的潜在读写分裂风险
+type DualPathConflict struct {
+	HasConflict      bool     `json:"has_conflict"`
+	LegacyPaths      []string `json:"legacy_paths,omitempty"`
+	StorePaths       []string `json:"store_paths,omitempty"`
+	ConflictingFiles []string `json:"conflicting_files,omitempty"`
+	Warning          string   `json:"warning,omitempty"`
+	Remediation      string   `json:"remediation,omitempty"`
+}
+
+// MigrationSnapshot 记录从旧布局迁入单卷目录前的原子回滚快照清单
+type MigrationSnapshot struct {
+	SnapshotDir   string   `json:"snapshot_dir"`
+	CreatedAt     string   `json:"created_at"`
+	SourceDataDir string   `json:"source_data_dir"`
+	SourceEtcDir  string   `json:"source_etc_dir"`
+	Files         []string `json:"files"`
+	Status        string   `json:"status"`
 }
 
 // InstallManifest 为跨 6 大底座统一的机器可读安装事实源（install.manifest.json）
@@ -162,7 +184,7 @@ func buildLegacyLayout(workDir, dataDir, etcDir string) StoreLayout {
 	}
 }
 
-// EnsureStoreLayout 创建解析后的持久化目录结构；在单卷模式下无损迁移存量种子文件
+// EnsureStoreLayout 创建解析后的持久化目录结构；在单卷模式下先创建带时间戳的原子回滚快照再无损迁移，并检测双路径分裂风险
 func EnsureStoreLayout(workDir string) (StoreLayout, error) {
 	layout := ResolveStorageLayout(workDir)
 	if err := os.MkdirAll(layout.DataDir, 0755); err != nil {
@@ -175,14 +197,175 @@ func EnsureStoreLayout(workDir string) (StoreLayout, error) {
 	if layout.Mode == StorageModeSingleStore {
 		legacyData := filepath.Join(layout.WorkDir, "data")
 		legacyEtc := filepath.Join(layout.WorkDir, "etc")
+		if snap, sErr := CreateMigrationSnapshot(layout.WorkDir); sErr == nil && snap != nil && len(snap.Files) > 0 {
+			layout.MigrationSnapshotPath = snap.SnapshotDir
+		}
 		if filepath.Clean(legacyData) != filepath.Clean(layout.DataDir) && !isSymlink(legacyData) {
 			_ = copyMissingFiles(legacyData, layout.DataDir)
 		}
 		if filepath.Clean(legacyEtc) != filepath.Clean(layout.EtcDir) && !isSymlink(legacyEtc) {
 			_ = copyMissingFiles(legacyEtc, layout.EtcDir)
 		}
+		if conflict := DetectDualPathConflict(layout.WorkDir); conflict != nil && conflict.HasConflict {
+			layout.Conflict = conflict
+		}
 	}
 	return layout, nil
+}
+
+// DetectDualPathConflict 检测非符号链接的旧 data/etc 目录与 store/{data,etc} 是否同时包含独立配置，防止读写分裂
+func DetectDualPathConflict(workDir string) *DualPathConflict {
+	cleanWork := filepath.Clean(workDir)
+	layout := ResolveStorageLayout(cleanWork)
+	storeDir := layout.StoreDir
+	if storeDir == "" {
+		storeDir = filepath.Join(cleanWork, "store")
+	}
+
+	legacyData := filepath.Join(cleanWork, "data")
+	legacyEtc := filepath.Join(cleanWork, "etc")
+	storeData := filepath.Join(storeDir, "data")
+	storeEtc := filepath.Join(storeDir, "etc")
+
+	conflict := &DualPathConflict{}
+	if filepath.Clean(legacyData) == filepath.Clean(storeData) && filepath.Clean(legacyEtc) == filepath.Clean(storeEtc) {
+		return conflict
+	}
+
+	type checkPair struct {
+		rel      string
+		legacy   string
+		store    string
+	}
+	pairs := []checkPair{
+		{"data/config.ir.json", filepath.Join(legacyData, "config.ir.json"), filepath.Join(storeData, "config.ir.json")},
+		{"data/cubex-state.json", filepath.Join(legacyData, "cubex-state.json"), filepath.Join(storeData, "cubex-state.json")},
+		{"data/host-config.json", filepath.Join(legacyData, "host-config.json"), filepath.Join(storeData, "host-config.json")},
+		{"etc/config.yaml", filepath.Join(legacyEtc, "config.yaml"), filepath.Join(storeEtc, "config.yaml")},
+		{"etc/config.json", filepath.Join(legacyEtc, "config.json"), filepath.Join(storeEtc, "config.json")},
+	}
+
+	for _, p := range pairs {
+		lExists := !isSymlink(filepath.Dir(p.legacy)) && fileExists(p.legacy)
+		sExists := fileExists(p.store)
+		if lExists && sExists {
+			conflict.HasConflict = true
+			conflict.ConflictingFiles = append(conflict.ConflictingFiles, p.rel)
+			conflict.LegacyPaths = append(conflict.LegacyPaths, p.legacy)
+			conflict.StorePaths = append(conflict.StorePaths, p.store)
+		}
+	}
+
+	if conflict.HasConflict {
+		conflict.Warning = "检测到旧版双路径 (data/etc) 与单卷路径 (store/) 同时存在独立配置文件，继续并行写入可能导致配置分裂"
+		conflict.Remediation = "建议确认 store/ 目录数据最新后，将旧 data/ 与 etc/ 归档备份并移除（或建立软链接指向 store/{data,etc}）。"
+	}
+	return conflict
+}
+
+// CreateMigrationSnapshot 在单卷迁移前为旧 data/ 与 etc/ 创建带时间戳的原子回滚快照
+func CreateMigrationSnapshot(workDir string) (*MigrationSnapshot, error) {
+	layout := ResolveStorageLayout(workDir)
+	storeDir := layout.StoreDir
+	if storeDir == "" {
+		storeDir = filepath.Join(filepath.Clean(workDir), "store")
+	}
+	legacyData := filepath.Join(layout.WorkDir, "data")
+	legacyEtc := filepath.Join(layout.WorkDir, "etc")
+	if isSymlink(legacyData) && isSymlink(legacyEtc) {
+		return nil, nil
+	}
+
+	var candidateFiles []string
+	collect := func(base, prefix string) {
+		if !dirExists(base) || isSymlink(base) {
+			return
+		}
+		_ = filepath.WalkDir(base, func(path string, d os.DirEntry, err error) error {
+			if err != nil || d.IsDir() {
+				return nil
+			}
+			rel, relErr := filepath.Rel(base, path)
+			if relErr == nil && rel != "." {
+				candidateFiles = append(candidateFiles, filepath.ToSlash(filepath.Join(prefix, rel)))
+			}
+			return nil
+		})
+	}
+	collect(legacyData, "data")
+	collect(legacyEtc, "etc")
+	if len(candidateFiles) == 0 {
+		return nil, nil
+	}
+
+	ts := time.Now().UTC().Format("20060102-150405.000000000")
+	snapDir := filepath.Join(storeDir, "migrations", "pre-v10-"+ts)
+	if err := os.MkdirAll(snapDir, 0755); err != nil {
+		return nil, err
+	}
+	if dirExists(legacyData) && !isSymlink(legacyData) {
+		_ = copyMissingFiles(legacyData, filepath.Join(snapDir, "data"))
+	}
+	if dirExists(legacyEtc) && !isSymlink(legacyEtc) {
+		_ = copyMissingFiles(legacyEtc, filepath.Join(snapDir, "etc"))
+	}
+
+	snap := &MigrationSnapshot{
+		SnapshotDir:   snapDir,
+		CreatedAt:     time.Now().UTC().Format(time.RFC3339),
+		SourceDataDir: legacyData,
+		SourceEtcDir:  legacyEtc,
+		Files:         candidateFiles,
+		Status:        "created",
+	}
+	raw, err := json.MarshalIndent(snap, "", "  ")
+	if err != nil {
+		return nil, err
+	}
+	raw = append(raw, '\n')
+	if err := WriteFileAtomic(filepath.Join(snapDir, "snapshot.manifest.json"), raw, 0644); err != nil {
+		return nil, err
+	}
+	return snap, nil
+}
+
+// RollbackMigrationSnapshot 在首次启动健康检查失败时从快照原子恢复旧 data/ 与 etc/ 配置
+func RollbackMigrationSnapshot(snapshotDir, workDir string) error {
+	cleanSnap := filepath.Clean(snapshotDir)
+	cleanWork := filepath.Clean(workDir)
+	snapData := filepath.Join(cleanSnap, "data")
+	snapEtc := filepath.Join(cleanSnap, "etc")
+	dstData := filepath.Join(cleanWork, "data")
+	dstEtc := filepath.Join(cleanWork, "etc")
+
+	restoreTree := func(srcDir, dstDir string) error {
+		if !dirExists(srcDir) {
+			return nil
+		}
+		return filepath.WalkDir(srcDir, func(path string, d os.DirEntry, err error) error {
+			if err != nil {
+				return err
+			}
+			rel, relErr := filepath.Rel(srcDir, path)
+			if relErr != nil || rel == "." {
+				return nil
+			}
+			target := filepath.Join(dstDir, rel)
+			if d.IsDir() {
+				return os.MkdirAll(target, 0755)
+			}
+			raw, readErr := os.ReadFile(path)
+			if readErr != nil {
+				return readErr
+			}
+			return WriteFileAtomic(target, raw, 0644)
+		})
+	}
+
+	if err := restoreTree(snapData, dstData); err != nil {
+		return err
+	}
+	return restoreTree(snapEtc, dstEtc)
 }
 
 // LoadInstallManifest 读取并解析跨平台安装清单文件

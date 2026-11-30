@@ -1705,9 +1705,16 @@ func BuildSingBoxWithResolvConf(ir *schema.ConfigIR, resolvConfPath string, loca
 			schema.SortNodesByQuality(proxies)
 		}
 
-		// If g.Now is specified, move it to the front of proxies list so sing-box selects it by default
-		// Only apply to manual selector groups; urltest/fallback must preserve quality sort order
-		if g.Type != "urltest" && g.Type != "url-test" && g.Type != "fallback" && g.Now != "" && validOutbounds[g.Now] && !schema.IsInformationalOrInvalidNode(g.Now) {
+		// Guarantee 🎯 国内流量 defaults to direct at index 0 unless explicitly overridden
+		if g.Name == "🎯 国内流量" && (g.Now == "" || strings.EqualFold(g.Now, "DIRECT")) {
+			reordered := []string{"DIRECT"}
+			for _, p := range proxies {
+				if !strings.EqualFold(p, "DIRECT") {
+					reordered = append(reordered, p)
+				}
+			}
+			proxies = reordered
+		} else if g.Type != "urltest" && g.Type != "url-test" && g.Type != "fallback" && g.Now != "" && validOutbounds[g.Now] && !schema.IsInformationalOrInvalidNode(g.Now) {
 			reordered := []string{g.Now}
 			for _, p := range proxies {
 				if p != g.Now {
