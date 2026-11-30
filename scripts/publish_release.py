@@ -85,29 +85,6 @@ RELEASE_BODY = f"""~12MB Binary · ~80MB LXC RAM | 全自动双核自愈网关 (
 
 ### 📦 资产下载与校验清单 (Release Assets · 共 15 项产物)
 
-RELEASE_BODY = f"""### 🧭 我该下载哪个文件？
-
-| 你的宿主平台 | 推荐下载 / 部署方式 | 说明与用途 |
-| :--- | :--- | :--- |
-| **飞牛 fnOS NAS** | `cubex_fnos_{TAG}_{{amd64,arm64}}.fpk` | 飞牛应用中心「手动安装」直接上传首选（持久化目录 `/vol1/@appdata/cubex/{{etc,data}}`）；命令行亦可在飞牛 SSH 运行 `install.sh` 部署 Docker 版（新装默认 `/vol1/1000/docker/cubex/{{etc,data}}`，兼容存量 `/vol1/1000/cubex`） |
-| **iStoreOS / OpenWrt** | `cubex_istoreos_{TAG}_{{amd64,arm64}}.run` | 纯原生直装首选离线 `.run`（网页端上传或 `sh *.run`）；已装 Docker 偏好容器隔离可在 SSH 运行 `install.sh`（自动识别 `openwrt-docker`，无代理可搭配 `CubeX-{TAG}-docker-*.tar.gz` 离线加载） |
-| **MikroTik RouterOS v7** | `CubeX-{TAG}-ros-{{amd64,arm64}}.tar` + `setup-routeros-v7.rsc` | `.tar` 拖入 WinBox `Files`，终端 `/import setup-routeros-v7.rsc` |
-| **爱快 iKuai（Web 后台容器离线导入）** | `CubeX-{TAG}-docker-amd64.tar.gz` | 爱快官方无 Root SSH（不可直接跑 `install.sh`）；无代理环境在 Web 后台「高级应用 → 容器 → 镜像管理」离线导入（或拉取 `fyasshole/cubex:latest`），开启特权并挂载 `/app/data` 与 `/app/etc` |
-| **PVE / 通用 Linux / 爱快 KVM 虚拟机** | 优先运行 `install.sh` 一键脚本自动拉取 | 爱快 KVM 需先新建 Debian/Alpine 虚拟机并在虚拟机 SSH 内运行 `install.sh` |
-
-> 💡 **产物用途说明**：`cubexd-linux-*` 与 `CubeX-{TAG}-linux-*.zip` 为**面板自更新及 `install.sh` 自动拉取/离线兜底专用**；`CubeX-{TAG}-docker-*.tar.gz` 同时供**爱快/通用 Docker 后台手动离线导入**及 `install.sh` 无代理兜底使用。
-> 🧭 **`install.sh` 适用范围**：支持 **PVE 宿主机（自动建/升/卸 LXC）**、**通用 Linux 与爱快 KVM 虚拟机（原生/Docker 双模式）**、**已装 Docker 的 OpenWrt / iStoreOS（Macvlan 容器化与离线加载）**、**飞牛 fnOS SSH（Docker 命令行备选）**；**不支持**爱快物理宿主机（无 Root SSH）、MikroTik RouterOS（专用 `.tar` + `setup-routeros-v7.rsc`）及无 Docker 的 OpenWrt/iStoreOS 纯原生直装（专用 `.run`）。
-
----
-
-1. **Issue #16 DNS/DoH/PT 闭环与双核生命周期加固**：修复海外 DoH 代理绑定与国内直连兜底，双核 `ResolveDomainDNSPolicy` 实现分流规则/`fake-ip-filter`/`nameserver-policy` 三位一体对齐；本机宿主 OS 与远程主路由 OS 严格拆分；Mihomo DNS 超时日志豁免过滤并支持有界落盘，并合入双核防僵尸、端口释放与即时 LKG 回退。
-2. **内存占用与代码深度减肥**：新增 Mihomo 对称 MRS `RulePruner`（33 套活跃规则稳态内存由 `76.23 MB` 降至 `41.55 MB`，降幅 `45.5%`）、分级 DNS 缓存及有界 `RingLogBuffer`/`delayCache`；清理 11 项历史冗余与测试模拟代码（释放 `3.74 MB`），剔除 10 个零引用重复 API 路由。
-3. **全息订阅源 SLA 守恒修复与 Calm Precision v2.0 收口**：前后端严格守恒 `在线 + 失联 + 未测速 === 总节点` 并合并 EWMA 超时记录，杜绝失联归零与假 100% 满分提示；移除 `|| 98`/`99`/`100` 假评分兜底，完成系统更新与维保页无紫色收口及 `768×1024` 响应式修复。
-
----
-
-### 📦 资产下载与校验清单 (Release Assets · 共 15 项产物)
-
 > [!TIP]
 > **各平台底座发布物对照表**：请根据您的宿主底座与硬件架构选择对应的下载资产（完整包内置双核与全量 105 套规则）：
 
