@@ -1,0 +1,125 @@
+package engine
+
+import (
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/zyeyefyass/CubeX/internal/schema"
+)
+
+func TestIssue16_StreamLogPipePreservesDNSDiagnosticsAndWritesBoundedLog(t *testing.T) {
+	workDir := t.TempDir()
+	mgr := &Manager{workDir: workDir}
+
+	type logEntry struct {
+		level, module, msg string
+	}
+	var captured []logEntry
+	mgr.SetLogCallback(func(level, module, msg string) {
+		captured = append(captured, logEntry{level, module, msg})
+	})
+
+	input := strings.Join([]string{
+		`time="2026-12-01T00:10:00Z" level=warning msg="[DNS] dial tcp 1.1.1.1:443: i/o timeout"`,
+		`time="2026-12-01T00:10:01Z" level=warning msg="doh nameserver https://1.1.1.1/dns-query context deadline exceeded"`,
+		`time="2026-12-01T00:10:02Z" level=debug msg="tcp connection context deadline exceeded"`,
+	}, "\n") + "\n"
+
+	mgr.streamLogPipe(schema.EngineMihomo, "stderr", strings.NewReader(input))
+
+	if len(captured) != 2 {
+		t.Fatalf("expected 2 DNS/DoH diagnostic logs preserved (and 1 generic timeout dropped), got %d: %+v", len(captured), captured)
+	}
+	for _, c := range captured {
+		if c.level != "ERROR" || c.module != "MIHOMO" {
+			t.Fatalf("unexpected log classification: %+v", c)
+		}
+	}
+
+	diagPath := filepath.Join(workDir, "data", "logs", "core-diag.log")
+	raw, err := os.ReadFile(diagPath)
+	if err != nil {
+		t.Fatalf("expected bounded diag log at %s: %v", diagPath, err)
+	}
+	if !strings.Contains(string(raw), "1.1.1.1:443") || !strings.Contains(string(raw), "dns-query") {
+		t.Fatalf("diag log missing expected DoH failure lines:\n%s", string(raw))
+	}
+}
+
+func TestIssue16_BoundedDiagLoggerRotatesWithinLimit(t *testing.T) {
+	logPath := filepath.Join(t.TempDir(), "core-diag.log")
+	logger := newBoundedDiagLogger(logPath, 256)
+	for i := 0; i < 20; i++ {
+		logger.WriteLine("ERROR", "MIHOMO", "dns nameserver https://1.1.1.1/dns-query dial timeout sample payload")
+	}
+
+	st1, err := os.Stat(logPath)
+	if err != nil {
+		t.Fatalf("active diag log missing: %v", err)
+	}
+	st2, err := os.Stat(logPath + ".1")
+	if err != nil {
+		t.Fatalf("rotated diag log .1 missing: %v", err)
+	}
+	if st1.Size() > 256 || st2.Size() > 256 {
+		t.Fatalf("bounded diag log exceeded limit: active=%d backup=%d", st1.Size(), st2.Size())
+	}
+}
+
+func TestPhase5Port_SwitchEngineRejectsInvalidPortWithoutStoppingActiveCore(t *testing.T) {
+	origProbe := tunProbeFunc
+	defer func() { tunProbeFunc = origProbe }()
+	tunProbeFunc = func() (bool, string) { return true, "mock tun ok" }
+
+	workDir := t.TempDir()
+	setupFakeCoreBinaries(t, workDir)
+	clashAddr, clashPort := reserveFreeTCPAddr(t)
+
+	t.Setenv("CUBEX_ENGINE_TEST_HELPER", "1")
+	t.Setenv("CUBEX_FAKE_CLASH_ADDR", clashAddr)
+
+	ir := schema.NewDefaultIR()
+	ir.Meta.ActiveEngine = schema.EngineMihomo
+	ir.Network.ClashAPIPort = clashPort
+	ir.Network.MixedPort = 0
+
+	mgr := &Manager{
+		ir:                ir,
+		lastKnownGoodIR:   ir.Clone(),
+		workDir:           workDir,
+		activeEngine:      schema.EngineMihomo,
+		clashAPI:          "http://" + clashAddr,
+		httpClient:        &http.Client{Timeout: time.Second},
+		statusCh:          make(chan schema.EngineType, 4),
+		precompiledConfig: make(map[schema.EngineType][]byte),
+		stopCh:            make(chan struct{}),
+	}
+	defer mgr.Stop()
+
+	// Start initial healthy mihomo
+	if res, err := mgr.SwitchEngine(schema.EngineMihomo); err != nil || !res.Success {
+		t.Fatalf("initial SwitchEngine(mihomo) failed: err=%v res=%+v", err, res)
+	}
+	origPID := mgr.GetCurrentProcPID()
+	if origPID <= 0 {
+		t.Fatalf("expected running PID > 0")
+	}
+
+	// Inject invalid port and attempt switch -> must abort before stopping running core
+	badIR := ir.Clone()
+	badIR.Network.MixedPort = 70000
+	mgr.mu.Lock()
+	mgr.ir = badIR
+	mgr.mu.Unlock()
+
+	if _, err := mgr.SwitchEngine(schema.EngineSingbox); err == nil {
+		t.Fatalf("expected invalid port SwitchEngine to fail")
+	}
+	if mgr.GetCurrentProcPID() != origPID || !mgr.IsCoreReady() {
+		t.Fatalf("expected active core PID %d to stay alive after pre-flight abort, got PID=%d ready=%v", origPID, mgr.GetCurrentProcPID(), mgr.IsCoreReady())
+	}
+}

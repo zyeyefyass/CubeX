@@ -264,96 +264,56 @@ func BuildMihomo(ir *schema.ConfigIR) ([]byte, error) {
 		}
 	}
 
-	fallbackDNSList := []string{
-		"https://1.1.1.1/dns-query#disable-qtype-65=true",
-		"https://8.8.8.8/dns-query#disable-qtype-65=true",
-	}
-	rawRemote := dns.RemoteDNS
-	if len(rawRemote) == 0 {
-		rawRemote = dns.FallbackDNS
-	}
-	if len(rawRemote) > 0 {
-		customRemote := make([]string, 0, len(rawRemote))
-		for _, d := range rawRemote {
-			s := strings.TrimSpace(d)
-			if s == "" {
-				continue
-			}
-			if strings.HasPrefix(s, "https://") && !strings.Contains(s, "disable-qtype-65=true") {
-				if strings.Contains(s, "#") {
-					s += "&disable-qtype-65=true"
-				} else {
-					s += "#disable-qtype-65=true"
+	hasRealProxy := hasUsableProxyNodes(ir)
+	hasProxyPath := !isDirectPassthrough && hasRealProxy && foreignGroup != "" && foreignGroup != "DIRECT" && foreignGroup != "REJECT"
+
+	var fallbackDNSList []string
+	if hasProxyPath {
+		rawRemote := dns.RemoteDNS
+		if len(rawRemote) == 0 {
+			rawRemote = dns.FallbackDNS
+		}
+		if len(rawRemote) > 0 {
+			customRemote := make([]string, 0, len(rawRemote))
+			for _, d := range rawRemote {
+				s := FormatMihomoDoHWithProxy(d, foreignGroup)
+				if s != "" {
+					customRemote = append(customRemote, s)
 				}
 			}
-			customRemote = append(customRemote, s)
+			if len(customRemote) > 0 {
+				fallbackDNSList = customRemote
+			}
 		}
-		if len(customRemote) > 0 {
-			fallbackDNSList = customRemote
+		if len(fallbackDNSList) == 0 {
+			fallbackDNSList = []string{
+				FormatMihomoDoHWithProxy("https://1.1.1.1/dns-query", foreignGroup),
+				FormatMihomoDoHWithProxy("https://8.8.8.8/dns-query", foreignGroup),
+			}
 		}
-	}
-
-	cleanFakeIPFilter := make([]string, 0, len(schema.BuiltinFakeIPFilterDomains)+len(ir.DNS.FakeIPFilter)+16)
-	seenFakeIP := make(map[string]struct{}, len(schema.BuiltinFakeIPFilterDomains)+len(ir.DNS.FakeIPFilter)+16)
-	appendFakeIP := func(item string) {
-		trimmed := strings.TrimSpace(item)
-		if trimmed == "" {
-			return
+	} else {
+		// Pure-direct or zero-proxy mode: NEVER dial overseas DoH directly or downgrade to plaintext UDP 1.1.1.1:53.
+		seenFallback := make(map[string]struct{})
+		addFallback := func(ep string) {
+			ep = strings.TrimSpace(ep)
+			if ep == "" {
+				return
+			}
+			if _, dup := seenFallback[ep]; !dup {
+				seenFallback[ep] = struct{}{}
+				fallbackDNSList = append(fallbackDNSList, ep)
+			}
 		}
-		if _, dup := seenFakeIP[trimmed]; dup {
-			return
-		}
-		seenFakeIP[trimmed] = struct{}{}
-		cleanFakeIPFilter = append(cleanFakeIPFilter, trimmed)
-	}
-
-	if ir.DNS.IsFakeIPBuiltinEnabled() {
-		if hasCNDomainMRS {
-			appendFakeIP("rule-set:cn_domain")
-		} else {
-			appendFakeIP("geosite:private")
-			appendFakeIP("geosite:cn")
-		}
-		for _, builtin := range schema.BuiltinFakeIPFilterDomains {
-			appendFakeIP(builtin)
-		}
-	}
-
-	// Append user-customized Fake-IP filter whitelist from IR (convert legacy geosite entries when MRS is active)
-	for _, f := range ir.DNS.FakeIPFilter {
-		trimmed := strings.TrimSpace(f)
-		if trimmed == "" {
-			continue
-		}
-		lower := strings.ToLower(trimmed)
-		if hasCNDomainMRS && (lower == "geosite:private" || lower == "geosite:cn" || lower == "geosite:geolocation-!cn") {
-			continue
-		}
-		appendFakeIP(trimmed)
-		if !strings.HasPrefix(trimmed, "+.") && !strings.HasPrefix(trimmed, "*.") &&
-			!strings.Contains(trimmed, "*") && !strings.Contains(lower, ":") && lower != "localhost" {
-			appendFakeIP("+." + trimmed)
-		}
-	}
-
-	// Dynamically exclude all proxy server domains from fake-ip to eliminate Fake-IP loops
-	for _, p := range ir.Proxies {
-		if p.Server != "" && stdnet.ParseIP(p.Server) == nil {
-			appendFakeIP(p.Server)
-			appendFakeIP("+." + p.Server)
-		}
-	}
-
-	// 动态注入用户强制直连域名（确保返回真实公网 IP，走主路由物理直出，杜绝死循环）
-	if ir.UserOverrides != nil {
-		for _, d := range ir.UserOverrides.ForceDirectDomains {
-			d = strings.TrimSpace(d)
-			if d != "" {
-				appendFakeIP(d)
-				appendFakeIP("+." + d)
+		addFallback("https://dns.alidns.com/dns-query#disable-qtype-65=true")
+		for _, d := range directDNSList {
+			if !isOverseasDNSEndpoint(d) {
+				addFallback(d)
 			}
 		}
 	}
+
+	dnsPolicy := ResolveDomainDNSPolicy(ir, hasCNDomainMRS)
+	cleanFakeIPFilter := dnsPolicy.MihomoFakeIPFilter
 
 	dnsMap := map[string]any{
 
@@ -404,6 +364,15 @@ func BuildMihomo(ir *schema.ConfigIR) ([]byte, error) {
 		dnsMap["fake-ip-range"] = dns.FakeIPRange
 		dnsMap["fake-ip-filter"] = cleanFakeIPFilter
 
+		applyDomainNSPolicy := func(nsPolicy map[string]any) {
+			for _, pat := range dnsPolicy.MihomoDirectNSPolicyDomains {
+				nsPolicy[pat] = directDNSList
+			}
+			for _, pat := range dnsPolicy.MihomoProxyNSPolicyDomains {
+				nsPolicy[pat] = fallbackDNSList
+			}
+		}
+
 		if hasCNDomainMRS {
 
 			nsPolicy := map[string]any{
@@ -439,6 +408,8 @@ func BuildMihomo(ir *schema.ConfigIR) ([]byte, error) {
 
 			}
 
+			applyDomainNSPolicy(nsPolicy)
+
 			dnsMap["nameserver"] = fallbackDNSList
 
 			dnsMap["respect-rules"] = true
@@ -473,7 +444,7 @@ func BuildMihomo(ir *schema.ConfigIR) ([]byte, error) {
 				},
 			}
 
-			dnsMap["nameserver-policy"] = map[string]any{
+			nsPolicy := map[string]any{
 
 				"geosite:cn,private": directDNSList,
 
@@ -483,6 +454,10 @@ func BuildMihomo(ir *schema.ConfigIR) ([]byte, error) {
 
 				"geosite:geolocation-!cn": fallbackDNSList,
 			}
+
+			applyDomainNSPolicy(nsPolicy)
+
+			dnsMap["nameserver-policy"] = nsPolicy
 
 		}
 	}
@@ -1601,7 +1576,7 @@ func BuildMihomo(ir *schema.ConfigIR) ([]byte, error) {
 
 	rulesList := make([]string, 0)
 
-	// 0. User Custom Overrides (Absolute Top Priority - Never Lost & Precedes All)
+	// 0. User Custom Overrides (Strict Priority: Reject > ForceProxyDomains > ForceDirectDomains)
 	if ir.UserOverrides != nil {
 		// 0a. Force Reject (Block ads & telemetry)
 		for _, d := range ir.UserOverrides.ForceRejectDomains {
@@ -1610,33 +1585,41 @@ func BuildMihomo(ir *schema.ConfigIR) ([]byte, error) {
 				rulesList = append(rulesList, fmt.Sprintf("DOMAIN-SUFFIX,%s,REJECT", d))
 			}
 		}
-		// 0b. Force Direct (Domestic bypass & physical line-speed direct)
-		for _, d := range ir.UserOverrides.ForceDirectDomains {
-			d = strings.TrimSpace(d)
-			if d != "" {
-				rulesList = append(rulesList, fmt.Sprintf("DOMAIN-SUFFIX,%s,DIRECT", d))
-			}
-		}
-		// 0c. Force Proxy (Tunnel proxy)
-		if len(ir.UserOverrides.ForceProxyDomains) > 0 {
+		// 0b. Force Proxy (Tunnel proxy, overrides ForceDirectDomains)
+		if len(dnsPolicy.ForceProxyDomains) > 0 {
 			proxyTarget := foreignGroup
-			if proxyTarget == "" || !validTargets[proxyTarget] {
+			if !hasProxyPath || proxyTarget == "" || !validTargets[proxyTarget] {
 				proxyTarget = "DIRECT"
 			}
-			for _, d := range ir.UserOverrides.ForceProxyDomains {
-				d = strings.TrimSpace(d)
-				if d != "" {
-					rulesList = append(rulesList, fmt.Sprintf("DOMAIN-SUFFIX,%s,%s", d, proxyTarget))
-				}
+			for _, d := range dnsPolicy.ForceProxyDomains {
+				rulesList = append(rulesList, fmt.Sprintf("DOMAIN-SUFFIX,%s,%s", d, proxyTarget))
 			}
+		}
+		// 0c. Force Direct (Domestic bypass & physical line-speed direct, excluding domains overridden by ForceProxyDomains)
+		for _, d := range dnsPolicy.ForceDirectDomains {
+			rulesList = append(rulesList, fmt.Sprintf("DOMAIN-SUFFIX,%s,DIRECT", d))
 		}
 	}
 
-	hasRealProxy := false
-	for _, p := range ir.Proxies {
-		if strings.TrimSpace(p.Server) != "" && p.Port > 0 {
-			hasRealProxy = true
-			break
+	// 0.5 Overseas DoH IP-CIDR proxy rules (prevents direct TCP 443 timeout when respect-rules=true)
+	if hasProxyPath && validTargets[foreignGroup] {
+		seenDoHIP := make(map[string]struct{}, 4)
+		addDoHIPRule := func(ip string) {
+			if ip == "" {
+				return
+			}
+			if _, dup := seenDoHIP[ip]; dup {
+				return
+			}
+			seenDoHIP[ip] = struct{}{}
+			rulesList = append(rulesList, fmt.Sprintf("IP-CIDR,%s/32,%s,no-resolve", ip, foreignGroup))
+		}
+		addDoHIPRule("1.1.1.1")
+		addDoHIPRule("8.8.8.8")
+		for _, ep := range fallbackDNSList {
+			if isOverseasDNSEndpoint(ep) {
+				addDoHIPRule(extractDNSIPv4Host(ep))
+			}
 		}
 	}
 
