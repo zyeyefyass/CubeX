@@ -248,13 +248,15 @@
         <div class="border-b pb-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3" style="border-color: var(--cbx-border-soft);">
           <div>
             <h3 class="text-base sm:text-lg font-bold cbx-text-main tracking-wide flex items-center gap-2 flex-wrap">
-              <CbxIcon name="rocket" :size="18" style="color: var(--cbx-accent-fg);" />
+              <CbxIcon name="rocket" :size="18" class="cbx-text-sub" />
               <span>系统与规则在线检查与升级</span>
-              <span v-if="app.hasAnyUpdate" class="text-xs px-2.5 py-0.5 rounded-full cbx-badge-warn font-bold animate-pulse">
-                ● 发现新版本可用
+              <span v-if="app.hasAnyUpdate" class="cbx-dot-badge font-mono">
+                <span class="cbx-dot" style="background: var(--cbx-warn-fg);"></span>
+                <span>发现新版本可用</span>
               </span>
-              <span v-else-if="app.probeChecked" class="text-xs px-2.5 py-0.5 rounded-full cbx-badge-ok font-bold">
-                ✓ 全维度最新稳定版
+              <span v-else-if="app.probeChecked" class="cbx-dot-badge font-mono">
+                <span class="cbx-dot" style="background: var(--cbx-ok-fg);"></span>
+                <span>全维度最新稳定版</span>
               </span>
             </h3>
             <p class="text-xs cbx-text-sub mt-1 font-medium">
@@ -262,7 +264,9 @@
             </p>
           </div>
 
-          <button @click="app.openProbeModal" :disabled="app.isProbingAll" class="px-4 py-2 rounded-xl cbx-btn-primary font-extrabold text-xs transition flex items-center gap-2 shrink-0 cursor-pointer active:scale-95 self-start sm:self-auto">
+          <button @click="app.openProbeModal" :disabled="app.isProbingAll"
+            :class="app.hasAnyUpdate ? 'cbx-btn-primary font-extrabold' : 'cbx-btn-ghost font-semibold'"
+            class="px-4 py-2 rounded-xl text-xs transition flex items-center gap-2 shrink-0 cursor-pointer active:scale-95 self-start sm:self-auto">
             <CbxIcon name="radar" :size="15" :class="{'animate-spin': app.isProbingAll}" />
             <span>{{ app.isProbingAll ? '正在检查系统与规则更新...' : '系统与规则更新体检' }}</span>
           </button>
@@ -276,7 +280,10 @@
               <div>
                 <div class="text-xs font-bold cbx-text-main flex items-center gap-2 flex-wrap">
                   <span style="color: var(--cbx-warn-fg);">【系统更新提醒】检测到可用系统升级项目</span>
-                  <span class="text-[10px] px-2 py-0.5 rounded cbx-badge-warn font-mono tabular-nums">{{ app.updateSummaryText }}</span>
+                  <span class="cbx-dot-badge font-mono tabular-nums">
+                    <span class="cbx-dot" style="background: var(--cbx-warn-fg);"></span>
+                    <span>{{ app.updateSummaryText }}</span>
+                  </span>
                 </div>
                 <p class="text-[11px] cbx-text-sub mt-0.5 leading-relaxed">{{ app.updateDetailText }}</p>
               </div>
@@ -286,26 +293,26 @@
               <button v-if="app.systemOverview.panel_update_avail" @click="app.openUpgradeModal" :disabled="app.upgradingPanel" class="px-3.5 py-1.5 rounded-xl cbx-btn-primary text-xs font-bold transition cursor-pointer">
                 一键热更 CubeX
               </button>
-              <button v-if="!app.coreUpgradeFrozen && app.systemOverview.mihomo_update_avail" @click="app.upgradeCore('mihomo')" :disabled="app.upgradingCoreMihomo" class="px-3.5 py-1.5 rounded-xl cbx-badge-warn text-xs font-bold transition cursor-pointer active:scale-95 flex items-center gap-1.5">
+              <button v-if="!app.coreUpgradeFrozen && app.systemOverview.mihomo_update_avail" @click="app.upgradeCore('mihomo')" :disabled="app.upgradingCoreMihomo" class="px-3.5 py-1.5 rounded-xl cbx-btn-primary text-xs font-bold transition cursor-pointer active:scale-95 flex items-center gap-1.5">
                 <CbxIcon v-if="app.upgradingCoreMihomo" name="refresh" :size="13" class="animate-spin" />
                 <span class="tabular-nums">{{ app.upgradingCoreMihomo ? '正在升级 Mihomo...' : `升级 Mihomo (${app.systemOverview.mihomo_latest_version || '最新'})` }}</span>
               </button>
-              <button v-if="!app.coreUpgradeFrozen && app.systemOverview.singbox_update_avail" @click="app.upgradeCore('singbox')" :disabled="app.upgradingCoreSingbox" class="px-3.5 py-1.5 rounded-xl cbx-badge-warn text-xs font-bold transition cursor-pointer active:scale-95 flex items-center gap-1.5">
+              <button v-if="!app.coreUpgradeFrozen && app.systemOverview.singbox_update_avail" @click="app.upgradeCore('singbox')" :disabled="app.upgradingCoreSingbox" class="px-3.5 py-1.5 rounded-xl cbx-btn-primary text-xs font-bold transition cursor-pointer active:scale-95 flex items-center gap-1.5">
                 <CbxIcon v-if="app.upgradingCoreSingbox" name="refresh" :size="13" class="animate-spin" />
                 <span class="tabular-nums">{{ app.upgradingCoreSingbox ? '正在升级 sing-box...' : `升级 sing-box (${app.systemOverview.singbox_latest_version || '最新'})` }}</span>
               </button>
-              <button v-if="app.geodataStatus.has_update" @click="app.updateGeoData" :disabled="app.updatingGeo" class="px-3.5 py-1.5 rounded-xl cbx-badge-ok text-xs font-bold transition cursor-pointer active:scale-95 flex items-center gap-1.5">
+              <button v-if="app.geodataStatus.has_update" @click="app.updateGeoData" :disabled="app.updatingGeo" class="px-3.5 py-1.5 rounded-xl cbx-btn-primary text-xs font-bold transition cursor-pointer active:scale-95 flex items-center gap-1.5">
                 <CbxIcon v-if="app.updatingGeo" name="refresh" :size="13" class="animate-spin" />
                 <span>{{ app.updatingGeo ? '正在全量同步...' : '一键更新规则库' }}</span>
               </button>
-              <button v-if="app.hostUpgradeDetails.hasUpdate" @click="app.executeHostUpgrade" :disabled="app.executingHostUpgrade" class="px-3.5 py-1.5 rounded-xl cbx-badge-purple text-xs font-bold transition cursor-pointer active:scale-95">
+              <button v-if="app.hostUpgradeDetails.hasUpdate" @click="app.executeHostUpgrade" :disabled="app.executingHostUpgrade" class="px-3.5 py-1.5 rounded-xl cbx-btn-primary text-xs font-bold transition cursor-pointer active:scale-95">
                 一键升级宿主固件
               </button>
             </div>
           </div>
         </transition>
 
-        <div class="grid grid-cols-1 md:grid-cols-2 gap-5 items-stretch">
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-5 items-stretch">
           <!-- 左上：CubeX 系统守护进程 -->
           <div class="p-5 sm:p-6 cbx-card transition-all duration-300 space-y-4 h-full flex flex-col justify-between group">
             <div class="min-h-[36px] flex flex-wrap justify-between items-center gap-2">
@@ -313,23 +320,31 @@
                 <img src="/logo-cubex.svg" class="w-8 h-8 object-contain shrink-0 transition-transform duration-300 group-hover:scale-105" alt="CubeX" />
                 <span class="text-sm sm:text-base font-extrabold cbx-text-main truncate tracking-wide">CubeX 系统守护进程</span>
               </div>
-              <span v-if="app.systemOverview.panel_update_avail" class="text-xs font-mono px-3 py-1 rounded-lg cbx-badge-warn animate-pulse whitespace-nowrap shrink-0 font-bold tabular-nums">发现新版 {{ app.systemOverview.panel_latest_version }}</span>
-              <span v-else class="text-xs font-mono px-3 py-1 rounded-lg cbx-badge-ok whitespace-nowrap shrink-0 flex items-center gap-1.5 font-bold"><span class="w-2 h-2 rounded-full bg-emerald-500"></span>✓ 已是最新稳定版</span>
+              <span v-if="app.systemOverview.panel_update_avail" class="cbx-dot-badge font-mono whitespace-nowrap shrink-0 tabular-nums">
+                <span class="cbx-dot" style="background: var(--cbx-warn-fg);"></span>
+                <span>发现新版 {{ app.systemOverview.panel_latest_version }}</span>
+              </span>
+              <span v-else class="cbx-dot-badge font-mono whitespace-nowrap shrink-0">
+                <span class="cbx-dot" style="background: var(--cbx-ok-fg);"></span>
+                <span>已是最新稳定版</span>
+              </span>
             </div>
 
             <div class="min-h-[86px] text-xs sm:text-[13px] font-mono cbx-sub-card p-3.5 flex flex-col justify-center gap-2.5">
               <div class="flex items-center justify-between gap-2 flex-wrap tabular-nums">
-                <span class="cbx-text-sub">当前运行: <strong class="cbx-text-main font-black text-sm">{{ app.systemOverview.cubex_version || '—' }}</strong></span>
-                <span class="cbx-text-muted">云端最新: <span class="cbx-text-main font-bold">{{ app.systemOverview.panel_latest_version || app.systemOverview.cubex_version || '—' }}</span></span>
+                <span class="cbx-text-sub">当前运行: <strong class="cbx-text-main font-black text-sm tabular-nums">{{ app.systemOverview.cubex_version || '--' }}</strong></span>
+                <span class="cbx-text-muted">云端最新: <span class="cbx-text-main font-bold tabular-nums">{{ app.systemOverview.panel_latest_version || app.systemOverview.cubex_version || '--' }}</span></span>
               </div>
               <div class="flex items-center justify-between gap-2 flex-wrap text-xs">
                 <span class="cbx-text-muted">运行底座: <span class="cbx-text-main font-bold">{{ app.hostBadge.name || '自适应网关底座' }} ({{ app.hostInfo.architecture || 'amd64' }})</span></span>
-                <span class="font-bold flex items-center gap-1.5" style="color: var(--cbx-ok-fg);"><span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>主控活跃守护</span>
+                <span class="cbx-text-sub font-medium flex items-center gap-1.5"><span class="cbx-dot" style="background: var(--cbx-ok-fg);"></span><span>主控活跃守护</span></span>
               </div>
             </div>
 
             <div class="min-h-[44px] space-y-2">
-              <button @click="app.upgradePanel" :disabled="app.upgradingPanel" class="w-full h-11 rounded-xl cbx-btn-primary font-extrabold text-xs sm:text-sm transition cursor-pointer active:scale-95 flex items-center justify-center gap-2 disabled:opacity-50">
+              <button @click="app.upgradePanel" :disabled="app.upgradingPanel"
+                :class="app.systemOverview.panel_update_avail ? 'cbx-btn-primary font-extrabold' : 'cbx-btn-ghost font-semibold'"
+                class="w-full h-11 rounded-xl text-xs sm:text-sm transition cursor-pointer active:scale-95 flex items-center justify-center gap-2 disabled:opacity-50">
                 <CbxIcon name="refresh" :size="15" :class="{'animate-spin': app.upgradingPanel}" />
                 <span class="tabular-nums">{{ app.upgradingPanel ? '正在核对与平滑热更中...' : (app.systemOverview.panel_update_avail ? `一键在线热更至 ${app.systemOverview.panel_latest_version}` : '校验并在线热更 CubeX') }}</span>
               </button>
@@ -338,10 +353,10 @@
               </p>
             </div>
 
-            <div class="h-[72px] p-3 cbx-terminal-box text-xs font-mono leading-relaxed overflow-y-auto custom-scrollbar flex items-center">
-              <div v-if="app.panelUpgradeLog" class="w-full break-words cbx-term-ok">{{ app.panelUpgradeLog }}</div>
-              <div v-else class="cbx-term-muted text-xs flex items-center gap-2.5">
-                <span class="cbx-term-ok font-bold shrink-0">[CUBEX]</span>
+            <div class="h-[72px] p-3 cbx-status-bar text-xs font-mono leading-relaxed overflow-y-auto custom-scrollbar flex items-center">
+              <div v-if="app.panelUpgradeLog" class="w-full break-words cbx-status-bar-tag">{{ app.panelUpgradeLog }}</div>
+              <div v-else class="cbx-status-bar-muted text-xs flex items-center gap-2.5">
+                <span class="cbx-status-bar-tag shrink-0">[CUBEX]</span>
                 <span>主控守护进程运行中 · 双引擎热备调度活跃 · 内存与端口健康</span>
               </div>
             </div>
@@ -369,16 +384,17 @@
                 </button>
 
                 <template v-if="!app.coreUpgradeFrozen">
-                  <span v-if="app.upgradingCoreMihomo || app.upgradingCoreSingbox" class="text-xs font-mono px-2.5 py-1 rounded-lg cbx-badge-purple flex items-center gap-1.5 font-semibold">
+                  <span v-if="app.upgradingCoreMihomo || app.upgradingCoreSingbox" class="cbx-dot-badge font-mono">
                     <CbxIcon name="refresh" :size="12" class="animate-spin" />
                     <span>内核热更中...</span>
                   </span>
-                  <span v-else-if="app.systemOverview.mihomo_update_avail || app.systemOverview.singbox_update_avail" class="text-xs font-mono px-2.5 py-1 rounded-lg cbx-badge-warn animate-pulse flex items-center gap-1 font-bold">
+                  <span v-else-if="app.systemOverview.mihomo_update_avail || app.systemOverview.singbox_update_avail" class="cbx-dot-badge font-mono">
+                    <span class="cbx-dot" style="background: var(--cbx-warn-fg);"></span>
                     <span>待催更</span>
                   </span>
-                  <span v-else class="text-xs font-mono px-2.5 py-1 rounded-lg cbx-badge-ok flex items-center gap-1.5 font-bold">
-                    <span class="w-2 h-2 rounded-full bg-emerald-500"></span>
-                    <span>✓ 已最新</span>
+                  <span v-else class="cbx-dot-badge font-mono">
+                    <span class="cbx-dot" style="background: var(--cbx-ok-fg);"></span>
+                    <span>已最新</span>
                   </span>
                 </template>
               </div>
@@ -386,70 +402,70 @@
 
             <div class="min-h-[86px] text-xs sm:text-[13px] font-mono cbx-sub-card p-3.5 flex flex-col justify-center gap-2.5 tabular-nums">
               <div class="flex items-center justify-between gap-2 flex-wrap">
-                <span class="cbx-text-sub">sing-box 内核: <strong class="cbx-text-main font-black text-sm">{{ app.systemOverview.singbox_curr_version || '--' }}</strong></span>
-                <span class="cbx-text-muted">官方最新: <span :style="{ color: app.systemOverview.singbox_update_avail ? 'var(--cbx-warn-fg)' : 'var(--cbx-text-primary)' }" class="font-bold">{{ app.systemOverview.singbox_latest_version || '--' }}</span></span>
+                <span class="cbx-text-sub">sing-box 内核: <strong class="cbx-text-main font-black text-sm tabular-nums">{{ app.systemOverview.singbox_curr_version || '--' }}</strong></span>
+                <span class="cbx-text-muted">官方最新: <span class="cbx-text-main font-bold tabular-nums">{{ app.systemOverview.singbox_latest_version || '--' }}</span></span>
               </div>
               <div class="flex items-center justify-between gap-2 flex-wrap">
-                <span class="cbx-text-sub">Mihomo 内核: <strong class="cbx-text-main font-black text-sm">{{ app.systemOverview.mihomo_curr_version || '--' }}</strong></span>
-                <span class="cbx-text-muted">官方最新: <span :style="{ color: app.systemOverview.mihomo_update_avail ? 'var(--cbx-warn-fg)' : 'var(--cbx-text-primary)' }" class="font-bold">{{ app.systemOverview.mihomo_latest_version || '--' }}</span></span>
+                <span class="cbx-text-sub">Mihomo 内核: <strong class="cbx-text-main font-black text-sm tabular-nums">{{ app.systemOverview.mihomo_curr_version || '--' }}</strong></span>
+                <span class="cbx-text-muted">官方最新: <span class="cbx-text-main font-bold tabular-nums">{{ app.systemOverview.mihomo_latest_version || '--' }}</span></span>
               </div>
             </div>
 
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-              <button v-if="app.coreUpgradeFrozen" disabled class="h-11 rounded-xl cbx-btn-ghost font-bold text-xs sm:text-sm flex items-center justify-center gap-1.5 cursor-not-allowed opacity-60" title="内核升级已冻结锁定">
+              <button v-if="app.coreUpgradeFrozen" disabled class="h-11 rounded-xl cbx-btn-disabled-neutral font-semibold text-xs sm:text-sm flex items-center justify-center gap-1.5" title="内核升级已冻结锁定">
                 <CbxIcon name="lock" :size="14" />
                 <span>sing-box (已冻结)</span>
               </button>
-              <button v-else @click="app.upgradeCore('singbox')" :disabled="app.upgradingCoreSingbox" class="h-11 rounded-xl font-bold text-xs sm:text-sm transition cursor-pointer active:scale-95 flex items-center justify-center gap-1.5"
-                :class="app.systemOverview.singbox_update_avail ? 'cbx-btn-primary font-extrabold' : 'cbx-btn-ghost font-bold'">
+              <button v-else @click="app.upgradeCore('singbox')" :disabled="app.upgradingCoreSingbox" class="h-11 rounded-xl text-xs sm:text-sm transition cursor-pointer active:scale-95 flex items-center justify-center gap-1.5"
+                :class="app.systemOverview.singbox_update_avail ? 'cbx-btn-primary font-extrabold' : 'cbx-btn-ghost font-semibold'">
                 <CbxIcon v-if="app.upgradingCoreSingbox" name="refresh" :size="14" class="animate-spin" />
                 <CbxIcon v-else name="rocket" :size="14" />
                 <span>{{ app.upgradingCoreSingbox ? '核对中...' : (app.systemOverview.singbox_update_avail ? '升级 sing-box (自决)' : '升级 sing-box') }}</span>
               </button>
 
-              <button v-if="app.coreUpgradeFrozen" disabled class="h-11 rounded-xl cbx-btn-ghost font-bold text-xs sm:text-sm flex items-center justify-center gap-1.5 cursor-not-allowed opacity-60" title="内核升级已冻结锁定">
+              <button v-if="app.coreUpgradeFrozen" disabled class="h-11 rounded-xl cbx-btn-disabled-neutral font-semibold text-xs sm:text-sm flex items-center justify-center gap-1.5" title="内核升级已冻结锁定">
                 <CbxIcon name="lock" :size="14" />
                 <span>Mihomo (已冻结)</span>
               </button>
-              <button v-else @click="app.upgradeCore('mihomo')" :disabled="app.upgradingCoreMihomo" class="h-11 rounded-xl font-bold text-xs sm:text-sm transition cursor-pointer active:scale-95 flex items-center justify-center gap-1.5"
-                :class="app.systemOverview.mihomo_update_avail ? 'cbx-btn-primary font-extrabold' : 'cbx-btn-ghost font-bold'">
+              <button v-else @click="app.upgradeCore('mihomo')" :disabled="app.upgradingCoreMihomo" class="h-11 rounded-xl text-xs sm:text-sm transition cursor-pointer active:scale-95 flex items-center justify-center gap-1.5"
+                :class="app.systemOverview.mihomo_update_avail ? 'cbx-btn-primary font-extrabold' : 'cbx-btn-ghost font-semibold'">
                 <CbxIcon v-if="app.upgradingCoreMihomo" name="refresh" :size="14" class="animate-spin" />
                 <CbxIcon v-else name="rocket" :size="14" />
                 <span>{{ app.upgradingCoreMihomo ? '核对中...' : (app.systemOverview.mihomo_update_avail ? '升级 Mihomo (自决)' : '升级 Mihomo') }}</span>
               </button>
             </div>
 
-            <div class="h-[72px] p-3 cbx-terminal-box text-xs font-mono leading-relaxed overflow-y-auto custom-scrollbar flex items-center"
-              :style="app.coreUpgradeFrozen ? 'border-color: var(--cbx-accent-border);' : (app.systemOverview.mihomo_update_avail || app.systemOverview.singbox_update_avail ? 'border-color: var(--cbx-warn-border);' : '')">
-              <div v-if="app.coreUpgradeLog" class="w-full break-words cbx-term-text">{{ app.coreUpgradeLog }}</div>
+            <div class="h-[72px] p-3 cbx-status-bar text-xs font-mono leading-relaxed overflow-y-auto custom-scrollbar flex items-center"
+              :style="(app.systemOverview.mihomo_update_avail || app.systemOverview.singbox_update_avail) ? 'border-color: var(--cbx-warn-border);' : ''">
+              <div v-if="app.coreUpgradeLog" class="w-full break-words cbx-status-bar-tag">{{ app.coreUpgradeLog }}</div>
               <div v-else-if="app.coreUpgradeFrozen" class="w-full flex items-center justify-between gap-2">
                 <div class="flex items-center gap-2 truncate">
-                  <span class="cbx-term-info font-bold shrink-0">[LOCKED]</span>
-                  <span class="truncate cbx-term-text">内核升级已冻结锁定，避免语法特性未对齐影响运行。</span>
+                  <span class="cbx-status-bar-tag shrink-0">[LOCKED]</span>
+                  <span class="truncate cbx-status-bar-muted">内核升级已冻结锁定，避免语法特性未对齐影响运行。</span>
                 </div>
-                <button @click="app.toggleCoreUpgradeFreeze" class="shrink-0 px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/20 border border-white/20 cbx-term-info text-xs font-bold transition active:scale-95 cursor-pointer flex items-center gap-1">
+                <button @click="app.toggleCoreUpgradeFreeze" class="shrink-0 px-2.5 py-1 rounded-lg cbx-status-bar-action text-xs font-bold transition active:scale-95 cursor-pointer flex items-center gap-1">
                   <CbxIcon name="unlock" :size="12" />
                   <span>解除冻结</span>
                 </button>
               </div>
               <div v-else-if="app.systemOverview.mihomo_update_avail || app.systemOverview.singbox_update_avail" class="w-full flex items-center justify-between gap-2">
                 <div class="space-y-0.5 pr-1 flex-1 overflow-hidden leading-tight">
-                  <div class="font-bold cbx-term-warn text-xs">发现新版官方内核</div>
-                  <div class="text-[11px] cbx-term-muted leading-tight truncate">
+                  <div class="font-bold text-xs" style="color: var(--cbx-warn-fg);">发现新版官方内核</div>
+                  <div class="text-[11px] cbx-status-bar-muted leading-tight truncate">
                     请自行决定是否更新到最新版，可提交 issue 催更作者。
                   </div>
                 </div>
                 <div class="flex flex-col gap-1 shrink-0">
-                  <button @click="app.openGitHubIssuePrompt" class="px-2.5 py-0.5 rounded-lg bg-white/10 hover:bg-white/20 border border-white/20 cbx-term-ok text-[11px] font-bold transition cursor-pointer active:scale-95">
+                  <button @click="app.openGitHubIssuePrompt" class="px-2.5 py-0.5 rounded-lg cbx-status-bar-action text-[11px] font-bold transition cursor-pointer active:scale-95">
                     催更 Issue
                   </button>
-                  <button @click="app.toggleCoreUpgradeFreeze" class="px-2.5 py-0.5 rounded-lg bg-white/10 hover:bg-white/20 border border-white/20 cbx-term-info text-[11px] font-bold transition cursor-pointer active:scale-95">
+                  <button @click="app.toggleCoreUpgradeFreeze" class="px-2.5 py-0.5 rounded-lg cbx-status-bar-action text-[11px] font-bold transition cursor-pointer active:scale-95">
                     冻结升级
                   </button>
                 </div>
               </div>
-              <div v-else class="cbx-term-muted text-xs flex items-center gap-2">
-                <span class="cbx-term-ok font-bold shrink-0">[CORE]</span>
+              <div v-else class="cbx-status-bar-muted text-xs flex items-center gap-2">
+                <span class="cbx-status-bar-tag shrink-0">[CORE]</span>
                 <span>双引擎无感热重载就绪 · {{ (app.activeEngine === 'singbox' || app.activeEngine === 'sing-box') ? 'sing-box' : 'Mihomo' }} 主控调度 · {{ (app.activeEngine === 'singbox' || app.activeEngine === 'sing-box') ? 'Mihomo' : 'sing-box' }} 待命热备</span>
               </div>
             </div>
@@ -459,25 +475,26 @@
           <div class="p-5 sm:p-6 cbx-card transition-all duration-300 space-y-4 h-full flex flex-col justify-between group">
             <div class="min-h-[36px] flex flex-wrap justify-between items-center gap-2">
               <div class="flex items-center gap-3 min-w-0">
-                <div class="w-8 h-8 cbx-sub-card flex items-center justify-center shrink-0" style="color: var(--cbx-ok-fg);">
+                <div class="w-8 h-8 cbx-sub-card flex items-center justify-center shrink-0 cbx-text-sub">
                   <CbxIcon name="shield" :size="18" />
                 </div>
                 <span class="text-sm sm:text-base font-extrabold cbx-text-main truncate tracking-wide">Geo 规则体系 (MRS / SRS)</span>
               </div>
 
-              <span v-if="app.updatingGeo" class="text-xs font-mono px-3 py-1 rounded-lg cbx-badge-purple flex items-center gap-1.5 shrink-0 font-semibold">
+              <span v-if="app.updatingGeo" class="cbx-dot-badge font-mono shrink-0">
                 <CbxIcon name="refresh" :size="12" class="animate-spin" />
                 <span>规则库同步中...</span>
               </span>
-              <span v-else-if="app.checkingGeoUpgrade" class="text-xs font-mono px-3 py-1 rounded-lg cbx-btn-ghost flex items-center gap-1.5 shrink-0 font-semibold">
+              <span v-else-if="app.checkingGeoUpgrade" class="cbx-dot-badge font-mono shrink-0">
                 <CbxIcon name="refresh" :size="12" class="animate-spin" />
                 <span>规则通道核对中...</span>
               </span>
-              <span v-else-if="app.geodataStatus.has_update" class="text-xs font-mono px-3 py-1 rounded-lg cbx-badge-warn animate-pulse flex items-center gap-1.5 shrink-0 cursor-pointer font-bold" @click="app.updateGeoData">
+              <span v-else-if="app.geodataStatus.has_update" class="cbx-dot-badge font-mono shrink-0 cursor-pointer" @click="app.updateGeoData">
+                <span class="cbx-dot" style="background: var(--cbx-warn-fg);"></span>
                 <span>发现规则更新 (待同步)</span>
               </span>
-              <span v-else class="text-xs font-mono px-3 py-1 rounded-lg cbx-badge-ok flex items-center gap-1.5 shrink-0 truncate font-bold tabular-nums">
-                <span class="w-2 h-2 rounded-full bg-emerald-500 shrink-0"></span>
+              <span v-else class="cbx-dot-badge font-mono shrink-0 truncate tabular-nums">
+                <span class="cbx-dot" style="background: var(--cbx-ok-fg);"></span>
                 <span class="truncate">基础离线库 · {{ app.geodataStatus.rules_count || 105 }} 套规则集生效</span>
               </span>
             </div>
@@ -485,54 +502,55 @@
             <div class="min-h-[86px] text-xs sm:text-[13px] font-mono cbx-sub-card p-3.5 flex flex-col justify-center gap-2.5">
               <div class="flex justify-between items-center gap-2 flex-wrap">
                 <span class="cbx-text-sub">离线基础库: <span class="cbx-text-main font-bold">geoip.metadb + geosite.dat</span></span>
-                <span class="font-bold tabular-nums" style="color: var(--cbx-ok-fg);">✓ 离线就绪 ({{ app.geodataStatus.geoip_size_str && app.geodataStatus.geosite_size_str ? (app.geodataStatus.geoip_size_str + ' + ' + app.geodataStatus.geosite_size_str) : '38.4 MB' }})</span>
+                <span class="cbx-text-main font-bold tabular-nums">离线就绪 ({{ app.geodataStatus.geoip_size_str && app.geodataStatus.geosite_size_str ? (app.geodataStatus.geoip_size_str + ' + ' + app.geodataStatus.geosite_size_str) : '38.4 MB' }})</span>
               </div>
               <div class="flex justify-between items-center gap-2 flex-wrap">
-                <span class="cbx-text-sub">权威分流包: <span class="cbx-text-main"><strong class="font-black text-sm tabular-nums" style="color: var(--cbx-ok-fg);">{{ app.geodataStatus.rules_count || 105 }} 套</strong> MRS / SRS 规则集</span></span>
+                <span class="cbx-text-sub">权威分流包: <span class="cbx-text-main"><strong class="cbx-text-main font-black text-sm tabular-nums">{{ app.geodataStatus.rules_count || 105 }} 套</strong> MRS / SRS 规则集</span></span>
                 <span class="cbx-text-muted font-mono font-medium tabular-nums">{{ app.geodataStatus.last_updated ? ('更新于 ' + (app.geodataStatus.last_updated.length > 10 ? app.geodataStatus.last_updated.substring(5, 16) : app.geodataStatus.last_updated)) : (app.geodataLastUpdateText || '已全量装载') }}</span>
               </div>
             </div>
 
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-              <button @click="app.updateGeoData" :disabled="app.updatingGeo" class="h-11 rounded-xl cbx-btn-primary font-extrabold text-xs sm:text-sm transition cursor-pointer active:scale-95 flex items-center justify-center gap-2 disabled:opacity-50">
+              <button @click="app.updateGeoData" :disabled="app.updatingGeo"
+                :class="app.geodataStatus.has_update ? 'cbx-btn-primary font-extrabold' : 'cbx-btn-ghost font-semibold'"
+                class="h-11 rounded-xl text-xs sm:text-sm transition cursor-pointer active:scale-95 flex items-center justify-center gap-2 disabled:opacity-50">
                 <CbxIcon name="refresh" :size="15" :class="{'animate-spin': app.updatingGeo}" />
                 <span class="truncate">{{ app.updatingGeo ? '正在全量同步...' : (app.geodataStatus.has_update ? '一键全量更新 (新规则)' : '一键全量更新') }}</span>
               </button>
 
-              <button @click="app.showGeodataDetailModal = true" class="h-11 px-2.5 rounded-xl cbx-btn-ghost text-xs sm:text-sm font-bold transition flex items-center justify-center gap-2 cursor-pointer active:scale-95">
-                <CbxIcon name="logs" :size="15" style="color: var(--cbx-ok-fg);" />
+              <button @click="app.showGeodataDetailModal = true" class="h-11 px-2.5 rounded-xl cbx-btn-ghost text-xs sm:text-sm font-semibold transition flex items-center justify-center gap-2 cursor-pointer active:scale-95">
+                <CbxIcon name="logs" :size="15" />
                 <span class="truncate tabular-nums">{{ app.geodataStatus.rules_count || 105 }} 套规则清单</span>
               </button>
             </div>
 
-            <div class="h-[72px] p-3 cbx-terminal-box text-xs font-mono leading-relaxed overflow-y-auto custom-scrollbar flex items-center"
+            <div class="h-[72px] p-3 cbx-status-bar text-xs font-mono leading-relaxed overflow-y-auto custom-scrollbar flex items-center"
               :style="app.geodataStatus.has_update ? 'border-color: var(--cbx-warn-border);' : ''">
-              <div v-if="app.geoUpdateLog" class="w-full break-words cbx-term-ok">{{ app.geoUpdateLog }}</div>
-              <div v-else-if="app.geodataStatus.has_update" class="cbx-term-warn text-xs flex items-center justify-between gap-2 w-full">
+              <div v-if="app.geoUpdateLog" class="w-full break-words cbx-status-bar-tag">{{ app.geoUpdateLog }}</div>
+              <div v-else-if="app.geodataStatus.has_update" class="text-xs flex items-center justify-between gap-2 w-full">
                 <div class="space-y-0.5 pr-1 flex-1 overflow-hidden leading-tight">
-                  <div class="flex items-center gap-1.5 font-bold text-xs">
+                  <div class="flex items-center gap-1.5 font-bold text-xs" style="color: var(--cbx-warn-fg);">
                     <span class="shrink-0">[UPDATE]</span>
                     <span class="tabular-nums">发现官方规则库新版 ({{ app.geodataStatus.latest_version || '最新' }})</span>
                   </div>
-                  <div class="text-[11px] cbx-term-muted leading-tight">全量 MRS/SRS 规则源有新提交，点击上方【一键全量更新】即可秒级平滑同步。</div>
+                  <div class="text-[11px] cbx-status-bar-muted leading-tight">全量 MRS/SRS 规则源有新提交，点击上方【一键全量更新】即可秒级平滑同步。</div>
                 </div>
               </div>
-              <div v-else class="cbx-term-muted text-xs flex items-center gap-2.5 w-full">
-                <span class="cbx-term-ok font-bold shrink-0">[GEODATA]</span>
+              <div v-else class="cbx-status-bar-muted text-xs flex items-center gap-2.5 w-full">
+                <span class="cbx-status-bar-tag shrink-0">[GEODATA]</span>
                 <div class="text-xs leading-tight space-y-1 w-full overflow-hidden">
                   <div class="truncate">
-                    <span>已装载 </span><strong class="cbx-term-ok font-bold tabular-nums">{{ app.geodataStatus.rules_count || 105 }} 套</strong><span> 分流加速规则集（国内直连 / 境外加速）</span>
+                    <span>已装载 </span><strong class="cbx-status-bar-tag tabular-nums">{{ app.geodataStatus.rules_count || 105 }} 套</strong><span> 分流加速规则集（国内直连 / 境外加速）</span>
                   </div>
-                  <div class="text-[11px] cbx-term-muted flex items-center justify-between gap-2">
+                  <div class="text-[11px] cbx-status-bar-muted flex items-center justify-between gap-2">
                     <div class="flex items-center gap-1.5 truncate">
-                      <span class="cbx-term-ok font-bold flex items-center gap-1 shrink-0">
-                        <span class="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span>
+                      <span class="cbx-status-bar-tag flex items-center gap-1.5 shrink-0">
+                        <span class="cbx-dot" style="background: var(--cbx-ok-fg);"></span>
                         <span>自动更新守护</span>
                       </span>
                       <span class="tabular-nums">· 每日 04:00 同步 · 无感热重载</span>
                     </div>
-                    <button @click="app.toggleGeoAutoUpdate" class="shrink-0 text-xs px-2 py-0.5 rounded-md border transition cursor-pointer flex items-center gap-1 font-semibold"
-                      :class="app.geoAutoUpdateEnabled ? 'bg-emerald-950/80 cbx-term-ok border-emerald-500/50' : 'bg-white/10 cbx-term-muted border-white/20'">
+                    <button @click="app.toggleGeoAutoUpdate" class="shrink-0 text-xs px-2 py-0.5 rounded-md cbx-status-bar-action transition cursor-pointer flex items-center gap-1 font-semibold">
                       <span>{{ app.geoAutoUpdateEnabled ? '已开启' : '已暂停' }}</span>
                     </button>
                   </div>
@@ -551,63 +569,72 @@
                 </span>
               </div>
 
-              <span v-if="app.checkingHostUpgrade" class="text-xs font-mono px-3 py-1 rounded-lg cbx-badge-purple flex items-center gap-1.5 shrink-0 font-semibold">
+              <span v-if="app.checkingHostUpgrade" class="cbx-dot-badge font-mono shrink-0">
                 <CbxIcon name="refresh" :size="12" class="animate-spin" />
                 <span>通道核对中...</span>
               </span>
-              <span v-else-if="app.hostUpgradeDetails.hasUpdate" class="text-xs font-mono px-3 py-1 rounded-lg cbx-badge-warn animate-pulse flex items-center gap-1.5 shrink-0 font-bold tabular-nums">
+              <span v-else-if="app.hostUpgradeDetails.hasUpdate" class="cbx-dot-badge font-mono shrink-0 tabular-nums">
+                <span class="cbx-dot" style="background: var(--cbx-warn-fg);"></span>
                 <span>发现新固件 {{ app.hostUpgradeDetails.latestVersion }}</span>
               </span>
-              <span v-else class="text-xs font-mono px-3 py-1 rounded-lg cbx-badge-ok flex items-center gap-1.5 shrink-0 font-bold">
-                <span class="w-2 h-2 rounded-full bg-emerald-500 shrink-0"></span>
-                <span>✓ 已是最新稳定版</span>
+              <span v-else class="cbx-dot-badge font-mono shrink-0">
+                <span class="cbx-dot" style="background: var(--cbx-ok-fg);"></span>
+                <span>已是最新稳定版</span>
               </span>
             </div>
 
             <div class="min-h-[86px] text-xs sm:text-[13px] font-mono cbx-sub-card p-3.5 flex flex-col justify-center gap-2.5 tabular-nums">
               <template v-if="app.isRouterOS">
                 <div class="flex justify-between items-center gap-2 flex-wrap">
-                  <span class="cbx-text-sub">当前固件: <strong class="font-black text-sm" style="color: var(--cbx-purple-fg);">{{ (app.hostUpgradeDetails.installedVersion && !app.hostUpgradeDetails.installedVersion.includes('beta')) ? app.hostUpgradeDetails.installedVersion : ((app.hostInfo.os_name && (app.hostInfo.os_name.toLowerCase().includes('routeros') || app.hostInfo.os_name.toLowerCase().includes('mikrotik'))) ? app.hostInfo.os_name : 'MikroTik RouterOS') }}</strong></span>
+                  <span class="cbx-text-sub">当前固件: <strong class="cbx-text-main font-black text-sm tabular-nums">{{ (app.hostUpgradeDetails.installedVersion && !app.hostUpgradeDetails.installedVersion.includes('beta')) ? app.hostUpgradeDetails.installedVersion : ((app.hostInfo.os_name && (app.hostInfo.os_name.toLowerCase().includes('routeros') || app.hostInfo.os_name.toLowerCase().includes('mikrotik'))) ? app.hostInfo.os_name : 'MikroTik RouterOS') }}</strong></span>
                   <span class="cbx-text-muted">升级通道: <span class="cbx-text-main font-bold">{{ app.hostUpgradeDetails.channel || 'stable' }}</span></span>
                 </div>
                 <div class="flex justify-between items-center gap-2 flex-wrap">
-                  <span class="cbx-text-sub">云端最新: <strong :style="{ color: app.hostUpgradeDetails.hasUpdate ? 'var(--cbx-warn-fg)' : 'var(--cbx-ok-fg)' }" class="font-bold text-sm">{{ app.hostUpgradeDetails.latestVersion || (app.hostUpgradeDetails.installedVersion ? app.hostUpgradeDetails.installedVersion : (app.hostUpgradeDetails.checked ? '已是最新稳定版' : '待连通检测')) }}</strong></span>
-                  <span :style="{ color: app.hostUpgradeDetails.hasUpdate ? 'var(--cbx-warn-fg)' : 'var(--cbx-ok-fg)' }" class="font-semibold">{{ app.hostUpgradeDetails.hasUpdate ? '● 存在新版本' : (app.hostUpgradeDetails.checked ? '● 最新稳定版' : '● 待核对') }}</span>
+                  <span class="cbx-text-sub">云端最新: <strong class="cbx-text-main font-bold text-sm tabular-nums">{{ app.hostUpgradeDetails.latestVersion || (app.hostUpgradeDetails.installedVersion ? app.hostUpgradeDetails.installedVersion : (app.hostUpgradeDetails.checked ? '已是最新稳定版' : '待连通检测')) }}</strong></span>
+                  <span class="cbx-text-sub font-medium inline-flex items-center gap-1.5">
+                    <span class="cbx-dot" :style="{ background: app.hostUpgradeDetails.hasUpdate ? 'var(--cbx-warn-fg)' : 'var(--cbx-ok-fg)' }"></span>
+                    <span>{{ app.hostUpgradeDetails.hasUpdate ? '存在新版本' : (app.hostUpgradeDetails.checked ? '最新稳定版' : '待核对') }}</span>
+                  </span>
                 </div>
               </template>
               <template v-else>
                 <div class="flex justify-between items-center gap-2 flex-wrap">
-                  <span class="cbx-text-sub">当前宿主: <strong class="font-black text-sm" style="color: var(--cbx-ok-fg);">{{ app.hostInfo.os_name || app.hostBadge.name || 'Linux 容器底座' }}</strong></span>
-                  <span class="cbx-text-muted">内核: <span class="cbx-text-main font-bold">{{ app.hostInfo.kernel_version || 'Linux' }}</span></span>
+                  <span class="cbx-text-sub">当前宿主: <strong class="cbx-text-main font-black text-sm">{{ app.hostInfo.os_name || app.hostBadge.name || 'Linux 容器底座' }}</strong></span>
+                  <span class="cbx-text-muted">内核: <span class="cbx-text-main font-bold tabular-nums">{{ app.hostInfo.kernel_version || 'Linux' }}</span></span>
                 </div>
                 <div class="flex justify-between items-center gap-2 flex-wrap">
-                  <span class="cbx-text-sub">运行模式: <strong class="font-bold" style="color: var(--cbx-ok-fg);">容器沙盒化</strong></span>
-                  <span class="font-semibold" style="color: var(--cbx-ok-fg);">● 宿主正常</span>
+                  <span class="cbx-text-sub">运行模式: <strong class="cbx-text-main font-bold">容器沙盒化</strong></span>
+                  <span class="cbx-text-sub font-medium inline-flex items-center gap-1.5">
+                    <span class="cbx-dot" style="background: var(--cbx-ok-fg);"></span>
+                    <span>宿主正常</span>
+                  </span>
                 </div>
               </template>
             </div>
 
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-              <button @click="app.checkHostUpgrade" :disabled="app.checkingHostUpgrade" class="h-11 rounded-xl cbx-btn-ghost font-bold text-xs sm:text-sm transition active:scale-95 flex items-center justify-center gap-1.5 cursor-pointer">
+              <button @click="app.checkHostUpgrade" :disabled="app.checkingHostUpgrade" class="h-11 rounded-xl cbx-btn-ghost font-semibold text-xs sm:text-sm transition active:scale-95 flex items-center justify-center gap-1.5 cursor-pointer">
                 <CbxIcon v-if="app.checkingHostUpgrade" name="refresh" :size="15" class="animate-spin" />
-                <CbxIcon v-else name="search" :size="15" style="color: var(--cbx-ok-fg);" />
+                <CbxIcon v-else name="search" :size="15" />
                 <span>检查 {{ app.isRouterOS ? 'ROS 固件' : (app.hostBadge.shortName || '宿主') }} 更新</span>
               </button>
 
-              <button @click="app.executeHostUpgrade" :disabled="app.executingHostUpgrade || (app.isRouterOS && app.hostUpgradeDetails.checked && !app.hostUpgradeDetails.hasUpdate)" class="h-11 rounded-xl cbx-btn-primary font-extrabold text-xs sm:text-sm transition active:scale-95 flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed">
+              <button @click="app.executeHostUpgrade" :disabled="app.executingHostUpgrade || (app.isRouterOS && app.hostUpgradeDetails.checked && !app.hostUpgradeDetails.hasUpdate)"
+                :class="(app.isRouterOS && app.hostUpgradeDetails.checked && !app.hostUpgradeDetails.hasUpdate) ? 'cbx-btn-disabled-neutral font-semibold' : (app.hostUpgradeDetails.hasUpdate ? 'cbx-btn-primary font-extrabold cursor-pointer active:scale-95' : 'cbx-btn-ghost font-semibold cursor-pointer active:scale-95')"
+                class="h-11 rounded-xl text-xs sm:text-sm transition flex items-center justify-center gap-1.5 disabled:opacity-75">
                 <CbxIcon v-if="app.executingHostUpgrade" name="refresh" :size="15" class="animate-spin" />
                 <CbxIcon v-else name="rocket" :size="15" />
                 <span v-if="app.isRouterOS" class="tabular-nums">
-                  {{ app.hostUpgradeDetails.checked && !app.hostUpgradeDetails.hasUpdate ? '✓ 固件已是最新版' : (app.hostUpgradeDetails.hasUpdate ? `升级至 ${app.hostUpgradeDetails.latestVersion}` : '升级 RouterOS 并重启') }}
+                  {{ app.hostUpgradeDetails.checked && !app.hostUpgradeDetails.hasUpdate ? '固件已是最新版' : (app.hostUpgradeDetails.hasUpdate ? `升级至 ${app.hostUpgradeDetails.latestVersion}` : '升级 RouterOS 并重启') }}
                 </span>
                 <span v-else>升级宿主系统包</span>
               </button>
             </div>
 
-            <div class="h-[72px] p-3 cbx-terminal-box text-xs font-mono leading-relaxed overflow-y-auto custom-scrollbar flex items-center">
-              <div v-if="app.hostUpgradeResult" class="w-full break-words whitespace-pre-wrap cbx-term-purple">{{ app.hostUpgradeResult }}</div>
-              <div v-else class="cbx-term-muted text-xs flex items-center gap-2.5">
-                <span class="cbx-term-purple font-bold shrink-0">[HOST]</span>
+            <div class="h-[72px] p-3 cbx-status-bar text-xs font-mono leading-relaxed overflow-y-auto custom-scrollbar flex items-center">
+              <div v-if="app.hostUpgradeResult" class="w-full break-words whitespace-pre-wrap cbx-status-bar-tag">{{ app.hostUpgradeResult }}</div>
+              <div v-else class="cbx-status-bar-muted text-xs flex items-center gap-2.5">
+                <span class="cbx-status-bar-tag shrink-0">[HOST]</span>
                 <span v-if="app.isIKuai">爱快 iKuai Web-RPC 联通 · 198.18.0.0/15 静态回指与 DHCP DNS 联动就绪</span>
                 <span v-else-if="app.isOpenWrt">OpenWrt UBUS/SSH 联通 · 198.18.0.0/15 回指与策略转发就绪</span>
                 <span v-else-if="app.isRouterOS">MikroTik RouterOS 原生 API 联通 · 隔离策略路由 (table cubex) 正常放行</span>
@@ -619,21 +646,21 @@
       </div>
 
       <!-- 第二层：日常运维与安全（等高双栏 Bento，零底栏红字重置区） -->
-      <div class="grid grid-cols-1 md:grid-cols-2 gap-5 items-stretch pt-2">
+      <div class="grid grid-cols-1 lg:grid-cols-2 gap-5 items-stretch pt-2">
         <!-- 左栏：配置备份与维保 -->
         <div class="p-5 sm:p-6 cbx-card transition-all duration-300 space-y-4 h-full flex flex-col justify-between group">
           <div>
-            <div class="flex items-center justify-between gap-3">
+            <div class="flex flex-wrap items-center justify-between gap-3">
               <div class="flex items-center gap-3 min-w-0">
-                <div class="w-10 h-10 cbx-sub-card flex items-center justify-center shrink-0" style="color: var(--cbx-purple-fg);">
+                <div class="w-10 h-10 cbx-sub-card flex items-center justify-center shrink-0 cbx-text-sub">
                   <CbxIcon name="archive" :size="20" />
                 </div>
                 <div class="min-w-0">
                   <h4 class="text-sm sm:text-base font-extrabold cbx-text-main tracking-wide">配置备份与维保</h4>
-                  <span class="text-[11px] font-mono font-bold" style="color: var(--cbx-purple-fg);">脱敏配置迁移包 (.tar.gz) · 秒级恢复</span>
+                  <span class="text-[11px] font-mono font-medium cbx-text-sub">脱敏配置迁移包 (.tar.gz) · 秒级恢复</span>
                 </div>
               </div>
-              <span class="text-[10px] font-mono px-2.5 py-0.5 rounded-md cbx-badge-purple font-bold shrink-0">
+              <span class="cbx-dot-badge font-mono shrink-0">
                 轻量迁移包
               </span>
             </div>
@@ -644,7 +671,7 @@
 
           <div class="space-y-3 pt-2">
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <button @click="app.exportBackup" :disabled="app.exportingBackup" class="h-11 rounded-xl cbx-btn-primary text-xs sm:text-[13px] font-bold transition flex items-center justify-center gap-2 active:scale-95 cursor-pointer select-none disabled:opacity-50">
+              <button @click="app.exportBackup" :disabled="app.exportingBackup" class="h-11 rounded-xl cbx-btn-ghost text-xs sm:text-[13px] font-semibold transition flex items-center justify-center gap-2 active:scale-95 cursor-pointer select-none disabled:opacity-50">
                 <CbxIcon v-if="app.exportingBackup" name="refresh" :size="15" class="animate-spin" />
                 <CbxIcon v-else name="download" :size="15" />
                 <span>{{ app.exportingBackup ? '打包导出中...' : '导出备份 (.tar.gz)' }}</span>
@@ -671,27 +698,28 @@
         <!-- 右栏：控制台安全锁与日志审计 -->
         <div class="p-5 sm:p-6 cbx-card transition-all duration-300 space-y-4 h-full flex flex-col justify-between group">
           <div>
-            <div class="flex items-center justify-between gap-3">
+            <div class="flex flex-wrap items-center justify-between gap-3">
               <div class="flex items-center gap-3 min-w-0">
-                <div class="w-10 h-10 cbx-sub-card flex items-center justify-center shrink-0" :style="{ color: app.authState.enabled ? 'var(--cbx-ok-fg)' : 'var(--cbx-accent-fg)' }">
+                <div class="w-10 h-10 cbx-sub-card flex items-center justify-center shrink-0 cbx-text-sub">
                   <CbxIcon :name="app.authState.enabled ? 'lock' : 'unlock'" :size="20" />
                 </div>
                 <div class="min-w-0">
                   <h4 class="text-sm sm:text-base font-extrabold cbx-text-main tracking-wide">控制台安全锁与日志审计</h4>
-                  <span class="text-[11px] font-mono font-bold" :style="{ color: app.authState.enabled ? 'var(--cbx-ok-fg)' : 'var(--cbx-text-secondary)' }">
+                  <span class="text-[11px] font-mono font-medium cbx-text-sub">
                     {{ app.authState.enabled ? '已启用访问口令保护' : '当前内网免密直连 · 建议开启口令' }}
                   </span>
                 </div>
               </div>
-              <span class="text-[10px] font-mono px-2.5 py-0.5 rounded-md font-bold shrink-0" :class="app.authState.enabled ? 'cbx-badge-ok' : 'cbx-badge-warn'">
-                {{ app.authState.enabled ? '已加密锁定' : '未设口令' }}
+              <span class="cbx-dot-badge font-mono shrink-0">
+                <span class="cbx-dot" :style="{ background: app.authState.enabled ? 'var(--cbx-ok-fg)' : 'var(--cbx-warn-fg)' }"></span>
+                <span>{{ app.authState.enabled ? '已加密锁定' : '未设口令' }}</span>
               </span>
             </div>
 
             <div class="mt-3.5 p-3.5 cbx-sub-card text-xs font-mono space-y-2">
               <div class="flex items-center justify-between gap-2">
                 <span class="cbx-text-sub">Web 控制台访问口令</span>
-                <span class="font-bold" :style="{ color: app.authState.enabled ? 'var(--cbx-ok-fg)' : 'var(--cbx-warn-fg)' }">
+                <span class="font-bold inline-flex items-center gap-1.5" :style="{ color: app.authState.enabled ? 'var(--cbx-text-primary)' : 'var(--cbx-warn-fg)' }">
                   {{ app.authState.enabled ? '会话鉴权已激活' : '免密模式' }}
                 </span>
               </div>
@@ -704,7 +732,9 @@
 
           <div class="space-y-3 pt-2">
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <button @click="app.showAuthManageModal = true" class="h-11 rounded-xl cbx-btn-primary text-xs sm:text-[13px] font-bold transition flex items-center justify-center gap-2 active:scale-95 cursor-pointer select-none">
+              <button @click="app.showAuthManageModal = true"
+                :class="!app.authState.enabled ? 'cbx-btn-primary font-bold' : 'cbx-btn-ghost font-semibold'"
+                class="h-11 rounded-xl text-xs sm:text-[13px] transition flex items-center justify-center gap-2 active:scale-95 cursor-pointer select-none">
                 <CbxIcon name="key" :size="15" />
                 <span>{{ app.authState.enabled ? '修改 / 关闭口令' : '设置访问口令' }}</span>
               </button>
@@ -720,7 +750,6 @@
             <button v-if="app.authState.enabled" @click="app.showLogsModal = true"
               class="w-full h-11 rounded-xl cbx-btn-ghost text-xs sm:text-[13px] font-semibold transition flex items-center justify-center gap-2 active:scale-95 cursor-pointer select-none"
               title="调出实时系统日志环形缓冲区终端">
-              <span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
               <CbxIcon name="terminal" :size="15" />
               <span>实时系统日志终端</span>
             </button>
