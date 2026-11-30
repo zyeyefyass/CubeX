@@ -14,7 +14,7 @@
                 100% 满分通过
               </span>
             </h3>
-            <p class="text-xs cbx-text-muted mt-0.5">宿主策略路由 · 双引擎守护 · DNS零泄露 · 节点SLA综合矩阵</p>
+            <p class="text-xs cbx-text-muted mt-0.5">主路由联动 · 双核运行 · 域名解析防泄露 · 节点状态综合检查</p>
           </div>
         </div>
         <button
@@ -71,9 +71,9 @@
         <span class="font-mono text-[11px] tabular-nums">体检时间: {{ report?.audited_at ? new Date(report.audited_at).toLocaleTimeString() : '刚刚' }}</span>
         <button
           @click="$emit('update:modelValue', false)"
-          class="px-4 py-2 rounded-xl cbx-btn-primary text-xs font-bold transition cursor-pointer"
+          class="px-4 py-2 rounded-xl cbx-btn-primary text-xs font-bold transition cursor-pointer whitespace-nowrap shrink-0"
         >
-          完成闭环确认
+          完成确认
         </button>
       </div>
     </div>

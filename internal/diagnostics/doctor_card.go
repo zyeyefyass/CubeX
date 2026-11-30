@@ -425,7 +425,7 @@ func probeDoHEndpointDirect(ctx context.Context, ipLiteral, port, serverName, qu
 func checkDoHTCP443Comparison(ctx context.Context) CheckItemStatus {
 	item := CheckItemStatus{
 		ID:       "doh_tcp443_comparison",
-		Title:    "真实 DoH (TCP 443) 绕过 Fake-IP 对比探针",
+		Title:    "国内 / 海外加密解析连通性对比",
 		Severity: "RECOMMENDED",
 	}
 	pCtx, cancel := context.WithTimeout(ctx, 2200*time.Millisecond)
@@ -453,19 +453,19 @@ func checkDoHTCP443Comparison(ctx context.Context) CheckItemStatus {
 	switch {
 	case domRes.Reachable && ovRes.Reachable:
 		item.Passed = true
-		item.Detail = fmt.Sprintf("国内外真实 DoH (TCP 443) 均畅通：国内 %s %dms | 海外 %s %dms", domRes.Endpoint, domRes.LatencyMs, ovRes.Endpoint, ovRes.LatencyMs)
+		item.Detail = fmt.Sprintf("国内与海外加密解析均正常：国内 %s（%d 毫秒）| 海外 %s（%d 毫秒）", domRes.Endpoint, domRes.LatencyMs, ovRes.Endpoint, ovRes.LatencyMs)
 	case domRes.Reachable && !ovRes.Reachable:
 		item.Passed = false
-		item.Detail = fmt.Sprintf("国内 DoH 正常 (%s %dms)，但直连海外 DoH TCP 443 不可达 (%s: %s)——若未绑定代理组将导致 SERVFAIL", domRes.Endpoint, domRes.LatencyMs, ovRes.Endpoint, ovRes.Err)
-		item.Remediation = "【DNS 防超时修复】确保配置包含有效代理节点且 Mihomo fallback/remote DoH 已通过 #代理组&disable-qtype-65=true 绑定代理出口并配置 IP-CIDR,1.1.1.1/32 代理规则；纯直连无代理场景请使用国内 DoH。"
+		item.Detail = fmt.Sprintf("国内加密解析正常（%s，%d 毫秒），但直连海外加密解析不通（%s: %s）——如未走代理将导致海外网站打不开", domRes.Endpoint, domRes.LatencyMs, ovRes.Endpoint, ovRes.Err)
+		item.Remediation = "请先在后台导入有效节点并保持代理模式开启；纯国内网络环境无法直连海外加密解析属于正常现象，保持海外解析走代理出口即可。"
 	case !domRes.Reachable && ovRes.Reachable:
 		item.Passed = false
-		item.Detail = fmt.Sprintf("海外 DoH 可达 (%s %dms)，但国内 DoH TCP 443 异常 (%s: %s)", ovRes.Endpoint, ovRes.LatencyMs, domRes.Endpoint, domRes.Err)
-		item.Remediation = "请检查宿主运营商或本地防火墙是否阻断 223.5.5.5:443，或核对系统时间与 CA 根证书。"
+		item.Detail = fmt.Sprintf("海外加密解析正常（%s，%d 毫秒），但国内加密解析异常（%s: %s）", ovRes.Endpoint, ovRes.LatencyMs, domRes.Endpoint, domRes.Err)
+		item.Remediation = "请检查宽带或本地防火墙是否拦住了 223.5.5.5 的 443 端口，并核对系统时间是否准确。"
 	default:
 		item.Passed = false
-		item.Detail = fmt.Sprintf("国内外真实 DoH (TCP 443) 均不可达：国内(%s) | 海外(%s)", domRes.Err, ovRes.Err)
-		item.Remediation = "请检查宿主机外网出站连通性、系统 NTP 时钟同步（TLS 校验依赖准确时间）及 ca-certificates 根证书包。"
+		item.Detail = fmt.Sprintf("国内与海外加密解析均不通：国内（%s）| 海外（%s）", domRes.Err, ovRes.Err)
+		item.Remediation = "请检查设备是否连上外网、系统时间是否准确（时间偏差会导致安全校验失败），以及系统根证书是否完整。"
 	}
 	return item
 }
@@ -473,22 +473,22 @@ func checkDoHTCP443Comparison(ctx context.Context) CheckItemStatus {
 func checkHostIPForward() CheckItemStatus {
 	item := CheckItemStatus{
 		ID:       "host_ip_forward",
-		Title:    "宿主机 IPv4 转发内核参数 (ip_forward)",
+		Title:    "系统网络转发开关",
 		Severity: "RECOMMENDED",
 	}
 	val, err := readIPForwardFunc()
 	if err != nil {
 		item.Passed = true
-		item.Detail = "当前系统无 /proc/sys/net/ipv4/ip_forward（非 Linux 宿主跳过）"
+		item.Detail = "非 Linux 系统，跳过转发开关检查"
 		return item
 	}
 	if val == "1" {
 		item.Passed = true
-		item.Detail = "net.ipv4.ip_forward = 1（透明旁路转发已开启）"
+		item.Detail = "系统网络转发已开启（正常）"
 		return item
 	}
 	item.Passed = false
-	item.Detail = fmt.Sprintf("net.ipv4.ip_forward = %q（未开启，旁路包将被内核丢弃）", val)
+	item.Detail = fmt.Sprintf("系统网络转发未开启（当前值 %q），旁路流量会被系统丢弃", val)
 	item.Remediation = "sysctl -w net.ipv4.ip_forward=1 && grep -q '^net.ipv4.ip_forward=1' /etc/sysctl.conf || echo 'net.ipv4.ip_forward=1' >> /etc/sysctl.conf"
 	return item
 }

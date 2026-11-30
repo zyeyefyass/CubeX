@@ -4,13 +4,13 @@
       <div class="cbx-modal-header px-5 py-3.5 flex items-center justify-between gap-3">
         <div class="flex items-center gap-2 min-w-0">
           <CbxIcon name="shield" :size="18" style="color: var(--cbx-accent-fg);" class="shrink-0" />
-          <h2 class="text-sm sm:text-base font-semibold cbx-text-main truncate">内建环境一键体检 (Doctor)</h2>
-          <span v-if="report" class="cbx-dot-badge font-mono">
+          <h2 class="text-sm sm:text-base font-semibold cbx-text-main truncate">一键网络与环境体检</h2>
+          <span v-if="report" class="cbx-dot-badge font-mono whitespace-nowrap shrink-0">
             <span class="cbx-dot" :style="{ background: report.all_ready ? 'var(--cbx-ok-fg)' : 'var(--cbx-warn-fg)' }" aria-hidden="true"></span>
-            <span>{{ report.all_ready ? '全部就绪' : '存在待加固项' }}</span>
+            <span>{{ report.all_ready ? '全部就绪' : '有待处理项' }}</span>
           </span>
         </div>
-        <button type="button" @click="closeDialog" class="px-2 py-1 rounded-md cbx-btn-ghost text-xs font-mono cursor-pointer">
+        <button type="button" @click="closeDialog" class="px-2.5 py-1 rounded-md cbx-btn-ghost text-xs font-mono cursor-pointer whitespace-nowrap shrink-0">
           关闭
         </button>
       </div>
@@ -18,7 +18,7 @@
       <div class="p-5 overflow-y-auto space-y-4">
         <div v-if="loading" class="py-8 text-center text-xs font-mono cbx-text-sub flex items-center justify-center gap-2">
           <CbxIcon name="refresh" :size="15" class="animate-spin" />
-          <span>正在探测内核完整性、TUN 权限与单卷持久化状态...</span>
+          <span>正在检查内核状态、网卡权限与数据目录...</span>
         </div>
 
         <template v-else-if="report">
@@ -52,8 +52,8 @@
                   ></span>
                   <span class="text-xs sm:text-sm font-semibold cbx-text-main">{{ chk.title }}</span>
                 </div>
-                <span class="cbx-dot-badge font-mono">
-                  {{ chk.passed ? 'PASS' : (chk.severity === 'REQUIRED' ? '阻断项' : '建议优化') }}
+                <span class="cbx-dot-badge font-mono whitespace-nowrap shrink-0">
+                  {{ chk.passed ? '正常' : (chk.severity === 'REQUIRED' ? '必须处理' : '建议优化') }}
                 </span>
               </div>
               <p class="text-xs cbx-text-sub font-mono">{{ chk.detail }}</p>
@@ -66,11 +66,11 @@
       <div class="cbx-modal-footer px-5 py-3 flex items-center justify-between gap-3">
         <span class="text-[11px] cbx-text-muted font-mono">自动屏蔽订阅链接、私人节点与内网敏感 IP</span>
         <div class="flex items-center gap-2 shrink-0">
-          <button type="button" @click="$emit('refresh')" :disabled="loading" class="px-3 py-1.5 rounded-lg cbx-btn-ghost text-xs font-semibold cursor-pointer disabled:opacity-50">
+          <button type="button" @click="$emit('refresh')" :disabled="loading" class="px-3 py-1.5 rounded-lg cbx-btn-ghost text-xs font-semibold cursor-pointer disabled:opacity-50 whitespace-nowrap shrink-0">
             重新诊断
           </button>
-          <button type="button" @click="copyReport" :disabled="!markdown" class="px-3.5 py-1.5 rounded-lg cbx-btn-primary text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50">
-            <CbxIcon name="clipboard" :size="13" />
+          <button type="button" @click="copyReport" :disabled="!markdown" class="px-3.5 py-1.5 rounded-lg cbx-btn-primary text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 whitespace-nowrap shrink-0">
+            <CbxIcon name="clipboard" :size="13" class="shrink-0" />
             <span>{{ copied ? '已复制脱敏报告' : '复制脱敏诊断报告' }}</span>
           </button>
         </div>

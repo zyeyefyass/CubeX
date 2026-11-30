@@ -1056,6 +1056,17 @@ func (m *Manager) streamLogPipe(eng schema.EngineType, pipeType string, r io.Rea
 
 			strings.Contains(lower, "graceful shutdown")
 
+		isStartupListeningInfo := strings.Contains(lower, "listening at:") ||
+			strings.Contains(lower, "listening on ") ||
+			strings.Contains(lower, "tun adapter listening") ||
+			(strings.Contains(lower, "dns server(") && strings.Contains(lower, "listening")) ||
+			strings.Contains(lower, "restful api listening") ||
+			strings.Contains(lower, "mixed(http+socks) proxy listening") ||
+			strings.Contains(lower, "tproxy server listening") ||
+			strings.Contains(lower, "redir server listening")
+
+		isExplicitInfo := strings.Contains(lower, "level=info") || strings.Contains(lower, " info ")
+
 		isDNSDiagRelevant := isDNSDiagRelevantLine(lower)
 		isRealFailure := strings.Contains(lower, "context deadline exceeded") ||
 			strings.Contains(lower, "i/o timeout") ||
@@ -1069,17 +1080,17 @@ func (m *Manager) streamLogPipe(eng schema.EngineType, pipeType string, r io.Rea
 		}
 		if isBenign && !isDNSDiagRelevant {
 			continue
-		} else if isLifecycleInfo {
+		} else if isLifecycleInfo || isStartupListeningInfo {
 			level = "INFO"
 		} else if isRealFailure || strings.Contains(lower, "error") || strings.Contains(lower, "fatal") || strings.Contains(lower, "panic") || strings.Contains(lower, "fail") {
 			level = "ERROR"
-		} else if strings.Contains(lower, "warn") || isDNSDiagRelevant {
+		} else if strings.Contains(lower, "warn") || (isDNSDiagRelevant && !isExplicitInfo) {
 			level = "WARN"
 		} else if strings.Contains(lower, "debug") {
 			level = "DEBUG"
 		}
 
-		if isDNSDiagRelevant || level == "ERROR" {
+		if (isDNSDiagRelevant && level != "INFO") || level == "ERROR" {
 			m.writeDiagLog(level, module, cleanLine)
 		}
 
@@ -2322,6 +2333,12 @@ func (m *Manager) PatrolCircuitBreaker() int {
 
 	healedCount := 0
 	globalPhysicalCount := countGlobalPhysicalNodes(proxies)
+	proxyMode := schema.ModeRule
+	m.mu.RLock()
+	if m.ir != nil && m.ir.Meta.ProxyMode != "" {
+		proxyMode = m.ir.Meta.ProxyMode
+	}
+	m.mu.RUnlock()
 
 	isSafeTarget := func(name string) bool {
 		return strings.Contains(name, "自动") || strings.Contains(name, "故转") ||
@@ -2329,13 +2346,16 @@ func (m *Manager) PatrolCircuitBreaker() int {
 	}
 
 	for grpName, grp := range proxies {
+		if strings.EqualFold(grpName, "GLOBAL") && proxyMode != schema.ModeGlobal {
+			continue
+		}
 		if grp.Type != "Selector" || grp.Now == "" || isSafeTarget(grp.Now) {
 			continue
 		}
 
-		// grp.Now is a single physical node (e.g. "[HHost-JP] xtls-reality"). Check its health.
+		// grp.Now is a single physical node (e.g. "[HHost-JP] xtls-reality"). Skip nested groups and built-in targets.
 		nodeInfo, exists := proxies[grp.Now]
-		if !exists {
+		if !exists || len(nodeInfo.All) > 0 || isVirtualOrBuiltInProxy(grp.Now, nodeInfo.Type) {
 			continue
 		}
 
@@ -2350,14 +2370,14 @@ func (m *Manager) PatrolCircuitBreaker() int {
 
 		if isDead {
 			if globalPhysicalCount <= 1 {
-				m.logCircuitHoldOnce(grpName, grp.Now, fmt.Sprintf("🛡️ 智能熔断: 策略组 [%s] 节点 [%s] 异常(%dms)，但全局仅配置 %d 个有效物理节点，禁止切入空分组或 DIRECT，原地保留等待主路由/外网恢复", grpName, grp.Now, lastDelay, globalPhysicalCount))
+				m.logCircuitHoldOnce(grpName, grp.Now, fmt.Sprintf("智能熔断: 策略组 [%s] 节点 [%s] 异常(%dms)，但全局仅配置 %d 个有效物理节点，禁止切入空分组或 DIRECT，原地保留等待主路由/外网恢复", grpName, grp.Now, lastDelay, globalPhysicalCount))
 				continue
 			}
 
 			// Find optimal non-empty fallback dynamic target from grp.All
 			fallbackTarget := selectCircuitBreakerFallback(proxies, grp.All, grp.Now)
 			if fallbackTarget == "" {
-				m.logCircuitHoldOnce(grpName, grp.Now, fmt.Sprintf("🛡️ 智能熔断: 策略组 [%s] 节点 [%s] 异常(%dms)，备选自动/容灾分组均为空或无其他可用物理节点，原地保留等待主路由/外网恢复", grpName, grp.Now, lastDelay))
+				m.logCircuitHoldOnce(grpName, grp.Now, fmt.Sprintf("智能熔断: 策略组 [%s] 节点 [%s] 异常(%dms)，备选自动/容灾分组均为空或无其他可用物理节点，原地保留等待主路由/外网恢复", grpName, grp.Now, lastDelay))
 				continue
 			}
 
@@ -2388,8 +2408,8 @@ func (m *Manager) PatrolCircuitBreaker() int {
 				m.mu.Unlock()
 
 				healedCount++
-				log.Printf("🛡️ [CircuitBreaker] 策略组 [%s] 节点 [%s] 延迟异常(%dms)，已触发智能熔断回退至 [%s]！", grpName, grp.Now, lastDelay, fallbackTarget)
-				m.log("WARN", "HA", fmt.Sprintf("🛡️ 智能熔断: 策略组 [%s] 单节点 [%s] 异常不可达，已静默回退至 [%s]", grpName, grp.Now, fallbackTarget))
+				log.Printf("[CircuitBreaker] 策略组 [%s] 节点 [%s] 延迟异常(%dms)，已触发智能熔断回退至 [%s]！", grpName, grp.Now, lastDelay, fallbackTarget)
+				m.log("WARN", "HA", fmt.Sprintf("智能熔断: 策略组 [%s] 单节点 [%s] 异常不可达，已静默回退至 [%s]", grpName, grp.Now, fallbackTarget))
 			}
 		}
 	}

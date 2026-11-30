@@ -234,7 +234,7 @@ func (h *HTTPHandler) handleJobs(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusForbidden, map[string]any{
 			"ok":                 false,
 			"passwordless_guard": true,
-			"error":              "当前控制台处于免密模式，远程部署属于高危写入操作；请先在控制台设置访问口令，或确认高危放行",
+			"error":              "为防误改主路由，请先在主后台「系统设置」设好登录密码后再执行联动",
 		})
 		return
 	}
@@ -243,11 +243,11 @@ func (h *HTTPHandler) handleJobs(w http.ResponseWriter, r *http.Request) {
 		Plan   *DeployPlan `json:"plan,omitempty"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "invalid job request"})
+		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "提交的参数格式有误，请检查后重试"})
 		return
 	}
 	if !req.Target.Platform.IsValid() {
-		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "unsupported platform"})
+		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "暂不支持所选的设备平台，请重新选择"})
 		return
 	}
 	snap, err := h.orch.StartJob(req.Target, req.Plan)
@@ -283,7 +283,7 @@ func (h *HTTPHandler) handleJobRollback(w http.ResponseWriter, r *http.Request) 
 		writeJSON(w, http.StatusForbidden, map[string]any{
 			"ok":                 false,
 			"passwordless_guard": true,
-			"error":              "当前控制台处于免密模式，远程回滚属于高危写入操作；请先在控制台设置访问口令，或确认高危放行",
+			"error":              "为防误改主路由，请先在主后台「系统设置」设好登录密码后再执行回滚",
 		})
 		return
 	}

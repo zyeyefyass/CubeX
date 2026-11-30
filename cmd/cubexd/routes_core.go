@@ -1251,14 +1251,14 @@ func (s *Server) handleConfigIR(w http.ResponseWriter, r *http.Request) {
 		if newIR.Network.MixedPort < 1 || newIR.Network.MixedPort > 65535 ||
 			newIR.Network.DNSPort < 1 || newIR.Network.DNSPort > 65535 ||
 			newIR.Network.ClashAPIPort < 1 || newIR.Network.ClashAPIPort > 65535 {
-			http.Error(w, "invalid network port range in ConfigIR", http.StatusBadRequest)
+			http.Error(w, "端口范围填写有误，请检查后重试", http.StatusBadRequest)
 			return
 		}
 		newIR.Meta.ActiveEngine = schema.NormalizeEngineType(newIR.Meta.ActiveEngine)
 		if newIR.Meta.ActiveEngine != "" &&
 			newIR.Meta.ActiveEngine != schema.EngineMihomo &&
 			newIR.Meta.ActiveEngine != schema.EngineSingbox {
-			http.Error(w, "invalid active_engine in ConfigIR", http.StatusBadRequest)
+			http.Error(w, "内核类型填写有误，仅支持 sing-box 或 Mihomo", http.StatusBadRequest)
 			return
 		}
 

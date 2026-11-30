@@ -4,7 +4,7 @@
     <div class="flex items-center gap-2.5 shrink-0 min-w-0">
       <img src="/logo-cubex.svg" class="w-7 h-7 sm:w-8 sm:h-8 shrink-0" alt="CubeX Logo" />
       <div class="flex items-center gap-2 min-w-0">
-        <span class="text-sm sm:text-base font-semibold tracking-wide cbx-text-main font-mono">CubeX Deployer</span>
+        <span class="text-sm sm:text-base font-semibold tracking-wide cbx-text-main font-mono whitespace-nowrap">CubeX 部署向导</span>
         <span class="cbx-dot-badge font-mono tabular-nums hidden sm:inline-flex">
           <span class="cbx-dot" :style="{ background: online ? 'var(--cbx-ok-fg)' : 'var(--cbx-danger-fg)' }" aria-hidden="true"></span>
           <span>{{ version }}</span>
@@ -19,7 +19,7 @@
           type="button"
           :disabled="!canJumpTo(step.num)"
           @click="$emit('select-step', step.num)"
-          class="px-2.5 py-1 rounded-md text-xs font-medium flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
+          class="px-2.5 py-1 rounded-md text-xs font-medium flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed whitespace-nowrap shrink-0"
           :class="currentStep === step.num ? 'cbx-badge-info font-semibold' : 'cbx-text-sub hover:bg-[var(--cbx-surface-hover)]'"
         >
           <span class="font-mono tabular-nums text-[11px]">{{ step.num }}.</span>
@@ -34,20 +34,20 @@
       <button
         type="button"
         @click="$emit('open-doctor')"
-        class="px-2.5 sm:px-3 py-1.5 rounded-lg cbx-btn-ghost text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
-        title="运行内建环境一键体检与脱敏导出"
+        class="px-2.5 sm:px-3 py-1.5 rounded-lg cbx-btn-ghost text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
+        title="运行一键网络与环境体检"
       >
-        <CbxIcon name="radar" :size="14" style="color: var(--cbx-accent-fg);" />
+        <CbxIcon name="radar" :size="14" style="color: var(--cbx-accent-fg);" class="shrink-0" />
         <span>一键体检</span>
       </button>
 
       <a
         v-if="mode === 'integrated'"
         href="/"
-        class="px-2.5 sm:px-3 py-1.5 rounded-lg cbx-btn-ghost text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
-        title="返回 CubeX 运维主控驾驶舱"
+        class="px-2.5 sm:px-3 py-1.5 rounded-lg cbx-btn-ghost text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
+        title="返回 CubeX 主后台"
       >
-        <CbxIcon name="overview" :size="14" />
+        <CbxIcon name="overview" :size="14" class="shrink-0" />
         <span class="hidden sm:inline">返回主控台</span>
       </a>
 

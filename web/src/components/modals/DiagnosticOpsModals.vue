@@ -79,7 +79,7 @@
 
                   <span class="shrink-0 mt-0.5 font-bold" style="color: var(--cbx-ok-fg);">✓</span>
 
-                  <span class="cbx-text-main leading-normal font-mono break-all">{{ act }}</span>
+                  <span class="cbx-text-main leading-normal font-mono break-words" style="overflow-wrap: break-word; word-break: normal;">{{ act }}</span>
 
                 </div>
 
@@ -99,7 +99,7 @@
 
                     <CbxIcon name="alert" :size="14" class="shrink-0 mt-0.5" />
 
-                    <span class="font-mono break-all">{{ err }}</span>
+                    <span class="font-mono break-words" style="overflow-wrap: break-word; word-break: normal;">{{ err }}</span>
 
                   </div>
 

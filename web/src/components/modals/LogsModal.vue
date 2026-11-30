@@ -4,107 +4,107 @@
       <div class="cbx-terminal-box cbx-modal-shell max-w-6xl w-full shadow-2xl flex flex-col overflow-hidden relative" style="background-color: #080c16; border-color: rgba(148,163,184,0.24);">
 
         <!-- Header -->
-        <div class="px-4 sm:px-6 py-3 bg-white/[0.04] border-b border-white/10 flex items-center justify-between gap-3 select-none flex-wrap sm:flex-nowrap">
+        <div class="px-4 sm:px-6 py-3 bg-white/[0.04] border-b border-white/10 flex items-center justify-between gap-2 sm:gap-3 select-none flex-wrap sm:flex-nowrap">
           <!-- Left: Status + Tabs Capsule -->
-          <div class="flex items-center gap-2 sm:gap-3 shrink-0 flex-wrap">
-            <div class="flex items-center gap-1.5">
+          <div class="flex items-center gap-2 sm:gap-3 shrink-0 min-w-0">
+            <div class="hidden sm:flex items-center gap-1.5 shrink-0">
               <span class="w-2.5 h-2.5 rounded-full bg-rose-500/80 inline-block shadow-sm"></span>
               <span class="w-2.5 h-2.5 rounded-full bg-amber-500/80 inline-block shadow-sm"></span>
               <span class="w-2.5 h-2.5 rounded-full bg-emerald-500/80 inline-block shadow-sm"></span>
             </div>
-            <div class="h-3.5 w-px bg-white/15 mx-0.5"></div>
+            <div class="hidden sm:block h-3.5 w-px bg-white/15 mx-0.5 shrink-0"></div>
 
             <!-- Tab Switcher: Logs vs Connections Tree -->
-            <div class="flex items-center bg-white/5 p-0.5 rounded-xl border border-white/10">
+            <div class="flex items-center bg-white/5 p-0.5 rounded-xl border border-white/10 shrink-0">
               <button @click="activeModalTab = 'logs'"
-                :class="['px-3 py-1 rounded-lg text-xs font-bold transition flex items-center gap-1.5 cursor-pointer',
+                :class="['px-3 py-1 rounded-lg text-xs font-bold transition flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0',
                   activeModalTab === 'logs' ? 'cbx-btn-primary shadow-sm' : 'cbx-term-muted hover:text-white']">
-                <CbxIcon name="logs" :size="13" />
+                <CbxIcon name="logs" :size="13" class="shrink-0" />
                 <span>系统日志</span>
                 <span class="text-[10px] px-1.5 py-0.2 rounded-full bg-black/40 font-mono tabular-nums">{{ app.displayedLogs.length }}</span>
               </button>
               <button @click="switchToConnections"
-                :class="['px-3 py-1 rounded-lg text-xs font-bold transition flex items-center gap-1.5 cursor-pointer',
+                :class="['px-3 py-1 rounded-lg text-xs font-bold transition flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0',
                   activeModalTab === 'connections' ? 'cbx-btn-primary shadow-sm' : 'cbx-term-muted hover:text-white']">
-                <CbxIcon name="tree" :size="13" />
+                <CbxIcon name="tree" :size="13" class="shrink-0" />
                 <span>活跃连接树</span>
                 <span class="text-[10px] px-1.5 py-0.2 rounded-full bg-black/40 font-mono cbx-term-info font-bold tabular-nums">{{ connections.length }}</span>
-                <span v-if="connections.length > 0" class="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-ping"></span>
+                <span v-if="connections.length > 0" class="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-ping shrink-0"></span>
               </button>
             </div>
 
             <!-- 当月代理出站流量概览 -->
-            <div class="hidden lg:flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-white/[0.05] border border-white/10 text-[11px] font-mono cbx-term-text select-none tabular-nums">
-              <span class="cbx-term-info font-bold inline-flex items-center gap-1"><CbxIcon name="chart" :size="13" /><span>当月代理出站:</span></span>
+            <div class="hidden xl:flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-white/[0.05] border border-white/10 text-[11px] font-mono cbx-term-text select-none tabular-nums whitespace-nowrap shrink-0">
+              <span class="cbx-term-info font-bold inline-flex items-center gap-1"><CbxIcon name="chart" :size="13" class="shrink-0" /><span>当月代理出站:</span></span>
               <span class="text-white font-bold tabular-nums">{{ monthlyTraffic.total_human || '0 B' }}</span>
-              <span class="cbx-term-muted text-[10px] tabular-nums">(↑ {{ monthlyTraffic.uplink_human || '0 B' }} / ↓ {{ monthlyTraffic.downlink_human || '0 B' }})</span>
+              <span class="hidden 2xl:inline cbx-term-muted text-[10px] tabular-nums">(↑ {{ monthlyTraffic.uplink_human || '0 B' }} / ↓ {{ monthlyTraffic.downlink_human || '0 B' }})</span>
             </div>
           </div>
 
           <!-- Right Controls for Logs Tab -->
-          <div v-if="activeModalTab === 'logs'" class="flex items-center gap-1.5 sm:gap-2 text-xs font-mono flex-wrap sm:flex-nowrap">
-            <div class="flex items-center bg-white/5 border border-white/10 p-0.5 rounded-xl">
+          <div v-if="activeModalTab === 'logs'" class="flex items-center gap-1.5 sm:gap-2 text-xs font-mono flex-wrap sm:flex-nowrap shrink-0">
+            <div class="flex items-center bg-white/5 border border-white/10 p-0.5 rounded-xl shrink-0">
               <button v-for="lvl in ['ALL', 'INFO', 'WARN', 'ERROR']" :key="lvl"
                 @click="app.logFilterLevel = lvl"
-                :class="['px-2.5 py-1.5 sm:py-1 rounded-lg text-[10px] font-bold transition-all cursor-pointer',
+                :class="['px-2.5 py-1.5 sm:py-1 rounded-lg text-[10px] font-bold transition-all cursor-pointer whitespace-nowrap shrink-0',
                   app.logFilterLevel === lvl ? 'cbx-btn-primary font-extrabold shadow-sm' : 'cbx-term-text hover:text-white hover:bg-white/10']">
                 {{ lvl }}
               </button>
             </div>
-            <button @click="app.clearSystemLogs" class="px-2.5 py-1.5 sm:py-1 rounded-xl bg-white/10 hover:bg-white/20 border border-white/20 cbx-term-text hover:text-white text-[11px] font-bold active:scale-95 transition cursor-pointer inline-flex items-center gap-1" title="清空日志">
-              <CbxIcon name="trash" :size="12" />
+            <button @click="app.clearSystemLogs" class="px-2.5 py-1.5 sm:py-1 rounded-xl bg-white/10 hover:bg-white/20 border border-white/20 cbx-term-text hover:text-white text-[11px] font-bold active:scale-95 transition cursor-pointer inline-flex items-center gap-1 whitespace-nowrap shrink-0" title="清空日志">
+              <CbxIcon name="trash" :size="12" class="shrink-0" />
               <span>清屏</span>
             </button>
-            <button @click="app.fetchSystemLogs(true)" class="px-2.5 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 border border-white/20 cbx-term-text hover:text-white active:scale-95 transition cursor-pointer inline-flex items-center justify-center" title="立即刷新日志">
-              <CbxIcon name="refresh" :size="13" />
+            <button @click="app.fetchSystemLogs(true)" class="px-2.5 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 border border-white/20 cbx-term-text hover:text-white active:scale-95 transition cursor-pointer inline-flex items-center justify-center whitespace-nowrap shrink-0" title="立即刷新日志">
+              <CbxIcon name="refresh" :size="13" class="shrink-0" />
             </button>
-            <button @click="app.copyDiagnosticMarkdown" class="px-3 py-1.5 sm:py-1 rounded-xl text-[11px] font-bold bg-white/10 hover:bg-white/20 border border-white/20 cbx-term-text active:scale-95 transition flex items-center gap-1 cursor-pointer" title="复制脱敏报告">
-              <CbxIcon name="clipboard" :size="12" />
+            <button @click="app.copyDiagnosticMarkdown" class="px-3 py-1.5 sm:py-1 rounded-xl text-[11px] font-bold bg-white/10 hover:bg-white/20 border border-white/20 cbx-term-text active:scale-95 transition inline-flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0" title="复制脱敏报告">
+              <CbxIcon name="clipboard" :size="12" class="shrink-0" />
               <span>复制报告</span>
             </button>
-            <button @click="app.uploadToGithubIssue" :disabled="app.creatingGithubIssue" class="px-3.5 py-1.5 sm:py-1 rounded-xl text-[11px] font-extrabold cbx-btn-primary active:scale-95 transition flex items-center gap-1.5 cursor-pointer shrink-0">
-              <CbxIcon v-if="app.creatingGithubIssue" name="refresh" :size="12" class="animate-spin" />
-              <CbxIcon v-else name="rocket" :size="12" />
+            <button @click="app.uploadToGithubIssue" :disabled="app.creatingGithubIssue" class="px-3.5 py-1.5 sm:py-1 rounded-xl text-[11px] font-extrabold cbx-btn-primary active:scale-95 transition inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0">
+              <CbxIcon v-if="app.creatingGithubIssue" name="refresh" :size="12" class="animate-spin shrink-0" />
+              <CbxIcon v-else name="rocket" :size="12" class="shrink-0" />
               <span>问题反馈</span>
             </button>
-            <button @click="closeModal" class="px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 border border-white/20 cbx-term-text hover:text-white text-xs font-bold transition cursor-pointer" aria-label="关闭日志弹窗">
+            <button @click="closeModal" class="px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 border border-white/20 cbx-term-text hover:text-white text-xs font-bold transition cursor-pointer whitespace-nowrap shrink-0" aria-label="关闭日志弹窗">
               ✕
             </button>
           </div>
 
           <!-- Right Controls for Connections Tab -->
-          <div v-else class="flex items-center gap-1.5 sm:gap-2 text-xs font-mono flex-wrap sm:flex-nowrap">
+          <div v-else class="flex items-center gap-1.5 sm:gap-2 text-xs font-mono flex-wrap sm:flex-nowrap shrink-0">
             <!-- View Mode Toggle -->
-            <div class="flex items-center bg-white/5 p-0.5 rounded-xl border border-white/10 flex-wrap">
+            <div class="flex items-center bg-white/5 p-0.5 rounded-xl border border-white/10 shrink-0">
               <button @click="connViewMode = 'device'"
-                :class="['px-2.5 py-1.5 sm:py-1 rounded-lg text-[10px] font-bold transition cursor-pointer inline-flex items-center gap-1',
+                :class="['px-2.5 py-1.5 sm:py-1 rounded-lg text-[10px] font-bold transition cursor-pointer inline-flex items-center gap-1 whitespace-nowrap shrink-0',
                   connViewMode === 'device' ? 'bg-sky-500/20 cbx-term-info border border-sky-400/40 shadow-sm' : 'cbx-term-muted hover:text-white']">
-                <CbxIcon name="device" :size="12" />
+                <CbxIcon name="device" :size="12" class="shrink-0" />
                 <span>终端设备 (MAC)</span>
               </button>
               <button @click="connViewMode = 'domain'"
-                :class="['px-2.5 py-1.5 sm:py-1 rounded-lg text-[10px] font-bold transition cursor-pointer inline-flex items-center gap-1',
+                :class="['px-2.5 py-1.5 sm:py-1 rounded-lg text-[10px] font-bold transition cursor-pointer inline-flex items-center gap-1 whitespace-nowrap shrink-0',
                   connViewMode === 'domain' ? 'bg-sky-500/20 cbx-term-info border border-sky-400/40 shadow-sm' : 'cbx-term-muted hover:text-white']">
-                <CbxIcon name="globe" :size="12" />
+                <CbxIcon name="globe" :size="12" class="shrink-0" />
                 <span>目标域名</span>
               </button>
               <button @click="connViewMode = 'flat'"
-                :class="['px-2.5 py-1.5 sm:py-1 rounded-lg text-[10px] font-bold transition cursor-pointer inline-flex items-center gap-1',
+                :class="['px-2.5 py-1.5 sm:py-1 rounded-lg text-[10px] font-bold transition cursor-pointer inline-flex items-center gap-1 whitespace-nowrap shrink-0',
                   connViewMode === 'flat' ? 'bg-sky-500/20 cbx-term-info border border-sky-400/40 shadow-sm' : 'cbx-term-muted hover:text-white']">
-                <CbxIcon name="clipboard" :size="12" />
+                <CbxIcon name="clipboard" :size="12" class="shrink-0" />
                 <span>平铺明细</span>
               </button>
             </div>
 
             <!-- Search Filter -->
             <input v-model="connSearch" placeholder="过滤域名/IP/节点..."
-              class="px-2.5 py-1.5 sm:py-1 rounded-xl bg-black/40 border border-white/15 cbx-term-text text-[11px] focus:outline-none w-36 sm:w-40" />
+              class="px-2.5 py-1.5 sm:py-1 rounded-xl bg-black/40 border border-white/15 cbx-term-text text-[11px] focus:outline-none w-32 sm:w-36 shrink-0" />
 
             <!-- Refresh Button -->
-            <button @click="fetchConnections(true)" class="px-2.5 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 border border-white/20 cbx-term-text hover:text-white active:scale-95 transition cursor-pointer inline-flex items-center justify-center" title="刷新连接">
+            <button @click="fetchConnections(true)" class="px-2.5 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 border border-white/20 cbx-term-text hover:text-white active:scale-95 transition cursor-pointer inline-flex items-center justify-center whitespace-nowrap shrink-0" title="刷新连接">
               <CbxIcon name="refresh" :size="13" :class="{'animate-spin': loadingConns}" />
             </button>
-            <button @click="closeModal" class="px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 border border-white/20 cbx-term-text hover:text-white text-xs font-bold transition cursor-pointer" aria-label="关闭连接树弹窗">
+            <button @click="closeModal" class="px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 border border-white/20 cbx-term-text hover:text-white text-xs font-bold transition cursor-pointer whitespace-nowrap shrink-0" aria-label="关闭连接树弹窗">
               ✕
             </button>
           </div>
@@ -144,9 +144,10 @@
               <span class="px-1.5 py-0.2 rounded bg-white/10 cbx-term-info border border-white/15 text-[10px] font-bold shrink-0 select-none">
                 {{ entry.module }}
               </span>
-              <span :class="['flex-1 break-all text-xs font-mono font-medium',
+              <span :class="['flex-1 min-w-0 break-words text-xs font-mono font-medium',
                 entry.level === 'ERROR' ? 'text-rose-300 font-bold' :
-                entry.level === 'WARN' ? 'text-amber-300' : 'cbx-term-text']">
+                entry.level === 'WARN' ? 'text-amber-300' : 'cbx-term-text']"
+                style="overflow-wrap: break-word; word-break: normal;">
                 {{ entry.msg }}
               </span>
             </div>

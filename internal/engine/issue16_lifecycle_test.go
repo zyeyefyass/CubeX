@@ -104,6 +104,41 @@ func TestIssue16_BoundedDiagLoggerRotatesWithinLimit(t *testing.T) {
 	}
 }
 
+func TestV1001_StreamLogPipeClassifiesMihomoStartupListeningAsInfo(t *testing.T) {
+	workDir := t.TempDir()
+	mgr := &Manager{workDir: workDir}
+
+	type logEntry struct {
+		level, module, msg string
+	}
+	var captured []logEntry
+	mgr.SetLogCallback(func(level, module, msg string) {
+		captured = append(captured, logEntry{level, module, msg})
+	})
+
+	input := strings.Join([]string{
+		`time="2026-12-01T06:00:00Z" level=info msg="DNS server(UDP/TCP) listening at: [::]:1053"`,
+		`time="2026-12-01T06:00:00Z" level=info msg="[TUN] Tun adapter listening at: cubex-tun(198.18.0.1)"`,
+		`time="2026-12-01T06:00:00Z" level=info msg="RESTful API listening at: 127.0.0.1:9090"`,
+	}, "\n") + "\n"
+
+	mgr.streamLogPipe(schema.EngineMihomo, "stdout", strings.NewReader(input))
+
+	if len(captured) != 3 {
+		t.Fatalf("expected 3 startup listening logs captured, got %d: %+v", len(captured), captured)
+	}
+	for _, c := range captured {
+		if c.level != "INFO" {
+			t.Fatalf("startup listening log misclassified as %s instead of INFO: %+v", c.level, c)
+		}
+	}
+
+	diagPath := filepath.Join(workDir, "data", "logs", "core-diag.log")
+	if _, err := os.Stat(diagPath); err == nil {
+		t.Fatalf("normal startup listening INFO logs should not pollute core-diag.log")
+	}
+}
+
 func TestPhase5Port_SwitchEngineRejectsInvalidPortWithoutStoppingActiveCore(t *testing.T) {
 	origProbe := tunProbeFunc
 	defer func() { tunProbeFunc = origProbe }()

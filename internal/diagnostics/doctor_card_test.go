@@ -121,7 +121,7 @@ func TestV10_DoctorDoHTCP443ComparisonMatrixAndRealTLS(t *testing.T) {
 		}
 		return DoHProbeResult{Endpoint: ipLiteral, Reachable: false, Err: "i/o timeout"}
 	}
-	if st := checkDoHTCP443Comparison(context.Background()); st.Passed || !strings.Contains(st.Detail, "SERVFAIL") {
+	if st := checkDoHTCP443Comparison(context.Background()); st.Passed || !strings.Contains(st.Detail, "海外加密解析不通") {
 		t.Fatalf("expected DomesticOK_OverseasFail diagnosis, got %+v", st)
 	}
 
@@ -132,7 +132,7 @@ func TestV10_DoctorDoHTCP443ComparisonMatrixAndRealTLS(t *testing.T) {
 		}
 		return DoHProbeResult{Endpoint: ipLiteral, Reachable: true, HTTPStatus: 200, LatencyMs: 40}
 	}
-	if st := checkDoHTCP443Comparison(context.Background()); st.Passed || !strings.Contains(st.Detail, "国内 DoH TCP 443 异常") {
+	if st := checkDoHTCP443Comparison(context.Background()); st.Passed || !strings.Contains(st.Detail, "国内加密解析异常") {
 		t.Fatalf("expected DomesticFail_OverseasOK diagnosis, got %+v", st)
 	}
 
@@ -140,7 +140,7 @@ func TestV10_DoctorDoHTCP443ComparisonMatrixAndRealTLS(t *testing.T) {
 	dohEndpointProber = func(ctx context.Context, ipLiteral, p, sni, dom string) DoHProbeResult {
 		return DoHProbeResult{Endpoint: ipLiteral, Reachable: false, Err: "network unreachable"}
 	}
-	if st := checkDoHTCP443Comparison(context.Background()); st.Passed || !strings.Contains(st.Detail, "均不可达") {
+	if st := checkDoHTCP443Comparison(context.Background()); st.Passed || !strings.Contains(st.Detail, "均不通") {
 		t.Fatalf("expected BothFail diagnosis, got %+v", st)
 	}
 }

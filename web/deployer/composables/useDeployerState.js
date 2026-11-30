@@ -4,63 +4,63 @@ import { apiFetch } from '../../src/utils/apiFetch'
 export const PLATFORM_CATALOG = [
   {
     id: 'linux',
-    name: '通用 Linux / Debian',
+    name: '普通 Linux (轻量沙盒运行)',
     subtitle: 'Debian · Ubuntu · Alpine · 群晖 · Unraid',
     logo: '/host-linux.svg',
     defaultPort: 22,
     portLabel: 'SSH 端口',
     supportsLocal: true,
-    storageHint: '/opt/cubex/store -> /app/store',
+    storageHint: '数据集中存放: /opt/cubex/store',
   },
   {
     id: 'pve_lxc',
-    name: 'Proxmox VE LXC',
-    subtitle: '自动分配空闲 CTID · 注入 TUN 与 cgroup2',
+    name: 'Proxmox VE 容器 (轻量沙盒运行)',
+    subtitle: '自动分配空闲容器编号 · 约 80MB 内存极速运行',
     logo: '/host-pve.svg',
     defaultPort: 22,
     portLabel: 'PVE SSH 端口',
     supportsLocal: false,
-    storageHint: '/opt/cubex 单根持久化目录',
+    storageHint: '数据集中存放: /opt/cubex/store',
   },
   {
     id: 'routeros',
-    name: 'MikroTik RouterOS v7',
-    subtitle: 'REST API · table cubex · Netwatch 0秒逃生',
+    name: 'MikroTik RouterOS v7 (主路由一键共生自愈)',
+    subtitle: '自动配好分流路由 · 断网秒切回原网络保底',
     logo: '/host-routeros-icon.svg',
     defaultPort: 80,
-    portLabel: 'REST 端口 (80/443)',
+    portLabel: '网页管理端口 (80/443)',
     supportsLocal: false,
-    storageHint: 'VETH + /app/store 单卷映射',
+    storageHint: '数据统一挂载: /app/store',
   },
   {
     id: 'ikuai',
-    name: '爱快 iKuai 3.x / 4.0',
-    subtitle: '动态隔离私网段模板 · Web-RPC 回指与 DHCP',
+    name: '爱快 iKuai 3.x / 4.0 (主路由一键共生自愈)',
+    subtitle: '自动下发回指路由与 DNS · 断网自动保底',
     logo: '/host-ikuai.svg',
     defaultPort: 80,
-    portLabel: 'Web-RPC 端口 (80/443)',
+    portLabel: '网页管理端口 (80/443)',
     supportsLocal: true,
-    storageHint: 'Docker 单卷 /app/store + 198.18.0.0/15',
+    storageHint: '数据统一挂载: /app/store',
   },
   {
     id: 'openwrt',
-    name: 'OpenWrt / iStoreOS',
-    subtitle: 'UCI 静态回指 · dnsmasq 0环路 · nft 加速豁免',
+    name: 'OpenWrt / iStoreOS (主路由一键共生自愈)',
+    subtitle: '自动配置路由与防环路 · 断网秒切回原网络',
     logo: '/host-openwrt.svg',
     defaultPort: 22,
-    portLabel: 'SSH / ubus 端口',
+    portLabel: 'SSH / 网页管理端口',
     supportsLocal: true,
-    storageHint: '.run /opt/cubex 或 Docker 单卷',
+    storageHint: '.run 安装包或 Docker 单文件夹',
   },
   {
     id: 'fnos',
-    name: '飞牛 fnOS NAS',
-    subtitle: '收敛 /vol1 单卷防孤岛 · 内网影音零损直通',
+    name: '飞牛 fnOS NAS (轻量沙盒运行)',
+    subtitle: '集中存放在 /vol1 单文件夹 · 内网影音满速直通',
     logo: '/host-fnos.svg',
     defaultPort: 22,
     portLabel: '飞牛 SSH 端口',
     supportsLocal: true,
-    storageHint: '/vol1/@appdata/cubex -> /app/store',
+    storageHint: '数据集中存放: /vol1/@appdata/cubex',
   },
 ]
 
@@ -357,7 +357,11 @@ export function useDeployerState() {
       })
       const data = await res.json().catch(() => ({}))
       if (!res.ok || !data.ok || !data.job) {
-        actionError.value = data?.error || '启动部署作业失败'
+        if (res.status === 403 || data?.passwordless_guard) {
+          actionError.value = '为防误改主路由，请先在主后台「系统设置」设好登录密码后再操作'
+        } else {
+          actionError.value = data?.error || '启动任务失败，请检查填写的信息是否正确'
+        }
         return false
       }
       activeJob.value = data.job
@@ -469,7 +473,11 @@ export function useDeployerState() {
       })
       const data = await res.json().catch(() => ({}))
       if (!res.ok || !data.ok) {
-        actionError.value = data?.error || '触发对称回滚失败'
+        if (res.status === 403 || data?.passwordless_guard) {
+          actionError.value = '为防误改主路由，请先在主后台「系统设置」设好登录密码后再执行还原'
+        } else {
+          actionError.value = data?.error || '触发还原失败，请检查网络连接'
+        }
         return false
       }
       activeJob.value = data.job

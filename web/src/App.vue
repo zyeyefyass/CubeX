@@ -132,15 +132,15 @@
         <a href="/deploy"
           class="w-full flex items-center justify-between px-3 py-2 rounded-lg border cbx-text-main hover:border-[var(--cbx-border-strong)] transition-colors duration-150 group cursor-pointer"
           style="border-color: var(--cbx-border); background: var(--cbx-surface-sub);"
-          title="打开 CubeX v10 独立部署与主路由联动向导">
+          title="打开 CubeX 独立部署与主路由联动向导">
           <div class="flex items-center gap-2.5 min-w-0">
             <CbxIcon name="rocket" :size="16" style="color: var(--cbx-accent-fg);" class="shrink-0" />
             <div class="flex flex-col text-left leading-none min-w-0">
-              <span class="text-xs font-semibold tracking-tight cbx-text-main">部署与联动向导</span>
-              <span class="text-[10px] cbx-text-muted font-mono tracking-tight mt-1 truncate">6 大底座可视化编排</span>
+              <span class="text-xs font-semibold tracking-tight cbx-text-main whitespace-nowrap">部署与联动向导</span>
+              <span class="text-[10px] cbx-text-muted font-mono tracking-tight mt-1 truncate">主路由联动 · 轻量沙盒安装</span>
             </div>
           </div>
-          <span class="cbx-text-muted text-xs font-mono">→</span>
+          <span class="cbx-text-muted text-xs font-mono shrink-0">→</span>
         </a>
 
         <a href="https://github.com/zyeyefyass/CubeX" target="_blank" rel="noopener noreferrer"
@@ -234,7 +234,7 @@
             <CbxIcon name="alert" :size="14" />
             <span>{{ systemStatus.engine_circuit_broken ? '双核容灾已熔断（已停止循环切换）' : 'TUN 设备预检异常' }}:</span>
           </span>
-          <span class="font-mono cbx-text-main break-all">{{ systemStatus.engine_fault_reason || systemStatus.tun_detail || systemStatus.last_core_error }}</span>
+          <span class="font-mono cbx-text-main break-words" style="overflow-wrap: break-word; word-break: normal;">{{ systemStatus.engine_fault_reason || systemStatus.tun_detail || systemStatus.last_core_error }}</span>
         </div>
         <div class="flex items-center gap-2 shrink-0">
           <button @click="showLogsModal = true" class="px-2.5 py-1 rounded-md cbx-btn-ghost font-semibold cursor-pointer">查看日志</button>
@@ -12492,9 +12492,34 @@ const currentBenchmarkRoute = computed(() => {
 // ── Helpers ──
 
 let toastTimer = null
+function sanitizeUserNotice(raw) {
+  let text = String(raw || '').trim()
+  if (!text) return ''
+  text = text.replace(/[⚡🛡️🚀🔥🎉⚠️❌✅💎👑🔻⚖️📋🔀⏸️]/g, '').replace(/\s{2,}/g, ' ').trim()
+  const lower = text.toLowerCase()
+  if (lower.includes('passwordless_guard') || lower.includes('http 403') || lower === '403') {
+    return '为防误改主路由，请先在系统页设置后台登录密码'
+  }
+  if (lower.includes('connection refused')) {
+    return '无法连接目标服务，请检查设备是否开机、地址与端口是否正确'
+  }
+  if (lower.includes('invalid active_engine')) {
+    return '内核类型填写有误，仅支持 sing-box 或 Mihomo'
+  }
+  if (lower.includes('invalid network port range')) {
+    return '端口范围填写有误（应为 1~65535），请检查后重试'
+  }
+  text = text
+    .replace(/ConfigIR/g, '全局配置')
+    .replace(/\bLKG\b/g, '保底存档')
+    .replace(/Single-Volume/g, '单文件夹存储')
+    .replace(/RulePruner/g, '规则按需瘦身')
+  return text
+}
+
 function showToast(msg, isErr = false) {
 
-  toastMsg.value = msg
+  toastMsg.value = sanitizeUserNotice(msg)
 
   toastError.value = isErr === true || isErr === 'error'
 

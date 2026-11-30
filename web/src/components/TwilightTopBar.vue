@@ -68,10 +68,19 @@
       </span>
     </div>
 
-    <!-- 右侧：主路由胶囊 + 主题切换 -->
+    <!-- 右侧：部署向导 + 主路由胶囊 + 主题切换 -->
     <div class="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
+      <a
+        href="/deploy"
+        class="px-2.5 sm:px-3 py-1.5 rounded-full macos-capsule text-xs font-semibold cbx-text-main inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+        title="打开 CubeX 独立部署与主路由联动向导"
+      >
+        <CbxIcon name="rocket" :size="14" style="color: var(--cbx-accent-fg);" class="shrink-0" />
+        <span class="hidden sm:inline">部署向导</span>
+      </a>
+
       <div
-        class="flex items-center gap-1 sm:gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-full macos-capsule text-xs select-none transition-colors cursor-default max-w-[130px] sm:max-w-none"
+        class="flex items-center gap-1 sm:gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-full macos-capsule text-xs select-none transition-colors cursor-default max-w-[130px] sm:max-w-none whitespace-nowrap shrink-0"
         :title="`主路由: ${routerName} ${routerVersion}`"
       >
         <img :src="routerLogo" class="w-4 h-4 object-contain shrink-0" :alt="routerName" />

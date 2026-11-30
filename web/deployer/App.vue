@@ -41,12 +41,12 @@
           <h1 class="text-base font-semibold cbx-text-main">验证部署向导启动令牌</h1>
         </div>
         <p class="text-xs cbx-text-sub leading-relaxed">
-          独立部署模式受一次性高熵令牌保护。请粘贴终端启动日志中打印的 64 位 `Session Token` 以建立安全会话。
+          独立部署模式下需要输入一次性的安全口令。请把终端启动画面里显示的 64 位口令粘贴到下面：
         </p>
         <form action="/api/v1/deployer/auth/session" method="POST" @submit.prevent="onSubmitBootToken" class="space-y-4">
           <div class="space-y-1.5">
             <label for="deployer-boot-token" class="block text-xs font-semibold cbx-text-main">
-              一次性启动令牌 <span aria-hidden="true" style="color: var(--cbx-danger-fg);">*</span>
+              一次性安全口令 <span aria-hidden="true" style="color: var(--cbx-danger-fg);">*</span>
             </label>
             <input
               id="deployer-boot-token"
@@ -60,16 +60,16 @@
               spellcheck="false"
               :aria-invalid="Boolean(authError)"
               aria-describedby="boot-token-help"
-              placeholder="粘贴 64 位十六进制启动令牌"
+              placeholder="粘贴终端显示的 64 位口令"
               class="w-full px-3 py-2 text-xs font-mono"
               @input="authError = ''"
             />
             <p id="boot-token-help" class="text-[11px] font-mono" :style="{ color: authError ? 'var(--cbx-danger-fg)' : 'var(--cbx-text-muted)' }">
-              {{ authError || '验证通过后将签发 HttpOnly 安全会话 Cookie，密码与令牌绝不明文落盘。' }}
+              {{ authError || '验证通过后仅在本次浏览器会话中有效，密码用完就清、绝不存硬盘。' }}
             </p>
           </div>
-          <button type="submit" :disabled="authenticating" class="w-full py-2 rounded-lg cbx-btn-primary text-xs font-semibold cursor-pointer disabled:opacity-50">
-            {{ authenticating ? '正在验证令牌...' : '解锁进入部署向导' }}
+          <button type="submit" :disabled="authenticating" class="w-full py-2 rounded-lg cbx-btn-primary text-xs font-semibold cursor-pointer disabled:opacity-50 whitespace-nowrap">
+            {{ authenticating ? '正在验证口令...' : '进入部署向导' }}
           </button>
         </form>
       </section>
@@ -96,13 +96,13 @@
             <div class="flex flex-wrap items-center justify-between gap-2 border-b pb-4" style="border-color: var(--cbx-border-soft);">
               <div>
                 <div class="flex items-center gap-2 flex-wrap">
-                  <h1 class="text-base sm:text-lg font-semibold cbx-text-main">选择目标底座与环境预检</h1>
-                  <span class="cbx-dot-badge font-mono">
+                  <h1 class="text-base sm:text-lg font-semibold cbx-text-main">选择安装平台并检查环境</h1>
+                  <span class="cbx-dot-badge font-mono whitespace-nowrap">
                     <span class="cbx-dot" style="background: var(--cubex-primary);" aria-hidden="true"></span>
-                    <span>统一 /app/store 单卷契约</span>
+                    <span>所有数据统一收进 /app/store</span>
                   </span>
                 </div>
-                <p class="text-xs cbx-text-sub mt-1">支持本机容器就地联动或通过 SSH / REST / Web-RPC 远端零终端自动化编排</p>
+                <p class="text-xs cbx-text-sub mt-1">支持本机一键安装，或远程自动配好三大主路由共生自愈与三大轻量沙盒</p>
               </div>
               <span class="text-xs font-mono tabular-nums cbx-text-muted">步骤 {{ currentStep }} / 5</span>
             </div>
@@ -260,7 +260,7 @@
 
                 <div v-if="targetForm.platform === 'ikuai'" class="space-y-1">
                   <label for="field-isolated-subnet" class="block text-xs font-medium cbx-text-main">
-                    可选隔离容器私网段 CIDR (动态避让主网段)
+                    可选隔离容器私网段（自动避让主路由网段）
                   </label>
                   <input
                     id="field-isolated-subnet"
@@ -358,24 +358,24 @@
                 <button
                   type="submit"
                   :disabled="runningPreflight || buildingPlan || !isBackendOnline"
-                  class="px-4 py-2 rounded-lg cbx-btn-primary text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                  class="px-4 py-2 rounded-lg cbx-btn-primary text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 whitespace-nowrap shrink-0"
                 >
-                  <CbxIcon v-if="buildingPlan" name="refresh" :size="14" class="animate-spin" />
-                  <CbxIcon v-else name="rocket" :size="14" />
-                  <span>{{ buildingPlan ? '正在生成 Dry-Run 计划...' : '预检并生成变更计划' }}</span>
+                  <CbxIcon v-if="buildingPlan" name="refresh" :size="14" class="animate-spin shrink-0" />
+                  <CbxIcon v-else name="rocket" :size="14" class="shrink-0" />
+                  <span>{{ buildingPlan ? '正在检查并生成操作清单...' : '检查环境并生成操作清单' }}</span>
                 </button>
               </div>
             </form>
           </section>
 
-          <!-- 阶段 3：审阅透明 Dry-Run 执行计划 -->
+          <!-- 阶段 3：审阅透明执行计划 -->
           <section v-else-if="currentStep === 3 && deployPlan" class="cbx-card p-5 sm:p-6 space-y-5">
             <div class="flex flex-wrap items-center justify-between gap-2 border-b pb-4" style="border-color: var(--cbx-border-soft);">
               <div>
-                <h1 class="text-base sm:text-lg font-semibold cbx-text-main">审阅透明执行计划 (Dry-Run)</h1>
-                <p class="text-xs cbx-text-sub mt-1">以下变更将在确认后按序执行，任意步骤异常均可一键对称无残留回滚</p>
+                <h1 class="text-base sm:text-lg font-semibold cbx-text-main">确认即将执行的操作</h1>
+                <p class="text-xs cbx-text-sub mt-1">以下操作会在你确认后按顺序执行；如果中途出错，可一键完整还原</p>
               </div>
-              <span class="cbx-dot-badge font-mono tabular-nums">{{ deployPlan.plan_id }}</span>
+              <span class="cbx-dot-badge font-mono tabular-nums whitespace-nowrap">{{ deployPlan.plan_id }}</span>
             </div>
 
             <div class="rounded-lg border divide-y" style="border-color: var(--cbx-border);">
@@ -384,9 +384,9 @@
                   <span class="text-xs sm:text-sm font-semibold cbx-text-main font-mono tabular-nums">
                     {{ idx + 1 }}. {{ act.title }}
                   </span>
-                  <span class="cbx-dot-badge font-mono">
+                  <span class="cbx-dot-badge font-mono whitespace-nowrap shrink-0">
                     <span class="cbx-dot" style="background: var(--cbx-ok-fg);" aria-hidden="true"></span>
-                    <span>支持回滚</span>
+                    <span>支持还原</span>
                   </span>
                 </div>
                 <p class="text-xs cbx-text-sub">{{ act.description }}</p>
@@ -397,31 +397,31 @@
             </div>
 
             <div class="flex items-center justify-between gap-3 pt-2">
-              <button type="button" @click="currentStep = 2" class="px-3.5 py-2 rounded-lg cbx-btn-ghost text-xs font-semibold cursor-pointer">
+              <button type="button" @click="currentStep = 2" class="px-3.5 py-2 rounded-lg cbx-btn-ghost text-xs font-semibold cursor-pointer whitespace-nowrap shrink-0">
                 返回调整参数
               </button>
               <button
                 type="button"
                 :disabled="startingJob || !isBackendOnline"
                 @click="startJob"
-                class="px-4 py-2 rounded-lg cbx-btn-primary text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                class="px-4 py-2 rounded-lg cbx-btn-primary text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 whitespace-nowrap shrink-0"
               >
-                <CbxIcon v-if="startingJob" name="refresh" :size="14" class="animate-spin" />
-                <CbxIcon v-else name="play" :size="14" />
-                <span>确认无误 · 立即开始编排</span>
+                <CbxIcon v-if="startingJob" name="refresh" :size="14" class="animate-spin shrink-0" />
+                <CbxIcon v-else name="play" :size="14" class="shrink-0" />
+                <span>确认无误 · 立即开始</span>
               </button>
             </div>
           </section>
 
-          <!-- 阶段 4 & 5：SSE 实时编排终端 + 对称回滚 + 四维三灯闭环验收 -->
+          <!-- 阶段 4 & 5：实时安装与联动终端 + 失败还原 + 三灯验收 -->
           <section v-else-if="activeJob" class="cbx-card p-5 sm:p-6 space-y-5">
             <div class="flex flex-wrap items-center justify-between gap-3 border-b pb-4" style="border-color: var(--cbx-border-soft);">
               <div>
                 <div class="flex items-center gap-2 flex-wrap">
                   <h1 class="text-base sm:text-lg font-semibold cbx-text-main">
-                    {{ activeJob.phase === 'completed' ? '部署与三灯验收全部通过' : '实时编排执行与三灯验收' }}
+                    {{ activeJob.phase === 'completed' ? '部署与网络验收全部通过' : '实时安装与网络验收' }}
                   </h1>
-                  <span class="cbx-dot-badge font-mono tabular-nums">
+                  <span class="cbx-dot-badge font-mono tabular-nums whitespace-nowrap">
                     <span
                       class="cbx-dot"
                       :style="{
@@ -431,10 +431,10 @@
                       }"
                       aria-hidden="true"
                     ></span>
-                    <span>{{ activeJob.phase }} · {{ activeJob.progress_pct }}%</span>
+                    <span>{{ formatPhaseLabel(activeJob.phase) }} · {{ activeJob.progress_pct }}%</span>
                   </span>
                 </div>
-                <p class="text-xs cbx-text-sub mt-1 font-mono tabular-nums">作业编号: {{ activeJob.job_id }}</p>
+                <p class="text-xs cbx-text-sub mt-1 font-mono tabular-nums">任务编号: {{ activeJob.job_id }}</p>
               </div>
             </div>
 
@@ -454,7 +454,7 @@
               <div v-for="st in activeJob.steps" :key="st.step_id" class="px-3.5 py-2.5 flex items-center justify-between gap-3 text-xs" style="border-color: var(--cbx-border-soft);">
                 <div class="flex items-center gap-2 min-w-0">
                   <span
-                    class="cbx-dot"
+                    class="cbx-dot shrink-0"
                     :style="{
                       background: st.status === 'succeeded'
                         ? 'var(--cbx-ok-fg)'
@@ -464,18 +464,18 @@
                   ></span>
                   <span class="font-medium cbx-text-main truncate">{{ st.title }}</span>
                 </div>
-                <span class="font-mono tabular-nums cbx-text-sub shrink-0">
-                  {{ st.status }}<template v-if="st.duration_ms"> ({{ st.duration_ms }}ms)</template>
+                <span class="font-mono tabular-nums cbx-text-sub shrink-0 whitespace-nowrap">
+                  {{ formatStepStatus(st.status) }}<template v-if="st.duration_ms"> ({{ st.duration_ms }}ms)</template>
                 </span>
               </div>
             </div>
 
-            <!-- SSE 实时脱敏日志终端 -->
+            <!-- 实时脱敏日志终端 -->
             <div class="cbx-terminal-box p-3.5 max-h-60 overflow-y-auto font-mono text-xs space-y-1">
-              <div v-if="logLines.length === 0" class="cbx-term-muted">等待 SSE 实时事件流输出...</div>
+              <div v-if="logLines.length === 0" class="cbx-term-muted">等待实时日志输出...</div>
               <div v-for="line in logLines" :key="line.seq" class="flex items-start gap-2">
                 <span class="cbx-term-muted shrink-0 tabular-nums">[{{ line.time }}]</span>
-                <span :class="line.level === 'error' ? 'cbx-term-danger' : 'cbx-term-text'">{{ line.text }}</span>
+                <span :class="line.level === 'error' ? 'cbx-term-danger' : 'cbx-term-text'" class="min-w-0 break-words" style="overflow-wrap: break-word; word-break: normal;">{{ line.text }}</span>
               </div>
             </div>
 
@@ -499,39 +499,39 @@
 
             <!-- 底部收尾与失败回滚控制 -->
             <div class="flex flex-wrap items-center justify-between gap-3 pt-2">
-              <button type="button" @click="currentStep = 1" class="px-3.5 py-2 rounded-lg cbx-btn-ghost text-xs font-semibold cursor-pointer">
-                新建其它底座编排
+              <button type="button" @click="currentStep = 1" class="px-3.5 py-2 rounded-lg cbx-btn-ghost text-xs font-semibold cursor-pointer whitespace-nowrap shrink-0">
+                安装或联动其他设备
               </button>
-              <div class="flex items-center gap-2">
+              <div class="flex items-center gap-2 shrink-0">
                 <button
                   v-if="activeJob.phase === 'failed'"
                   type="button"
                   :disabled="rollingBack || !isBackendOnline"
                   @click="triggerRollback"
-                  class="px-3.5 py-2 rounded-lg cbx-badge-danger text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                  class="px-3.5 py-2 rounded-lg cbx-badge-danger text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 whitespace-nowrap shrink-0"
                 >
-                  <CbxIcon name="withdraw" :size="14" />
-                  <span>{{ rollingBack ? '正在对称撤回...' : '一键对称无残留回滚' }}</span>
+                  <CbxIcon name="withdraw" :size="14" class="shrink-0" />
+                  <span>{{ rollingBack ? '正在还原清理...' : '一键还原系统设置' }}</span>
                 </button>
                 <a
                   v-if="activeJob.phase === 'completed'"
                   :href="activeJob.receipt?.panel_url || '/'"
-                  class="px-4 py-2 rounded-lg cbx-btn-primary text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                  class="px-4 py-2 rounded-lg cbx-btn-primary text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
                 >
-                  <CbxIcon name="overview" :size="14" />
-                  <span>进入 CubeX 主控驾驶舱</span>
+                  <CbxIcon name="overview" :size="14" class="shrink-0" />
+                  <span>进入 CubeX 主后台</span>
                 </a>
               </div>
             </div>
           </section>
         </div>
 
-        <!-- 右侧 4 列：当前宿主环境单源事实快照 -->
+        <!-- 右侧 4 列：当前运行环境信息 -->
         <aside class="lg:col-span-4 space-y-4 min-w-0">
           <div class="cbx-card p-5 space-y-4">
             <div class="flex items-center justify-between gap-2 border-b pb-3" style="border-color: var(--cbx-border-soft);">
-              <span class="text-sm font-semibold cbx-text-main">当前运行环境快照</span>
-              <span class="cbx-dot-badge font-mono">单一状态真源</span>
+              <span class="text-sm font-semibold cbx-text-main">当前运行环境</span>
+              <span class="cbx-dot-badge font-mono whitespace-nowrap">实时检测</span>
             </div>
 
             <div class="divide-y text-xs font-mono tabular-nums" style="border-color: var(--cbx-border-soft);">
@@ -540,20 +540,20 @@
                 <span class="cbx-text-main font-semibold">{{ bootstrap.os }} / {{ bootstrap.arch }}</span>
               </div>
               <div class="py-2 flex items-center justify-between gap-2">
-                <span class="cbx-text-sub">本机出口 IP</span>
+                <span class="cbx-text-sub">本机局域网 IP</span>
                 <span class="cbx-text-main font-semibold">{{ bootstrap.local_ip || '待探测' }}</span>
               </div>
               <div class="py-2 flex items-center justify-between gap-2">
-                <span class="cbx-text-sub">上级主路由网关</span>
+                <span class="cbx-text-sub">上级主路由 IP</span>
                 <span class="cbx-text-main font-semibold">{{ bootstrap.gateway_ip || '待探测' }}</span>
               </div>
               <div class="py-2 flex items-center justify-between gap-2">
-                <span class="cbx-text-sub">探测子网 CIDR</span>
+                <span class="cbx-text-sub">局域网网段</span>
                 <span class="cbx-text-main font-semibold">{{ bootstrap.subnet_cidr || '--' }}</span>
               </div>
               <div class="py-2 flex items-center justify-between gap-2">
-                <span class="cbx-text-sub">存储契约模式</span>
-                <span class="cbx-text-main font-semibold">{{ bootstrap.storage_layout?.mode || 'single_store' }}</span>
+                <span class="cbx-text-sub">数据存放模式</span>
+                <span class="cbx-text-main font-semibold">{{ bootstrap.storage_layout?.mode === 'single_store' ? '单文件夹集中存放' : (bootstrap.storage_layout?.mode || '单文件夹集中存放') }}</span>
               </div>
               <div class="py-2 flex items-center justify-between gap-2">
                 <span class="cbx-text-sub">sing-box 内核</span>
@@ -701,5 +701,28 @@ async function onSubmitPreflightAndPlan() {
 async function openDoctorModal() {
   doctorModalOpen.value = true
   await fetchDoctorReport()
+}
+
+function formatPhaseLabel(phase) {
+  const map = {
+    pending: '准备中',
+    running: '正在执行',
+    completed: '已完成',
+    failed: '执行失败',
+    rolling_back: '正在还原',
+    rolled_back: '已还原',
+  }
+  return map[phase] || phase || '处理中'
+}
+
+function formatStepStatus(status) {
+  const map = {
+    pending: '等待中',
+    running: '执行中',
+    succeeded: '已完成',
+    failed: '失败',
+    skipped: '已跳过',
+  }
+  return map[status] || status || '等待中'
 }
 </script>

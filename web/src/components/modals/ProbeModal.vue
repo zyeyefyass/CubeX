@@ -251,9 +251,9 @@
 
           </div>
 
-          <div class="flex items-center gap-2">
+          <div class="flex items-center gap-2 shrink-0">
 
-            <button @click="app.probeAllFourDimensions" :disabled="app.isProbingAll" class="cbx-btn-ghost px-3.5 py-2 rounded-xl text-xs font-bold transition cursor-pointer flex items-center gap-1.5">
+            <button @click="app.probeAllFourDimensions" :disabled="app.isProbingAll" class="cbx-btn-ghost px-3.5 py-2 rounded-xl text-xs font-bold transition cursor-pointer inline-flex items-center gap-1.5 whitespace-nowrap shrink-0">
 
               <CbxIcon name="refresh" :size="13" :class="{'animate-spin': app.isProbingAll}" />
 
@@ -261,7 +261,7 @@
 
             </button>
 
-            <button @click="app.showProbeModal = false" class="px-4 py-2 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-bold transition cursor-pointer shadow-sm">
+            <button @click="app.showProbeModal = false" class="px-4 py-2 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-bold transition cursor-pointer shadow-sm whitespace-nowrap shrink-0">
 
               完成并关闭
 

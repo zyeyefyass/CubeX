@@ -538,6 +538,100 @@ func TestPatrolCircuitBreaker_MultiNodeSwitchesToNonEmptyAutoGroup(t *testing.T)
 	}
 }
 
+func TestPatrolCircuitBreaker_SkipsNestedPolicyGroupAndGlobalInRuleMode(t *testing.T) {
+	var mu sync.Mutex
+	var switchedGroups []string
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/proxies":
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"proxies": map[string]any{
+					"GLOBAL": map[string]any{
+						"name":    "GLOBAL",
+						"type":    "Selector",
+						"now":     "🌐 国外流量",
+						"all":     []string{"🌐 国外流量", "DIRECT", "🇯🇵 日本自动"},
+						"history": []map[string]any{{"delay": 0}},
+					},
+					"🎬 国际媒体": map[string]any{
+						"name":    "🎬 国际媒体",
+						"type":    "Selector",
+						"now":     "🌐 国外流量",
+						"all":     []string{"🌐 国外流量", "🇯🇵 日本自动"},
+						"history": []map[string]any{{"delay": 0}},
+					},
+					"🌐 国外流量": map[string]any{
+						"name":    "🌐 国外流量",
+						"type":    "Selector",
+						"now":     "美国-01",
+						"all":     []string{"美国-01", "🇯🇵 日本自动"},
+						"history": []map[string]any{{"delay": 0}},
+					},
+					"🇯🇵 日本自动": map[string]any{
+						"name": "🇯🇵 日本自动",
+						"type": "URLTest",
+						"now":  "日本-01",
+						"all":  []string{"日本-01"},
+					},
+					"美国-01": map[string]any{
+						"name":    "美国-01",
+						"type":    "Shadowsocks",
+						"history": []map[string]any{{"delay": 0}},
+					},
+					"日本-01": map[string]any{
+						"name":    "日本-01",
+						"type":    "Shadowsocks",
+						"history": []map[string]any{{"delay": 85}},
+					},
+				},
+			})
+			return
+		case r.Method == http.MethodPut && strings.HasPrefix(r.URL.Path, "/proxies/"):
+			mu.Lock()
+			switchedGroups = append(switchedGroups, strings.TrimPrefix(r.URL.Path, "/proxies/"))
+			mu.Unlock()
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		w.WriteHeader(http.StatusNotFound)
+	}))
+	defer srv.Close()
+
+	ir := schema.NewDefaultIR()
+	ir.Meta.ProxyMode = schema.ModeRule
+	ir.Groups = []schema.StrategyGroup{
+		{Name: "GLOBAL", Type: "select", Now: "🌐 国外流量", Proxies: []string{"🌐 国外流量", "DIRECT", "🇯🇵 日本自动"}},
+		{Name: "🎬 国际媒体", Type: "select", Now: "🌐 国外流量", Proxies: []string{"🌐 国外流量", "🇯🇵 日本自动"}},
+		{Name: "🌐 国外流量", Type: "select", Now: "美国-01", Proxies: []string{"美国-01", "🇯🇵 日本自动"}},
+	}
+	var logged []string
+	mgr := &Manager{
+		ir:         ir,
+		workDir:    t.TempDir(),
+		clashAPI:   srv.URL,
+		httpClient: srv.Client(),
+	}
+	mgr.SetLogCallback(func(level, module, msg string) {
+		logged = append(logged, msg)
+	})
+
+	healed := mgr.PatrolCircuitBreaker()
+	if healed != 1 {
+		t.Fatalf("expected only 1 real physical-node group healed (skipping GLOBAL and nested Selector), got %d", healed)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if len(switchedGroups) != 1 || !strings.Contains(switchedGroups[0], "国外流量") {
+		t.Fatalf("expected only 🌐 国外流量 switched, got %+v", switchedGroups)
+	}
+	for _, msg := range logged {
+		if strings.Contains(msg, "🛡️") {
+			t.Fatalf("circuit breaker log should not contain shield emoji: %q", msg)
+		}
+	}
+}
+
 func TestWaitForPortsRelease_WaitsAndDetectsFree(t *testing.T) {
 	mgr := &Manager{}
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
