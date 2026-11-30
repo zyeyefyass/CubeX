@@ -19,6 +19,12 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
+try:
+    sys.stdout.reconfigure(line_buffering=True)
+    sys.stderr.reconfigure(line_buffering=True)
+except Exception:
+    pass
+
 SCRIPT_DIR = Path(__file__).resolve().parent
 ROOT_DIR = SCRIPT_DIR.parent
 RELEASE_DIR = ROOT_DIR / "dist" / "release"
@@ -463,10 +469,19 @@ def main():
         sys.exit(1)
 
     print(f"\n🎉 全部 {len(expected_assets)} 项资产在 Draft 状态下核验 100% 满分通过！")
-    print("🚀 正在将 Release 由 Draft 切换为正式发布 (draft: false)...")
-    patch_code, patch_res = gh_api(token, "PATCH", f"/releases/{release_id}", {"draft": False})
+    print(f"🚀 正在将 Release 由 Draft 切换为正式发布 (tag={TAG}, draft=false)...")
+    publish_payload = {
+        "tag_name": TAG,
+        "target_commitish": "main",
+        "name": RELEASE_TITLE,
+        "draft": False,
+    }
+    patch_code, patch_res = gh_api(token, "PATCH", f"/releases/{release_id}", publish_payload)
     if patch_code == 200:
         pub_rel = json.loads(patch_res)
+        if pub_rel.get("tag_name") != TAG or pub_rel.get("draft") is not False:
+            print(f"❌ 正式发布校验异常: tag_name={pub_rel.get('tag_name')}, draft={pub_rel.get('draft')}")
+            sys.exit(1)
         print(f"✅ 正式发布成功！Release URL: {pub_rel.get('html_url')}")
     else:
         print(f"❌ 切换正式发布失败 (HTTP {patch_code}): {patch_res}")
@@ -477,7 +492,7 @@ def main():
 
     print("\n🧹 执行全平台 10 周期存留红线清算...")
     enforce_script = SCRIPT_DIR / "enforce_10_version_retention.py"
-    subprocess.run([sys.executable, str(enforce_script)], check=True)
+    subprocess.run([sys.executable, str(enforce_script)], check=True, timeout=120)
     print("✅ 10 周期存留红线清算完成！发布流程圆满收官！")
 
 

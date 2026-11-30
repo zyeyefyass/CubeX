@@ -57,7 +57,22 @@ TOKEN = get_github_token()
 PROXY = os.environ.get('CUBEX_RELEASE_PROXY') or os.environ.get('HTTPS_PROXY') or os.environ.get('HTTP_PROXY') or ''
 if PROXY and PROXY.strip().upper() != 'DIRECT':
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({'http': PROXY, 'https': PROXY}))
-    urllib.request.install_opener(opener)
+else:
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+urllib.request.install_opener(opener)
+
+
+def get_protected_current_tag():
+    """读取 meta.json 当前版本号，确保在任何清算中永不被误删。"""
+    meta_path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "meta.json")
+    try:
+        with open(meta_path, "r", encoding="utf-8") as mf:
+            ver = str(json.load(mf).get("version", "")).strip()
+        if ver and not ver.startswith("v"):
+            ver = f"v{ver}"
+        return ver
+    except Exception:
+        return ""
 
 HEADERS = {
     'Accept': 'application/vnd.github.v3+json',
@@ -68,50 +83,72 @@ if TOKEN:
 
 def prune_github_releases():
     print(f"🔍 [1/3] Checking GitHub Releases for {REPO} (Retention Limit: {MAX_VERSIONS})...")
+    protected_tag = get_protected_current_tag()
     url = f"https://api.github.com/repos/{REPO}/releases?per_page=100"
     req = urllib.request.Request(url, headers=HEADERS)
     try:
-        with urllib.request.urlopen(req) as resp:
-            releases = json.loads(resp.read().decode('utf-8'))
+        with urllib.request.urlopen(req, timeout=20) as resp:
+            all_releases = json.loads(resp.read().decode('utf-8'))
     except Exception as e:
         print(f"⚠️ Failed to query GitHub releases: {e}")
-        return []
+        return [protected_tag] if protected_tag else []
 
-    print(f"   Found {len(releases)} total releases.")
+    # 跳过 Draft 与未绑定正式 Tag 的草稿（如 untagged-*），绝不误删
+    releases = [
+        r for r in all_releases
+        if not r.get('draft') and not (r.get('tag_name') or '').startswith('untagged-')
+    ]
+    print(f"   Found {len(releases)} published releases (total={len(all_releases)}).")
     if len(releases) <= MAX_VERSIONS:
         print(f"   ✓ Releases count ({len(releases)}) satisfies the 10-version rule.")
-        return [r['tag_name'] for r in releases]
+        kept = [r['tag_name'] for r in releases]
+        if protected_tag and protected_tag not in kept:
+            kept.append(protected_tag)
+        return kept
 
     # 优先按语义版本从新到旧严格排序，发布时间作为辅排序
     releases.sort(key=lambda x: (parse_cubex_tag_key(x.get('tag_name', '')), x.get('published_at') or x.get('created_at') or ''), reverse=True)
     keep = releases[:MAX_VERSIONS]
     to_prune = releases[MAX_VERSIONS:]
 
+    if protected_tag and all(r.get('tag_name') != protected_tag for r in keep):
+        prot_rel = next((r for r in to_prune if r.get('tag_name') == protected_tag), None)
+        if prot_rel:
+            to_prune.remove(prot_rel)
+            if keep:
+                to_prune.insert(0, keep.pop())
+            keep.insert(0, prot_rel)
+
     print(f"   🚨 Pruning {len(to_prune)} older GitHub releases beyond latest {MAX_VERSIONS}:")
     for r in to_prune:
+        if protected_tag and r.get('tag_name') == protected_tag:
+            continue
         del_url = f"https://api.github.com/repos/{REPO}/releases/{r['id']}"
         del_req = urllib.request.Request(del_url, headers=HEADERS, method='DELETE')
         try:
-            with urllib.request.urlopen(del_req) as del_resp:
+            with urllib.request.urlopen(del_req, timeout=20) as del_resp:
                 if del_resp.status in (204, 200):
                     print(f"   ✓ Deleted release ID {r['id']} ({r['tag_name']})")
         except Exception as e:
             print(f"   ❌ Failed to delete release {r['tag_name']}: {e}")
 
     kept_tags = [r['tag_name'] for r in keep]
+    if protected_tag and protected_tag not in kept_tags:
+        kept_tags.append(protected_tag)
     print(f"   ✓ GitHub releases successfully consolidated to latest {len(keep)} versions: {kept_tags}")
     return kept_tags
 
 def prune_git_tags(keep_tags):
     print(f"\n🏷️ [2/3] Aligning Git Tags with Active Releases...")
+    protected_tag = get_protected_current_tag()
     if not keep_tags:
         print("   ⚠️ No active keep_tags provided. Skipping tag pruning.")
         return
 
     # Get local & remote tags
-    proc = subprocess.run(['git', 'tag', '-l'], capture_output=True, text=True)
+    proc = subprocess.run(['git', 'tag', '-l'], capture_output=True, text=True, timeout=60)
     local_tags = {t.strip() for t in proc.stdout.splitlines() if t.strip()}
-    remote_proc = subprocess.run(['git', 'ls-remote', '--tags', 'origin'], capture_output=True, text=True)
+    remote_proc = subprocess.run(['git', 'ls-remote', '--tags', 'origin'], capture_output=True, text=True, timeout=60)
     remote_tags = set()
     for line in remote_proc.stdout.splitlines():
         parts = line.strip().split('\t')
@@ -120,6 +157,8 @@ def prune_git_tags(keep_tags):
     all_tags = sorted(local_tags | remote_tags)
     
     keep_set = set(keep_tags)
+    if protected_tag:
+        keep_set.add(protected_tag)
     tags_to_delete = [t for t in all_tags if t not in keep_set]
     
     if not tags_to_delete:
@@ -131,10 +170,10 @@ def prune_git_tags(keep_tags):
     for i in range(0, len(tags_to_delete), batch_size):
         batch = tags_to_delete[i:i+batch_size]
         cmd = ['git', 'push', 'origin', '--delete'] + batch
-        subprocess.run(cmd, capture_output=True)
+        subprocess.run(cmd, capture_output=True, timeout=60)
 
     for t in tags_to_delete:
-        subprocess.run(['git', 'tag', '-d', t], capture_output=True)
+        subprocess.run(['git', 'tag', '-d', t], capture_output=True, timeout=60)
 
     print(f"   ✓ Git tags cleanly pruned. Active tags: {sorted(list(keep_set))}")
 
