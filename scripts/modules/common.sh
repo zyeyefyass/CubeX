@@ -325,6 +325,110 @@ cubex_resolve_fnos_dir() {
     fi
 }
 
+cubex_copy_missing_tree() {
+    _ccmt_src="$1"
+    _ccmt_dst="$2"
+    [ -d "$_ccmt_src" ] || return 0
+    mkdir -p "$_ccmt_dst" 2>/dev/null || return 0
+    (cd "$_ccmt_src" && find . -type d 2>/dev/null) | while IFS= read -r _ccmt_d; do
+        [ "$_ccmt_d" = "." ] && continue
+        mkdir -p "${_ccmt_dst}/${_ccmt_d#./}" 2>/dev/null || true
+    done
+    (cd "$_ccmt_src" && find . \( -type f -o -type l \) 2>/dev/null) | while IFS= read -r _ccmt_f; do
+        _ccmt_rel="${_ccmt_f#./}"
+        [ -n "$_ccmt_rel" ] || continue
+        if [ ! -e "${_ccmt_dst}/${_ccmt_rel}" ]; then
+            mkdir -p "$(dirname "${_ccmt_dst}/${_ccmt_rel}")" 2>/dev/null || true
+            cp -p "${_ccmt_src}/${_ccmt_rel}" "${_ccmt_dst}/${_ccmt_rel}" 2>/dev/null || cp "${_ccmt_src}/${_ccmt_rel}" "${_ccmt_dst}/${_ccmt_rel}" 2>/dev/null || true
+        fi
+    done
+}
+
+cubex_json_escape() {
+    printf '%s\n' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g' | tr -d '\r\n'
+}
+
+cubex_manifest_get() {
+    _cmg_file="$1"
+    _cmg_key="$2"
+    [ -f "$_cmg_file" ] || return 0
+    sed -n "s/.*\"${_cmg_key}\"[[:space:]]*:[[:space:]]*\"\([^\"]*\)\".*/\1/p; s/.*\"${_cmg_key}\"[[:space:]]*:[[:space:]]*\([0-9][0-9]*\).*/\1/p" "$_cmg_file" 2>/dev/null | head -n 1
+}
+
+# Atomically write InstallManifest v10.0 JSON (strictly aligned with internal/config/store_layout.go)
+# Args: manifest_path version platform_id deploy_method install_dir storage_mode store_dir data_dir etc_dir listen_port [network_mode]
+cubex_write_install_manifest() {
+    _cwim_path="$1"
+    _cwim_ver="${2:-${REL_TAG:-${CUBEX_DEFAULT_TAG:-v9.998}}}"
+    _cwim_plat="${3:-linux}"
+    _cwim_method="${4:-native}"
+    _cwim_idir="${5:-/opt/cubex}"
+    _cwim_smode="${6:-single_store}"
+    _cwim_sdir="${7:-}"
+    _cwim_ddir="${8:-${_cwim_idir}/data}"
+    _cwim_edir="${9:-${_cwim_idir}/etc}"
+    _cwim_port="${10:-2026}"
+    _cwim_net="${11:-host}"
+
+    [ -n "$_cwim_path" ] || return 1
+    case "$_cwim_port" in
+        ''|*[!0-9]*) _cwim_port=2026 ;;
+    esac
+    if [ "$_cwim_port" -le 0 ] || [ "$_cwim_port" -gt 65535 ]; then
+        _cwim_port=2026
+    fi
+
+    _cwim_parent=$(dirname "$_cwim_path")
+    mkdir -p "$_cwim_parent" 2>/dev/null || return 1
+
+    _cwim_now=$(date -u +"%Y-%m-%dT%H:%M:%SZ" 2>/dev/null || echo "unknown")
+    _cwim_installed_at=""
+    if [ -f "$_cwim_path" ]; then
+        _cwim_installed_at=$(cubex_manifest_get "$_cwim_path" "installed_at")
+    fi
+    [ -n "$_cwim_installed_at" ] || _cwim_installed_at="$_cwim_now"
+
+    _cwim_ver_e=$(cubex_json_escape "$_cwim_ver")
+    _cwim_plat_e=$(cubex_json_escape "$_cwim_plat")
+    _cwim_method_e=$(cubex_json_escape "$_cwim_method")
+    _cwim_idir_e=$(cubex_json_escape "$_cwim_idir")
+    _cwim_smode_e=$(cubex_json_escape "$_cwim_smode")
+    _cwim_sdir_e=$(cubex_json_escape "$_cwim_sdir")
+    _cwim_ddir_e=$(cubex_json_escape "$_cwim_ddir")
+    _cwim_edir_e=$(cubex_json_escape "$_cwim_edir")
+    _cwim_net_e=$(cubex_json_escape "$_cwim_net")
+    _cwim_inst_e=$(cubex_json_escape "$_cwim_installed_at")
+    _cwim_upd_e=$(cubex_json_escape "$_cwim_now")
+
+    _cwim_tmp="${_cwim_path}.tmp.$$"
+    {
+        printf '{\n'
+        printf '  "schema_version": "10.0",\n'
+        printf '  "version": "%s",\n' "$_cwim_ver_e"
+        printf '  "platform_id": "%s",\n' "$_cwim_plat_e"
+        printf '  "deploy_method": "%s",\n' "$_cwim_method_e"
+        printf '  "install_dir": "%s",\n' "$_cwim_idir_e"
+        printf '  "storage_mode": "%s",\n' "$_cwim_smode_e"
+        if [ -n "$_cwim_sdir_e" ]; then
+            printf '  "store_dir": "%s",\n' "$_cwim_sdir_e"
+        fi
+        printf '  "data_dir": "%s",\n' "$_cwim_ddir_e"
+        printf '  "etc_dir": "%s",\n' "$_cwim_edir_e"
+        printf '  "listen_port": %s,\n' "$_cwim_port"
+        if [ -n "$_cwim_net_e" ]; then
+            printf '  "network_mode": "%s",\n' "$_cwim_net_e"
+        fi
+        printf '  "installed_at": "%s",\n' "$_cwim_inst_e"
+        printf '  "updated_at": "%s"\n' "$_cwim_upd_e"
+        printf '}\n'
+    } > "$_cwim_tmp" || {
+        rm -f "$_cwim_tmp" 2>/dev/null || true
+        return 1
+    }
+    chmod 644 "$_cwim_tmp" 2>/dev/null || true
+    mv -f "$_cwim_tmp" "$_cwim_path"
+}
+
 cubex_pull_or_load_docker_image() {
     _cpdi_arch="$1"
     _cpdi_pkg="${2:-}"
@@ -438,6 +542,7 @@ cubex_write_unix_uninstaller() {
     _cwuu_dir="$1"
     _cwuu_mode="${2:-native}"
     _cwuu_cname="${3:-cubex}"
+    _cwuu_manifest="${4:-}"
     [ -n "$_cwuu_dir" ] || return 1
     mkdir -p "$_cwuu_dir"
     cat <<EOF > "${_cwuu_dir}/uninstall.sh"
@@ -457,8 +562,28 @@ done
 INSTALL_DIR="${_cwuu_dir}"
 DEPLOY_MODE="${_cwuu_mode}"
 CONTAINER_NAME="${_cwuu_cname}"
+MANIFEST_HINT="${_cwuu_manifest}"
 EOF
     cat <<'EOF' >> "${_cwuu_dir}/uninstall.sh"
+_u_manifest=""
+for _mc in "$MANIFEST_HINT" "${INSTALL_DIR}/install.manifest.json" "${INSTALL_DIR}/store/install.manifest.json"; do
+    if [ -n "$_mc" ] && [ -f "$_mc" ]; then
+        _u_manifest="$_mc"
+        break
+    fi
+done
+if [ -n "$_u_manifest" ]; then
+    _m_idir=$(sed -n 's/.*"install_dir"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$_u_manifest" 2>/dev/null | head -n 1 || true)
+    _m_method=$(sed -n 's/.*"deploy_method"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$_u_manifest" 2>/dev/null | head -n 1 || true)
+    if [ -n "$_m_idir" ] && [ "$_m_idir" != "/" ] && [ "$_m_idir" != "/app" ] && [ -d "$_m_idir" ]; then
+        INSTALL_DIR="$_m_idir"
+    fi
+    [ -n "$_m_method" ] && DEPLOY_MODE="$_m_method"
+fi
+if [ -z "$INSTALL_DIR" ] || [ "$INSTALL_DIR" = "/" ]; then
+    printf '%s\n' "Error: refusing invalid INSTALL_DIR='$INSTALL_DIR'." >&2
+    exit 1
+fi
 if command -v docker >/dev/null 2>&1; then
     if [ -f "${INSTALL_DIR}/docker-compose.yml" ]; then
         (cd "$INSTALL_DIR" && (docker compose down >/dev/null 2>&1 || docker-compose down >/dev/null 2>&1 || true))
@@ -487,10 +612,14 @@ if command -v nft >/dev/null 2>&1; then
     nft delete table inet cubex >/dev/null 2>&1 || true
 fi
 rm -rf "${INSTALL_DIR}/bin" 2>/dev/null || true
-rm -f "${INSTALL_DIR}/meta.json" "${INSTALL_DIR}/uninstall.sh" 2>/dev/null || true
+rm -f "${INSTALL_DIR}/meta.json" "${INSTALL_DIR}/uninstall.sh" "${INSTALL_DIR}/install.manifest.json" "${INSTALL_DIR}/store/install.manifest.json" 2>/dev/null || true
 if [ "$PURGE_DATA" -eq 1 ]; then
-    rm -rf "${INSTALL_DIR}/data" "${INSTALL_DIR}/etc" "${INSTALL_DIR}/logs" "${INSTALL_DIR}/docker-compose.yml" 2>/dev/null || true
+    rm -rf "${INSTALL_DIR}/store" "${INSTALL_DIR}/data" "${INSTALL_DIR}/etc" "${INSTALL_DIR}/logs" "${INSTALL_DIR}/docker-compose.yml" 2>/dev/null || true
     rm -f "${INSTALL_DIR}/README.md" "${INSTALL_DIR}/LICENSE" "${INSTALL_DIR}/install.sh" 2>/dev/null || true
+    if [ -L /opt/CubeX ]; then
+        _link_target=$(readlink /opt/CubeX 2>/dev/null || true)
+        [ "$_link_target" = "$INSTALL_DIR" ] && rm -f /opt/CubeX 2>/dev/null || true
+    fi
     rmdir "${INSTALL_DIR}" 2>/dev/null || true
     printf '%s\n' "[CubeX] Uninstall complete (persistent config and data purged)."
 else
@@ -499,6 +628,35 @@ else
 fi
 EOF
     chmod 755 "${_cwuu_dir}/uninstall.sh" 2>/dev/null || true
+}
+
+_cubex_exec_uninstaller() {
+    _ceu_sh="$1"
+    _ceu_purge="${2:-0}"
+    if [ "$_ceu_purge" -eq 1 ]; then
+        exec sh "$_ceu_sh" --purge
+    else
+        exec sh "$_ceu_sh"
+    fi
+}
+
+_cubex_resolve_host_dir_from_manifest() {
+    _crhm_mf="$1"
+    _crhm_parent=$(dirname "$_crhm_mf")
+    _crhm_base=$(basename "$_crhm_parent")
+    if [ "$_crhm_base" = "store" ]; then
+        _crhm_grand=$(dirname "$_crhm_parent")
+        if [ -f "${_crhm_grand}/docker-compose.yml" ] || [ -f "${_crhm_grand}/uninstall.sh" ] || [ -d "${_crhm_grand}/bin" ]; then
+            printf '%s\n' "$_crhm_grand"
+            return 0
+        fi
+    fi
+    _crhm_idir=$(cubex_manifest_get "$_crhm_mf" "install_dir")
+    if [ -n "$_crhm_idir" ] && [ "$_crhm_idir" != "/" ] && [ "$_crhm_idir" != "/app" ] && [ -d "$_crhm_idir" ]; then
+        printf '%s\n' "$_crhm_idir"
+        return 0
+    fi
+    printf '%s\n' "$_crhm_parent"
 }
 
 cubex_run_uninstall() {
@@ -511,54 +669,74 @@ cubex_run_uninstall() {
         exit 1
     fi
 
-    if [ -n "$_cru_dir" ] && [ -f "${_cru_dir}/uninstall.sh" ]; then
-        if [ "$_cru_purge" -eq 1 ]; then
-            exec sh "${_cru_dir}/uninstall.sh" --purge
-        else
-            exec sh "${_cru_dir}/uninstall.sh"
+    if [ "$_cru_plat" = "pve" ]; then
+        run_platform_pve_uninstall
+        return 0
+    fi
+
+    # 1. Manifest-first discovery when explicit --dir or platform default has install.manifest.json
+    if [ -n "$_cru_dir" ]; then
+        for _cru_dmf in "${_cru_dir}/install.manifest.json" "${_cru_dir}/store/install.manifest.json"; do
+            if [ -f "$_cru_dmf" ]; then
+                _cru_hdir=$(_cubex_resolve_host_dir_from_manifest "$_cru_dmf")
+                _cru_method=$(cubex_manifest_get "$_cru_dmf" "deploy_method")
+                [ -f "${_cru_hdir}/uninstall.sh" ] && _cubex_exec_uninstaller "${_cru_hdir}/uninstall.sh" "$_cru_purge"
+                cubex_write_unix_uninstaller "$_cru_hdir" "${_cru_method:-native}" "cubex" "$_cru_dmf"
+                _cubex_exec_uninstaller "${_cru_hdir}/uninstall.sh" "$_cru_purge"
+            fi
+        done
+        if [ -f "${_cru_dir}/uninstall.sh" ]; then
+            _cubex_exec_uninstaller "${_cru_dir}/uninstall.sh" "$_cru_purge"
         fi
     fi
 
+    # 2. Platform-scoped install.manifest.json + uninstall.sh discovery
+    _cru_cands=""
     case "$_cru_plat" in
-        pve)
-            run_platform_pve_uninstall
-            return 0
-            ;;
         openwrt-docker|openwrt)
-            if [ -f "/etc/cubex/uninstall.sh" ]; then
-                [ "$_cru_purge" -eq 1 ] && exec sh "/etc/cubex/uninstall.sh" --purge
-                exec sh "/etc/cubex/uninstall.sh"
-            fi
+            _cru_cands="/etc/cubex /opt/cubex"
             ;;
         fnos)
-            for _cru_fnos_cand in \
-                /vol1/1000/docker/cubex/uninstall.sh \
-                /vol1/1000/cubex/uninstall.sh \
-                "$(cubex_resolve_fnos_dir)/uninstall.sh" \
-                /vol1/@appdata/cubex/uninstall.sh; do
-                if [ -f "$_cru_fnos_cand" ]; then
-                    [ "$_cru_purge" -eq 1 ] && exec sh "$_cru_fnos_cand" --purge
-                    exec sh "$_cru_fnos_cand"
-                fi
-            done
+            _cru_cands="/vol1/1000/docker/cubex /vol1/1000/cubex $(cubex_resolve_fnos_dir) /vol1/@appdata/cubex"
+            ;;
+        *)
+            _cru_cands="/opt/cubex /opt/CubeX /etc/cubex /vol1/1000/docker/cubex /vol1/1000/cubex $(cubex_resolve_fnos_dir) /vol1/@appdata/cubex"
             ;;
     esac
 
-    for _cru_cand in /opt/cubex/uninstall.sh /opt/CubeX/uninstall.sh /etc/cubex/uninstall.sh /vol1/1000/docker/cubex/uninstall.sh /vol1/1000/cubex/uninstall.sh "$(cubex_resolve_fnos_dir)/uninstall.sh" /vol1/@appdata/cubex/uninstall.sh; do
-        if [ -f "$_cru_cand" ]; then
-            [ "$_cru_purge" -eq 1 ] && exec sh "$_cru_cand" --purge
-            exec sh "$_cru_cand"
+    for _cru_base in $_cru_cands; do
+        [ -n "$_cru_base" ] || continue
+        for _cru_mf in "${_cru_base}/install.manifest.json" "${_cru_base}/store/install.manifest.json"; do
+            if [ -f "$_cru_mf" ]; then
+                _cru_hdir=$(_cubex_resolve_host_dir_from_manifest "$_cru_mf")
+                _cru_method=$(cubex_manifest_get "$_cru_mf" "deploy_method")
+                [ -f "${_cru_hdir}/uninstall.sh" ] && _cubex_exec_uninstaller "${_cru_hdir}/uninstall.sh" "$_cru_purge"
+                cubex_write_unix_uninstaller "$_cru_hdir" "${_cru_method:-native}" "cubex" "$_cru_mf"
+                _cubex_exec_uninstaller "${_cru_hdir}/uninstall.sh" "$_cru_purge"
+            fi
+        done
+        if [ -f "${_cru_base}/uninstall.sh" ]; then
+            _cubex_exec_uninstaller "${_cru_base}/uninstall.sh" "$_cru_purge"
+        fi
+    done
+
+    # 3. Second-pass purge/cleanup when uninstall.sh was already removed (idempotent re-uninstall)
+    if [ -n "$_cru_dir" ] && [ -d "$_cru_dir" ]; then
+        cubex_write_unix_uninstaller "$_cru_dir" "native" "cubex"
+        _cubex_exec_uninstaller "${_cru_dir}/uninstall.sh" "$_cru_purge"
+    fi
+    for _cru_base in $_cru_cands; do
+        [ -n "$_cru_base" ] && [ -d "$_cru_base" ] || continue
+        if [ -d "${_cru_base}/store" ] || [ -d "${_cru_base}/data" ] || [ -d "${_cru_base}/etc" ] || [ -f "${_cru_base}/docker-compose.yml" ]; then
+            cubex_write_unix_uninstaller "$_cru_base" "native" "cubex"
+            _cubex_exec_uninstaller "${_cru_base}/uninstall.sh" "$_cru_purge"
         fi
     done
 
     # Fallback idempotent cleanup if uninstall.sh was not previously written
     _cru_fallback_dir="${_cru_dir:-/opt/cubex}"
     cubex_write_unix_uninstaller "$_cru_fallback_dir" "native" "cubex"
-    if [ "$_cru_purge" -eq 1 ]; then
-        exec sh "${_cru_fallback_dir}/uninstall.sh" --purge
-    else
-        exec sh "${_cru_fallback_dir}/uninstall.sh"
-    fi
+    _cubex_exec_uninstaller "${_cru_fallback_dir}/uninstall.sh" "$_cru_purge"
 }
 
 detect_host_topology_and_platform() {

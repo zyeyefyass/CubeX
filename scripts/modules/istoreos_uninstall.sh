@@ -26,22 +26,27 @@ _SELF_DIR=$(cd "$(dirname "$0")" && pwd)
 INSTALL_DIR="$_SELF_DIR"
 MANIFEST_FILE="${INSTALL_DIR}/install.manifest"
 
-if [ ! -f "$MANIFEST_FILE" ] && [ -f /etc/init.d/cubex ]; then
+if [ ! -f "$MANIFEST_FILE" ] && [ ! -f "${INSTALL_DIR}/install.manifest.json" ] && [ -f /etc/init.d/cubex ]; then
     _INIT_WORKDIR=$(awk -F= '/^WORKDIR=/{print $2; exit}' /etc/init.d/cubex 2>/dev/null | tr -d "\"'\r" || true)
-    if [ -n "$_INIT_WORKDIR" ] && [ -f "${_INIT_WORKDIR}/install.manifest" ]; then
+    if [ -n "$_INIT_WORKDIR" ] && { [ -f "${_INIT_WORKDIR}/install.manifest" ] || [ -f "${_INIT_WORKDIR}/install.manifest.json" ]; }; then
         INSTALL_DIR="$_INIT_WORKDIR"
         MANIFEST_FILE="${_INIT_WORKDIR}/install.manifest"
     fi
 fi
 
-if [ ! -f "$MANIFEST_FILE" ] && [ -f "/opt/cubex/install.manifest" ]; then
-    INSTALL_DIR="/opt/cubex"
-    MANIFEST_FILE="/opt/cubex/install.manifest"
+if [ ! -f "$MANIFEST_FILE" ] && [ ! -f "${INSTALL_DIR}/install.manifest.json" ]; then
+    if [ -f "/opt/cubex/install.manifest" ] || [ -f "/opt/cubex/install.manifest.json" ]; then
+        INSTALL_DIR="/opt/cubex"
+        MANIFEST_FILE="/opt/cubex/install.manifest"
+    fi
 fi
 
 if [ -f "$MANIFEST_FILE" ]; then
     _M_DIR=$(awk -F= '/^INSTALL_DIR=/{print $2; exit}' "$MANIFEST_FILE" 2>/dev/null || true)
     [ -n "$_M_DIR" ] && INSTALL_DIR="$_M_DIR"
+elif [ -f "${INSTALL_DIR}/install.manifest.json" ]; then
+    _M_DIR=$(sed -n 's/.*"install_dir"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "${INSTALL_DIR}/install.manifest.json" 2>/dev/null | head -n 1 || true)
+    [ -n "$_M_DIR" ] && [ "$_M_DIR" != "/" ] && INSTALL_DIR="$_M_DIR"
 fi
 
 if [ -z "$INSTALL_DIR" ] || [ "$INSTALL_DIR" = "/" ]; then
@@ -170,10 +175,14 @@ if [ -x /etc/init.d/uhttpd ]; then
 fi
 
 rm -rf "${INSTALL_DIR}/bin" 2>/dev/null || true
-rm -f "${INSTALL_DIR}/meta.json" "${INSTALL_DIR}/install.manifest" "${INSTALL_DIR}/uninstall.sh" 2>/dev/null || true
+rm -f "${INSTALL_DIR}/meta.json" "${INSTALL_DIR}/install.manifest" "${INSTALL_DIR}/install.manifest.json" "${INSTALL_DIR}/uninstall.sh" 2>/dev/null || true
 
 if [ "$PURGE_DATA" -eq 1 ]; then
-    rm -rf "${INSTALL_DIR}/data" "${INSTALL_DIR}/etc" 2>/dev/null || true
+    rm -rf "${INSTALL_DIR}/data" "${INSTALL_DIR}/etc" "${INSTALL_DIR}/store" "${INSTALL_DIR}/logs" 2>/dev/null || true
+    if [ -L /opt/CubeX ]; then
+        _LEG_TARGET=$(readlink /opt/CubeX 2>/dev/null || true)
+        [ "$_LEG_TARGET" = "$INSTALL_DIR" ] && rm -f /opt/CubeX 2>/dev/null || true
+    fi
     rmdir "${INSTALL_DIR}" 2>/dev/null || true
     printf '%s\n' "[CubeX] Uninstall complete (including persistent data purge)."
 else

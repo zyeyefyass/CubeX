@@ -152,7 +152,7 @@ $printMsg ("✅ [3/5 网桥探测] 成功锁定局域网主网桥: " . $lanBridg
     :set bridgeIP $bridgeAddr;
 }
 
-# 提取网段前缀 (如 10.0.0.1 ➔ 10.0.0. ; 192.168.88.1 ➔ 192.168.88.)
+# 提取当前网桥网段前缀 (动态解析前3段，零硬编码)
 :local lastDot 0;
 :for i from=0 to=([:len $bridgeIP] - 1) do={
     :if ([:pick $bridgeIP $i ($i + 1)] = ".") do={
@@ -428,6 +428,15 @@ $printMsg ("✅ [3/5 网段与IP分配] 主路由IP: " . $bridgeIP . " | 局域�
     }
 } on-error={};
 
+# 统一 v10.0 容器持久化单卷挂载 (/app/store)
+:local dataStoreDir ($storeDir . "-store");
+/container mounts
+:if ([:len [find name="cubex-store"]] = 0) do={
+    :do { add name=cubex-store src=$dataStoreDir dst="/app/store" comment="CubeX-Single-Store"; } on-error={};
+} else={
+    :do { set [find name="cubex-store"] src=$dataStoreDir dst="/app/store"; } on-error={};
+}
+
 /container config
 # 无代理/国内网络如拉取 registry-1.docker.io 受阻，可将 CubeX-*-ros-<arch>.tar 上传至磁盘后离线部署，或调整 registry-url 为国内镜像源
 :do { set ram-high=256M registry-url="https://registry-1.docker.io"; :if ($pullDir != "") do={ set tmpdir=$pullDir }; } on-error={ :do { set registry-url="https://registry-1.docker.io" } on-error={} };
@@ -514,12 +523,24 @@ $printMsg ("✅ [3/5 网段与IP分配] 主路由IP: " . $bridgeIP . " | 局域�
             }
         }
     }
+    :local hasStoreMount false;
+    :if ([:len [/container mounts find name="cubex-store"]] > 0) do={
+        :set hasStoreMount true;
+    }
     :if ($foundTar != "") do={
         $printMsg ("📦 [CubeX] 发现本地离线包: " . $foundTar . "，正在快速部署...");
-        add file=$foundTar interface=veth-cubex root-dir=$storeDir start-on-boot=yes comment="CubeX-Gateway"
+        :if ($hasStoreMount = true) do={
+            add file=$foundTar interface=veth-cubex root-dir=$storeDir mounts=cubex-store start-on-boot=yes comment="CubeX-Gateway"
+        } else={
+            add file=$foundTar interface=veth-cubex root-dir=$storeDir start-on-boot=yes comment="CubeX-Gateway"
+        }
     } else={
         $printMsg ("🌐 [CubeX] 未检测到离线 .tar 包，正在从 Docker 镜像源直接拉取: " . $imageTag);
-        add remote-image=$imageTag interface=veth-cubex root-dir=$storeDir start-on-boot=yes comment="CubeX-Gateway"
+        :if ($hasStoreMount = true) do={
+            add remote-image=$imageTag interface=veth-cubex root-dir=$storeDir mounts=cubex-store start-on-boot=yes comment="CubeX-Gateway"
+        } else={
+            add remote-image=$imageTag interface=veth-cubex root-dir=$storeDir start-on-boot=yes comment="CubeX-Gateway"
+        }
     }
     $printMsg "⏳ 容器部署指令已下发，正在等待 RouterOS 解压并自动启动 (约 5~10 秒)...";
     
@@ -555,7 +576,27 @@ $printMsg ("✅ [3/5 网段与IP分配] 主路由IP: " . $bridgeIP . " | 局域�
 } else={
     $printMsg "ℹ️ [CubeX] 检测到已存在 CubeX 容器，已确保其处于开机自启状态并加固故障自愈";
     set [find comment~"CubeX"] start-on-boot=yes
+    :if ([:len [/container mounts find name="cubex-store"]] > 0) do={
+        :do { set [find comment~"CubeX" and !running] mounts=cubex-store; } on-error={};
+    }
 }
+
+# 注入/校准 Netwatch 应用级 TCP 两阶段防抖逃生探针 (幂等同步，容器异常 0 秒回退原生宽带)
+:local nwDown (":global cubexForceBypass; :local recovered false; :if (\$cubexForceBypass != true) do={ :local i 0; :while ((\$i < 4) && (!\$recovered)) do={ :delay 550ms; :set i (\$i + 1); :if ([/ping " . $cubexIP . " count=1 interval=200ms] > 0) do={ :do { /tool fetch url=\"http://" . $cubexIP . ":2026/healthz/dataplane\" http-method=get output=none as-value; :set recovered true; } on-error={}; }; }; }; :if (\$recovered) do={ :log info \"CubeX HA: Transient reload absorbed smoothly.\"; } else={ :local activeRoutes [/ip route find where comment~\"CubeX-FakeIP-Backtrack\" and !disabled]; :if ([:len \$activeRoutes] > 0) do={ /ip route disable \$activeRoutes; /ip dns set servers=223.5.5.5,119.29.29.29; /ip dns cache flush; :log warning \"CubeX HA: L2 Escape activated!\"; }; };");
+:local nwUp (":global cubexForceBypass; :local escapedRoutes [/ip route find where comment~\"CubeX-FakeIP-Backtrack\" and disabled]; :local curDns [:tostr [/ip dns get servers]]; :if (([:len \$escapedRoutes] > 0) || (\$curDns != \"" . $cubexIP . "\")) do={ :delay 1200ms; :local ready false; :if ([/ping " . $cubexIP . " count=1 interval=200ms] > 0) do={ :do { /tool fetch url=\"http://" . $cubexIP . ":2026/healthz/dataplane\" http-method=get output=none as-value; :set ready true; } on-error={}; }; :if (\$ready) do={ :set cubexForceBypass false; /ip dns set servers=" . $cubexIP . "; :if ([:len \$escapedRoutes] > 0) do={ /ip route enable \$escapedRoutes; }; /ip dns cache flush; :log info \"CubeX HA: Service verified stable, restored Fake-IP backtrack and DNS.\"; }; };");
+/tool netwatch
+:do {
+    :local existingNw [find where comment~"CubeX-HA-Failover" or comment~"CubeX-Guard"];
+    :if ([:len $existingNw] = 0) do={
+        add host=$cubexIP port=2026 interval=2s timeout=1s startup-delay=0s type=tcp-conn comment="CubeX-HA-Failover" up-script=$nwUp down-script=$nwDown
+        $printMsg ("✅ [5/5 Netwatch 逃生探针] 已注入 TCP 2026 防抖逃生看门狗 (" . $cubexIP . ":2026)");
+    } else={
+        :foreach nwId in=$existingNw do={
+            set $nwId host=$cubexIP port=2026 interval=2s timeout=1s startup-delay=0s type=tcp-conn up-script=$nwUp down-script=$nwDown
+        }
+        $printMsg ("✅ [5/5 Netwatch 逃生探针] 已幂等校准 TCP 2026 看门狗目标 (" . $cubexIP . ":2026)");
+    }
+} on-error={};
 
 # 自动清理旧内核/历史残留的 Fake-IP 僵尸连接跟踪 (彻底杜绝 missing fakeip record 刷屏)
 :do {

@@ -776,7 +776,12 @@ func BuildSingBoxWithResolvConf(ir *schema.ConfigIR, resolvConfPath string, loca
 
 	inbounds := make([]map[string]any, 0)
 
-	if runtime.GOOS != "windows" || strings.TrimSpace(os.Getenv("CUBEX_KERNEL_RELEASE")) != "" {
+	tunDisabledByEnv := false
+	if envDisable := strings.ToLower(strings.TrimSpace(os.Getenv("CUBEX_DISABLE_TUN"))); envDisable == "1" || envDisable == "true" {
+		tunDisabledByEnv = true
+	}
+
+	if !tunDisabledByEnv && (runtime.GOOS != "windows" || strings.TrimSpace(os.Getenv("CUBEX_KERNEL_RELEASE")) != "") {
 		tunInbound := map[string]any{
 			"type":                     "tun",
 			"tag":                      "tun-in",

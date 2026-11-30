@@ -17,18 +17,21 @@ const (
 
 // EngineFaultStatus captures observable engine failure and circuit-breaker telemetry.
 type EngineFaultStatus struct {
-	CircuitBroken       bool   `json:"circuit_broken"`
-	CircuitBrokenReason string `json:"circuit_broken_reason,omitempty"`
-	CircuitBrokenAt     string `json:"circuit_broken_at,omitempty"`
-	LastCoreError       string `json:"last_core_error,omitempty"`
-	TunReady            bool   `json:"tun_ready"`
-	TunDetail           string `json:"tun_detail,omitempty"`
-	FailureCount        int    `json:"failure_count"`
+	CircuitBroken       bool               `json:"circuit_broken"`
+	CircuitBrokenReason string             `json:"circuit_broken_reason,omitempty"`
+	CircuitBrokenAt     string             `json:"circuit_broken_at,omitempty"`
+	LastCoreError       string             `json:"last_core_error,omitempty"`
+	TunReady            bool               `json:"tun_ready"`
+	TunDetail           string             `json:"tun_detail,omitempty"`
+	FailureCount        int                `json:"failure_count"`
+	LifecycleState      CoreLifecycleState `json:"lifecycle_state,omitempty"`
+	LifecycleDetail     string             `json:"lifecycle_detail,omitempty"`
 }
 
 // GetEngineFaultStatus returns a thread-safe snapshot of engine circuit-breaker, recent stderr, and TUN preflight status.
 func (m *Manager) GetEngineFaultStatus() EngineFaultStatus {
 	tunOK, tunMsg := CheckTunDevice()
+	lc := m.GetLifecycleSnapshot()
 
 	m.faultMu.Lock()
 	broken := m.circuitBroken
@@ -45,6 +48,8 @@ func (m *Manager) GetEngineFaultStatus() EngineFaultStatus {
 		TunReady:            tunOK,
 		TunDetail:           tunMsg,
 		FailureCount:        failCnt,
+		LifecycleState:      lc.State,
+		LifecycleDetail:     lc.Detail,
 	}
 	if !brokenAt.IsZero() {
 		st.CircuitBrokenAt = brokenAt.Format(time.RFC3339)
@@ -67,6 +72,12 @@ func (m *Manager) ResetCircuitBreaker() {
 	m.circuitBrokenAt = time.Time{}
 	m.failoverHistory = nil
 	m.faultMu.Unlock()
+
+	if m.IsCoreReady() {
+		m.setLifecycleState(LifecycleRunning, "熔断已复位")
+	} else {
+		m.setLifecycleState(LifecycleStopped, "熔断已复位，待启动")
+	}
 }
 
 func (m *Manager) clearFailoverHistory() {
@@ -141,6 +152,8 @@ func (m *Manager) tripFailoverCircuit(reason string) {
 	m.circuitBrokenAt = now
 	m.lastCoreError = reason
 	m.faultMu.Unlock()
+
+	m.setLifecycleState(LifecycleDegraded, reason)
 
 	if !already {
 		m.log("ERROR", "SUPERVISOR", fmt.Sprintf("🛑 双核灾备保护已触发熔断，停止自动循环切换！原因: %s", reason))

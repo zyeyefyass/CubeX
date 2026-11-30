@@ -14,6 +14,12 @@ export default defineConfig({
   build: {
     outDir: '../cmd/cubexd/dist',
     emptyOutDir: true,
+    rollupOptions: {
+      input: {
+        main: path.resolve(__dirname, 'index.html'),
+        deploy: path.resolve(__dirname, 'deploy.html'),
+      },
+    },
   },
   server: {
     port: 5173,

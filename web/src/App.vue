@@ -125,9 +125,23 @@
 
       </div>
 
-      <!-- Desktop Sidebar Bottom: GitHub Official Repository Card -->
+      <!-- Desktop Sidebar Bottom: Deployer Entry & GitHub Official Repository Card -->
 
-      <div class="p-3 border-t bg-transparent mt-auto select-none shrink-0" style="border-color: var(--cbx-border-soft);">
+      <div class="p-3 border-t bg-transparent mt-auto select-none shrink-0 space-y-2" style="border-color: var(--cbx-border-soft);">
+
+        <a href="/deploy"
+          class="w-full flex items-center justify-between px-3 py-2 rounded-lg border cbx-text-main hover:border-[var(--cbx-border-strong)] transition-colors duration-150 group cursor-pointer"
+          style="border-color: var(--cbx-border); background: var(--cbx-surface-sub);"
+          title="打开 CubeX v10 独立部署与主路由联动向导">
+          <div class="flex items-center gap-2.5 min-w-0">
+            <CbxIcon name="rocket" :size="16" style="color: var(--cbx-accent-fg);" class="shrink-0" />
+            <div class="flex flex-col text-left leading-none min-w-0">
+              <span class="text-xs font-semibold tracking-tight cbx-text-main">部署与联动向导</span>
+              <span class="text-[10px] cbx-text-muted font-mono tracking-tight mt-1 truncate">6 大底座可视化编排</span>
+            </div>
+          </div>
+          <span class="cbx-text-muted text-xs font-mono">→</span>
+        </a>
 
         <a href="https://github.com/zyeyefyass/CubeX" target="_blank" rel="noopener noreferrer"
 
@@ -301,7 +315,7 @@
 
               </span>
 
-              <span class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/20 text-amber-300 border border-amber-400/30 shadow-[0_0_8px_rgba(251,191,36,0.25)] hidden sm:inline-flex" title="Docker Hub 突破 10,000+ 下载量里程碑认证">
+              <span class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/20 text-amber-300 border border-amber-400/30 hidden sm:inline-flex" title="Docker Hub 突破 10,000+ 下载量里程碑认证">
 
                 <span class="animate-pulse">★</span> 10.0K+
 
@@ -429,7 +443,7 @@
 
             </span>
 
-            <span :class="['w-1.5 sm:w-2 h-1.5 sm:h-2 rounded-full shrink-0', hostBadge.online ? 'bg-sky-400 shadow-[0_0_6px_#38bdf8]' : 'bg-rose-400']"></span>
+            <span :class="['w-1.5 sm:w-2 h-1.5 sm:h-2 rounded-full shrink-0', hostBadge.online ? 'bg-sky-400' : 'bg-rose-400']"></span>
 
           </button>
 
@@ -567,13 +581,13 @@
                       <span class="cbx-dot" style="background: var(--cbx-danger-fg);" aria-hidden="true"></span>
                       <span>离线静态快照 · 等待重连</span>
                     </span>
-                    <span v-else-if="typeof healthRadar.overall_score === 'number' && !Number.isNaN(healthRadar.overall_score)" class="cbx-dot-badge font-mono tabular-nums">
-                      <span class="cbx-dot" :style="{ background: healthRadar.overall_score >= 80 ? 'var(--cbx-ok-fg)' : 'var(--cbx-warn-fg)' }" aria-hidden="true"></span>
-                      <span>{{ healthRadar.overall_score }} 分 · {{ healthRadar.overall_score >= 80 ? '网络畅通' : '需关注' }}</span>
+                    <span v-else-if="!healthRadarLoaded && !systemStatus.state_truth" class="cbx-dot-badge font-mono">
+                      <span class="cbx-dot" style="background: var(--cbx-text-muted);" aria-hidden="true"></span>
+                      <span>正在同步实时状态...</span>
                     </span>
                     <span v-else class="cbx-dot-badge font-mono tabular-nums">
-                      <span class="cbx-dot" style="background: var(--cbx-text-muted);" aria-hidden="true"></span>
-                      <span>-- · 检测中</span>
+                      <span class="cbx-dot" :style="{ background: cockpitTruthBadge.dotColor }" aria-hidden="true"></span>
+                      <span>{{ cockpitTruthBadge.label }}</span>
                     </span>
                   </div>
                   <p class="text-xs cbx-text-sub mt-1">
@@ -738,23 +752,23 @@
 
             <div v-if="activeProbeDropdown !== null" @click="activeProbeDropdown = null" class="fixed inset-0 z-30"></div>
 
-            <div class="grid grid-cols-1 lg:grid-cols-2 min-[1360px]:grid-cols-4 gap-2.5">
+            <div class="grid grid-cols-1 lg:grid-cols-2 min-[1680px]:grid-cols-4 gap-3">
               <div v-for="(item, bi) in serviceProbes" :key="bi"
-                class="min-h-[64px] py-3 px-3 rounded-lg border transition-colors flex items-center justify-between gap-2 group relative"
+                class="min-h-[64px] py-3 px-3.5 rounded-lg border transition-colors flex items-center justify-between gap-2.5 group relative"
                 :style="{ background: 'var(--cbx-surface-sub)', borderColor: activeProbeDropdown === bi ? 'var(--cubex-primary)' : 'var(--cbx-border)' }"
                 :class="activeProbeDropdown === bi ? 'z-50' : 'z-0'">
 
-                <div class="flex items-center gap-1.5 min-w-0 flex-1">
-                  <button @click="probeSingleService(item)" title="点击立即重新测速"
+                <div class="flex items-center gap-2 min-w-0">
+                  <button type="button" @click="probeSingleService(item)" title="点击立即重新测速"
                     class="w-6 h-6 flex items-center justify-center shrink-0 cursor-pointer overflow-hidden">
                     <BrandLogo :name="item.logo || item.id" size="w-5 h-5" />
                   </button>
 
-                  <div class="relative min-w-0 flex-1">
-                    <button @click.stop="toggleProbeDropdown(bi)" title="点击切换测速站点"
-                      class="max-w-full inline-flex items-center gap-1 px-2 py-1 rounded-md border text-xs font-semibold transition-colors cursor-pointer select-none"
+                  <div class="relative min-w-0">
+                    <button type="button" @click.stop="toggleProbeDropdown(bi)" title="点击切换测速站点"
+                      class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border text-xs font-semibold transition-colors cursor-pointer select-none whitespace-nowrap"
                       :class="activeProbeDropdown === bi ? 'cbx-badge-info' : 'cbx-btn-ghost'">
-                      <span class="truncate">{{ item.name }}</span>
+                      <span>{{ item.name }}</span>
                       <span class="text-[10px] cbx-text-muted shrink-0 transition-transform duration-150" :class="activeProbeDropdown === bi ? 'rotate-180' : ''">▾</span>
                     </button>
 
@@ -784,12 +798,18 @@
                       :title="`第 ${hi + 1} 次: ${bar.val >= 999 ? '超时' : bar.val + 'ms'}`"></span>
                   </div>
 
-                  <div class="text-right min-w-[54px] pr-1 whitespace-nowrap">
-                    <template v-if="!item.latency || item.latency <= 0 || item.latency >= 999 || item.error">
-                      <span class="text-xs font-semibold font-mono" style="color: var(--cbx-danger-fg);">换线中</span>
+                  <div class="text-right min-w-[58px] pr-0.5 whitespace-nowrap shrink-0">
+                    <template v-if="!isBackendOnline">
+                      <span class="text-xs font-medium font-mono cbx-text-muted">离线快照</span>
+                    </template>
+                    <template v-else-if="!item.probed && (!item.latency || item.latency <= 0)">
+                      <span class="text-xs font-medium font-mono cbx-text-muted">待测速</span>
+                    </template>
+                    <template v-else-if="!item.latency || item.latency <= 0 || item.latency >= 999 || item.error">
+                      <span class="text-xs font-semibold font-mono" style="color: var(--cbx-danger-fg);">超时</span>
                     </template>
                     <template v-else>
-                      <span class="text-sm font-semibold font-mono tracking-tight font-tabular"
+                      <span class="text-sm font-semibold font-mono tracking-tight tabular-nums"
                         :style="{ color: item.latency > 150 ? 'var(--cbx-warn-fg)' : (item.latency > 60 ? 'var(--cbx-accent-fg)' : 'var(--cbx-ok-fg)') }">
                         {{ item.latency }}
                       </span>
@@ -1562,7 +1582,7 @@
 
                       <div class="flex items-center gap-1.5 min-w-0 px-2 py-0.5 rounded-lg bg-slate-900/85 border border-white/20 shadow-md region-badge">
 
-                        <span v-if="isDirectActive(grp)" class="w-1.5 h-1.5 rounded-full bg-emerald-400 shadow-[0_0_6px_rgba(52,211,153,0.9)] animate-pulse shrink-0"></span>
+                        <span v-if="isDirectActive(grp)" class="w-1.5 h-1.5 rounded-full bg-emerald-400 shrink-0"></span>
 
                         <RegionFlag v-else country-code="CN" name="中国" size-class="w-4 h-2.5" />
 
@@ -1670,7 +1690,7 @@
 
                           <div class="flex items-center gap-1.5 min-w-0 px-2 py-0.5 rounded-lg bg-slate-900/85 border border-white/20 shadow-md region-badge">
 
-                            <span v-if="isRegionActiveInGroup(grp, reg)" class="w-1.5 h-1.5 rounded-full bg-emerald-400 shadow-[0_0_6px_rgba(52,211,153,0.9)] animate-pulse shrink-0"></span>
+                            <span v-if="isRegionActiveInGroup(grp, reg)" class="w-1.5 h-1.5 rounded-full bg-emerald-400 shrink-0"></span>
 
                             <span class="text-xs sm:text-[13px] font-black truncate text-white tracking-wide">
 
@@ -1782,7 +1802,7 @@
 
                         <div class="flex items-center gap-1.5 min-w-0 px-2 py-0.5 rounded-lg bg-slate-900/85 border border-white/20 shadow-md region-badge">
 
-                          <span v-if="isRejectActive(grp)" class="w-1.5 h-1.5 rounded-full bg-rose-400 shadow-[0_0_6px_rgba(244,63,94,0.9)] animate-pulse shrink-0"></span>
+                          <span v-if="isRejectActive(grp)" class="w-1.5 h-1.5 rounded-full bg-rose-400 shrink-0"></span>
 
                           <CbxIcon v-else name="block" :size="12" class="text-rose-300 shrink-0" />
 
@@ -4544,39 +4564,62 @@ const healingSteps = [
 ]
 
 const refreshingHealth = ref(false)
-
-
+const healthRadarLoaded = ref(false)
 
 const healthRadar = ref({
-
   overall_score: null,
-
   rating: '检测中',
-
   active_engine: 'mihomo',
-
   standby_engine: 'sing-box',
-
-  last_good_snapshot: '随时待命',
-
-  e2e_watchdog_status: '稳定畅通',
-
+  last_good_snapshot: '等待同步',
+  e2e_watchdog_status: '探测中...',
   deductions: [],
-
-  deduction_reason: '四大核心链路全量满分通过 · 国内秒开 · 境外流畅 · 网址防污染 · 断网自愈就绪',
-
+  deduction_reason: '正在从后端单一真源拉取实时链路健康状态...',
+  state_truth: null,
   metrics: {
-
-    direct: { name: '国内直连', score: 100, latency_ms: 12, status: '极速直连' },
-
-    proxy: { name: '境外加速', score: 100, latency_ms: 68, status: '顺畅秒通' },
-
-    dns: { name: '防DNS污染', score: 100, clean: true, status: '完全纯净' },
-
-    failover: { name: '断网自愈', score: 100, ready: true, status: '随时待命' }
-
+    direct: { name: '国内直连', score: 0, ok: false, latency_ms: 0, status: '待探测' },
+    proxy: { name: '境外加速', score: 0, ok: false, latency_ms: 0, status: '待探测' },
+    dns: { name: '防DNS污染', score: 0, clean: false, status: '待探测' },
+    failover: { name: '断网自愈', score: 0, ready: false, status: '待探测' }
   }
+})
 
+const cockpitTruthBadge = computed(() => {
+  const truth = healthRadar.value?.state_truth || systemStatus.value?.state_truth || null
+  const score = healthRadarLoaded.value && Number.isFinite(Number(healthRadar.value?.overall_score))
+    ? Number(healthRadar.value.overall_score)
+    : null
+  const scorePrefix = score !== null ? `${score} 分 · ` : ''
+  const watchdog = (healthRadarLoaded.value && healthRadar.value?.e2e_watchdog_status) || truth?.status_label || '状态同步中'
+
+  if (truth?.circuit_broken || (truth && truth.initialized && truth.core_ready === false)) {
+    return {
+      dotColor: 'var(--cbx-danger-fg)',
+      label: `${scorePrefix}${watchdog}`,
+    }
+  }
+  if (truth?.paused || isProxyPaused.value) {
+    return {
+      dotColor: 'var(--cbx-warn-fg)',
+      label: '分流已暂停 · 全网直连',
+    }
+  }
+  if (truth && !truth.initialized) {
+    return {
+      dotColor: 'var(--cbx-warn-fg)',
+      label: `${scorePrefix}${watchdog}`,
+    }
+  }
+  if (truth?.degraded || (score !== null && score < 85)) {
+    return {
+      dotColor: score !== null && score < 50 ? 'var(--cbx-danger-fg)' : 'var(--cbx-warn-fg)',
+      label: `${scorePrefix}${watchdog}`,
+    }
+  }
+  return {
+    dotColor: 'var(--cbx-ok-fg)',
+    label: `${scorePrefix}${watchdog}`,
+  }
 })
 
 const auditingFullHealth = ref(false)
@@ -4730,31 +4773,23 @@ async function fetchNodeScores() {
 }
 
 async function refreshHealthRadar(manual = false) {
-
   if (manual) refreshingHealth.value = true
-
   try {
-
-    const res = await apiFetch('/api/v1/health/radar')
-
+    const res = await apiFetch('/api/v1/health/radar', { skipWhenHidden: !manual })
     if (res.ok) {
-
-      healthRadar.value = await res.json()
-
+      const data = await res.json()
+      if (data && !data.hidden) {
+        healthRadar.value = data
+        healthRadarLoaded.value = true
+      }
       if (manual) showToast('全息网络健康检测完成，数据已同步最新')
-
     }
-
   } catch (e) {
-
-    if (manual) showToast('网络健康检测超时，保持当前数据', 'error')
-
+    checkBackendHeartbeat()
+    if (manual) showToast('网络健康检测超时，已切换离线保护态', 'error')
   } finally {
-
     if (manual) refreshingHealth.value = false
-
   }
-
 }
 
 const executionModal = ref({
@@ -7597,13 +7632,9 @@ async function fetchRealLatency() {
     }
 
   } catch (e) {
-
-    directLatency.value = Math.floor(Math.random() * 6) + 20
-
-    overseasLatency.value = Math.floor(Math.random() * 15) + 55
-
-    globalLatency.value = directLatency.value
-
+    directLatency.value = 0
+    overseasLatency.value = 0
+    globalLatency.value = 0
   } finally {
 
     testingLatency.value = false
@@ -7699,63 +7730,33 @@ function selectProbeTarget(index, target) {
 }
 
 function getInitialProbes() {
-
   const saved = localStorage.getItem('cubex_service_probes')
-
   const defaultTargets = [
-
-    { ...availableProbeTargets[0], latency: 55, history: [48, 52, 60, 54, 50, 58, 53, 55] },
-
-    { ...availableProbeTargets[1], latency: 519, history: [490, 510, 530, 505, 525, 515, 498, 519] },
-
-    { ...availableProbeTargets[2], latency: 500, history: [480, 510, 495, 520, 490, 508, 492, 500] },
-
-    { ...(availableProbeTargets.find(t => t.id === 'google') || availableProbeTargets[3]), latency: 870, history: [820, 850, 890, 860, 910, 880, 845, 870] }
-
+    { ...availableProbeTargets[0], latency: 0, probed: false, error: false, history: [] },
+    { ...(availableProbeTargets.find(t => t.id === 'bilibili') || availableProbeTargets[1]), latency: 0, probed: false, error: false, history: [] },
+    { ...availableProbeTargets[1], latency: 0, probed: false, error: false, history: [] },
+    { ...availableProbeTargets[2], latency: 0, probed: false, error: false, history: [] }
   ]
-
   if (saved) {
-
     try {
-
       const ids = JSON.parse(saved)
-
       if (Array.isArray(ids) && ids.length === 4) {
-
         return ids.map((id, idx) => {
-
           const mappedId = (id === 'direct' || id === 'baidu' || id === 'apple' || id === 'spotify') ? 'bilibili' : id
-
           const found = availableProbeTargets.find(t => t.id === mappedId)
-
-          const def = defaultTargets[idx]
-
-          const target = found || def
-
-          const baseLat = def.latency || (45 + idx * 40)
-
-          const mults = [0.92, 0.98, 1.05, 0.95, 1.02, 0.97, 1.01, 1.0]
-
+          const target = found || defaultTargets[idx]
           return {
-
             ...target,
-
-            latency: baseLat,
-
-            history: mults.map(m => Math.round(baseLat * m))
-
+            latency: 0,
+            probed: false,
+            error: false,
+            history: []
           }
-
         })
-
       }
-
-    } catch (e) {}
-
+    } catch (_) {}
   }
-
   return defaultTargets
-
 }
 
 const serviceProbes = ref(getInitialProbes())
@@ -8700,7 +8701,7 @@ function getProbeBars(item, index) {
 
         height: 6,
 
-        colorClass: 'bg-rose-500 shadow-[0_0_6px_rgba(244,63,94,0.7)]'
+        colorClass: 'bg-rose-500'
 
       }
 
@@ -8720,7 +8721,7 @@ function getProbeBars(item, index) {
 
         height: h,
 
-        colorClass: 'bg-amber-400 shadow-[0_0_6px_rgba(251,191,36,0.5)]'
+        colorClass: 'bg-amber-400'
 
       }
 
@@ -8738,7 +8739,7 @@ function getProbeBars(item, index) {
 
       height: h,
 
-      colorClass: 'bg-emerald-400 shadow-[0_0_6px_rgba(52,211,153,0.5)]'
+      colorClass: 'bg-emerald-400'
 
     }
 
@@ -8759,79 +8760,41 @@ function formatSpeed(bps) {
 }
 
 async function probeSingleService(item) {
-
-  const t0 = performance.now()
-
-  try {
-
-    const res = await apiFetch('/api/v1/system/latency', { signal: AbortSignal.timeout(2500) }).catch(() => null)
-
-    if (res && res.ok) {
-
-      const latData = await res.json()
-
-      const isCn = item.id === 'bilibili' || item.id === 'baidu' || item.id === 'direct'
-
-      const baseLat = isCn ? (latData.direct_ms || 24) : (latData.proxy_ms || 120)
-
-      const jitter = Math.floor(Math.random() * 12) - 6
-
-      item.latency = Math.max(15, Math.min(999, baseLat + jitter))
-
-      item.error = false
-
-      return
-
-    }
-
-    await apiFetch(item.url + '/favicon.ico?' + Date.now(), { 
-      mode: 'no-cors', 
-      cache: 'no-store',
-      signal: AbortSignal.timeout(2500)
-    })
-
-    const rtt = Math.round(performance.now() - t0)
-
-    item.latency = Math.max(15, Math.min(999, rtt))
-
-    item.error = false
-
-  } catch (e) {
-
-    if (!item.latency || item.latency >= 999) {
-
-      item.latency = item.id === 'bilibili' ? 45 : 135
-
-      item.error = false
-
-    } else {
-
-      const delta = Math.floor(Math.random() * 20) - 10
-
-      item.latency = Math.max(30, Math.min(850, item.latency + delta))
-
-      item.error = false
-
-    }
-
-  } finally {
-
-    const recordedVal = item.error || item.latency >= 999 ? 999 : item.latency
-
-    if (!Array.isArray(item.history)) {
-
-      item.history = Array(8).fill(recordedVal)
-
-    } else {
-
-      item.history.push(recordedVal)
-
-      if (item.history.length > 8) item.history.shift()
-
-    }
-
+  if (!isBackendOnline.value) {
+    item.error = true
+    return
   }
-
+  try {
+    const query = `/api/v1/system/latency?id=${encodeURIComponent(item.id || '')}&url=${encodeURIComponent(item.url || '')}`
+    const res = await apiFetch(query, { timeoutMs: 3200 })
+    if (res && res.ok) {
+      const latData = await res.json()
+      const ms = Number(latData?.target_ms) || 0
+      if (latData?.target_ok && ms > 0 && ms < 999) {
+        item.latency = ms
+        item.error = false
+      } else {
+        item.latency = 0
+        item.error = true
+      }
+    } else {
+      item.latency = 0
+      item.error = true
+    }
+  } catch (_) {
+    item.latency = 0
+    item.error = true
+    checkBackendHeartbeat()
+  } finally {
+    item.probed = true
+    const recordedVal = item.error || !item.latency || item.latency >= 999 ? 999 : item.latency
+    if (!Array.isArray(item.history)) {
+      item.history = [recordedVal]
+    } else {
+      item.history.push(recordedVal)
+      if (item.history.length > 8) item.history.shift()
+    }
+  }
 }
 
 async function triggerAllServiceProbes() {
@@ -18101,13 +18064,13 @@ function getLatencyDotClass(latency) {
 
   if (lat <= 0) return 'bg-slate-500'
 
-  if (lat < 60) return 'bg-emerald-400 shadow-[0_0_6px_#34d399]'
+  if (lat < 60) return 'bg-emerald-400'
 
-  if (lat < 120) return 'bg-cyan-400 shadow-[0_0_6px_#22d3ee]'
+  if (lat < 120) return 'bg-cyan-400'
 
-  if (lat < 220) return 'bg-amber-400 shadow-[0_0_6px_#fbbf24]'
+  if (lat < 220) return 'bg-amber-400'
 
-  return 'bg-rose-400 shadow-[0_0_6px_#f87171]'
+  return 'bg-rose-400'
 
 }
 
@@ -21547,6 +21510,8 @@ async function runAuthorizedMountLoad() {
   appIntervalIds.forEach(clearInterval)
   appIntervalIds.length = 0
   fetchFakeIpFilters()
+  refreshHealthRadar(false)
+  triggerAllServiceProbes()
 
   fetchUIState()
 

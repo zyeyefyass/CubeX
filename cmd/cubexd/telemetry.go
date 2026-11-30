@@ -235,7 +235,8 @@ func (s *Server) initTrafficState() {
 	defer s.trafficMu.Unlock()
 
 	currentMonth := time.Now().Format("2006-01")
-	stateFile := filepath.Join(s.workDir, "data", "traffic_state.json")
+	dataDir := s.dataDir()
+	stateFile := filepath.Join(dataDir, "traffic_state.json")
 
 	if b, err := os.ReadFile(stateFile); err == nil {
 		var st TrafficMonthState
@@ -248,7 +249,7 @@ func (s *Server) initTrafficState() {
 				s.lastCoreInboundBytes = st.LastCoreInbound
 				return
 			} else if st.YearMonth != "" {
-				archiveFile := filepath.Join(s.workDir, "data", fmt.Sprintf("traffic_archive_%s.json", st.YearMonth))
+				archiveFile := filepath.Join(dataDir, fmt.Sprintf("traffic_archive_%s.json", st.YearMonth))
 				_ = WriteFileAtomic(archiveFile, b, 0644)
 			}
 		}
@@ -287,7 +288,7 @@ func (s *Server) saveTrafficStateLocked(force bool) {
 	}
 	b, err := json.MarshalIndent(st, "", "  ")
 	if err == nil {
-		stateFile := filepath.Join(s.workDir, "data", "traffic_state.json")
+		stateFile := filepath.Join(s.dataDir(), "traffic_state.json")
 		_ = os.MkdirAll(filepath.Dir(stateFile), 0755)
 		if wErr := WriteFileAtomic(stateFile, b, 0644); wErr == nil {
 			s.lastTrafficDiskSave = time.Now()
@@ -305,8 +306,9 @@ func (s *Server) recordTrafficSample(coreOutbound, coreInbound int64) (int64, in
 	currentMonth := time.Now().Format("2006-01")
 	if s.trafficMonth != "" && s.trafficMonth != currentMonth {
 		s.saveTrafficStateLocked(false)
-		archiveFile := filepath.Join(s.workDir, "data", fmt.Sprintf("traffic_archive_%s.json", s.trafficMonth))
-		stateFile := filepath.Join(s.workDir, "data", "traffic_state.json")
+		dataDir := s.dataDir()
+		archiveFile := filepath.Join(dataDir, fmt.Sprintf("traffic_archive_%s.json", s.trafficMonth))
+		stateFile := filepath.Join(dataDir, "traffic_state.json")
 		if b, err := os.ReadFile(stateFile); err == nil {
 			_ = WriteFileAtomic(archiveFile, b, 0644)
 		}
@@ -992,9 +994,93 @@ func (s *Server) handleDualCoreDiagnose(w http.ResponseWriter, r *http.Request) 
 
 
 
+func isSafePublicProbeURL(raw string) (*url.URL, bool) {
+	u, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil || u == nil {
+		return nil, false
+	}
+	if u.Scheme != "http" && u.Scheme != "https" {
+		return nil, false
+	}
+	host := strings.ToLower(u.Hostname())
+	if host == "" || host == "localhost" || strings.HasSuffix(host, ".local") || strings.HasSuffix(host, ".lan") {
+		return nil, false
+	}
+	if ip := net.ParseIP(host); ip != nil {
+		if ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() || ip.IsMulticast() || ip.IsUnspecified() {
+			return nil, false
+		}
+	}
+	return u, true
+}
+
 func (s *Server) handleSystemLatency(w http.ResponseWriter, r *http.Request) {
 	client := &http.Client{
-		Timeout: 2 * time.Second,
+		Timeout: 2500 * time.Millisecond,
+	}
+
+	// 若前端传入具体探测站点 (?id=tmdb&url=https://api.themoviedb.org)，按真实链路测量单站点 RTT（零随机伪造）
+	targetID := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("id")))
+	targetRawURL := strings.TrimSpace(r.URL.Query().Get("url"))
+	if targetURL, safe := isSafePublicProbeURL(targetRawURL); safe {
+		isDirectTarget := targetID == "bilibili" || targetID == "baidu" || targetID == "direct" || targetID == "jd" || targetID == "wechat"
+		ir := s.engMgr.GetIR()
+		initialized := ir != nil && (len(ir.Proxies) > 0 || len(ir.Subscriptions) > 0)
+		coreReady := s.engMgr.IsCoreReady()
+
+		probeClient := client
+		if !isDirectTarget {
+			if !coreReady || !initialized {
+				sendJSON(w, map[string]any{
+					"ok":         false,
+					"target_ok":  false,
+					"target_ms":  0,
+					"target_id":  targetID,
+					"reason":     "core_or_subscription_unready",
+					"timestamp":  time.Now().Format(time.RFC3339),
+				})
+				return
+			}
+			if pURL, pErr := url.Parse(s.resolveMixedProxyURL()); pErr == nil {
+				pTr := &http.Transport{
+					Proxy:             http.ProxyURL(pURL),
+					DisableKeepAlives: true,
+				}
+				defer pTr.CloseIdleConnections()
+				probeClient = &http.Client{
+					Timeout:   2800 * time.Millisecond,
+					Transport: pTr,
+				}
+			}
+		}
+
+		tStart := time.Now()
+		reqT, reqErr := http.NewRequestWithContext(r.Context(), http.MethodGet, targetURL.String(), nil)
+		targetOK := false
+		targetMs := 0
+		if reqErr == nil {
+			reqT.Header.Set("User-Agent", "Mozilla/5.0 (CubeX-Probe)")
+			reqT.Header.Set("Range", "bytes=0-0")
+			respT, doErr := probeClient.Do(reqT)
+			if doErr == nil && respT != nil {
+				if respT.StatusCode >= 200 && respT.StatusCode < 500 {
+					targetMs = int(time.Since(tStart).Milliseconds())
+					if targetMs <= 0 {
+						targetMs = 1
+					}
+					targetOK = true
+				}
+				netutil.DrainAndCloseBody(respT)
+			}
+		}
+		sendJSON(w, map[string]any{
+			"ok":        targetOK,
+			"target_ok": targetOK,
+			"target_ms": targetMs,
+			"target_id": targetID,
+			"timestamp": time.Now().Format(time.RFC3339),
+		})
+		return
 	}
 
 	directTarget := "connectivitycheck.platform.hicloud.com"
@@ -1059,6 +1145,11 @@ func (s *Server) handleHealthRadar(w http.ResponseWriter, r *http.Request) {
 		standbyEngine = schema.EngineMihomo
 	}
 
+	ir := s.engMgr.GetIR()
+	initialized := ir != nil && (len(ir.Proxies) > 0 || len(ir.Subscriptions) > 0)
+	coreReady := s.engMgr.IsCoreReady()
+	faultStatus := s.engMgr.GetEngineFaultStatus()
+
 	var deductions []string
 
 	// 1. Direct probe (国内直连)
@@ -1073,92 +1164,155 @@ func (s *Server) handleHealthRadar(w http.ResponseWriter, r *http.Request) {
 	directScore := 100
 	directStatus := "极速直连"
 	if !directOK {
-		directScore = 60
-		directStatus = "直连异常"
-		deductions = append(deductions, "国内访问异常 (未能连通国内测速点，单项 60 分，折合总分扣 14 分)")
+		directScore = 20
+		directLatency = 0
+		directStatus = "直连失联"
+		deductions = append(deductions, "国内直连探针无响应 (请检查主路由 WAN 出口或宿主机 DNS)")
 	} else if directLatency > 300 {
-		directScore = 90
+		directScore = 88
 		directStatus = fmt.Sprintf("%dms (略慢)", directLatency)
-		deductions = append(deductions, fmt.Sprintf("国内访问延迟偏高 (%dms > 300ms，折合总分扣 4 分)", directLatency))
+		deductions = append(deductions, fmt.Sprintf("国内访问延迟偏高 (%dms > 300ms)", directLatency))
 	} else {
 		directStatus = fmt.Sprintf("%dms 极速", directLatency)
 	}
 
-	// 2. Proxy probe via dynamic mixed port (境外加速)
-	pURL, _ := url.Parse(s.resolveMixedProxyURL())
-	pTr := &http.Transport{
-		Proxy:             http.ProxyURL(pURL),
-		DisableKeepAlives: true,
-	}
-	defer pTr.CloseIdleConnections()
-	pClient := &http.Client{
-		Timeout:   3500 * time.Millisecond,
-		Transport: pTr,
-	}
-	t1 := time.Now()
-	pResp, pErr := pClient.Get("http://cp.cloudflare.com/generate_204")
-	proxyLatency := int(time.Since(t1).Milliseconds())
-	proxyOK := pErr == nil && pResp != nil && (pResp.StatusCode == 204 || pResp.StatusCode == 200)
-	if pResp != nil {
-		netutil.DrainAndCloseBody(pResp)
-	}
+	// 2. Proxy probe via dynamic mixed port (境外链路 — 严格受 coreReady 与 initialized 单源真值约束，杜绝假畅通)
+	proxyOK := false
+	proxyLatency := 0
 	proxyScore := 100
 	proxyStatus := "顺畅秒通"
-	if !proxyOK {
-		proxyScore = 60
-		proxyStatus = "连接超时"
-		deductions = append(deductions, "境外节点无响应 (代理端口超时，建议在节点列表切换存活节点，单项 60 分，折合总分扣 14 分)")
-	} else if proxyLatency > 1200 {
-		proxyScore = 80
-		proxyStatus = fmt.Sprintf("%dms (较慢)", proxyLatency)
-		deductions = append(deductions, fmt.Sprintf("境外节点响应偏慢 (%dms > 1200ms，折合总分扣 7 分)", proxyLatency))
-	} else if proxyLatency > 600 {
-		proxyScore = 90
-		proxyStatus = fmt.Sprintf("%dms (轻度延迟)", proxyLatency)
-		deductions = append(deductions, fmt.Sprintf("境外节点轻度延迟 (%dms > 600ms，折合总分扣 4 分)", proxyLatency))
+
+	if !coreReady || faultStatus.CircuitBroken {
+		proxyScore = 0
+		proxyStatus = "核心离线"
+		deductions = append(deductions, "代理核心未就绪或处于熔断保护态")
+	} else if !initialized {
+		proxyScore = 50
+		proxyStatus = "待导入节点"
+		deductions = append(deductions, "尚未配置有效订阅或节点")
 	} else {
-		proxyStatus = fmt.Sprintf("%dms 顺畅", proxyLatency)
+		pURL, _ := url.Parse(s.resolveMixedProxyURL())
+		pTr := &http.Transport{
+			Proxy:             http.ProxyURL(pURL),
+			DisableKeepAlives: true,
+		}
+		defer pTr.CloseIdleConnections()
+		pClient := &http.Client{
+			Timeout:   3500 * time.Millisecond,
+			Transport: pTr,
+		}
+		t1 := time.Now()
+		pResp, pErr := pClient.Get("http://cp.cloudflare.com/generate_204")
+		proxyLatency = int(time.Since(t1).Milliseconds())
+		proxyOK = pErr == nil && pResp != nil && (pResp.StatusCode == 204 || pResp.StatusCode == 200)
+		if pResp != nil {
+			netutil.DrainAndCloseBody(pResp)
+		}
+		if !proxyOK {
+			proxyScore = 30
+			proxyLatency = 0
+			proxyStatus = "探针失联"
+			deductions = append(deductions, "境外探针超时无响应 (建议切换可用节点或核查订阅)")
+		} else if proxyLatency > 1200 {
+			proxyScore = 80
+			proxyStatus = fmt.Sprintf("%dms (较慢)", proxyLatency)
+			deductions = append(deductions, fmt.Sprintf("境外节点响应偏慢 (%dms > 1200ms)", proxyLatency))
+		} else if proxyLatency > 600 {
+			proxyScore = 90
+			proxyStatus = fmt.Sprintf("%dms (轻度延迟)", proxyLatency)
+			deductions = append(deductions, fmt.Sprintf("境外节点轻度延迟 (%dms > 600ms)", proxyLatency))
+		} else {
+			proxyStatus = fmt.Sprintf("%dms 顺畅", proxyLatency)
+		}
 	}
 
-	// 3. DNS Cleanliness (防污染与无侧漏)
+	// 3. DNS Cleanliness (真实关联核心在线态与直连探针，严禁失联时仍显示 100 分纯净)
+	dnsClean := coreReady && !faultStatus.CircuitBroken && directOK
 	dnsScore := 100
+	dnsStatus := "完全纯净"
+	if !coreReady || faultStatus.CircuitBroken {
+		dnsScore = 0
+		dnsStatus = "核心未就绪"
+	} else if !directOK {
+		dnsScore = 50
+		dnsStatus = "上游异常"
+	}
 
-	// 4. Failover readiness (断网自动自愈与热备)
+	// 4. Failover readiness (真实反映熔断器状态)
+	failoverReady := !faultStatus.CircuitBroken
 	failoverScore := 100
+	failoverStatus := "随时待命"
+	if faultStatus.CircuitBroken {
+		failoverScore = 30
+		failoverStatus = "熔断保护中"
+		deductions = append(deductions, "双核灾备熔断器已触发保护")
+	} else if !coreReady {
+		failoverScore = 60
+		failoverStatus = "恢复引导中"
+	}
 
-	// 四维网络综合评估权重：国内访问 35% + 境外加速 35% + DNS防污染 15% + 断网自愈 15% = 100%
+	// 四维网络综合评估权重：国内访问 35% + 境外链路 35% + DNS防污染 15% + 断网自愈 15% = 100%
 	rawTotal := float64(directScore)*0.35 + float64(proxyScore)*0.35 + float64(dnsScore)*0.15 + float64(failoverScore)*0.15
 	total := int(rawTotal + 0.5)
 	if total > 100 {
 		total = 100
 	}
-	if len(deductions) == 0 {
-		total = 100
+	// 单一真源防互斥铁律：只要任一探针失联、核心未就绪或尚未初始化，综合评分绝不允许虚高至 85+ 满血档位
+	if (!directOK || !proxyOK || !coreReady || faultStatus.CircuitBroken) && total >= 85 {
+		total = 79
 	}
 
-	rating := "暮光晶盾级 · 极佳"
-	if total < 80 {
-		rating = "预警 · 建议自愈"
-	} else if total < 95 {
+	rating := "状态极佳"
+	watchdogStatus := "稳定畅通"
+	switch {
+	case !coreReady || faultStatus.CircuitBroken:
+		rating = "异常 · 核心待恢复"
+		watchdogStatus = "核心异常 · 熔断保护"
+	case !directOK && !proxyOK:
+		rating = "告警 · 探针失联"
+		watchdogStatus = "探针失联 · 网络中断"
+	case !directOK:
+		rating = "预警 · 国内直连异常"
+		watchdogStatus = "国内链路异常"
+	case !initialized:
+		rating = "待配置 · 直连就绪"
+		watchdogStatus = "待导入订阅 · 直连正常"
+	case !proxyOK:
+		rating = "预警 · 境外节点失联"
+		watchdogStatus = "境外失联 · 直连正常"
+	case total < 95:
 		rating = "良好 · 稳定运行"
+		watchdogStatus = "稳定畅通"
 	}
 
-	deductionReason := ""
+	deductionReason := "四大核心链路全量通过 · 国内直连 · 境外顺畅 · 防 DNS 泄露 · 断网自愈就绪"
 	if len(deductions) > 0 {
 		deductionReason = strings.Join(deductions, "；")
-	} else {
-		deductionReason = "四大核心链路全量满分通过 · 国内秒开 · 境外流畅 · 网址防污染 · 断网自愈就绪"
 	}
 
+	lifecycle := s.engMgr.GetLifecycleSnapshot()
 	radar := map[string]any{
 		"overall_score":       total,
 		"rating":              rating,
 		"active_engine":       activeEngine,
 		"standby_engine":      standbyEngine,
-		"last_good_snapshot":  "随时待命",
-		"e2e_watchdog_status": "稳定畅通",
+		"lifecycle_state":     lifecycle.State,
+		"last_good_snapshot":  failoverStatus,
+		"e2e_watchdog_status": watchdogStatus,
 		"deductions":          deductions,
 		"deduction_reason":    deductionReason,
+		"state_truth": map[string]any{
+			"online":           true,
+			"core_ready":       coreReady,
+			"lifecycle_state":  lifecycle.State,
+			"lifecycle_detail": lifecycle.Detail,
+			"lifecycle_seq":    lifecycle.TransitionSeq,
+			"circuit_broken":   faultStatus.CircuitBroken,
+			"initialized":      initialized,
+			"direct_ok":        directOK,
+			"proxy_ok":         proxyOK,
+			"degraded":         !coreReady || faultStatus.CircuitBroken || !directOK || (initialized && !proxyOK),
+		},
 		"heatmap": s.getRegionalHeatmap(),
 		"metrics": map[string]any{
 			"direct": map[string]any{
@@ -1178,14 +1332,14 @@ func (s *Server) handleHealthRadar(w http.ResponseWriter, r *http.Request) {
 			"dns": map[string]any{
 				"name":   "防DNS污染",
 				"score":  dnsScore,
-				"clean":  true,
-				"status": "完全纯净",
+				"clean":  dnsClean,
+				"status": dnsStatus,
 			},
 			"failover": map[string]any{
 				"name":   "断网自愈",
 				"score":  failoverScore,
-				"ready":  true,
-				"status": "随时待命",
+				"ready":  failoverReady,
+				"status": failoverStatus,
 			},
 		},
 	}

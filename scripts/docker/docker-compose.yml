@@ -17,12 +17,14 @@ services:
     devices:
       - /dev/net/tun:/dev/net/tun
     volumes:
-      - ./etc:/app/etc
-      - ./data:/app/data
+      # v10.0 单目录持久化卷 (./store/{data,etc,install.manifest.json})
+      - ./store:/app/store
       - /etc/localtime:/etc/localtime:ro
     environment:
       - TZ=Asia/Shanghai
       - CUBEX_ENV=production
+      - CUBEX_STORAGE_MODE=single_store
+      - CUBEX_DEPLOY_METHOD=docker
       - GOMEMLIMIT=128MiB
     logging:
       driver: "json-file"

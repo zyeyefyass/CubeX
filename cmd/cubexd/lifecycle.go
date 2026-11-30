@@ -39,8 +39,9 @@ func (s *Server) Run(listenAddr string) error {
 	log.Printf("🌌 CubeX Daemon [%s] listening on %s (Engine: %s, Tuning: %s)\n", version, actualAddr, bootIR.Meta.ActiveEngine, bootIR.Network.TunInterface)
 
 	// 初始化 LTS 守护进程全生命周期合龙状态机
-	activeIRPath := filepath.Join(s.workDir, "data", "config.ir.json")
-	lkgPath := filepath.Join(s.workDir, "data", "lkg.json")
+	dataDir := s.dataDir()
+	activeIRPath := filepath.Join(dataDir, "config.ir.json")
+	lkgPath := filepath.Join(dataDir, "lkg.json")
 	lkgGuard := telemetry.NewLKGConfigGuard(activeIRPath, lkgPath, telemetry.GetGlobalFlightRecorder())
 	ltsSupervisor := lifecycle.NewLTSDaemonSupervisor(
 		lkgGuard,

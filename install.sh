@@ -334,6 +334,110 @@ cubex_resolve_fnos_dir() {
     fi
 }
 
+cubex_copy_missing_tree() {
+    _ccmt_src="$1"
+    _ccmt_dst="$2"
+    [ -d "$_ccmt_src" ] || return 0
+    mkdir -p "$_ccmt_dst" 2>/dev/null || return 0
+    (cd "$_ccmt_src" && find . -type d 2>/dev/null) | while IFS= read -r _ccmt_d; do
+        [ "$_ccmt_d" = "." ] && continue
+        mkdir -p "${_ccmt_dst}/${_ccmt_d#./}" 2>/dev/null || true
+    done
+    (cd "$_ccmt_src" && find . \( -type f -o -type l \) 2>/dev/null) | while IFS= read -r _ccmt_f; do
+        _ccmt_rel="${_ccmt_f#./}"
+        [ -n "$_ccmt_rel" ] || continue
+        if [ ! -e "${_ccmt_dst}/${_ccmt_rel}" ]; then
+            mkdir -p "$(dirname "${_ccmt_dst}/${_ccmt_rel}")" 2>/dev/null || true
+            cp -p "${_ccmt_src}/${_ccmt_rel}" "${_ccmt_dst}/${_ccmt_rel}" 2>/dev/null || cp "${_ccmt_src}/${_ccmt_rel}" "${_ccmt_dst}/${_ccmt_rel}" 2>/dev/null || true
+        fi
+    done
+}
+
+cubex_json_escape() {
+    printf '%s\n' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g' | tr -d '\r\n'
+}
+
+cubex_manifest_get() {
+    _cmg_file="$1"
+    _cmg_key="$2"
+    [ -f "$_cmg_file" ] || return 0
+    sed -n "s/.*\"${_cmg_key}\"[[:space:]]*:[[:space:]]*\"\([^\"]*\)\".*/\1/p; s/.*\"${_cmg_key}\"[[:space:]]*:[[:space:]]*\([0-9][0-9]*\).*/\1/p" "$_cmg_file" 2>/dev/null | head -n 1
+}
+
+# Atomically write InstallManifest v10.0 JSON (strictly aligned with internal/config/store_layout.go)
+# Args: manifest_path version platform_id deploy_method install_dir storage_mode store_dir data_dir etc_dir listen_port [network_mode]
+cubex_write_install_manifest() {
+    _cwim_path="$1"
+    _cwim_ver="${2:-${REL_TAG:-${CUBEX_DEFAULT_TAG:-v9.998}}}"
+    _cwim_plat="${3:-linux}"
+    _cwim_method="${4:-native}"
+    _cwim_idir="${5:-/opt/cubex}"
+    _cwim_smode="${6:-single_store}"
+    _cwim_sdir="${7:-}"
+    _cwim_ddir="${8:-${_cwim_idir}/data}"
+    _cwim_edir="${9:-${_cwim_idir}/etc}"
+    _cwim_port="${10:-2026}"
+    _cwim_net="${11:-host}"
+
+    [ -n "$_cwim_path" ] || return 1
+    case "$_cwim_port" in
+        ''|*[!0-9]*) _cwim_port=2026 ;;
+    esac
+    if [ "$_cwim_port" -le 0 ] || [ "$_cwim_port" -gt 65535 ]; then
+        _cwim_port=2026
+    fi
+
+    _cwim_parent=$(dirname "$_cwim_path")
+    mkdir -p "$_cwim_parent" 2>/dev/null || return 1
+
+    _cwim_now=$(date -u +"%Y-%m-%dT%H:%M:%SZ" 2>/dev/null || echo "unknown")
+    _cwim_installed_at=""
+    if [ -f "$_cwim_path" ]; then
+        _cwim_installed_at=$(cubex_manifest_get "$_cwim_path" "installed_at")
+    fi
+    [ -n "$_cwim_installed_at" ] || _cwim_installed_at="$_cwim_now"
+
+    _cwim_ver_e=$(cubex_json_escape "$_cwim_ver")
+    _cwim_plat_e=$(cubex_json_escape "$_cwim_plat")
+    _cwim_method_e=$(cubex_json_escape "$_cwim_method")
+    _cwim_idir_e=$(cubex_json_escape "$_cwim_idir")
+    _cwim_smode_e=$(cubex_json_escape "$_cwim_smode")
+    _cwim_sdir_e=$(cubex_json_escape "$_cwim_sdir")
+    _cwim_ddir_e=$(cubex_json_escape "$_cwim_ddir")
+    _cwim_edir_e=$(cubex_json_escape "$_cwim_edir")
+    _cwim_net_e=$(cubex_json_escape "$_cwim_net")
+    _cwim_inst_e=$(cubex_json_escape "$_cwim_installed_at")
+    _cwim_upd_e=$(cubex_json_escape "$_cwim_now")
+
+    _cwim_tmp="${_cwim_path}.tmp.$$"
+    {
+        printf '{\n'
+        printf '  "schema_version": "10.0",\n'
+        printf '  "version": "%s",\n' "$_cwim_ver_e"
+        printf '  "platform_id": "%s",\n' "$_cwim_plat_e"
+        printf '  "deploy_method": "%s",\n' "$_cwim_method_e"
+        printf '  "install_dir": "%s",\n' "$_cwim_idir_e"
+        printf '  "storage_mode": "%s",\n' "$_cwim_smode_e"
+        if [ -n "$_cwim_sdir_e" ]; then
+            printf '  "store_dir": "%s",\n' "$_cwim_sdir_e"
+        fi
+        printf '  "data_dir": "%s",\n' "$_cwim_ddir_e"
+        printf '  "etc_dir": "%s",\n' "$_cwim_edir_e"
+        printf '  "listen_port": %s,\n' "$_cwim_port"
+        if [ -n "$_cwim_net_e" ]; then
+            printf '  "network_mode": "%s",\n' "$_cwim_net_e"
+        fi
+        printf '  "installed_at": "%s",\n' "$_cwim_inst_e"
+        printf '  "updated_at": "%s"\n' "$_cwim_upd_e"
+        printf '}\n'
+    } > "$_cwim_tmp" || {
+        rm -f "$_cwim_tmp" 2>/dev/null || true
+        return 1
+    }
+    chmod 644 "$_cwim_tmp" 2>/dev/null || true
+    mv -f "$_cwim_tmp" "$_cwim_path"
+}
+
 cubex_pull_or_load_docker_image() {
     _cpdi_arch="$1"
     _cpdi_pkg="${2:-}"
@@ -447,6 +551,7 @@ cubex_write_unix_uninstaller() {
     _cwuu_dir="$1"
     _cwuu_mode="${2:-native}"
     _cwuu_cname="${3:-cubex}"
+    _cwuu_manifest="${4:-}"
     [ -n "$_cwuu_dir" ] || return 1
     mkdir -p "$_cwuu_dir"
     cat <<EOF > "${_cwuu_dir}/uninstall.sh"
@@ -466,8 +571,28 @@ done
 INSTALL_DIR="${_cwuu_dir}"
 DEPLOY_MODE="${_cwuu_mode}"
 CONTAINER_NAME="${_cwuu_cname}"
+MANIFEST_HINT="${_cwuu_manifest}"
 EOF
     cat <<'EOF' >> "${_cwuu_dir}/uninstall.sh"
+_u_manifest=""
+for _mc in "$MANIFEST_HINT" "${INSTALL_DIR}/install.manifest.json" "${INSTALL_DIR}/store/install.manifest.json"; do
+    if [ -n "$_mc" ] && [ -f "$_mc" ]; then
+        _u_manifest="$_mc"
+        break
+    fi
+done
+if [ -n "$_u_manifest" ]; then
+    _m_idir=$(sed -n 's/.*"install_dir"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$_u_manifest" 2>/dev/null | head -n 1 || true)
+    _m_method=$(sed -n 's/.*"deploy_method"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$_u_manifest" 2>/dev/null | head -n 1 || true)
+    if [ -n "$_m_idir" ] && [ "$_m_idir" != "/" ] && [ "$_m_idir" != "/app" ] && [ -d "$_m_idir" ]; then
+        INSTALL_DIR="$_m_idir"
+    fi
+    [ -n "$_m_method" ] && DEPLOY_MODE="$_m_method"
+fi
+if [ -z "$INSTALL_DIR" ] || [ "$INSTALL_DIR" = "/" ]; then
+    printf '%s\n' "Error: refusing invalid INSTALL_DIR='$INSTALL_DIR'." >&2
+    exit 1
+fi
 if command -v docker >/dev/null 2>&1; then
     if [ -f "${INSTALL_DIR}/docker-compose.yml" ]; then
         (cd "$INSTALL_DIR" && (docker compose down >/dev/null 2>&1 || docker-compose down >/dev/null 2>&1 || true))
@@ -496,10 +621,14 @@ if command -v nft >/dev/null 2>&1; then
     nft delete table inet cubex >/dev/null 2>&1 || true
 fi
 rm -rf "${INSTALL_DIR}/bin" 2>/dev/null || true
-rm -f "${INSTALL_DIR}/meta.json" "${INSTALL_DIR}/uninstall.sh" 2>/dev/null || true
+rm -f "${INSTALL_DIR}/meta.json" "${INSTALL_DIR}/uninstall.sh" "${INSTALL_DIR}/install.manifest.json" "${INSTALL_DIR}/store/install.manifest.json" 2>/dev/null || true
 if [ "$PURGE_DATA" -eq 1 ]; then
-    rm -rf "${INSTALL_DIR}/data" "${INSTALL_DIR}/etc" "${INSTALL_DIR}/logs" "${INSTALL_DIR}/docker-compose.yml" 2>/dev/null || true
+    rm -rf "${INSTALL_DIR}/store" "${INSTALL_DIR}/data" "${INSTALL_DIR}/etc" "${INSTALL_DIR}/logs" "${INSTALL_DIR}/docker-compose.yml" 2>/dev/null || true
     rm -f "${INSTALL_DIR}/README.md" "${INSTALL_DIR}/LICENSE" "${INSTALL_DIR}/install.sh" 2>/dev/null || true
+    if [ -L /opt/CubeX ]; then
+        _link_target=$(readlink /opt/CubeX 2>/dev/null || true)
+        [ "$_link_target" = "$INSTALL_DIR" ] && rm -f /opt/CubeX 2>/dev/null || true
+    fi
     rmdir "${INSTALL_DIR}" 2>/dev/null || true
     printf '%s\n' "[CubeX] Uninstall complete (persistent config and data purged)."
 else
@@ -508,6 +637,35 @@ else
 fi
 EOF
     chmod 755 "${_cwuu_dir}/uninstall.sh" 2>/dev/null || true
+}
+
+_cubex_exec_uninstaller() {
+    _ceu_sh="$1"
+    _ceu_purge="${2:-0}"
+    if [ "$_ceu_purge" -eq 1 ]; then
+        exec sh "$_ceu_sh" --purge
+    else
+        exec sh "$_ceu_sh"
+    fi
+}
+
+_cubex_resolve_host_dir_from_manifest() {
+    _crhm_mf="$1"
+    _crhm_parent=$(dirname "$_crhm_mf")
+    _crhm_base=$(basename "$_crhm_parent")
+    if [ "$_crhm_base" = "store" ]; then
+        _crhm_grand=$(dirname "$_crhm_parent")
+        if [ -f "${_crhm_grand}/docker-compose.yml" ] || [ -f "${_crhm_grand}/uninstall.sh" ] || [ -d "${_crhm_grand}/bin" ]; then
+            printf '%s\n' "$_crhm_grand"
+            return 0
+        fi
+    fi
+    _crhm_idir=$(cubex_manifest_get "$_crhm_mf" "install_dir")
+    if [ -n "$_crhm_idir" ] && [ "$_crhm_idir" != "/" ] && [ "$_crhm_idir" != "/app" ] && [ -d "$_crhm_idir" ]; then
+        printf '%s\n' "$_crhm_idir"
+        return 0
+    fi
+    printf '%s\n' "$_crhm_parent"
 }
 
 cubex_run_uninstall() {
@@ -520,54 +678,74 @@ cubex_run_uninstall() {
         exit 1
     fi
 
-    if [ -n "$_cru_dir" ] && [ -f "${_cru_dir}/uninstall.sh" ]; then
-        if [ "$_cru_purge" -eq 1 ]; then
-            exec sh "${_cru_dir}/uninstall.sh" --purge
-        else
-            exec sh "${_cru_dir}/uninstall.sh"
+    if [ "$_cru_plat" = "pve" ]; then
+        run_platform_pve_uninstall
+        return 0
+    fi
+
+    # 1. Manifest-first discovery when explicit --dir or platform default has install.manifest.json
+    if [ -n "$_cru_dir" ]; then
+        for _cru_dmf in "${_cru_dir}/install.manifest.json" "${_cru_dir}/store/install.manifest.json"; do
+            if [ -f "$_cru_dmf" ]; then
+                _cru_hdir=$(_cubex_resolve_host_dir_from_manifest "$_cru_dmf")
+                _cru_method=$(cubex_manifest_get "$_cru_dmf" "deploy_method")
+                [ -f "${_cru_hdir}/uninstall.sh" ] && _cubex_exec_uninstaller "${_cru_hdir}/uninstall.sh" "$_cru_purge"
+                cubex_write_unix_uninstaller "$_cru_hdir" "${_cru_method:-native}" "cubex" "$_cru_dmf"
+                _cubex_exec_uninstaller "${_cru_hdir}/uninstall.sh" "$_cru_purge"
+            fi
+        done
+        if [ -f "${_cru_dir}/uninstall.sh" ]; then
+            _cubex_exec_uninstaller "${_cru_dir}/uninstall.sh" "$_cru_purge"
         fi
     fi
 
+    # 2. Platform-scoped install.manifest.json + uninstall.sh discovery
+    _cru_cands=""
     case "$_cru_plat" in
-        pve)
-            run_platform_pve_uninstall
-            return 0
-            ;;
         openwrt-docker|openwrt)
-            if [ -f "/etc/cubex/uninstall.sh" ]; then
-                [ "$_cru_purge" -eq 1 ] && exec sh "/etc/cubex/uninstall.sh" --purge
-                exec sh "/etc/cubex/uninstall.sh"
-            fi
+            _cru_cands="/etc/cubex /opt/cubex"
             ;;
         fnos)
-            for _cru_fnos_cand in \
-                /vol1/1000/docker/cubex/uninstall.sh \
-                /vol1/1000/cubex/uninstall.sh \
-                "$(cubex_resolve_fnos_dir)/uninstall.sh" \
-                /vol1/@appdata/cubex/uninstall.sh; do
-                if [ -f "$_cru_fnos_cand" ]; then
-                    [ "$_cru_purge" -eq 1 ] && exec sh "$_cru_fnos_cand" --purge
-                    exec sh "$_cru_fnos_cand"
-                fi
-            done
+            _cru_cands="/vol1/1000/docker/cubex /vol1/1000/cubex $(cubex_resolve_fnos_dir) /vol1/@appdata/cubex"
+            ;;
+        *)
+            _cru_cands="/opt/cubex /opt/CubeX /etc/cubex /vol1/1000/docker/cubex /vol1/1000/cubex $(cubex_resolve_fnos_dir) /vol1/@appdata/cubex"
             ;;
     esac
 
-    for _cru_cand in /opt/cubex/uninstall.sh /opt/CubeX/uninstall.sh /etc/cubex/uninstall.sh /vol1/1000/docker/cubex/uninstall.sh /vol1/1000/cubex/uninstall.sh "$(cubex_resolve_fnos_dir)/uninstall.sh" /vol1/@appdata/cubex/uninstall.sh; do
-        if [ -f "$_cru_cand" ]; then
-            [ "$_cru_purge" -eq 1 ] && exec sh "$_cru_cand" --purge
-            exec sh "$_cru_cand"
+    for _cru_base in $_cru_cands; do
+        [ -n "$_cru_base" ] || continue
+        for _cru_mf in "${_cru_base}/install.manifest.json" "${_cru_base}/store/install.manifest.json"; do
+            if [ -f "$_cru_mf" ]; then
+                _cru_hdir=$(_cubex_resolve_host_dir_from_manifest "$_cru_mf")
+                _cru_method=$(cubex_manifest_get "$_cru_mf" "deploy_method")
+                [ -f "${_cru_hdir}/uninstall.sh" ] && _cubex_exec_uninstaller "${_cru_hdir}/uninstall.sh" "$_cru_purge"
+                cubex_write_unix_uninstaller "$_cru_hdir" "${_cru_method:-native}" "cubex" "$_cru_mf"
+                _cubex_exec_uninstaller "${_cru_hdir}/uninstall.sh" "$_cru_purge"
+            fi
+        done
+        if [ -f "${_cru_base}/uninstall.sh" ]; then
+            _cubex_exec_uninstaller "${_cru_base}/uninstall.sh" "$_cru_purge"
+        fi
+    done
+
+    # 3. Second-pass purge/cleanup when uninstall.sh was already removed (idempotent re-uninstall)
+    if [ -n "$_cru_dir" ] && [ -d "$_cru_dir" ]; then
+        cubex_write_unix_uninstaller "$_cru_dir" "native" "cubex"
+        _cubex_exec_uninstaller "${_cru_dir}/uninstall.sh" "$_cru_purge"
+    fi
+    for _cru_base in $_cru_cands; do
+        [ -n "$_cru_base" ] && [ -d "$_cru_base" ] || continue
+        if [ -d "${_cru_base}/store" ] || [ -d "${_cru_base}/data" ] || [ -d "${_cru_base}/etc" ] || [ -f "${_cru_base}/docker-compose.yml" ]; then
+            cubex_write_unix_uninstaller "$_cru_base" "native" "cubex"
+            _cubex_exec_uninstaller "${_cru_base}/uninstall.sh" "$_cru_purge"
         fi
     done
 
     # Fallback idempotent cleanup if uninstall.sh was not previously written
     _cru_fallback_dir="${_cru_dir:-/opt/cubex}"
     cubex_write_unix_uninstaller "$_cru_fallback_dir" "native" "cubex"
-    if [ "$_cru_purge" -eq 1 ]; then
-        exec sh "${_cru_fallback_dir}/uninstall.sh" --purge
-    else
-        exec sh "${_cru_fallback_dir}/uninstall.sh"
-    fi
+    _cubex_exec_uninstaller "${_cru_fallback_dir}/uninstall.sh" "$_cru_purge"
 }
 
 detect_host_topology_and_platform() {
@@ -829,8 +1007,22 @@ run_platform_fnos() {
         _fnos_storage=$(cubex_resolve_fnos_dir)
     fi
 
-    msg "  * 数据持久化路径: ${YELLOW}${_fnos_storage}${NC}"
-    mkdir -p "${_fnos_storage}/etc" "${_fnos_storage}/data"
+    msg "  * 数据持久化路径: ${YELLOW}${_fnos_storage} (v10 单卷 -> /app/store)${NC}"
+    mkdir -p "${_fnos_storage}/etc/rules" "${_fnos_storage}/data"
+
+    # Legacy dual-volume upgrade detection: if existing container mapped /app/etc or /app/data elsewhere, preserve non-destructively
+    if docker ps -a --format '{{.Names}}' | grep -Eq '^cubex$'; then
+        _fnos_old_etc=$(docker inspect -f '{{range .Mounts}}{{if eq .Destination "/app/etc"}}{{.Source}}{{end}}{{end}}' cubex 2>/dev/null || true)
+        _fnos_old_data=$(docker inspect -f '{{range .Mounts}}{{if eq .Destination "/app/data"}}{{.Source}}{{end}}{{end}}' cubex 2>/dev/null || true)
+        if [ -n "$_fnos_old_etc" ] && [ -d "$_fnos_old_etc" ] && [ "$_fnos_old_etc" != "${_fnos_storage}/etc" ]; then
+            msg "${CYAN}📦 检测到旧版 /app/etc 挂载 (${_fnos_old_etc})，正在无损汇入单卷目录...${NC}"
+            cubex_copy_missing_tree "$_fnos_old_etc" "${_fnos_storage}/etc"
+        fi
+        if [ -n "$_fnos_old_data" ] && [ -d "$_fnos_old_data" ] && [ "$_fnos_old_data" != "${_fnos_storage}/data" ]; then
+            msg "${CYAN}📦 检测到旧版 /app/data 挂载 (${_fnos_old_data})，正在无损汇入单卷目录...${NC}"
+            cubex_copy_missing_tree "$_fnos_old_data" "${_fnos_storage}/data"
+        fi
+    fi
 
     if [ ! -c /dev/net/tun ]; then
         msg "${YELLOW}🔧 正在初始化 /dev/net/tun 虚拟网卡通道...${NC}"
@@ -853,6 +1045,19 @@ run_platform_fnos() {
         docker rm cubex >/dev/null 2>&1 || true
     fi
 
+    cubex_write_install_manifest \
+        "${_fnos_storage}/install.manifest.json" \
+        "${REL_TAG:-${CUBEX_DEFAULT_TAG}}" \
+        "fnos" \
+        "docker" \
+        "${_fnos_storage}" \
+        "single_store" \
+        "/app/store" \
+        "/app/store/data" \
+        "/app/store/etc" \
+        "${_fnos_port}" \
+        "host"
+
     msg "${GREEN}🚀 正在启动 CubeX 宿主共生容器...${NC}"
     docker run -d \
       --name cubex \
@@ -862,17 +1067,19 @@ run_platform_fnos() {
       --cap-add=NET_ADMIN \
       --cap-add=NET_RAW \
       --device /dev/net/tun:/dev/net/tun \
-      -v "${_fnos_storage}/etc:/app/etc" \
-      -v "${_fnos_storage}/data:/app/data" \
+      -v "${_fnos_storage}:/app/store" \
       -v /etc/localtime:/etc/localtime:ro \
       -e TZ=Asia/Shanghai \
       -e CUBEX_ENV=production \
+      -e CUBEX_STORAGE_MODE=single_store \
+      -e CUBEX_HOST_PLATFORM=fnos \
+      -e CUBEX_DEPLOY_METHOD=docker \
       -e GOMEMLIMIT=128MiB \
       -e CUBEX_PORT=${_fnos_port} \
       -e CUBEX_LISTEN=:${_fnos_port} \
       fyasshole/cubex:latest
 
-    cubex_write_unix_uninstaller "$_fnos_storage" "docker" "cubex"
+    cubex_write_unix_uninstaller "$_fnos_storage" "docker" "cubex" "${_fnos_storage}/install.manifest.json"
 
     if ! cubex_verify_panel_alive "${_fnos_host_ip:-127.0.0.1}" "$_fnos_port" "15" "docker exec cubex"; then
         msg "${RED}=================================================================${NC}"
@@ -998,6 +1205,17 @@ run_platform_openwrt_docker() {
         msg "   1. 检查路由器是否能正常连接网络；"
         msg "   2. 或下载 CubeX-*-docker-${ARCH}.tar.gz 传至 /tmp 后执行: sh install.sh --platform=openwrt-docker --pkg=/tmp/CubeX-*-docker-${ARCH}.tar.gz"
         exit 1
+    fi
+
+    if docker ps -a --format '{{.Names}}' | grep -Eq "^${CONTAINER_NAME}$"; then
+        _ow_old_etc=$(docker inspect -f '{{range .Mounts}}{{if eq .Destination "/app/etc"}}{{.Source}}{{end}}{{end}}' "$CONTAINER_NAME" 2>/dev/null || true)
+        _ow_old_data=$(docker inspect -f '{{range .Mounts}}{{if eq .Destination "/app/data"}}{{.Source}}{{end}}{{end}}' "$CONTAINER_NAME" 2>/dev/null || true)
+        if [ -n "$_ow_old_etc" ] && [ -d "$_ow_old_etc" ] && [ "$_ow_old_etc" != "${OW_DATA_DIR}/etc" ]; then
+            cubex_copy_missing_tree "$_ow_old_etc" "${OW_DATA_DIR}/etc"
+        fi
+        if [ -n "$_ow_old_data" ] && [ -d "$_ow_old_data" ] && [ "$_ow_old_data" != "${OW_DATA_DIR}/data" ]; then
+            cubex_copy_missing_tree "$_ow_old_data" "${OW_DATA_DIR}/data"
+        fi
     fi
 
     docker rm -f "$CONTAINER_NAME" >/dev/null 2>&1 || true
@@ -1126,7 +1344,20 @@ RCEOF
         chmod +x /etc/rc.local 2>/dev/null || true
     fi
 
-    mkdir -p "${OW_DATA_DIR}/data" "${OW_DATA_DIR}/etc"
+    mkdir -p "${OW_DATA_DIR}/data" "${OW_DATA_DIR}/etc/rules"
+
+    cubex_write_install_manifest \
+        "${OW_DATA_DIR}/install.manifest.json" \
+        "${REL_TAG:-${CUBEX_DEFAULT_TAG}}" \
+        "openwrt" \
+        "macvlan" \
+        "${OW_DATA_DIR}" \
+        "single_store" \
+        "/app/store" \
+        "/app/store/data" \
+        "/app/store/etc" \
+        "${OW_PORT}" \
+        "macvlan"
 
     modprobe tun 2>/dev/null || true
     if [ ! -c /dev/net/tun ]; then
@@ -1149,8 +1380,11 @@ RCEOF
         -e TZ=Asia/Shanghai \
         -e CUBEX_PORT="${OW_PORT}" \
         -e CUBEX_LISTEN=":${OW_PORT}" \
-        -v "${OW_DATA_DIR}/data:/app/data" \
-        -v "${OW_DATA_DIR}/etc:/app/etc" \
+        -e CUBEX_STORAGE_MODE=single_store \
+        -e CUBEX_HOST_PLATFORM=openwrt \
+        -e CUBEX_DEPLOY_METHOD=macvlan \
+        -e CUBEX_NETWORK_MODE=macvlan \
+        -v "${OW_DATA_DIR}:/app/store" \
         "$IMAGE"
 
     sleep 2
@@ -1383,6 +1617,12 @@ CONTAINER_NAME="${CONTAINER_NAME}"
 NET_NAME="${NET_NAME}"
 EOF
     cat <<'EOF' >> "${OW_DATA_DIR}/uninstall.sh"
+if [ -f "${OW_DATA_DIR}/install.manifest.json" ]; then
+    _ow_mf_dir=$(sed -n 's/.*"install_dir"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "${OW_DATA_DIR}/install.manifest.json" 2>/dev/null | head -n 1 || true)
+    if [ -n "$_ow_mf_dir" ] && [ "$_ow_mf_dir" != "/" ] && [ "$_ow_mf_dir" != "/app" ] && [ -d "$_ow_mf_dir" ]; then
+        OW_DATA_DIR="$_ow_mf_dir"
+    fi
+fi
 if [ -x /etc/init.d/cubex-watchdog ]; then
     /etc/init.d/cubex-watchdog stop >/dev/null 2>&1 || true
     /etc/init.d/cubex-watchdog disable >/dev/null 2>&1 || true
@@ -1435,7 +1675,7 @@ if command -v iptables >/dev/null 2>&1; then
     iptables -D FORWARD -d 198.18.0.0/15 -j ACCEPT 2>/dev/null || true
     iptables -D FORWARD -s 198.18.0.0/15 -j ACCEPT 2>/dev/null || true
 fi
-rm -f "${OW_DATA_DIR}/uninstall.sh" 2>/dev/null || true
+rm -f "${OW_DATA_DIR}/uninstall.sh" "${OW_DATA_DIR}/install.manifest.json" 2>/dev/null || true
 if [ "$PURGE_DATA" -eq 1 ]; then
     rm -rf "${OW_DATA_DIR}" 2>/dev/null || true
     printf '%s\n' "[CubeX] OpenWrt Docker uninstall complete (data purged)."
@@ -1549,7 +1789,22 @@ EOF
     apply_linux_netstack_tuning
 
     msg "${YELLOW}📁 [2/4] 初始化目录与数据包释放 (${INSTALL_DIR})...${NC}"
-    mkdir -p "$INSTALL_DIR/bin" "$INSTALL_DIR/etc/rules" "$INSTALL_DIR/data"
+    if [ "$INSTALL_DIR" = "/opt/cubex" ]; then
+        if [ -L /opt/cubex ]; then
+            rm -f /opt/cubex 2>/dev/null || true
+        fi
+        mkdir -p /opt/cubex/bin /opt/cubex/etc/rules /opt/cubex/data
+        if [ -d /opt/CubeX ] && [ ! -L /opt/CubeX ]; then
+            cubex_copy_missing_tree /opt/CubeX/data /opt/cubex/data
+            cubex_copy_missing_tree /opt/CubeX/etc /opt/cubex/etc
+            [ -d /opt/CubeX/store ] && cubex_copy_missing_tree /opt/CubeX/store /opt/cubex/store
+            [ -f /opt/CubeX/install.manifest.json ] && [ ! -f /opt/cubex/install.manifest.json ] && cp -f /opt/CubeX/install.manifest.json /opt/cubex/install.manifest.json 2>/dev/null || true
+            mv /opt/CubeX "/opt/CubeX.migrated.$(date +%s)" 2>/dev/null || true
+        fi
+        [ -e /opt/CubeX ] || ln -s /opt/cubex /opt/CubeX 2>/dev/null || true
+    else
+        mkdir -p "$INSTALL_DIR/bin" "$INSTALL_DIR/etc/rules" "$INSTALL_DIR/data"
+    fi
 
     _pl_script_dir=$(dirname -- "$0" 2>/dev/null || printf '%s\n' ".")
     CURRENT_SCRIPT_DIR=$(cd "$_pl_script_dir" 2>/dev/null && pwd -P || pwd -P)
@@ -1624,13 +1879,49 @@ EOF
         fi
     fi
 
+    MANIFEST_PATH="${INSTALL_DIR}/install.manifest.json"
     if [ "$DEPLOY_MODE" = "docker" ]; then
+        DOCKER_STORE_DIR="${INSTALL_DIR}/store"
+        MANIFEST_PATH="${DOCKER_STORE_DIR}/install.manifest.json"
+        mkdir -p "${DOCKER_STORE_DIR}/data" "${DOCKER_STORE_DIR}/etc/rules"
+
+        if docker ps -a --format '{{.Names}}' | grep -Eq '^cubex$'; then
+            _pl_old_etc=$(docker inspect -f '{{range .Mounts}}{{if eq .Destination "/app/etc"}}{{.Source}}{{end}}{{end}}' cubex 2>/dev/null || true)
+            _pl_old_data=$(docker inspect -f '{{range .Mounts}}{{if eq .Destination "/app/data"}}{{.Source}}{{end}}{{end}}' cubex 2>/dev/null || true)
+            if [ -n "$_pl_old_etc" ] && [ -d "$_pl_old_etc" ] && [ "$_pl_old_etc" != "${DOCKER_STORE_DIR}/etc" ]; then
+                cubex_copy_missing_tree "$_pl_old_etc" "${DOCKER_STORE_DIR}/etc"
+            fi
+            if [ -n "$_pl_old_data" ] && [ -d "$_pl_old_data" ] && [ "$_pl_old_data" != "${DOCKER_STORE_DIR}/data" ]; then
+                cubex_copy_missing_tree "$_pl_old_data" "${DOCKER_STORE_DIR}/data"
+            fi
+        fi
+        if [ -d "${INSTALL_DIR}/data" ]; then
+            cubex_copy_missing_tree "${INSTALL_DIR}/data" "${DOCKER_STORE_DIR}/data"
+        fi
+        if [ -d "${INSTALL_DIR}/etc" ]; then
+            cubex_copy_missing_tree "${INSTALL_DIR}/etc" "${DOCKER_STORE_DIR}/etc"
+        fi
+
         msg "${CYAN}💡 正在准备最新版 Docker 镜像 (本地离线包 -> 国内 Registry -> GitHub Release)...${NC}"
         if ! cubex_pull_or_load_docker_image "$TARGET_ARCH" "${CUSTOM_PKG:-}" "${CUSTOM_VER:-}" "${OFFLINE_MODE:-0}" "fyasshole/cubex:latest"; then
             msg "${RED}❌ 无法获取 CubeX Docker 运行镜像！(已保留现有运行容器不变)${NC}"
             msg "${YELLOW}💡 建议: 请检查网络或下载 CubeX-*-docker-${TARGET_ARCH}.tar.gz 后通过 --pkg= 指定离线安装。${NC}"
             exit 1
         fi
+
+        cubex_write_install_manifest \
+            "${MANIFEST_PATH}" \
+            "${REL_TAG:-${CUBEX_DEFAULT_TAG}}" \
+            "linux" \
+            "docker" \
+            "${INSTALL_DIR}" \
+            "single_store" \
+            "/app/store" \
+            "/app/store/data" \
+            "/app/store/etc" \
+            "${APP_PORT}" \
+            "host"
+
         cat <<EOF > "$INSTALL_DIR/docker-compose.yml"
 services:
   cubex:
@@ -1645,15 +1936,16 @@ services:
     devices:
       - /dev/net/tun:/dev/net/tun
     volumes:
-      - ./data:/app/data
-      - ./etc:/app/etc
+      - ./store:/app/store
       - /etc/timezone:/etc/timezone:ro
       - /etc/localtime:/etc/localtime:ro
     environment:
       - TZ=Asia/Shanghai
       - CUBEX_PORT=${APP_PORT}
       - CUBEX_LISTEN=:${APP_PORT}
+      - CUBEX_STORAGE_MODE=single_store
       - CUBEX_HOST_PLATFORM=${DETECTED_HOST}
+      - CUBEX_DEPLOY_METHOD=docker
       - GOMEMLIMIT=${HOST_GOMEMLIMIT}
       - GOGC=${HOST_GOGC}
     logging:
@@ -1662,7 +1954,7 @@ services:
         max-size: "10m"
         max-file: "3"
 EOF
-        msg "${GREEN}✅ 已生成 docker-compose.yml 配置文件 (内存配额: ${HOST_GOMEMLIMIT})${NC}"
+        msg "${GREEN}✅ 已生成 docker-compose.yml 配置文件 (v10 单卷 /app/store · 内存配额: ${HOST_GOMEMLIMIT})${NC}"
         cd "$INSTALL_DIR"
         if command -v docker-compose >/dev/null 2>&1; then
             docker-compose down 2>/dev/null || true
@@ -1680,12 +1972,13 @@ EOF
               --cap-add NET_ADMIN \
               --cap-add NET_BIND_SERVICE \
               --device /dev/net/tun:/dev/net/tun \
-              -v "$INSTALL_DIR/data:/app/data" \
-              -v "$INSTALL_DIR/etc:/app/etc" \
+              -v "$DOCKER_STORE_DIR:/app/store" \
               -e TZ=Asia/Shanghai \
               -e CUBEX_PORT=${APP_PORT} \
               -e CUBEX_LISTEN=:${APP_PORT} \
+              -e CUBEX_STORAGE_MODE=single_store \
               -e CUBEX_HOST_PLATFORM=${DETECTED_HOST} \
+              -e CUBEX_DEPLOY_METHOD=docker \
               -e GOMEMLIMIT=${HOST_GOMEMLIMIT} \
               -e GOGC=${HOST_GOGC} \
               "fyasshole/cubex:latest" || true
@@ -1839,6 +2132,19 @@ EOF
             nohup "$INSTALL_DIR/bin/cubexd" -dir "$INSTALL_DIR" -listen ":${APP_PORT}" </dev/null >/var/log/cubex.log 2>&1 &
             msg "${GREEN}✅ 后台守护进程已拉起 (PID: $!)${NC}"
         fi
+
+        cubex_write_install_manifest \
+            "${MANIFEST_PATH}" \
+            "${REL_TAG:-${CUBEX_DEFAULT_TAG}}" \
+            "linux" \
+            "native" \
+            "${INSTALL_DIR}" \
+            "legacy_dual" \
+            "" \
+            "${INSTALL_DIR}/data" \
+            "${INSTALL_DIR}/etc" \
+            "${APP_PORT}" \
+            "host"
     fi
 
     msg "${YELLOW}🔗 [4/4] 注册全局管理快捷指令 (cubex)...${NC}"
@@ -1907,7 +2213,7 @@ EOF
     LOCAL_IP=$(ip route get 1.1.1.1 2>/dev/null | awk '{for(i=1;i<=NF;i++)if($i=="src")print $(i+1)}' || hostname -i 2>/dev/null | awk '{print $1}' || echo "127.0.0.1")
     check_resolv_self_loop
 
-    cubex_write_unix_uninstaller "$INSTALL_DIR" "$DEPLOY_MODE" "cubex"
+    cubex_write_unix_uninstaller "$INSTALL_DIR" "$DEPLOY_MODE" "cubex" "$MANIFEST_PATH"
 
     if ! cubex_verify_panel_alive "$LOCAL_IP" "${APP_PORT:-2026}" "15"; then
         echo ""
@@ -2176,6 +2482,7 @@ EOF
         if [ "$CT_CUR_STATUS" = "running" ]; then
             if pct exec "$CT_ID" -- test -f /opt/cubex/bin/cubexd >/dev/null 2>&1 || \
                pct exec "$CT_ID" -- test -f /opt/CubeX/bin/cubexd >/dev/null 2>&1 || \
+               pct exec "$CT_ID" -- test -f /opt/cubex/install.manifest.json >/dev/null 2>&1 || \
                pct exec "$CT_ID" -- test -d /opt/cubex/data >/dev/null 2>&1 || \
                pct exec "$CT_ID" -- test -d /opt/CubeX/data >/dev/null 2>&1; then
                 CUBEX_EXISTS=1
@@ -2189,6 +2496,7 @@ EOF
             fi
             if [ -n "$MOUNT_PATH" ] && [ -d "$MOUNT_PATH" ]; then
                 if [ -f "$MOUNT_PATH/opt/cubex/bin/cubexd" ] || [ -f "$MOUNT_PATH/opt/CubeX/bin/cubexd" ] || \
+                   [ -f "$MOUNT_PATH/opt/cubex/install.manifest.json" ] || \
                    [ -d "$MOUNT_PATH/opt/cubex/data" ] || [ -d "$MOUNT_PATH/opt/CubeX/data" ]; then
                     CUBEX_EXISTS=1
                 fi
@@ -2370,8 +2678,11 @@ if [ "$INSTALLED" -ne 1 ]; then
 fi
 
 sed -i 's|http://|https://|g' /etc/apk/repositories 2>/dev/null || true
-mkdir -p /opt/CubeX/bin /opt/CubeX/data /opt/CubeX/etc/rules
-[ -e /opt/cubex ] || ln -sf /opt/CubeX /opt/cubex 2>/dev/null || true
+if [ -L /opt/cubex ]; then
+    rm -f /opt/cubex 2>/dev/null || true
+fi
+mkdir -p /opt/cubex/bin /opt/cubex/data /opt/cubex/etc/rules
+[ -e /opt/CubeX ] || ln -s /opt/cubex /opt/CubeX 2>/dev/null || true
 EOF
 
         msg "   -> ${BOLD}[5.3/5.4] 正在配置 OpenRC 系统级守护进程 (含自适应 GOMEMLIMIT 防爆保护)...${NC}"
@@ -2382,9 +2693,9 @@ cat << INIT > /etc/init.d/cubexd
 #!/sbin/openrc-run
 name="cubexd"
 description="CubeX System Control Plane Daemon"
-command="/opt/CubeX/bin/cubexd"
-command_args="-dir /opt/CubeX -listen :${_P}"
-directory="/opt/CubeX"
+command="/opt/cubex/bin/cubexd"
+command_args="-dir /opt/cubex -listen :${_P}"
+directory="/opt/cubex"
 supervisor="supervise-daemon"
 respawn_delay=2
 respawn_max=0
@@ -2409,20 +2720,38 @@ fi
 rc-update add cubexd default >/dev/null 2>&1
 EOF
     else
-        msg "\n${CYAN}🔄 [3/5] 原地升级容器内二进制与规则集 (保留 /opt/CubeX/data 与 /opt/CubeX/etc 用户数据并兼容迁移旧 /opt/cubex)...${NC}"
+        msg "\n${CYAN}🔄 [3/5] 原地升级容器内二进制与规则集 (统一小写 /opt/cubex 并无损兼容迁移历史 /opt/CubeX)...${NC}"
         pct exec "$CT_ID" -- sh -s << 'MIGRATE_EOF'
-mkdir -p /opt/CubeX/bin /opt/CubeX/data /opt/CubeX/etc/rules
-if [ -d /opt/cubex ] && [ ! -L /opt/cubex ]; then
-    for sub in data etc rules; do
-        if [ -d "/opt/cubex/$sub" ]; then
-            cp -rn "/opt/cubex/$sub/." "/opt/CubeX/$sub/" 2>/dev/null || cp -r "/opt/cubex/$sub/." "/opt/CubeX/$sub/" 2>/dev/null || true
+if [ -L /opt/cubex ]; then
+    rm -f /opt/cubex 2>/dev/null || true
+fi
+mkdir -p /opt/cubex/bin /opt/cubex/data /opt/cubex/etc/rules
+if [ -d /opt/CubeX ] && [ ! -L /opt/CubeX ]; then
+    for sub in data etc; do
+        if [ -d "/opt/CubeX/$sub" ]; then
+            (cd "/opt/CubeX/$sub" && find . -type d 2>/dev/null) | while IFS= read -r _d; do
+                [ "$_d" = "." ] && continue
+                mkdir -p "/opt/cubex/$sub/${_d#./}" 2>/dev/null || true
+            done
+            (cd "/opt/CubeX/$sub" && find . \( -type f -o -type l \) 2>/dev/null) | while IFS= read -r _f; do
+                _rel="${_f#./}"
+                [ -n "$_rel" ] || continue
+                if [ ! -e "/opt/cubex/$sub/$_rel" ]; then
+                    mkdir -p "$(dirname "/opt/cubex/$sub/$_rel")" 2>/dev/null || true
+                    cp -p "/opt/CubeX/$sub/$_rel" "/opt/cubex/$sub/$_rel" 2>/dev/null || cp "/opt/CubeX/$sub/$_rel" "/opt/cubex/$sub/$_rel" 2>/dev/null || true
+                fi
+            done
         fi
     done
-    mv /opt/cubex "/opt/cubex.migrated.$(date +%s)" 2>/dev/null || true
+    if [ -d /opt/CubeX/rules ]; then
+        cp -rn /opt/CubeX/rules/. /opt/cubex/etc/rules/ 2>/dev/null || cp -r /opt/CubeX/rules/. /opt/cubex/etc/rules/ 2>/dev/null || true
+    fi
+    [ -f /opt/CubeX/install.manifest.json ] && [ ! -f /opt/cubex/install.manifest.json ] && cp -f /opt/CubeX/install.manifest.json /opt/cubex/install.manifest.json 2>/dev/null || true
+    mv /opt/CubeX "/opt/CubeX.migrated.$(date +%s)" 2>/dev/null || true
 fi
-[ -e /opt/cubex ] || ln -sf /opt/CubeX /opt/cubex 2>/dev/null || true
-if [ -f /etc/init.d/cubexd ] && grep -q "/opt/cubex/" /etc/init.d/cubexd 2>/dev/null; then
-    sed -i 's|/opt/cubex/|/opt/CubeX/|g; s|directory="/opt/cubex"|directory="/opt/CubeX"|g' /etc/init.d/cubexd 2>/dev/null || true
+[ -e /opt/CubeX ] || ln -s /opt/cubex /opt/CubeX 2>/dev/null || true
+if [ -f /etc/init.d/cubexd ] && grep -q "/opt/CubeX" /etc/init.d/cubexd 2>/dev/null; then
+    sed -i 's|/opt/CubeX/|/opt/cubex/|g; s|directory="/opt/CubeX"|directory="/opt/cubex"|g' /etc/init.d/cubexd 2>/dev/null || true
 fi
 MIGRATE_EOF
     fi
@@ -2506,25 +2835,25 @@ with zipfile.ZipFile(zpath, "r") as z:
         if [ "$UNPACKED" -eq 1 ] && [ -d "$UNPACK_TMP/bin" ]; then
             msg "   -> ${BLUE}正在推送双核引擎、控制面、105套规则集与 Geodata 至容器内部...${NC}"
             pct exec "$CT_ID" -- rc-service cubexd stop >/dev/null 2>&1 || true
-            pct exec "$CT_ID" -- mkdir -p /opt/CubeX/bin /opt/CubeX/etc/rules /opt/CubeX/data /usr/local/bin
-            [ -f "$UNPACK_TMP/bin/cubexd" ] && pct push "$CT_ID" "$UNPACK_TMP/bin/cubexd" /opt/CubeX/bin/cubexd -perms 755
-            [ -f "$UNPACK_TMP/bin/cubex" ] && pct push "$CT_ID" "$UNPACK_TMP/bin/cubex" /opt/CubeX/bin/cubex -perms 755
-            [ -f "$UNPACK_TMP/bin/sing-box" ] && pct push "$CT_ID" "$UNPACK_TMP/bin/sing-box" /opt/CubeX/bin/sing-box -perms 755
-            [ -f "$UNPACK_TMP/bin/mihomo" ] && pct push "$CT_ID" "$UNPACK_TMP/bin/mihomo" /opt/CubeX/bin/mihomo -perms 755
+            pct exec "$CT_ID" -- mkdir -p /opt/cubex/bin /opt/cubex/etc/rules /opt/cubex/data /usr/local/bin
+            [ -f "$UNPACK_TMP/bin/cubexd" ] && pct push "$CT_ID" "$UNPACK_TMP/bin/cubexd" /opt/cubex/bin/cubexd -perms 755
+            [ -f "$UNPACK_TMP/bin/cubex" ] && pct push "$CT_ID" "$UNPACK_TMP/bin/cubex" /opt/cubex/bin/cubex -perms 755
+            [ -f "$UNPACK_TMP/bin/sing-box" ] && pct push "$CT_ID" "$UNPACK_TMP/bin/sing-box" /opt/cubex/bin/sing-box -perms 755
+            [ -f "$UNPACK_TMP/bin/mihomo" ] && pct push "$CT_ID" "$UNPACK_TMP/bin/mihomo" /opt/cubex/bin/mihomo -perms 755
             if [ -d "$UNPACK_TMP/etc/rules" ]; then
-                tar -C "$UNPACK_TMP/etc/rules" -cf - . | pct exec "$CT_ID" -- tar -xf - -C /opt/CubeX/etc/rules/ 2>/dev/null || true
+                tar -C "$UNPACK_TMP/etc/rules" -cf - . | pct exec "$CT_ID" -- tar -xf - -C /opt/cubex/etc/rules/ 2>/dev/null || true
             elif [ -d "$UNPACK_TMP/rules" ]; then
-                tar -C "$UNPACK_TMP/rules" -cf - . | pct exec "$CT_ID" -- tar -xf - -C /opt/CubeX/etc/rules/ 2>/dev/null || true
+                tar -C "$UNPACK_TMP/rules" -cf - . | pct exec "$CT_ID" -- tar -xf - -C /opt/cubex/etc/rules/ 2>/dev/null || true
             fi
-            [ -f "$UNPACK_TMP/etc/GeoIP.dat" ] && pct push "$CT_ID" "$UNPACK_TMP/etc/GeoIP.dat" /opt/CubeX/etc/GeoIP.dat -perms 644
-            [ -f "$UNPACK_TMP/etc/geosite.dat" ] && pct push "$CT_ID" "$UNPACK_TMP/etc/geosite.dat" /opt/CubeX/etc/geosite.dat -perms 644
-            [ -f "$UNPACK_TMP/meta.json" ] && pct push "$CT_ID" "$UNPACK_TMP/meta.json" /opt/CubeX/meta.json -perms 644
+            [ -f "$UNPACK_TMP/etc/GeoIP.dat" ] && pct push "$CT_ID" "$UNPACK_TMP/etc/GeoIP.dat" /opt/cubex/etc/GeoIP.dat -perms 644
+            [ -f "$UNPACK_TMP/etc/geosite.dat" ] && pct push "$CT_ID" "$UNPACK_TMP/etc/geosite.dat" /opt/cubex/etc/geosite.dat -perms 644
+            [ -f "$UNPACK_TMP/meta.json" ] && pct push "$CT_ID" "$UNPACK_TMP/meta.json" /opt/cubex/meta.json -perms 644
             if [ -f "$UNPACK_TMP/data/config.ir.json" ]; then
-                if ! pct exec "$CT_ID" -- test -s /opt/CubeX/data/config.ir.json >/dev/null 2>&1; then
-                    pct push "$CT_ID" "$UNPACK_TMP/data/config.ir.json" /opt/CubeX/data/config.ir.json -perms 644
+                if ! pct exec "$CT_ID" -- test -s /opt/cubex/data/config.ir.json >/dev/null 2>&1; then
+                    pct push "$CT_ID" "$UNPACK_TMP/data/config.ir.json" /opt/cubex/data/config.ir.json -perms 644
                 fi
             fi
-            pct exec "$CT_ID" -- sh -c 'ln -sf /opt/CubeX/bin/cubex /usr/local/bin/cubex 2>/dev/null || true; [ -e /opt/cubex ] || ln -sf /opt/CubeX /opt/cubex 2>/dev/null || true'
+            pct exec "$CT_ID" -- sh -c 'ln -sf /opt/cubex/bin/cubex /usr/local/bin/cubex 2>/dev/null || true; [ -e /opt/CubeX ] || ln -s /opt/cubex /opt/CubeX 2>/dev/null || true'
             rm -rf "$UNPACK_TMP"
             UNPACKED_OK=1
             msg "${GREEN}✓ 发布包直推完成 (免容器内部网络，零依赖解压)！${NC}"
@@ -2543,28 +2872,55 @@ with zipfile.ZipFile(zpath, "r") as z:
     if [ "$UNPACKED_OK" -eq 0 ]; then
         if [ -f "dist/cubexd-linux-${PVE_ARCH}" ]; then
             msg "${BLUE}注入本地最新构建的控制面: dist/cubexd-linux-${PVE_ARCH}...${NC}"
-            pct push "$CT_ID" "dist/cubexd-linux-${PVE_ARCH}" /opt/CubeX/bin/cubexd -perms 755
+            pct push "$CT_ID" "dist/cubexd-linux-${PVE_ARCH}" /opt/cubex/bin/cubexd -perms 755
         elif [ -f "/opt/cubex/bin/cubexd" ]; then
-            pct push "$CT_ID" /opt/cubex/bin/cubexd /opt/CubeX/bin/cubexd -perms 755
+            pct push "$CT_ID" /opt/cubex/bin/cubexd /opt/cubex/bin/cubexd -perms 755
         fi
     fi
 
     pct exec "$CT_ID" -- sh -s << 'EOF'
-if [ ! -f /opt/CubeX/bin/cubexd ] || [ ! -s /opt/CubeX/bin/cubexd ]; then
+if [ ! -f /opt/cubex/bin/cubexd ] || [ ! -s /opt/cubex/bin/cubexd ]; then
     echo "❌ 致命错误: 未能获取到有效的 cubexd 控制面二进制文件，请检查网络后重试！"
     exit 1
 fi
-if [ ! -f /opt/CubeX/bin/sing-box ] && [ ! -f /opt/CubeX/bin/mihomo ]; then
+if [ ! -f /opt/cubex/bin/sing-box ] && [ ! -f /opt/cubex/bin/mihomo ]; then
     echo "❌ 致命错误: 双引擎核心文件 (sing-box / mihomo) 均缺失！"
     echo "👉 严重警告: 控制面在没有代理内核的情况下无法转发任何网络流量！请确保网络正常或放置发布包至宿主机 /tmp/ 后重试！"
     exit 1
 fi
-[ -e /opt/cubex ] || ln -sf /opt/CubeX /opt/cubex 2>/dev/null || true
+[ -e /opt/CubeX ] || ln -s /opt/cubex /opt/CubeX 2>/dev/null || true
 EOF
 
-    # 在容器内落盘 /opt/CubeX/uninstall.sh (软链 /opt/cubex/uninstall.sh 同步可用)
-    pct exec "$CT_ID" -- sh -s << 'EOF'
-cat << 'UEOF' > /opt/CubeX/uninstall.sh
+    # 在容器内落盘 /opt/cubex/install.manifest.json 与 /opt/cubex/uninstall.sh (软链 /opt/CubeX 同步可用)
+    pct exec "$CT_ID" -- sh -s "${REL_TAG:-${CUBEX_DEFAULT_TAG}}" "${APP_PORT}" << 'EOF'
+_PVE_VER="$1"
+_PVE_PORT="$2"
+_PVE_NOW=$(date -u +"%Y-%m-%dT%H:%M:%SZ" 2>/dev/null || echo "unknown")
+_PVE_INST="$_PVE_NOW"
+if [ -f /opt/cubex/install.manifest.json ]; then
+    _OLD_INST=$(sed -n 's/.*"installed_at"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' /opt/cubex/install.manifest.json 2>/dev/null | head -n 1 || true)
+    [ -n "$_OLD_INST" ] && _PVE_INST="$_OLD_INST"
+fi
+cat << MEOF > /opt/cubex/install.manifest.json.tmp
+{
+  "schema_version": "10.0",
+  "version": "${_PVE_VER}",
+  "platform_id": "pve_lxc",
+  "deploy_method": "lxc",
+  "install_dir": "/opt/cubex",
+  "storage_mode": "legacy_dual",
+  "data_dir": "/opt/cubex/data",
+  "etc_dir": "/opt/cubex/etc",
+  "listen_port": ${_PVE_PORT},
+  "network_mode": "lxc",
+  "installed_at": "${_PVE_INST}",
+  "updated_at": "${_PVE_NOW}"
+}
+MEOF
+chmod 644 /opt/cubex/install.manifest.json.tmp 2>/dev/null || true
+mv -f /opt/cubex/install.manifest.json.tmp /opt/cubex/install.manifest.json
+
+cat << 'UEOF' > /opt/cubex/uninstall.sh
 #!/bin/sh
 set -e
 PURGE_DATA=0
@@ -2572,12 +2928,17 @@ for _ua in "$@"; do
     case "$_ua" in
         --purge) PURGE_DATA=1 ;;
         -h|--help)
-            printf '%s\n' "Usage: sh /opt/CubeX/uninstall.sh [--purge]"
+            printf '%s\n' "Usage: sh /opt/cubex/uninstall.sh [--purge]"
             exit 0
             ;;
     esac
 done
 [ "$(id -u)" -eq 0 ] || { printf '%s\n' "Error: uninstall.sh must be run as root." >&2; exit 1; }
+INSTALL_DIR="/opt/cubex"
+if [ -f /opt/cubex/install.manifest.json ]; then
+    _m_idir=$(sed -n 's/.*"install_dir"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' /opt/cubex/install.manifest.json 2>/dev/null | head -n 1 || true)
+    [ -n "$_m_idir" ] && [ "$_m_idir" != "/" ] && [ -d "$_m_idir" ] && INSTALL_DIR="$_m_idir"
+fi
 rc-service cubexd stop >/dev/null 2>&1 || rc-service cubex stop >/dev/null 2>&1 || true
 rc-update del cubexd default >/dev/null 2>&1 || rc-update del cubex default >/dev/null 2>&1 || true
 pkill -x cubexd >/dev/null 2>&1 || true
@@ -2587,23 +2948,26 @@ rm -f /etc/init.d/cubexd /etc/init.d/cubex /usr/local/bin/cubex /usr/bin/cubex 2
 if command -v nft >/dev/null 2>&1; then
     nft delete table inet cubex >/dev/null 2>&1 || true
 fi
-rm -rf /opt/CubeX/bin 2>/dev/null || true
-rm -f /opt/CubeX/meta.json /opt/CubeX/uninstall.sh 2>/dev/null || true
+rm -rf "${INSTALL_DIR}/bin" 2>/dev/null || true
+rm -f "${INSTALL_DIR}/meta.json" "${INSTALL_DIR}/install.manifest.json" "${INSTALL_DIR}/uninstall.sh" 2>/dev/null || true
 if [ "$PURGE_DATA" -eq 1 ]; then
-    rm -rf /opt/CubeX/data /opt/CubeX/etc /opt/CubeX/rules /opt/CubeX/logs 2>/dev/null || true
-    rm -f /opt/CubeX/README.md /opt/CubeX/LICENSE /opt/CubeX/install.sh /opt/CubeX/docker-compose.yml /opt/cubex 2>/dev/null || true
-    rmdir /opt/CubeX 2>/dev/null || true
+    rm -rf "${INSTALL_DIR}/data" "${INSTALL_DIR}/etc" "${INSTALL_DIR}/rules" "${INSTALL_DIR}/logs" 2>/dev/null || true
+    rm -f "${INSTALL_DIR}/README.md" "${INSTALL_DIR}/LICENSE" "${INSTALL_DIR}/install.sh" "${INSTALL_DIR}/docker-compose.yml" 2>/dev/null || true
+    if [ -L /opt/CubeX ]; then
+        rm -f /opt/CubeX 2>/dev/null || true
+    fi
+    rmdir "${INSTALL_DIR}" 2>/dev/null || true
     printf '%s\n' "[CubeX] CT uninstall complete (persistent config and data purged)."
 else
-    rmdir /opt/CubeX 2>/dev/null || true
-    printf '%s\n' "[CubeX] CT uninstall complete. Config/data preserved in /opt/CubeX (pass --purge to delete)."
+    rmdir "${INSTALL_DIR}" 2>/dev/null || true
+    printf '%s\n' "[CubeX] CT uninstall complete. Config/data preserved in ${INSTALL_DIR} (pass --purge to delete)."
 fi
 UEOF
-chmod 755 /opt/CubeX/uninstall.sh
+chmod 755 /opt/cubex/uninstall.sh
 EOF
 
     pct exec "$CT_ID" -- sh -c '
-chmod 755 /opt/CubeX/bin/* 2>/dev/null || true
+chmod 755 /opt/cubex/bin/* 2>/dev/null || true
 if [ ! -f /etc/init.d/cubexd ] || ! head -n 1 /etc/init.d/cubexd | grep -q "openrc-run"; then
     sed -i "1s|^|#!/sbin/openrc-run\n|" /etc/init.d/cubexd 2>/dev/null || true
     chmod 755 /etc/init.d/cubexd 2>/dev/null || true
@@ -2616,7 +2980,7 @@ rc-update add cubexd default >/dev/null 2>&1 || true
     if cubex_verify_panel_alive "$CT_CLEAN_IP" "$APP_PORT" "15" "pct exec ${CT_ID} --"; then
         cat << PVECLI > /usr/local/bin/cubex 2>/dev/null || true
 #!/bin/sh
-pct exec "$CT_ID" -- /opt/CubeX/bin/cubex "\$@"
+pct exec "$CT_ID" -- /opt/cubex/bin/cubex "\$@"
 PVECLI
         chmod +x /usr/local/bin/cubex 2>/dev/null || true
         if [ "$IS_UPGRADE" -eq 1 ]; then
@@ -2654,7 +3018,7 @@ PVECLI
         pct exec "$CT_ID" -- sh -c 'ss -tulnp 2>/dev/null || netstat -tulnp 2>/dev/null || true'
         msg "${YELLOW}--- 最近 20 行运行日志 (/var/log/cubexd.log & .err) ---${NC}"
         pct exec "$CT_ID" -- sh -c 'tail -n 20 /var/log/cubexd.log /var/log/cubexd.err 2>/dev/null || true'
-        msg "${YELLOW}👉 可手动排查: pct enter ${CT_ID} && /opt/CubeX/bin/cubexd -dir /opt/CubeX -listen :${APP_PORT}${NC}"
+        msg "${YELLOW}👉 可手动排查: pct enter ${CT_ID} && /opt/cubex/bin/cubexd -dir /opt/cubex -listen :${APP_PORT}${NC}"
         exit 1
     fi
 }
@@ -2673,8 +3037,10 @@ run_platform_pve_uninstall() {
             if [ -f "/etc/pve/lxc/${_cid}.conf" ] && grep -qi 'cubex' "/etc/pve/lxc/${_cid}.conf" 2>/dev/null; then
                 _pve_hit=1
             elif [ "$(pct status "$_cid" 2>/dev/null | awk '{print $2}')" = "running" ]; then
-                if pct exec "$_cid" -- test -f /opt/CubeX/bin/cubexd >/dev/null 2>&1 || \
-                   pct exec "$_cid" -- test -f /opt/cubex/bin/cubexd >/dev/null 2>&1 || \
+                if pct exec "$_cid" -- test -f /opt/cubex/bin/cubexd >/dev/null 2>&1 || \
+                   pct exec "$_cid" -- test -f /opt/CubeX/bin/cubexd >/dev/null 2>&1 || \
+                   pct exec "$_cid" -- test -f /opt/cubex/install.manifest.json >/dev/null 2>&1 || \
+                   pct exec "$_cid" -- test -f /opt/cubex/uninstall.sh >/dev/null 2>&1 || \
                    pct exec "$_cid" -- test -f /opt/CubeX/uninstall.sh >/dev/null 2>&1; then
                     _pve_hit=1
                 fi
@@ -2713,7 +3079,13 @@ run_platform_pve_uninstall() {
         exit 1
     fi
     msg "${YELLOW}🧹 正在清理 PVE LXC 容器 CT ${_pve_uid} 中的 CubeX...${NC}"
-    if pct exec "$_pve_uid" -- test -f /opt/CubeX/uninstall.sh >/dev/null 2>&1; then
+    if pct exec "$_pve_uid" -- test -f /opt/cubex/uninstall.sh >/dev/null 2>&1; then
+        if [ "${PURGE_MODE:-0}" -eq 1 ]; then
+            pct exec "$_pve_uid" -- sh /opt/cubex/uninstall.sh --purge
+        else
+            pct exec "$_pve_uid" -- sh /opt/cubex/uninstall.sh
+        fi
+    elif pct exec "$_pve_uid" -- test -f /opt/CubeX/uninstall.sh >/dev/null 2>&1; then
         if [ "${PURGE_MODE:-0}" -eq 1 ]; then
             pct exec "$_pve_uid" -- sh /opt/CubeX/uninstall.sh --purge
         else
@@ -2728,9 +3100,10 @@ pkill -x cubexd >/dev/null 2>&1 || true
 pkill -x mihomo >/dev/null 2>&1 || true
 pkill -x sing-box >/dev/null 2>&1 || true
 rm -f /etc/init.d/cubexd /etc/init.d/cubex /usr/local/bin/cubex /usr/bin/cubex 2>/dev/null || true
-rm -rf /opt/CubeX/bin /opt/cubex/bin 2>/dev/null || true
+rm -rf /opt/cubex/bin /opt/CubeX/bin 2>/dev/null || true
+rm -f /opt/cubex/install.manifest.json /opt/CubeX/install.manifest.json /opt/cubex/meta.json /opt/CubeX/meta.json 2>/dev/null || true
 if [ "$_p" = "1" ]; then
-    rm -rf /opt/CubeX /opt/cubex 2>/dev/null || true
+    rm -rf /opt/cubex /opt/CubeX 2>/dev/null || true
 fi
 EOF
     fi
@@ -2782,7 +3155,7 @@ USAGE_EOF
 
 for _arg in "$@"; do
     case "$_arg" in
-        -y|--yes|--silent)
+        -y|--yes|--silent|--non-interactive)
             AUTO_CONFIRM=1
             ;;
         --docker)
@@ -2803,7 +3176,7 @@ for _arg in "$@"; do
         --ip=*)
             CUSTOM_IP="${_arg#*=}"
             ;;
-        --vmid=*)
+        --vmid=*|--ctid=*)
             CUSTOM_VMID="${_arg#*=}"
             ;;
         --gw=*)

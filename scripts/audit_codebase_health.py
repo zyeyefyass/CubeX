@@ -85,21 +85,23 @@ else:
 log_header("CHECK 2: Concurrency, Goroutine & Panic Boundary Analysis")
 cubexd_dir = os.path.join(ROOT, "cmd", "cubexd")
 engine_dir = os.path.join(ROOT, "internal", "engine")
+deployer_dir = os.path.join(ROOT, "internal", "deployer")
 cubexd_content = ""
-for scan_dir in (cubexd_dir, engine_dir):
+for scan_dir in (cubexd_dir, engine_dir, deployer_dir):
     if not os.path.isdir(scan_dir):
         continue
-    for fname in sorted(os.listdir(scan_dir)):
-        if fname.endswith(".go") and not fname.endswith("_test.go"):
-            with open(os.path.join(scan_dir, fname), "r", encoding="utf-8", errors="ignore") as f:
-                cubexd_content += f.read() + "\n"
+    for walk_root, _, fnames in os.walk(scan_dir):
+        for fname in sorted(fnames):
+            if fname.endswith(".go") and not fname.endswith("_test.go"):
+                with open(os.path.join(walk_root, fname), "r", encoding="utf-8", errors="ignore") as f:
+                    cubexd_content += f.read() + "\n"
 
 # Count raw 'go func(' outside SafeGo wrapper (0 expected when netutil.SafeGo is used)
 raw_goroutines = len(re.findall(r'\bgo\s+func\(', cubexd_content))
 safego_calls = len(re.findall(r'\bSafeGo\(', cubexd_content))
 
-print(f"  • Raw unguarded go func( in cubexd + engine: {raw_goroutines}")
-print(f"  • SafeGo() guarded goroutines in cubexd + engine: {safego_calls}")
+print(f"  • Raw unguarded go func( in cubexd + engine + deployer: {raw_goroutines}")
+print(f"  • SafeGo() guarded goroutines in cubexd + engine + deployer: {safego_calls}")
 
 if raw_goroutines > 0:
     print("  ⚠️  WARNING: Found unguarded raw go func() outside SafeGo(). Unhandled panic in any goroutine may crash daemon.")
@@ -141,25 +143,39 @@ else:
 # CHECK 4: Frontend Performance & Template Bottlenecks
 # -------------------------------------------------------------
 log_header("CHECK 4: Frontend Rendering & GC Stutter Analysis")
-app_vue = os.path.join(ROOT, "web", "src", "App.vue")
+fe_scan_roots = [
+    os.path.join(ROOT, "web", "src"),
+    os.path.join(ROOT, "web", "deployer"),
+]
 template_func_calls = []
-if os.path.exists(app_vue):
-    with open(app_vue, "r", encoding="utf-8", errors="ignore") as f:
-        vue_lines = f.readlines()
-    
-    in_template = True
-    for idx, line in enumerate(vue_lines, 1):
-        if "<script" in line:
+scanned_vue_count = 0
+for fe_root in fe_scan_roots:
+    if not os.path.isdir(fe_root):
+        continue
+    for walk_root, _, fnames in os.walk(fe_root):
+        for fname in sorted(fnames):
+            if not fname.endswith(".vue"):
+                continue
+            scanned_vue_count += 1
+            vue_path = os.path.join(walk_root, fname)
+            rel_vue = os.path.relpath(vue_path, ROOT).replace("\\", "/")
+            with open(vue_path, "r", encoding="utf-8", errors="ignore") as f:
+                vue_lines = f.readlines()
             in_template = False
-        if in_template:
-            # Look for function calls inside v-for
-            m = re.findall(r'v-for="[^"]*in\s+([a-zA-Z0-9_]+)\([^)]*\)"', line)
-            for fn in m:
-                template_func_calls.append((idx, fn, line.strip()))
+            for idx, line in enumerate(vue_lines, 1):
+                if "<template" in line:
+                    in_template = True
+                if "</template>" in line or "<script" in line:
+                    in_template = False
+                if in_template:
+                    m = re.findall(r'v-for="[^"]*in\s+([a-zA-Z0-9_]+)\([^)]*\)"', line)
+                    for fn in m:
+                        template_func_calls.append((f"{rel_vue}:{idx}", fn, line.strip()))
 
-    print(f"  • Template function calls inside v-for: {len(template_func_calls)}")
-    for idx, fn, line in template_func_calls[:5]:
-        print(f"    Line {idx}: {fn}() -> {line[:80]}...")
+if scanned_vue_count > 0:
+    print(f"  • Template function calls inside v-for ({scanned_vue_count} Vue files): {len(template_func_calls)}")
+    for loc, fn, line in template_func_calls[:5]:
+        print(f"    {loc}: {fn}() -> {line[:80]}...")
 
     if len(template_func_calls) > 0:
         print("  ⚠️  WARNING: Functions called in template v-for re-evaluate on every render tick causing GC stutter.")
@@ -170,7 +186,7 @@ if os.path.exists(app_vue):
         results["warnings"] += 1
         results["recommendations"].append("Replace template v-for function calls (e.g. getSubNodes) with computed dictionary lookups.")
     else:
-        results["checks"]["frontend_template"] = {"status": "PASS"}
+        results["checks"]["frontend_template"] = {"status": "PASS", "vue_files": scanned_vue_count}
         results["passed"] += 1
 
 # Check npm build
@@ -194,14 +210,17 @@ else:
 # Check for Zero-Flag-Emoji Compliance (Rule 5 & Rule 13)
 flag_pattern = re.compile(r'[\U0001F1E6-\U0001F1FF]{2}')
 flag_violations = []
-for root, dirs, files in os.walk(os.path.join(ROOT, "web", "src")):
-    for f in files:
-        if f.endswith(('.vue', '.js', '.ts', '.html')):
-            p = os.path.join(root, f)
-            with open(p, 'r', encoding='utf-8', errors='ignore') as fp:
-                for lno, line in enumerate(fp, 1):
-                    if flag_pattern.search(line):
-                        flag_violations.append((os.path.relpath(p, ROOT), lno, line.strip()))
+for fe_root in fe_scan_roots:
+    if not os.path.isdir(fe_root):
+        continue
+    for root, dirs, files in os.walk(fe_root):
+        for f in files:
+            if f.endswith(('.vue', '.js', '.ts', '.html')):
+                p = os.path.join(root, f)
+                with open(p, 'r', encoding='utf-8', errors='ignore') as fp:
+                    for lno, line in enumerate(fp, 1):
+                        if flag_pattern.search(line):
+                            flag_violations.append((os.path.relpath(p, ROOT), lno, line.strip()))
 
 if len(flag_violations) > 0:
     print(f"  ⚠️  WARNING: Found {len(flag_violations)} forbidden flag emojis in frontend code!")
@@ -247,7 +266,7 @@ for root, dirs, files in os.walk(ROOT):
         if "dist/" in relpath:
             continue
         # Only enforce strict zero-hardcode IP check on business Go/Vue/JS source
-        in_business_src = relpath.startswith(("cmd/", "internal/", "web/src/"))
+        in_business_src = relpath.startswith(("cmd/", "internal/", "web/src/", "web/deployer/"))
         try:
             with open(filepath, "r", encoding="utf-8", errors="ignore") as f:
                 for idx, line in enumerate(f, 1):
@@ -512,28 +531,41 @@ else:
 log_header("CHECK 11: Frontend-Backend /api/v1 Route Contract Gate")
 allowlist_path = os.path.join(ROOT, "scripts", "modules", "api_route_allowlist.json")
 be_routes = set()
-for go_file in glob.glob(os.path.join(ROOT, "cmd", "cubexd", "*.go")):
-    txt = open(go_file, "r", encoding="utf-8", errors="ignore").read()
-    for m in re.finditer(r'mux\.HandleFunc\(\s*"(/api/v1/[^"]+)"', txt):
-        be_routes.add(m.group(1))
+be_route_scan_dirs = [
+    os.path.join(ROOT, "cmd", "cubexd"),
+    os.path.join(ROOT, "internal", "deployer"),
+]
+for bdir in be_route_scan_dirs:
+    if not os.path.isdir(bdir):
+        continue
+    for walk_root, _, fnames in os.walk(bdir):
+        for fn in fnames:
+            if not fn.endswith(".go") or fn.endswith("_test.go"):
+                continue
+            txt = open(os.path.join(walk_root, fn), "r", encoding="utf-8", errors="ignore").read()
+            for m in re.finditer(r'mux\.HandleFunc\(\s*"(/api/v1/[^"]+)"', txt):
+                be_routes.add(m.group(1))
 
 fe_routes = set()
 fe_refs = {}
-for root_dir, _, files in os.walk(os.path.join(ROOT, "web", "src")):
-    for fn in files:
-        if not fn.endswith((".js", ".vue")) or fn == "mock.js":
-            continue
-        txt = open(os.path.join(root_dir, fn), "r", encoding="utf-8", errors="ignore").read()
-        for m in re.finditer(r'[\'"`](/api/v1/[a-zA-Z0-9_\-\${}\./]+)', txt):
-            start = m.start()
-            prefix_ctx = txt[max(0, start - 12):start]
-            if "http" in prefix_ctx:
+for fe_root in fe_scan_roots:
+    if not os.path.isdir(fe_root):
+        continue
+    for root_dir, _, files in os.walk(fe_root):
+        for fn in files:
+            if not fn.endswith((".js", ".vue")) or fn == "mock.js":
                 continue
-            r = m.group(1).split("?")[0]
-            if "${" in r:
-                r = r.split("${")[0]
-            fe_routes.add(r)
-            fe_refs.setdefault(r, []).append(fn)
+            txt = open(os.path.join(root_dir, fn), "r", encoding="utf-8", errors="ignore").read()
+            for m in re.finditer(r'[\'"`](/api/v1/[a-zA-Z0-9_\-\${}\./]+)', txt):
+                start = m.start()
+                prefix_ctx = txt[max(0, start - 12):start]
+                if "http" in prefix_ctx:
+                    continue
+                r = m.group(1).split("?")[0]
+                if "${" in r:
+                    r = r.split("${")[0]
+                fe_routes.add(r)
+                fe_refs.setdefault(r, []).append(fn)
 
 dead_fe_routes = []
 for r in sorted(fe_routes):

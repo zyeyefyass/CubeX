@@ -40,8 +40,22 @@ run_platform_fnos() {
         _fnos_storage=$(cubex_resolve_fnos_dir)
     fi
 
-    msg "  * 数据持久化路径: ${YELLOW}${_fnos_storage}${NC}"
-    mkdir -p "${_fnos_storage}/etc" "${_fnos_storage}/data"
+    msg "  * 数据持久化路径: ${YELLOW}${_fnos_storage} (v10 单卷 -> /app/store)${NC}"
+    mkdir -p "${_fnos_storage}/etc/rules" "${_fnos_storage}/data"
+
+    # Legacy dual-volume upgrade detection: if existing container mapped /app/etc or /app/data elsewhere, preserve non-destructively
+    if docker ps -a --format '{{.Names}}' | grep -Eq '^cubex$'; then
+        _fnos_old_etc=$(docker inspect -f '{{range .Mounts}}{{if eq .Destination "/app/etc"}}{{.Source}}{{end}}{{end}}' cubex 2>/dev/null || true)
+        _fnos_old_data=$(docker inspect -f '{{range .Mounts}}{{if eq .Destination "/app/data"}}{{.Source}}{{end}}{{end}}' cubex 2>/dev/null || true)
+        if [ -n "$_fnos_old_etc" ] && [ -d "$_fnos_old_etc" ] && [ "$_fnos_old_etc" != "${_fnos_storage}/etc" ]; then
+            msg "${CYAN}📦 检测到旧版 /app/etc 挂载 (${_fnos_old_etc})，正在无损汇入单卷目录...${NC}"
+            cubex_copy_missing_tree "$_fnos_old_etc" "${_fnos_storage}/etc"
+        fi
+        if [ -n "$_fnos_old_data" ] && [ -d "$_fnos_old_data" ] && [ "$_fnos_old_data" != "${_fnos_storage}/data" ]; then
+            msg "${CYAN}📦 检测到旧版 /app/data 挂载 (${_fnos_old_data})，正在无损汇入单卷目录...${NC}"
+            cubex_copy_missing_tree "$_fnos_old_data" "${_fnos_storage}/data"
+        fi
+    fi
 
     if [ ! -c /dev/net/tun ]; then
         msg "${YELLOW}🔧 正在初始化 /dev/net/tun 虚拟网卡通道...${NC}"
@@ -64,6 +78,19 @@ run_platform_fnos() {
         docker rm cubex >/dev/null 2>&1 || true
     fi
 
+    cubex_write_install_manifest \
+        "${_fnos_storage}/install.manifest.json" \
+        "${REL_TAG:-${CUBEX_DEFAULT_TAG}}" \
+        "fnos" \
+        "docker" \
+        "${_fnos_storage}" \
+        "single_store" \
+        "/app/store" \
+        "/app/store/data" \
+        "/app/store/etc" \
+        "${_fnos_port}" \
+        "host"
+
     msg "${GREEN}🚀 正在启动 CubeX 宿主共生容器...${NC}"
     docker run -d \
       --name cubex \
@@ -73,17 +100,19 @@ run_platform_fnos() {
       --cap-add=NET_ADMIN \
       --cap-add=NET_RAW \
       --device /dev/net/tun:/dev/net/tun \
-      -v "${_fnos_storage}/etc:/app/etc" \
-      -v "${_fnos_storage}/data:/app/data" \
+      -v "${_fnos_storage}:/app/store" \
       -v /etc/localtime:/etc/localtime:ro \
       -e TZ=Asia/Shanghai \
       -e CUBEX_ENV=production \
+      -e CUBEX_STORAGE_MODE=single_store \
+      -e CUBEX_HOST_PLATFORM=fnos \
+      -e CUBEX_DEPLOY_METHOD=docker \
       -e GOMEMLIMIT=128MiB \
       -e CUBEX_PORT=${_fnos_port} \
       -e CUBEX_LISTEN=:${_fnos_port} \
       fyasshole/cubex:latest
 
-    cubex_write_unix_uninstaller "$_fnos_storage" "docker" "cubex"
+    cubex_write_unix_uninstaller "$_fnos_storage" "docker" "cubex" "${_fnos_storage}/install.manifest.json"
 
     if ! cubex_verify_panel_alive "${_fnos_host_ip:-127.0.0.1}" "$_fnos_port" "15" "docker exec cubex"; then
         msg "${RED}=================================================================${NC}"

@@ -70,7 +70,7 @@ func (s *Server) RegisterRoutes(mux *http.ServeMux) {
 			"code": 0,
 			"data": map[string]any{
 				"markdown": doc.GenerateDesensitizedCard(version, activeCore),
-				"report":   doc,
+				"report":   doc.DesensitizedCopy(),
 			},
 		})
 	})
@@ -597,20 +597,29 @@ func (s *Server) RegisterRoutes(mux *http.ServeMux) {
 	s.registerV97Routes(mux)
 	s.registerV98Routes(mux)
 	s.registerV994Routes(mux)
+	s.registerDeployerRoutes(mux)
 
 	// 3. Static Web UI (Precompressed Gzip Direct Streaming & Zero-CPU / Zero-Copy)
-	precompressedServer := webui.NewPrecompressedFileServer(getEmbeddedFS())
+	efs := getEmbeddedFS()
+	hasDeployPage := hasEmbeddedFile(efs, "deploy.html")
+	precompressedServer := webui.NewPrecompressedFileServer(efs)
 
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasPrefix(r.URL.Path, "/api/") || strings.HasPrefix(r.URL.Path, "/sub/") {
 			http.NotFound(w, r)
 			return
 		}
-		// 严防离线假在线：对根页面与 html 禁用强缓存
-		if r.URL.Path == "/" || strings.HasSuffix(r.URL.Path, ".html") {
+		// 严防离线假在线：对根页面、/deploy 与 html 禁用强缓存
+		if r.URL.Path == "/" || r.URL.Path == "/deploy" || r.URL.Path == "/deploy/" || strings.HasSuffix(r.URL.Path, ".html") {
 			w.Header().Set("Cache-Control", "no-cache, no-store, must-revalidate")
 			w.Header().Set("Pragma", "no-cache")
 			w.Header().Set("Expires", "0")
+		}
+		if hasDeployPage && (r.URL.Path == "/deploy" || r.URL.Path == "/deploy/") {
+			r2 := r.Clone(r.Context())
+			r2.URL.Path = "/deploy.html"
+			precompressedServer.ServeHTTP(w, r2)
+			return
 		}
 		precompressedServer.ServeHTTP(w, r)
 	})
@@ -694,7 +703,8 @@ func gzipMiddleware(next http.Handler) http.Handler {
 		if r.Method == http.MethodOptions || r.Method == http.MethodHead ||
 			!strings.Contains(r.Header.Get("Accept-Encoding"), "gzip") ||
 			r.Header.Get("Upgrade") != "" ||
-			strings.Contains(r.Header.Get("Accept"), "text/event-stream") {
+			strings.Contains(r.Header.Get("Accept"), "text/event-stream") ||
+			strings.HasSuffix(r.URL.Path, "/stream") {
 			next.ServeHTTP(w, r)
 			return
 		}
@@ -728,7 +738,7 @@ func corsMiddleware(next http.Handler) http.Handler {
 
 		w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS")
 
-		w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Requested-With")
+		w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Requested-With, X-Deployer-Token, Last-Event-ID")
 
 		if r.Method == http.MethodOptions {
 
@@ -801,15 +811,54 @@ func (s *Server) handleSystemStatus(w http.ResponseWriter, r *http.Request) {
 
 	appRSS, coreRSS, totalOverhead := s.getLiveMemoryMetrics()
 	faultStatus := s.engMgr.GetEngineFaultStatus()
+	lifecycle := s.engMgr.GetLifecycleSnapshot()
+	coreReady := s.engMgr.IsCoreReady()
+	initialized := len(ir.Proxies) > 0 || len(ir.Subscriptions) > 0
 	caps := s.buildCapabilitiesPayload(ir)
+	storeLayout := config.ResolveStorageLayout(s.workDir)
+
+	statusCode := "healthy"
+	statusLabel := "运行正常"
+	degraded := false
+	if faultStatus.CircuitBroken {
+		statusCode = "circuit_broken"
+		statusLabel = "双核熔断保护中"
+		degraded = true
+	} else if ir.Meta.ProxyPaused {
+		statusCode = "paused"
+		statusLabel = "分流已暂停 · 全网直连"
+	} else if !initialized {
+		statusCode = "uninitialized"
+		statusLabel = "待导入订阅或运行部署向导"
+	} else if !coreReady {
+		statusCode = "core_offline"
+		statusLabel = "代理核心未就绪"
+		degraded = true
+	}
 
 	resp := map[string]any{
 
-		"version": version,
-		"core_versions": caps["core_versions"],
-		"platform_id": caps["platform_id"],
-		"container_type": caps["container_type"],
-		"capabilities": caps["capabilities"],
+		"version":         version,
+		"core_versions":   caps["core_versions"],
+		"platform_id":     caps["platform_id"],
+		"container_type":  caps["container_type"],
+		"capabilities":    caps["capabilities"],
+		"storage_mode":    storeLayout.Mode,
+		"core_ready":      coreReady,
+		"lifecycle_state": lifecycle.State,
+		"state_truth": map[string]any{
+			"online":           true,
+			"core_ready":       coreReady,
+			"lifecycle_state":  lifecycle.State,
+			"lifecycle_detail": lifecycle.Detail,
+			"lifecycle_seq":    lifecycle.TransitionSeq,
+			"circuit_broken":   faultStatus.CircuitBroken,
+			"initialized":      initialized,
+			"paused":           ir.Meta.ProxyPaused,
+			"degraded":         degraded,
+			"status_code":      statusCode,
+			"status_label":     statusLabel,
+		},
 
 		"host_ip": s.detectHostIP(),
 

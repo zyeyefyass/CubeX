@@ -53,8 +53,8 @@ LABEL org.opencontainers.image.title="CubeX" \
 
 WORKDIR /app
 
-# Create necessary directories
-RUN mkdir -p /app/bin /app/etc /app/data /app/defaults/etc /app/defaults/data
+# Create necessary directories (v10.0 unified /app/store + legacy /app/data & /app/etc compatibility)
+RUN mkdir -p /app/bin /app/store /app/etc /app/data /app/defaults/etc /app/defaults/data
 
 # Copy built Gateway Daemon
 COPY --from=server-builder /out/cubexd /app/bin/cubexd
@@ -77,6 +77,9 @@ RUN chmod +x /app/bin/cubexd /app/bin/mihomo /app/bin/sing-box /app/entrypoint.s
 # Web UI & TProxy / Mixed / REST API ports
 EXPOSE 2026 7890 7891 7892 7893 7894 7895 9090 1053/udp 1053/tcp
 
-VOLUME ["/app/data", "/app/etc"]
+# Single-directory store volume (v10.0+). Legacy -v host:/app/data -v host:/app/etc bind mounts
+# remain 100% supported; omitting /app/data & /app/etc from VOLUME prevents anonymous-mount EBUSY
+# when entrypoint.sh symlinks /app/data -> /app/store/data and /app/etc -> /app/store/etc.
+VOLUME ["/app/store"]
 
 ENTRYPOINT ["/app/entrypoint.sh"]

@@ -1,5 +1,14 @@
-import { ref, computed, watch, onMounted } from 'vue'
+import { ref, computed, watch } from 'vue'
 import { apiFetch } from '../utils/apiFetch'
+import {
+  colorMode,
+  setColorMode,
+  toggleColorMode,
+  bindThemeStorageListener,
+  disposeThemeStorageListener,
+} from './useColorMode'
+
+export { disposeThemeStorageListener }
 
 const themes = ref([])
 const activeThemeID = ref('twilight-default')
@@ -7,73 +16,6 @@ const playbackMode = ref('auto')
 const isImporting = ref(false)
 const importError = ref('')
 const isLoading = ref(false)
-
-const COLOR_MODE_STORAGE_KEY = 'cubex_color_mode'
-function getInitialColorMode() {
-  if (typeof window === 'undefined') return 'dark'
-  try {
-    const saved = localStorage.getItem(COLOR_MODE_STORAGE_KEY)
-    if (saved === 'light' || saved === 'dark') return saved
-  } catch (e) {}
-  return 'dark'
-}
-const colorMode = ref(getInitialColorMode())
-
-function applyColorMode(mode) {
-  if (typeof document === 'undefined') return
-  const normalized = mode === 'light' ? 'light' : 'dark'
-  const canvasColor = normalized === 'light' ? '#F5F6F8' : '#111215'
-  const root = document.documentElement
-  root.setAttribute('data-theme', normalized)
-  root.style.colorScheme = normalized
-  root.style.backgroundColor = canvasColor
-  const themeMeta = document.querySelector('meta[name="theme-color"]')
-  if (themeMeta) {
-    themeMeta.setAttribute('content', canvasColor)
-  }
-  const tileMeta = document.querySelector('meta[name="msapplication-TileColor"]')
-  if (tileMeta) {
-    tileMeta.setAttribute('content', canvasColor)
-  }
-}
-
-function setColorMode(mode) {
-  const normalized = mode === 'light' ? 'light' : 'dark'
-  colorMode.value = normalized
-  applyColorMode(normalized)
-  if (typeof window !== 'undefined') {
-    try {
-      localStorage.setItem(COLOR_MODE_STORAGE_KEY, normalized)
-    } catch (e) {}
-  }
-}
-
-function toggleColorMode() {
-  setColorMode(colorMode.value === 'dark' ? 'light' : 'dark')
-}
-
-applyColorMode(colorMode.value)
-
-let themeStorageHandler = null
-
-function bindThemeStorageListener() {
-  if (typeof window === 'undefined' || themeStorageHandler) return
-  themeStorageHandler = (e) => {
-    if (e.key === COLOR_MODE_STORAGE_KEY && (e.newValue === 'light' || e.newValue === 'dark')) {
-      colorMode.value = e.newValue
-      applyColorMode(e.newValue)
-    }
-  }
-  window.addEventListener('storage', themeStorageHandler)
-}
-
-export function disposeThemeStorageListener() {
-  if (typeof window === 'undefined' || !themeStorageHandler) return
-  window.removeEventListener('storage', themeStorageHandler)
-  themeStorageHandler = null
-}
-
-bindThemeStorageListener()
 
 const tokenKeyRegex = /^--cbx-[a-z0-9_-]+$/
 const tokenColorRegex = /^(#[0-9a-fA-F]{3,8}|rgba?\([0-9.,\s%]+\)|hsla?\([0-9.,\s%deg]+\))$/

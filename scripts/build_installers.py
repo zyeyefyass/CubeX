@@ -101,7 +101,7 @@ USAGE_EOF
 
 for _arg in "$@"; do
     case "$_arg" in
-        -y|--yes|--silent)
+        -y|--yes|--silent|--non-interactive)
             AUTO_CONFIRM=1
             ;;
         --docker)
@@ -122,7 +122,7 @@ for _arg in "$@"; do
         --ip=*)
             CUSTOM_IP="${{_arg#*=}}"
             ;;
-        --vmid=*)
+        --vmid=*|--ctid=*)
             CUSTOM_VMID="${{_arg#*=}}"
             ;;
         --gw=*)
@@ -466,6 +466,59 @@ def build_istoreos_run_packages(arches: list[str] | None = None) -> list[str]:
     return built_paths
 
 
+def verify_single_store_contract() -> None:
+    """Verify v10.0 single-volume /app/store, canonical /opt/cubex, and manifest parity across platforms."""
+    errors: list[str] = []
+    store_targets = [
+        "Dockerfile",
+        "docker-compose.yml",
+        "scripts/docker/docker-compose.yml",
+        "scripts/docker/docker-compose-fnos.yml",
+        "scripts/fnos/docker-compose.yml",
+        "scripts/fnos/app.json",
+        "scripts/build_fnos_fpk.py",
+        "scripts/build_oci.py",
+        "scripts/modules/platform_fnos.sh",
+        "scripts/modules/platform_linux.sh",
+        "scripts/modules/platform_openwrt_docker.sh",
+        "scripts/modules/ros/bypass.rsc",
+    ]
+    for rel in store_targets:
+        full = os.path.join(ROOT, rel)
+        if not os.path.exists(full):
+            errors.append(f"Missing v10 contract file: {rel}")
+            continue
+        with open(full, "r", encoding="utf-8", errors="ignore") as f:
+            txt = f.read()
+        if "/app/store" not in txt:
+            errors.append(f"{rel} does not reference /app/store single-volume contract")
+        if rel.endswith((".yml", ".yaml", ".json")):
+            non_comment = "\n".join(
+                ln for ln in txt.splitlines() if not ln.lstrip().startswith("#")
+            )
+            if ":/app/data" in non_comment or ":/app/etc" in non_comment:
+                errors.append(f"{rel} still uses legacy dual-volume mount (:/app/data or :/app/etc)")
+
+    common_txt = read_mod("common.sh")
+    if "cubex_write_install_manifest" not in common_txt:
+        errors.append("scripts/modules/common.sh missing cubex_write_install_manifest")
+
+    pve_txt = read_mod("platform_pve_host.sh")
+    if "command=\"/opt/cubex/bin/cubexd\"" not in pve_txt or "/opt/cubex/install.manifest.json" not in pve_txt:
+        errors.append("scripts/modules/platform_pve_host.sh not converged to lowercase /opt/cubex + install.manifest.json")
+
+    istore_txt = read_mod("platform_istoreos_run.sh")
+    if "install.manifest.json" not in istore_txt:
+        errors.append("scripts/modules/platform_istoreos_run.sh missing install.manifest.json writer")
+
+    ros_txt = read_mod("ros/bypass.rsc")
+    if "/tool netwatch" not in ros_txt or "cubex-store" not in ros_txt:
+        errors.append("scripts/modules/ros/bypass.rsc missing /app/store mount or /tool netwatch idempotency")
+
+    if errors:
+        raise RuntimeError("v10.0 cross-platform contract check failed:\n  - " + "\n  - ".join(errors))
+
+
 def main():
     parser = argparse.ArgumentParser(description="Build modular CubeX installers")
     parser.add_argument("--check", action="store_true", help="Verify generated outputs match files on disk")
@@ -497,6 +550,7 @@ def main():
             if rel.endswith(".sh"):
                 verify_posix_shell_script(disk, rel)
         verify_posix_shell_script(read_mod("istoreos_uninstall.sh"), "scripts/modules/istoreos_uninstall.sh")
+        verify_single_store_contract()
         if mismatches:
             print(f"❌ Installer parity check FAILED! Out-of-sync or invalid generated files: {mismatches}")
             sys.exit(1)

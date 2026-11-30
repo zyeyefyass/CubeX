@@ -6,10 +6,12 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strings"
 	"time"
 
+	"github.com/zyeyefyass/CubeX/internal/config"
 	"github.com/zyeyefyass/CubeX/internal/netenv"
 )
 
@@ -51,11 +53,13 @@ func RunDoctorCardWithWorkDir(ctx context.Context, hostIP string, controlPort in
 		fakeIPSubnet = "198.18.0.0/15"
 	}
 
-	checks := make([]CheckItemStatus, 0, 6)
+	checks := make([]CheckItemStatus, 0, 7)
 	tunCheck := checkTunDevice()
 	checks = append(checks, tunCheck)
 	capCheck := checkNetAdminCapability(ctx)
 	checks = append(checks, capCheck)
+	coreCheck := checkCoreBinariesIntegrity(workDir)
+	checks = append(checks, coreCheck)
 	checks = append(checks, checkNftablesSupport())
 	checks = append(checks, checkIPv6PMTUClamp())
 	checks = append(checks, checkResolvConfSelfLoop(hostIP))
@@ -68,9 +72,55 @@ func RunDoctorCardWithWorkDir(ctx context.Context, hostIP string, controlPort in
 		CubeXHostIP:  hostIP,
 		ControlPort:  controlPort,
 		FakeIPSubnet: fakeIPSubnet,
-		AllReady:     tunCheck.Passed && capCheck.Passed && persistCheck.Passed,
+		AllReady:     tunCheck.Passed && capCheck.Passed && persistCheck.Passed && coreCheck.Passed,
 		Checks:       checks,
 	}
+}
+
+func checkCoreBinariesIntegrity(workDir string) CheckItemStatus {
+	item := CheckItemStatus{
+		ID:       "core_binaries",
+		Title:    "双代理内核完整性 (sing-box × Mihomo)",
+		Severity: "RECOMMENDED",
+	}
+	base := strings.TrimSpace(workDir)
+	if base == "" {
+		base = config.ResolveDefaultWorkDir()
+	}
+	found := make([]string, 0, 2)
+	missing := make([]string, 0, 2)
+	for _, binName := range []string{"sing-box", "mihomo"} {
+		candidates := []string{
+			filepath.Join(base, "bin", binName),
+			filepath.Join(base, "bin", binName+".exe"),
+		}
+		ok := false
+		for _, c := range candidates {
+			if fi, err := os.Stat(c); err == nil && !fi.IsDir() && fi.Size() > 0 {
+				ok = true
+				break
+			}
+		}
+		if !ok {
+			if _, pErr := exec.LookPath(binName); pErr == nil {
+				ok = true
+			}
+		}
+		if ok {
+			found = append(found, binName)
+		} else {
+			missing = append(missing, binName)
+		}
+	}
+	if len(found) == 2 {
+		item.Passed = true
+		item.Detail = "sing-box 与 mihomo 双核心二进制完整就绪"
+		return item
+	}
+	item.Passed = false
+	item.Detail = fmt.Sprintf("缺失内核二进制: %s", strings.Join(missing, ", "))
+	item.Remediation = "请确认安装目录 bin/ 下包含对应 CPU 架构的 sing-box 与 mihomo 可执行文件，或重新执行部署向导。"
+	return item
 }
 
 func checkTunDevice() CheckItemStatus {
@@ -183,20 +233,11 @@ func isContainerRuntimeEnv() bool {
 func checkPersistMount(workDir string) CheckItemStatus {
 	base := strings.TrimSpace(workDir)
 	if base == "" {
-		for _, cand := range []string{"/app", "/opt/cubex", "/opt/CubeX"} {
-			if st, err := os.Stat(cand); err == nil && st.IsDir() {
-				base = cand
-				break
-			}
-		}
+		base = config.ResolveDefaultWorkDir()
 	}
-	if base == "" {
-		base = "."
-	}
-	etcDir := filepath.Join(base, "etc")
-	dataDir := filepath.Join(base, "data")
+	layout := config.ResolveStorageLayout(base)
 	mountInfoRaw, _ := os.ReadFile("/proc/self/mountinfo")
-	return checkPersistMountFrom(etcDir, dataDir, string(mountInfoRaw), isContainerRuntimeEnv())
+	return checkPersistMountWithStore(layout.StoreDir, layout.EtcDir, layout.DataDir, string(mountInfoRaw), isContainerRuntimeEnv())
 }
 
 func checkDirWritable(dir string) error {
@@ -225,9 +266,13 @@ func parseMountPoints(mountInfo string) map[string]bool {
 }
 
 func checkPersistMountFrom(etcDir, dataDir, mountInfo string, inDocker bool) CheckItemStatus {
+	return checkPersistMountWithStore("", etcDir, dataDir, mountInfo, inDocker)
+}
+
+func checkPersistMountWithStore(storeDir, etcDir, dataDir, mountInfo string, inDocker bool) CheckItemStatus {
 	item := CheckItemStatus{
 		ID:       "persist_mount",
-		Title:    "持久化目录可写与容器卷挂载校验 (etc / data)",
+		Title:    "持久化目录可写与容器卷挂载校验 (/app/store · etc / data)",
 		Severity: "REQUIRED",
 	}
 	if err := checkDirWritable(etcDir); err != nil {
@@ -239,11 +284,21 @@ func checkPersistMountFrom(etcDir, dataDir, mountInfo string, inDocker bool) Che
 	if err := checkDirWritable(dataDir); err != nil {
 		item.Passed = false
 		item.Detail = fmt.Sprintf("数据目录不可写 (%s): %v", dataDir, err)
-		item.Remediation = "【容器/宿主机权限修复】确保宿主机 /app/data 映射目录非只读且有足够磁盘空间。"
+		item.Remediation = "【容器/宿主机权限修复】确保宿主机持久化映射目录非只读且有足够磁盘空间。"
 		return item
 	}
 	if inDocker && strings.TrimSpace(mountInfo) != "" {
 		mounts := parseMountPoints(mountInfo)
+		normStore := ""
+		if strings.TrimSpace(storeDir) != "" {
+			normStore = filepath.ToSlash(filepath.Clean(storeDir))
+		}
+		if normStore != "" && mounts[normStore] {
+			item.Passed = true
+			item.Detail = fmt.Sprintf("v10 单目录持久化卷 (%s) 已独立挂载且读写正常", normStore)
+			return item
+		}
+
 		normEtc := filepath.ToSlash(filepath.Clean(etcDir))
 		normData := filepath.ToSlash(filepath.Clean(dataDir))
 		missing := make([]string, 0, 2)
@@ -256,8 +311,8 @@ func checkPersistMountFrom(etcDir, dataDir, mountInfo string, inDocker bool) Che
 		if len(missing) > 0 {
 			item.Passed = false
 			item.Severity = "RECOMMENDED"
-			item.Detail = fmt.Sprintf("检测到容器内未独立挂载持久化卷 (%s)，重建或升级容器将丢失订阅与规则配置", strings.Join(missing, ", "))
-			item.Remediation = "【Docker / 飞牛 fnOS 修复】补充持久化卷映射（通用 Docker/OpenWrt 用 /etc/cubex，飞牛 Docker 用 /vol1/1000/docker/cubex，飞牛 .fpk 套件自动挂载 /vol1/@appdata/cubex）：\n-v /vol1/1000/docker/cubex/data:/app/data -v /vol1/1000/docker/cubex/etc:/app/etc"
+			item.Detail = fmt.Sprintf("检测到容器内未挂载持久化卷 (%s)，重建或升级容器将丢失订阅与规则配置", strings.Join(missing, ", "))
+			item.Remediation = "【v10 单卷修复（推荐）】添加单目录挂载参数：-v <宿主机目录>:/app/store\n【飞牛 fnOS】优先使用 -v /vol1/@appdata/cubex:/app/store"
 			return item
 		}
 		item.Passed = true
@@ -269,35 +324,78 @@ func checkPersistMountFrom(etcDir, dataDir, mountInfo string, inDocker bool) Che
 	return item
 }
 
+var (
+	privateIPv4Pattern = regexp.MustCompile(`\b(10\.\d{1,3}\.\d{1,3}\.\d{1,3}|172\.(?:1[6-9]|2\d|3[0-1])\.\d{1,3}\.\d{1,3}|192\.168\.\d{1,3}\.\d{1,3})\b`)
+	urlTokenPattern    = regexp.MustCompile(`https?://[^\s)"'` + "`" + `]+`)
+)
+
+// ScrubDiagnosticText 屏蔽导出诊断内容中的内网敏感 IP（保留首段定位类别）与外部订阅/URL
+func ScrubDiagnosticText(s string) string {
+	if s == "" {
+		return ""
+	}
+	masked := urlTokenPattern.ReplaceAllString(s, "https://<redacted-url>")
+	masked = privateIPv4Pattern.ReplaceAllStringFunc(masked, func(ip string) string {
+		parts := strings.Split(ip, ".")
+		if len(parts) == 4 {
+			return parts[0] + ".*.*." + parts[3]
+		}
+		return "<redacted-lan-ip>"
+	})
+	return masked
+}
+
+// DesensitizedCopy 返回完全屏蔽内网精确 IP 与敏感链接后的结构化报告副本（DoD #8）
+func (r *DoctorCardReport) DesensitizedCopy() *DoctorCardReport {
+	if r == nil {
+		return nil
+	}
+	cp := *r
+	cp.CubeXHostIP = ScrubDiagnosticText(r.CubeXHostIP)
+	if len(r.Checks) > 0 {
+		cp.Checks = make([]CheckItemStatus, len(r.Checks))
+		for i, c := range r.Checks {
+			c.Detail = ScrubDiagnosticText(c.Detail)
+			cp.Checks[i] = c
+		}
+	}
+	return &cp
+}
+
 // GenerateDesensitizedCard renders a desensitized Markdown diagnostic summary suitable for issue reports.
 func (r *DoctorCardReport) GenerateDesensitizedCard(version string, activeCore string) string {
+	safe := r.DesensitizedCopy()
+	if safe == nil {
+		return ""
+	}
 	var b strings.Builder
-	b.WriteString("### 🩺 CubeX 脱敏排障诊断卡 (Doctor Diagnostic Card)\n\n")
+	b.WriteString("### CubeX 脱敏排障诊断卡 (Doctor Diagnostic Card)\n\n")
 	b.WriteString("| 核心指标 | 检测值 / 状态 |\n")
 	b.WriteString("| :--- | :--- |\n")
 	b.WriteString(fmt.Sprintf("| **系统版本** | `%s` |\n", version))
-	b.WriteString(fmt.Sprintf("| **宿主架构** | `%s / %s` |\n", runtime.GOOS, r.DetectedArch))
+	b.WriteString(fmt.Sprintf("| **宿主架构** | `%s / %s` |\n", runtime.GOOS, safe.DetectedArch))
 	b.WriteString(fmt.Sprintf("| **当前双核活跃引擎** | `%s` |\n", activeCore))
-	b.WriteString(fmt.Sprintf("| **网关控制端口** | `:%d` |\n", r.ControlPort))
-	b.WriteString(fmt.Sprintf("| **Fake-IP 回指子网** | `%s` |\n", r.FakeIPSubnet))
-	b.WriteString(fmt.Sprintf("| **基础环境就绪状态** | `%t` |\n\n", r.AllReady))
+	b.WriteString(fmt.Sprintf("| **本机网段标识 (脱敏)** | `%s` |\n", safe.CubeXHostIP))
+	b.WriteString(fmt.Sprintf("| **网关控制端口** | `:%d` |\n", safe.ControlPort))
+	b.WriteString(fmt.Sprintf("| **Fake-IP 回指子网** | `%s` |\n", safe.FakeIPSubnet))
+	b.WriteString(fmt.Sprintf("| **基础环境就绪状态** | `%t` |\n\n", safe.AllReady))
 
-	b.WriteString("#### 🔍 详细健康自检项清单\n\n")
-	for _, c := range r.Checks {
-		statusMark := "✅ PASS"
+	b.WriteString("#### 详细健康自检项清单\n\n")
+	for _, c := range safe.Checks {
+		statusMark := "[PASS]"
 		if !c.Passed {
 			if c.Severity == "REQUIRED" {
-				statusMark = "❌ FAIL (阻断)"
+				statusMark = "[FAIL 阻断]"
 			} else {
-				statusMark = "⚠️ WARN (降级)"
+				statusMark = "[WARN 降级]"
 			}
 		}
-		b.WriteString(fmt.Sprintf("- **[%s] %s**: %s\n  - *探测细节*: %s\n", statusMark, c.Title, c.Severity, c.Detail))
+		b.WriteString(fmt.Sprintf("- **%s %s**: %s\n  - *探测细节*: %s\n", statusMark, c.Title, c.Severity, c.Detail))
 		if !c.Passed && c.Remediation != "" {
 			b.WriteString(fmt.Sprintf("  - *建议自愈方案*:\n```bash\n%s\n```\n", c.Remediation))
 		}
 	}
 
-	b.WriteString(fmt.Sprintf("\n> *诊断生成时间: %s (已完成 100%% 脱敏审计，无任何私有节点与敏感凭证)*\n", r.GeneratedAt.Format(time.RFC3339)))
+	b.WriteString(fmt.Sprintf("\n> *诊断生成时间: %s (已完成 100%% 脱敏审计，自动屏蔽订阅链接、私人节点与内网敏感信息)*\n", safe.GeneratedAt.Format(time.RFC3339)))
 	return b.String()
 }

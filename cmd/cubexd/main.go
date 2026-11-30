@@ -114,6 +114,7 @@ func main() {
 
 	listenAddr := flag.String("listen", ":2026", "Listen address (e.g. :2026 or 0.0.0.0:2026)")
 	workDir := flag.String("dir", "", "Working directory (defaults to current dir, /app, or /opt/cubex)")
+	runMode := flag.String("mode", "", "Runtime mode: daemon (default) or deployer (standalone web deployment wizard)")
 	flag.Parse()
 
 	if envPort := os.Getenv("CUBEX_PORT"); envPort != "" && *listenAddr == ":2026" {
@@ -129,6 +130,17 @@ func main() {
 		} else {
 			dir = config.ResolveDefaultWorkDir()
 		}
+	}
+
+	mode := strings.ToLower(strings.TrimSpace(*runMode))
+	if mode == "" {
+		mode = strings.ToLower(strings.TrimSpace(os.Getenv("CUBEX_MODE")))
+	}
+	if mode == "deployer" {
+		if err := runStandaloneDeployer(dir, *listenAddr); err != nil && err != http.ErrServerClosed {
+			log.Fatalf("Deployer server exited with error: %v", err)
+		}
+		return
 	}
 
 	srv, err := NewServer(dir, *listenAddr)

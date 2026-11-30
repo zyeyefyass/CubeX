@@ -3,7 +3,9 @@ export default {
   darkMode: ['selector', '[data-theme="dark"]'],
   content: [
     "./index.html",
+    "./deploy.html",
     "./src/**/*.{vue,js,ts,jsx,tsx}",
+    "./deployer/**/*.{vue,js,ts,jsx,tsx}",
   ],
   theme: {
     extend: {

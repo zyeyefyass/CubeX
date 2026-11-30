@@ -120,7 +120,7 @@ def build_app_layer_uncompressed(arch: str, include_metadb: bool = False) -> byt
     buf = io.BytesIO()
     with tarfile.open(fileobj=buf, mode="w") as sub:
         dirs = [
-            "app", "app/bin", "app/etc", "app/etc/rules", "app/data",
+            "app", "app/bin", "app/store", "app/etc", "app/etc/rules", "app/data",
             "app/defaults", "app/defaults/etc", "app/defaults/etc/rules", "app/defaults/data",
         ]
         for d in dirs:
@@ -197,7 +197,7 @@ def assemble_oci_archive(
             },
             "Env": ["PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"],
             "Entrypoint": ["/app/entrypoint.sh"],
-            "Volumes": {"/app/data": {}, "/app/etc": {}},
+            "Volumes": {"/app/store": {}},
             "WorkingDir": "/app",
         },
         "rootfs": {"type": "layers", "diff_ids": diff_ids},

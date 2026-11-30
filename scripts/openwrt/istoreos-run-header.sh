@@ -86,15 +86,22 @@ if [ "$ACTION_MODE" = "uninstall" ]; then
         istore_err "Error: uninstall requires root privileges."
         exit 1
     fi
-    if [ "$DIR_SPECIFIED" -eq 0 ] && [ -f /etc/init.d/cubex ]; then
-        _INIT_WORKDIR=$(awk -F= '/^WORKDIR=/{print $2; exit}' /etc/init.d/cubex 2>/dev/null | tr -d "\"'\r" || true)
-        [ -n "$_INIT_WORKDIR" ] && INSTALL_DIR="$_INIT_WORKDIR"
+    if [ "$DIR_SPECIFIED" -eq 0 ]; then
+        if [ -f /opt/cubex/install.manifest.json ]; then
+            _MF_DIR=$(sed -n 's/.*"install_dir"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' /opt/cubex/install.manifest.json 2>/dev/null | head -n 1 || true)
+            [ -n "$_MF_DIR" ] && [ "$_MF_DIR" != "/" ] && [ -d "$_MF_DIR" ] && INSTALL_DIR="$_MF_DIR"
+        elif [ -f /etc/init.d/cubex ]; then
+            _INIT_WORKDIR=$(awk -F= '/^WORKDIR=/{print $2; exit}' /etc/init.d/cubex 2>/dev/null | tr -d "\"'\r" || true)
+            [ -n "$_INIT_WORKDIR" ] && INSTALL_DIR="$_INIT_WORKDIR"
+        fi
     fi
     _UNINST_SH=""
     if [ -f "${INSTALL_DIR}/uninstall.sh" ]; then
         _UNINST_SH="${INSTALL_DIR}/uninstall.sh"
     elif [ -f "/opt/cubex/uninstall.sh" ]; then
         _UNINST_SH="/opt/cubex/uninstall.sh"
+    elif [ -f "/opt/CubeX/uninstall.sh" ]; then
+        _UNINST_SH="/opt/CubeX/uninstall.sh"
     fi
     if [ -n "$_UNINST_SH" ]; then
         if [ "$PURGE_DATA" -eq 1 ]; then
@@ -102,10 +109,25 @@ if [ "$ACTION_MODE" = "uninstall" ]; then
         else
             exec sh "$_UNINST_SH"
         fi
-    else
-        istore_err "Error: uninstall.sh not found in ${INSTALL_DIR} or /opt/cubex."
-        exit 1
     fi
+    # Idempotent fallback cleanup if uninstall.sh was already removed
+    if [ -x /etc/init.d/cubex ]; then
+        /etc/init.d/cubex stop >/dev/null 2>&1 || true
+        /etc/init.d/cubex disable >/dev/null 2>&1 || true
+    fi
+    rm -f /etc/init.d/cubex /etc/rc.d/S*cubex /etc/rc.d/K*cubex /usr/bin/cubex /usr/local/bin/cubex 2>/dev/null || true
+    rm -rf "${INSTALL_DIR}/bin" 2>/dev/null || true
+    rm -f "${INSTALL_DIR}/meta.json" "${INSTALL_DIR}/install.manifest" "${INSTALL_DIR}/install.manifest.json" 2>/dev/null || true
+    if [ "$PURGE_DATA" -eq 1 ]; then
+        rm -rf "${INSTALL_DIR}/data" "${INSTALL_DIR}/etc" "${INSTALL_DIR}/store" 2>/dev/null || true
+        [ -L /opt/CubeX ] && rm -f /opt/CubeX 2>/dev/null || true
+        rmdir "${INSTALL_DIR}" 2>/dev/null || true
+        istore_msg "[CubeX] Uninstall complete (idempotent purge finished)."
+    else
+        rmdir "${INSTALL_DIR}" 2>/dev/null || true
+        istore_msg "[CubeX] Uninstall complete (idempotent cleanup finished)."
+    fi
+    exit 0
 fi
 
 _SELF_PATH="$0"
@@ -244,7 +266,35 @@ if [ -x /etc/init.d/cubex ]; then
 fi
 pkill -x cubexd >/dev/null 2>&1 || killall cubexd >/dev/null 2>&1 || true
 
-mkdir -p "${INSTALL_DIR}/bin" "${INSTALL_DIR}/etc/rules" "${INSTALL_DIR}/data"
+if [ "$INSTALL_DIR" = "/opt/cubex" ]; then
+    if [ -L /opt/cubex ]; then
+        rm -f /opt/cubex 2>/dev/null || true
+    fi
+    mkdir -p /opt/cubex/bin /opt/cubex/etc/rules /opt/cubex/data
+    if [ -d /opt/CubeX ] && [ ! -L /opt/CubeX ]; then
+        for _leg_sub in data etc; do
+            if [ -d "/opt/CubeX/$_leg_sub" ]; then
+                (cd "/opt/CubeX/$_leg_sub" && find . -type d 2>/dev/null) | while IFS= read -r _ld; do
+                    [ "$_ld" = "." ] && continue
+                    mkdir -p "/opt/cubex/$_leg_sub/${_ld#./}" 2>/dev/null || true
+                done
+                (cd "/opt/CubeX/$_leg_sub" && find . \( -type f -o -type l \) 2>/dev/null) | while IFS= read -r _lf; do
+                    _lrel="${_lf#./}"
+                    [ -n "$_lrel" ] || continue
+                    if [ ! -e "/opt/cubex/$_leg_sub/$_lrel" ]; then
+                        mkdir -p "$(dirname "/opt/cubex/$_leg_sub/$_lrel")" 2>/dev/null || true
+                        cp -p "/opt/CubeX/$_leg_sub/$_lrel" "/opt/cubex/$_leg_sub/$_lrel" 2>/dev/null || cp "/opt/CubeX/$_leg_sub/$_lrel" "/opt/cubex/$_leg_sub/$_lrel" 2>/dev/null || true
+                    fi
+                done
+            fi
+        done
+        [ -f /opt/CubeX/install.manifest.json ] && [ ! -f /opt/cubex/install.manifest.json ] && cp -f /opt/CubeX/install.manifest.json /opt/cubex/install.manifest.json 2>/dev/null || true
+        mv /opt/CubeX "/opt/CubeX.migrated.$(date +%s)" 2>/dev/null || true
+    fi
+    [ -e /opt/CubeX ] || ln -s /opt/cubex /opt/CubeX 2>/dev/null || true
+else
+    mkdir -p "${INSTALL_DIR}/bin" "${INSTALL_DIR}/etc/rules" "${INSTALL_DIR}/data"
+fi
 
 cp -f "${_STAGE_DIR}/bin/cubexd" "${INSTALL_DIR}/bin/cubexd"
 chmod 755 "${INSTALL_DIR}/bin/cubexd"
@@ -483,6 +533,7 @@ cat <<EOF >> "$_SYSUP_TMP"
 ${INSTALL_DIR}/data
 ${INSTALL_DIR}/etc
 ${INSTALL_DIR}/install.manifest
+${INSTALL_DIR}/install.manifest.json
 ${INSTALL_DIR}/uninstall.sh
 /etc/init.d/cubex
 /etc/sysctl.d/99-cubex.conf
@@ -514,6 +565,32 @@ if [ "$_NFT_CREATED" -eq 1 ]; then
     printf 'FILE=/etc/nftables.d/10-cubex-offload-exempt.nft\n' >> "${INSTALL_DIR}/install.manifest"
 fi
 chmod 644 "${INSTALL_DIR}/install.manifest"
+
+_MF_JSON="${INSTALL_DIR}/install.manifest.json"
+_MF_NOW=$(date -u +"%Y-%m-%dT%H:%M:%SZ" 2>/dev/null || echo "unknown")
+_MF_INST="$_MF_NOW"
+if [ -f "$_MF_JSON" ]; then
+    _MF_OLD_INST=$(sed -n 's/.*"installed_at"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$_MF_JSON" 2>/dev/null | head -n 1 || true)
+    [ -n "$_MF_OLD_INST" ] && _MF_INST="$_MF_OLD_INST"
+fi
+cat <<EOF > "${_MF_JSON}.tmp"
+{
+  "schema_version": "10.0",
+  "version": "${CUBEX_RUN_VERSION}",
+  "platform_id": "openwrt",
+  "deploy_method": "run",
+  "install_dir": "${INSTALL_DIR}",
+  "storage_mode": "legacy_dual",
+  "data_dir": "${INSTALL_DIR}/data",
+  "etc_dir": "${INSTALL_DIR}/etc",
+  "listen_port": ${APP_PORT},
+  "network_mode": "host",
+  "installed_at": "${_MF_INST}",
+  "updated_at": "${_MF_NOW}"
+}
+EOF
+chmod 644 "${_MF_JSON}.tmp" 2>/dev/null || true
+mv -f "${_MF_JSON}.tmp" "$_MF_JSON"
 
 istore_msg "[5/5] Enabling and starting procd service..."
 /etc/init.d/cubex enable >/dev/null 2>&1 || true

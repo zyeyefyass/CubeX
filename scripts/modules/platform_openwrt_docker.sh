@@ -105,6 +105,17 @@ run_platform_openwrt_docker() {
         exit 1
     fi
 
+    if docker ps -a --format '{{.Names}}' | grep -Eq "^${CONTAINER_NAME}$"; then
+        _ow_old_etc=$(docker inspect -f '{{range .Mounts}}{{if eq .Destination "/app/etc"}}{{.Source}}{{end}}{{end}}' "$CONTAINER_NAME" 2>/dev/null || true)
+        _ow_old_data=$(docker inspect -f '{{range .Mounts}}{{if eq .Destination "/app/data"}}{{.Source}}{{end}}{{end}}' "$CONTAINER_NAME" 2>/dev/null || true)
+        if [ -n "$_ow_old_etc" ] && [ -d "$_ow_old_etc" ] && [ "$_ow_old_etc" != "${OW_DATA_DIR}/etc" ]; then
+            cubex_copy_missing_tree "$_ow_old_etc" "${OW_DATA_DIR}/etc"
+        fi
+        if [ -n "$_ow_old_data" ] && [ -d "$_ow_old_data" ] && [ "$_ow_old_data" != "${OW_DATA_DIR}/data" ]; then
+            cubex_copy_missing_tree "$_ow_old_data" "${OW_DATA_DIR}/data"
+        fi
+    fi
+
     docker rm -f "$CONTAINER_NAME" >/dev/null 2>&1 || true
     if docker network inspect "$NET_NAME" >/dev/null 2>&1; then
         docker network rm "$NET_NAME" >/dev/null 2>&1 || true
@@ -231,7 +242,20 @@ RCEOF
         chmod +x /etc/rc.local 2>/dev/null || true
     fi
 
-    mkdir -p "${OW_DATA_DIR}/data" "${OW_DATA_DIR}/etc"
+    mkdir -p "${OW_DATA_DIR}/data" "${OW_DATA_DIR}/etc/rules"
+
+    cubex_write_install_manifest \
+        "${OW_DATA_DIR}/install.manifest.json" \
+        "${REL_TAG:-${CUBEX_DEFAULT_TAG}}" \
+        "openwrt" \
+        "macvlan" \
+        "${OW_DATA_DIR}" \
+        "single_store" \
+        "/app/store" \
+        "/app/store/data" \
+        "/app/store/etc" \
+        "${OW_PORT}" \
+        "macvlan"
 
     modprobe tun 2>/dev/null || true
     if [ ! -c /dev/net/tun ]; then
@@ -254,8 +278,11 @@ RCEOF
         -e TZ=Asia/Shanghai \
         -e CUBEX_PORT="${OW_PORT}" \
         -e CUBEX_LISTEN=":${OW_PORT}" \
-        -v "${OW_DATA_DIR}/data:/app/data" \
-        -v "${OW_DATA_DIR}/etc:/app/etc" \
+        -e CUBEX_STORAGE_MODE=single_store \
+        -e CUBEX_HOST_PLATFORM=openwrt \
+        -e CUBEX_DEPLOY_METHOD=macvlan \
+        -e CUBEX_NETWORK_MODE=macvlan \
+        -v "${OW_DATA_DIR}:/app/store" \
         "$IMAGE"
 
     sleep 2
@@ -488,6 +515,12 @@ CONTAINER_NAME="${CONTAINER_NAME}"
 NET_NAME="${NET_NAME}"
 EOF
     cat <<'EOF' >> "${OW_DATA_DIR}/uninstall.sh"
+if [ -f "${OW_DATA_DIR}/install.manifest.json" ]; then
+    _ow_mf_dir=$(sed -n 's/.*"install_dir"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "${OW_DATA_DIR}/install.manifest.json" 2>/dev/null | head -n 1 || true)
+    if [ -n "$_ow_mf_dir" ] && [ "$_ow_mf_dir" != "/" ] && [ "$_ow_mf_dir" != "/app" ] && [ -d "$_ow_mf_dir" ]; then
+        OW_DATA_DIR="$_ow_mf_dir"
+    fi
+fi
 if [ -x /etc/init.d/cubex-watchdog ]; then
     /etc/init.d/cubex-watchdog stop >/dev/null 2>&1 || true
     /etc/init.d/cubex-watchdog disable >/dev/null 2>&1 || true
@@ -540,7 +573,7 @@ if command -v iptables >/dev/null 2>&1; then
     iptables -D FORWARD -d 198.18.0.0/15 -j ACCEPT 2>/dev/null || true
     iptables -D FORWARD -s 198.18.0.0/15 -j ACCEPT 2>/dev/null || true
 fi
-rm -f "${OW_DATA_DIR}/uninstall.sh" 2>/dev/null || true
+rm -f "${OW_DATA_DIR}/uninstall.sh" "${OW_DATA_DIR}/install.manifest.json" 2>/dev/null || true
 if [ "$PURGE_DATA" -eq 1 ]; then
     rm -rf "${OW_DATA_DIR}" 2>/dev/null || true
     printf '%s\n' "[CubeX] OpenWrt Docker uninstall complete (data purged)."

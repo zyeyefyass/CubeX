@@ -12,6 +12,7 @@ import (
 	"github.com/zyeyefyass/CubeX/internal/compiler"
 	"github.com/zyeyefyass/CubeX/internal/config"
 	"github.com/zyeyefyass/CubeX/internal/dataplane"
+	"github.com/zyeyefyass/CubeX/internal/deployer"
 	"github.com/zyeyefyass/CubeX/internal/device"
 	"github.com/zyeyefyass/CubeX/internal/diagnostics"
 	"github.com/zyeyefyass/CubeX/internal/dnsradar"
@@ -57,9 +58,10 @@ import (
 
 
 func NewServer(dir string, listenAddr string) (*Server, error) {
-	_ = os.MkdirAll(filepath.Join(dir, "etc"), 0755)
-
-	_ = os.MkdirAll(filepath.Join(dir, "data"), 0755)
+	storeLayout, _ := config.EnsureStoreLayout(dir)
+	dataDir := storeLayout.DataDir
+	_ = os.MkdirAll(storeLayout.EtcDir, 0755)
+	_ = os.MkdirAll(dataDir, 0755)
 
 	// Ensure kernel forwarding and NAT Masquerade on Linux (veth / gateway mode)
 
@@ -223,50 +225,50 @@ func NewServer(dir string, listenAddr string) (*Server, error) {
 		devMgr: devMgr,
 		themeMgr: themeMgr,
 
-		qosScheduler:  qos.NewScheduler(filepath.Join(dir, "data", "qos-config.json")),
-		deltaRulesMgr: rules.NewDeltaManager(filepath.Join(dir, "data", "rules_manifest.json"), filepath.Join(dir, "data", "ir_cache.bin")),
+		qosScheduler:  qos.NewScheduler(filepath.Join(dataDir, "qos-config.json")),
+		deltaRulesMgr: rules.NewDeltaManager(filepath.Join(dataDir, "rules_manifest.json"), filepath.Join(dataDir, "ir_cache.bin")),
 		multiWANMgr:   host.NewMultiWANManager(),
 		diagEngine:    diagnostics.NewEngine(),
 		bbrMgr:        netstack.GetBBRManager(),
 		heDialer:      netstack.GetHappyEyeballsDialer(),
 		topoMgr:       host.GetTopologyManager(),
-		deviceQoSMgr:  device.GetDeviceQoSManager(filepath.Join(dir, "data")),
-		sentinel:      sentinel.GetSentinel(filepath.Join(dir, "data")),
+		deviceQoSMgr:  device.GetDeviceQoSManager(dataDir),
+		sentinel:      sentinel.GetSentinel(dataDir),
 		quicMgr:       netstack.NewQUICMigrationManager(),
-		sceneMgr:      profile.NewScenePresetManager(filepath.Join(dir, "data")),
-		timeMachine:   telemetry.NewTimeMachine(144),
-		dnsRadarMgr:        dnsradar.NewDNSRadarManager(filepath.Join(dir, "data")),
-		multiWANBindingMgr: host.GetMultiWANBindingManager(filepath.Join(dir, "data")),
+		sceneMgr:           profile.NewScenePresetManager(dataDir),
+		timeMachine:        telemetry.NewTimeMachine(144),
+		dnsRadarMgr:        dnsradar.NewDNSRadarManager(dataDir),
+		multiWANBindingMgr: host.GetMultiWANBindingManager(dataDir),
 		jitterRadarMgr:     netstack.GetJitterRadarManager(),
 		weeklyReportMgr:    telemetry.GetWeeklyReportManager(),
-		activeHealerMgr:    healing.GetActiveHealerManager(filepath.Join(dir, "data")),
-		xdpBypassMgr:       netstack.GetXDPBypassManager(filepath.Join(dir, "data")),
-		wifiQoSMgr:         netstack.GetWiFiQoSManager(filepath.Join(dir, "data")),
-		flowOffloadMgr:     host.GetFlowOffloadManager(filepath.Join(dir, "data")),
-		pmtuRadarMgr:       netstack.GetPMTUManager(filepath.Join(dir, "data")),
-		lanGuardianMgr:     security.GetLANGuardianManager(filepath.Join(dir, "data")),
-		dnsPrefetchMgr:     dnsradar.NewDNSPrefetchManager(filepath.Join(dir, "data")),
-		shadowAuditorMgr:   host.NewShadowAuditorManager(filepath.Join(dir, "data")),
-		sessionAffinityMgr: affinity.NewSessionAffinityManager(filepath.Join(dir, "data", "session_affinity.json")),
-		memoryConntrackMgr: perf.NewMemoryConntrackManager(filepath.Join(dir, "data", "memory_conntrack.json")),
+		activeHealerMgr:    healing.GetActiveHealerManager(dataDir),
+		xdpBypassMgr:       netstack.GetXDPBypassManager(dataDir),
+		wifiQoSMgr:         netstack.GetWiFiQoSManager(dataDir),
+		flowOffloadMgr:     host.GetFlowOffloadManager(dataDir),
+		pmtuRadarMgr:       netstack.GetPMTUManager(dataDir),
+		lanGuardianMgr:     security.GetLANGuardianManager(dataDir),
+		dnsPrefetchMgr:     dnsradar.NewDNSPrefetchManager(dataDir),
+		shadowAuditorMgr:   host.NewShadowAuditorManager(dataDir),
+		sessionAffinityMgr: affinity.NewSessionAffinityManager(filepath.Join(dataDir, "session_affinity.json")),
+		memoryConntrackMgr: perf.NewMemoryConntrackManager(filepath.Join(dataDir, "memory_conntrack.json")),
 		happyEyeballsMgr:   happyeyeballs.NewManager(),
 		spliceMgr:          splice.NewManager(),
 		bidirHeartbeatMgr:  bidirheartbeat.NewManager(),
-		udpRacingMgr:       netstack.GetUDPRacingManager(filepath.Join(dir, "data")),
-		fastTrackMgr:       host.GetFastTrackSymbiosisManager(filepath.Join(dir, "data")),
-		iotGuardMgr:        device.GetIoTBehaviorGuard(filepath.Join(dir, "data")),
-		rootCauseRadar:     diagnostics.GetRootCauseRadar(filepath.Join(dir, "data")),
-		streamingProbeMgr:  diagnostics.NewStreamingDiagnosticManager(filepath.Join(dir, "data")),
-		adaptiveSlicingMgr: netstack.NewAdaptiveSlicingManager(filepath.Join(dir, "data")),
-		bpfBypassMgr:       host.NewBpfBypassManager(filepath.Join(dir, "data")),
-		privacyMeshMgr:     dnsradar.NewPrivacyMeshManager(filepath.Join(dir, "data")),
-		multiPathMgr:       netstack.NewMultiPathBondingManager(filepath.Join(dir, "data")),
-		microQoSMgr:        netstack.NewMicroQoSManager(filepath.Join(dir, "data")),
-		ecsDispatcherMgr:   dnsradar.NewECSDispatcherManager(filepath.Join(dir, "data")),
-		zeroTrustMgr:       security.NewZeroTrustSandboxManager(filepath.Join(dir, "data")),
+		udpRacingMgr:       netstack.GetUDPRacingManager(dataDir),
+		fastTrackMgr:       host.GetFastTrackSymbiosisManager(dataDir),
+		iotGuardMgr:        device.GetIoTBehaviorGuard(dataDir),
+		rootCauseRadar:     diagnostics.GetRootCauseRadar(dataDir),
+		streamingProbeMgr:  diagnostics.NewStreamingDiagnosticManager(dataDir),
+		adaptiveSlicingMgr: netstack.NewAdaptiveSlicingManager(dataDir),
+		bpfBypassMgr:       host.NewBpfBypassManager(dataDir),
+		privacyMeshMgr:     dnsradar.NewPrivacyMeshManager(dataDir),
+		multiPathMgr:       netstack.NewMultiPathBondingManager(dataDir),
+		microQoSMgr:        netstack.NewMicroQoSManager(dataDir),
+		ecsDispatcherMgr:   dnsradar.NewECSDispatcherManager(dataDir),
+		zeroTrustMgr:       security.NewZeroTrustSandboxManager(dataDir),
 		quicPassthroughMgr: netstack.NewQUICPassthroughManager(nil),
 		multiWANRacingMgr:  netstack.NewMultiWANRacingManager(nil),
-		snapshotMgr:        backup.NewStateSnapshotManager(filepath.Join(dir, "data")),
+		snapshotMgr:        backup.NewStateSnapshotManager(dataDir),
 		authMgr:            NewConsoleAuthManager(dir),
 		ewmaMgr:            probe.NewEWMAManager(),
 		triangleEngine: probe.NewTriangleEngine(0.40, 0.30, 0.30),
@@ -326,7 +328,7 @@ func NewServer(dir string, listenAddr string) (*Server, error) {
 	srv.clientInspector = telemetry.NewClientInspector(clashAPIAddr, clashSecret)
 	srv.stallDetector = probe.NewPassiveStallDetector()
 
-	tuneReport := dataplane.OptimizeKernelForHighThroughput(filepath.Join(dir, "data"))
+	tuneReport := dataplane.OptimizeKernelForHighThroughput(dataDir)
 	log.Printf("[KernelTuner] UDP Buffer: %v, Conntrack: %v, BBR: %v",
 		tuneReport.UDPBuffersOptimized, tuneReport.ConntrackOptimized, tuneReport.BBRDetected)
 
@@ -1069,6 +1071,9 @@ type Server struct {
 	activeRateOnce    sync.Once
 	activeRateTracker *activeRateTracker
 	threeLightCfg     *threeLightProbeConfig
+
+	deployerOnce    sync.Once
+	deployerHandler *deployer.HTTPHandler
 }
 
 func (s *Server) registerHTTPServer(srv *http.Server) {
@@ -1238,8 +1243,12 @@ func (s *Server) resolveGatewayIP() string {
 
 
 
+func (s *Server) dataDir() string {
+	return config.ResolveStorageLayout(s.workDir).DataDir
+}
+
 func (s *Server) loadPersistentDelayCache() {
-	path := filepath.Join(s.workDir, "data", "node_diagnostics.json")
+	path := filepath.Join(s.dataDir(), "node_diagnostics.json")
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return
@@ -1337,7 +1346,7 @@ func (s *Server) savePersistentDelayCache() {
 	if err != nil {
 		return
 	}
-	path := filepath.Join(s.workDir, "data", "node_diagnostics.json")
+	path := filepath.Join(s.dataDir(), "node_diagnostics.json")
 	_ = WriteFileAtomic(path, data, 0644)
 }
 

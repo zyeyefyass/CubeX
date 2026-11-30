@@ -7,6 +7,7 @@ import (
 
 	"log"
 
+	"os"
 	"regexp"
 
 	"strings"
@@ -134,8 +135,12 @@ func BuildMihomo(ir *schema.ConfigIR) ([]byte, error) {
 	}
 
 	// TUN Configuration (Zero-copy gvisor/mixed stack with local subnet bypass)
+	tunEnabled := true
+	if envDisable := strings.ToLower(strings.TrimSpace(os.Getenv("CUBEX_DISABLE_TUN"))); envDisable == "1" || envDisable == "true" {
+		tunEnabled = false
+	}
 	tunCfg := map[string]any{
-		"enable":                   true,
+		"enable":                   tunEnabled,
 		"stack":                    tunStack,
 		"device":                   net.TunInterface,
 		"auto-route":               true,

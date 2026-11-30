@@ -54,20 +54,46 @@ import (
 
 var ansiStripRegex = regexp.MustCompile(`\x1b\[[0-9;]*[a-zA-Z]|\x1b\].*?\x07`)
 
+// CoreLifecycleState defines the standardized state machine for dual-engine lifecycle management.
+type CoreLifecycleState string
+
+const (
+	LifecycleStopped     CoreLifecycleState = "stopped"
+	LifecycleRendering   CoreLifecycleState = "rendering"
+	LifecycleValidating  CoreLifecycleState = "validating"
+	LifecycleStarting    CoreLifecycleState = "starting"
+	LifecycleRunning     CoreLifecycleState = "running"
+	LifecycleSwitching   CoreLifecycleState = "switching"
+	LifecycleRollingBack CoreLifecycleState = "rolling_back"
+	LifecycleStopping    CoreLifecycleState = "stopping"
+	LifecycleDegraded    CoreLifecycleState = "degraded"
+)
+
+// LifecycleSnapshot exposes an atomic point-in-time snapshot of the core lifecycle state machine.
+type LifecycleSnapshot struct {
+	State         CoreLifecycleState   `json:"state"`
+	Detail        string               `json:"detail,omitempty"`
+	UpdatedAt     string               `json:"updated_at,omitempty"`
+	TransitionSeq uint64               `json:"transition_seq"`
+	RecentStates  []CoreLifecycleState `json:"recent_states,omitempty"`
+}
+
 // SwitchResult contains statistics about the kernel switch.
 
 type SwitchResult struct {
-	FromEngine     schema.EngineType `json:"from_engine"`
-	ToEngine       schema.EngineType `json:"to_engine"`
-	ElapsedMs      int64             `json:"elapsed_ms"`
-	TotalCostMs    int64             `json:"total_cost_ms"`
-	StopCostMs     int64             `json:"stop_cost_ms"`
-	StartupCostMs  int64             `json:"startup_cost_ms"`
-	ActiveRules    int               `json:"active_rules"`
-	RestoredGroups int               `json:"restored_groups"`
-	Success        bool              `json:"success"`
-	ErrorMessage   string            `json:"error_message,omitempty"`
-	Timestamp      time.Time         `json:"timestamp"`
+	FromEngine     schema.EngineType  `json:"from_engine"`
+	ToEngine       schema.EngineType  `json:"to_engine"`
+	ElapsedMs      int64              `json:"elapsed_ms"`
+	TotalCostMs    int64              `json:"total_cost_ms"`
+	StopCostMs     int64              `json:"stop_cost_ms"`
+	StartupCostMs  int64              `json:"startup_cost_ms"`
+	ActiveRules    int                `json:"active_rules"`
+	RestoredGroups int                `json:"restored_groups"`
+	Success        bool               `json:"success"`
+	RolledBack     bool               `json:"rolled_back,omitempty"`
+	LifecycleState CoreLifecycleState `json:"lifecycle_state,omitempty"`
+	ErrorMessage   string             `json:"error_message,omitempty"`
+	Timestamp      time.Time          `json:"timestamp"`
 }
 
 // Manager controls the dual-engine lifecycle, hot-swap state machine, and status.
@@ -136,6 +162,13 @@ type Manager struct {
 
 	diagLogOnce sync.Once
 	diagLogger  *boundedDiagLogger
+
+	lifecycleMu        sync.RWMutex
+	lifecycleState     CoreLifecycleState
+	lifecycleDetail    string
+	lifecycleUpdatedAt time.Time
+	lifecycleSeq       uint64
+	lifecycleHistory   []CoreLifecycleState
 }
 
 // NewManager creates a dual-engine manager.
@@ -148,9 +181,15 @@ func NewManager(workDir string, initialIR *schema.ConfigIR) *Manager {
 
 	}
 
-	irFile := filepath.Join(workDir, "data", "config.ir.json")
+	layout := config.ResolveStorageLayout(workDir)
+	_ = os.MkdirAll(layout.DataDir, 0700)
+	_ = os.MkdirAll(layout.EtcDir, 0700)
+
+	irFile := filepath.Join(layout.DataDir, "config.ir.json")
+	goodFile := filepath.Join(layout.DataDir, "config.last-known-good.json")
 
 	var loaded bool
+	var bootLKG *schema.ConfigIR
 
 	if data, err := os.ReadFile(irFile); err == nil {
 
@@ -197,8 +236,6 @@ func NewManager(workDir string, initialIR *schema.ConfigIR) *Manager {
 	}
 
 	// Load or fallback to last-known-good snapshot
-	var bootLKG *schema.ConfigIR
-	goodFile := filepath.Join(workDir, "data", "config.last-known-good.json")
 	if gData, gErr := os.ReadFile(goodFile); gErr == nil {
 		var goodIR schema.ConfigIR
 		if uErr := json.Unmarshal(gData, &goodIR); uErr == nil {
@@ -227,6 +264,7 @@ func NewManager(workDir string, initialIR *schema.ConfigIR) *Manager {
 	}
 
 	apiAddr := config.ResolveClashAPIBase(initialIR.Network.ClashAPIPort)
+	now := time.Now()
 
 	mgr := &Manager{
 
@@ -250,10 +288,14 @@ func NewManager(workDir string, initialIR *schema.ConfigIR) *Manager {
 			},
 		},
 
-		statusCh: make(chan schema.EngineType, 10),
-		precompiledConfig: make(map[schema.EngineType][]byte),
-		bootedAt: time.Now(),
-		stopCh: make(chan struct{}),
+		statusCh:           make(chan schema.EngineType, 10),
+		precompiledConfig:  make(map[schema.EngineType][]byte),
+		bootedAt:           now,
+		stopCh:             make(chan struct{}),
+		lifecycleState:     LifecycleStopped,
+		lifecycleDetail:    "待启动",
+		lifecycleUpdatedAt: now,
+		lifecycleHistory:   []CoreLifecycleState{LifecycleStopped},
 	}
 
 	netutil.SafeGo("WarmStandbyConfigs", mgr.WarmStandbyConfigs)
@@ -272,6 +314,189 @@ func (m *Manager) IsCoreReady() bool {
 		return false
 	}
 	return m.coreReady.Load()
+}
+
+func (m *Manager) storageLayout() config.StoreLayout {
+	if m == nil {
+		return config.ResolveStorageLayout("")
+	}
+	return config.ResolveStorageLayout(m.workDir)
+}
+
+func (m *Manager) setLifecycleState(state CoreLifecycleState, detail string) {
+	if m == nil {
+		return
+	}
+	now := time.Now()
+	m.lifecycleMu.Lock()
+	if m.lifecycleState != state {
+		m.lifecycleSeq++
+		m.lifecycleHistory = append(m.lifecycleHistory, state)
+		if len(m.lifecycleHistory) > 24 {
+			m.lifecycleHistory = append([]CoreLifecycleState(nil), m.lifecycleHistory[len(m.lifecycleHistory)-24:]...)
+		}
+	}
+	m.lifecycleState = state
+	m.lifecycleDetail = strings.TrimSpace(detail)
+	m.lifecycleUpdatedAt = now
+	m.lifecycleMu.Unlock()
+}
+
+// GetLifecycleState returns the current standardized lifecycle state of the dual-engine manager.
+func (m *Manager) GetLifecycleState() CoreLifecycleState {
+	return m.GetLifecycleSnapshot().State
+}
+
+// GetLifecycleSnapshot returns an atomic snapshot of the core lifecycle state machine and recent transition trail.
+func (m *Manager) GetLifecycleSnapshot() LifecycleSnapshot {
+	if m == nil {
+		return LifecycleSnapshot{State: LifecycleStopped}
+	}
+	m.lifecycleMu.RLock()
+	st := m.lifecycleState
+	detail := m.lifecycleDetail
+	updated := m.lifecycleUpdatedAt
+	seq := m.lifecycleSeq
+	hist := append([]CoreLifecycleState(nil), m.lifecycleHistory...)
+	m.lifecycleMu.RUnlock()
+
+	if st == "" {
+		m.faultMu.Lock()
+		broken := m.circuitBroken
+		m.faultMu.Unlock()
+		if broken {
+			st = LifecycleDegraded
+		} else if m.coreReady.Load() {
+			st = LifecycleRunning
+		} else {
+			st = LifecycleStopped
+		}
+	}
+	snap := LifecycleSnapshot{
+		State:         st,
+		Detail:        detail,
+		TransitionSeq: seq,
+		RecentStates:  hist,
+	}
+	if !updated.IsZero() {
+		snap.UpdatedAt = updated.Format(time.RFC3339)
+	}
+	return snap
+}
+
+func collectCorePorts(irs ...*schema.ConfigIR) []int {
+	seen := make(map[int]bool, 4)
+	var ports []int
+	add := func(p int) {
+		if p > 0 && p <= 65535 && !seen[p] {
+			seen[p] = true
+			ports = append(ports, p)
+		}
+	}
+	for _, ir := range irs {
+		if ir == nil {
+			continue
+		}
+		add(ir.Network.ClashAPIPort)
+		add(ir.Network.MixedPort)
+	}
+	return ports
+}
+
+func validateIRNetworkPorts(ir *schema.ConfigIR) error {
+	if ir == nil {
+		return nil
+	}
+	checks := []struct {
+		name string
+		port int
+	}{
+		{"clash_api_port", ir.Network.ClashAPIPort},
+		{"mixed_port", ir.Network.MixedPort},
+		{"dns_port", ir.Network.DNSPort},
+		{"redir_port", ir.Network.RedirPort},
+		{"tproxy_port", ir.Network.TProxyPort},
+	}
+	for _, item := range checks {
+		if item.port < 0 || item.port > 65535 {
+			return fmt.Errorf("invalid %s=%d (must be within 0..65535)", item.name, item.port)
+		}
+	}
+	return nil
+}
+
+func resolveExecutablePath(binPath string) string {
+	if strings.TrimSpace(binPath) == "" {
+		return ""
+	}
+	if info, err := os.Stat(binPath); err == nil && !info.IsDir() {
+		return binPath
+	}
+	if lookedUp, err := exec.LookPath(binPath); err == nil {
+		return lookedUp
+	}
+	return ""
+}
+
+func (m *Manager) persistLastKnownGoodLocked(layout config.StoreLayout, target schema.EngineType, configFileName string, configData []byte) {
+	if m.ir != nil {
+		cloned := m.ir.Clone()
+		cloned.Meta.ActiveEngine = target
+		m.lastKnownGoodIR = cloned
+		if data, err := json.MarshalIndent(cloned, "", "  "); err == nil {
+			_ = os.MkdirAll(layout.DataDir, 0700)
+			_ = schema.WriteFileAtomicSecure(filepath.Join(layout.DataDir, "config.last-known-good.json"), data)
+		}
+	}
+	if len(configData) > 0 && configFileName != "" {
+		_ = os.MkdirAll(layout.EtcDir, 0700)
+		_ = schema.WriteFileAtomicSecure(filepath.Join(layout.EtcDir, configFileName+".bak"), configData)
+	}
+}
+
+func (m *Manager) resolveLastKnownGoodIRLocked() *schema.ConfigIR {
+	if m.lastKnownGoodIR != nil {
+		return m.lastKnownGoodIR.Clone()
+	}
+	layout := m.storageLayout()
+	goodFile := filepath.Join(layout.DataDir, "config.last-known-good.json")
+	if gData, err := os.ReadFile(goodFile); err == nil && len(gData) > 0 {
+		var goodIR schema.ConfigIR
+		if uErr := json.Unmarshal(gData, &goodIR); uErr == nil {
+			goodIR.NormalizeDefaults()
+			schema.SyncAllStrategyGroups(&goodIR)
+			m.lastKnownGoodIR = goodIR.Clone()
+			return goodIR.Clone()
+		}
+	}
+	return nil
+}
+
+func (m *Manager) restoreIRFromLKGLocked(layout config.StoreLayout, activeEng schema.EngineType, snapshot map[string]string) {
+	if lkg := m.resolveLastKnownGoodIRLocked(); lkg != nil {
+		lkg.Meta.ActiveEngine = activeEng
+		for i := range lkg.Groups {
+			if nowNode, ok := snapshot[lkg.Groups[i].Name]; ok && nowNode != "" {
+				lkg.Groups[i].Now = nowNode
+			}
+		}
+		m.ir = lkg
+		if lkg.Network.ClashAPIPort > 0 {
+			m.clashAPI = config.ResolveClashAPIBase(lkg.Network.ClashAPIPort)
+		}
+	} else if m.ir != nil {
+		m.ir.Meta.ActiveEngine = activeEng
+	}
+	atomic.AddUint64(&m.irVersion, 1)
+	m.precompiledMu.Lock()
+	m.precompiledConfig = make(map[schema.EngineType][]byte)
+	m.precompiledMu.Unlock()
+	if m.ir != nil {
+		_ = os.MkdirAll(layout.DataDir, 0700)
+		if data, mErr := json.MarshalIndent(m.ir, "", "  "); mErr == nil {
+			_ = schema.WriteFileAtomicSecure(filepath.Join(layout.DataDir, "config.ir.json"), data)
+		}
+	}
 }
 
 // SetCoreReady sets the core readiness state explicitly (useful for testing and coordinated boot).
@@ -505,11 +730,12 @@ func (m *Manager) UpdateIRWithErr(newIR *schema.ConfigIR) error {
 	}
 	m.ir = cloned
 
-	_ = os.MkdirAll(filepath.Join(m.workDir, "data"), 0700)
+	layout := m.storageLayout()
+	_ = os.MkdirAll(layout.DataDir, 0700)
 	var persistErr error
 	if data, err := json.MarshalIndent(cloned, "", "  "); err != nil {
 		persistErr = err
-	} else if err := schema.WriteFileAtomicSecure(filepath.Join(m.workDir, "data", "config.ir.json"), data); err != nil {
+	} else if err := schema.WriteFileAtomicSecure(filepath.Join(layout.DataDir, "config.ir.json"), data); err != nil {
 		persistErr = err
 	}
 	m.mu.Unlock()
@@ -1064,129 +1290,6 @@ func (m *Manager) dryRunCheck(eng schema.EngineType, binPath, etcDir, configPath
 
 }
 
-func collectCorePorts(irs ...*schema.ConfigIR) []int {
-	seen := make(map[int]bool, 4)
-	var ports []int
-	add := func(p int) {
-		if p > 0 && p <= 65535 && !seen[p] {
-			seen[p] = true
-			ports = append(ports, p)
-		}
-	}
-	for _, ir := range irs {
-		if ir == nil {
-			continue
-		}
-		add(ir.Network.ClashAPIPort)
-		add(ir.Network.MixedPort)
-	}
-	return ports
-}
-
-func validateIRNetworkPorts(ir *schema.ConfigIR) error {
-	if ir == nil {
-		return nil
-	}
-	checks := []struct {
-		name string
-		port int
-	}{
-		{"clash_api_port", ir.Network.ClashAPIPort},
-		{"mixed_port", ir.Network.MixedPort},
-		{"dns_port", ir.Network.DNSPort},
-		{"redir_port", ir.Network.RedirPort},
-		{"tproxy_port", ir.Network.TProxyPort},
-	}
-	for _, item := range checks {
-		if item.port < 0 || item.port > 65535 {
-			return fmt.Errorf("invalid %s=%d (must be within 0..65535)", item.name, item.port)
-		}
-	}
-	return nil
-}
-
-func resolveExecutablePath(binPath string) string {
-	if strings.TrimSpace(binPath) == "" {
-		return ""
-	}
-	if info, err := os.Stat(binPath); err == nil && !info.IsDir() {
-		return binPath
-	}
-	if lookedUp, err := exec.LookPath(binPath); err == nil {
-		return lookedUp
-	}
-	return ""
-}
-
-func (m *Manager) persistLastKnownGoodLocked(target schema.EngineType, configFileName string, configData []byte) {
-	if m.workDir == "" {
-		return
-	}
-	dataDir := filepath.Join(m.workDir, "data")
-	etcDir := filepath.Join(m.workDir, "etc")
-	if m.ir != nil {
-		cloned := m.ir.Clone()
-		cloned.Meta.ActiveEngine = target
-		m.lastKnownGoodIR = cloned
-		if data, err := json.MarshalIndent(cloned, "", "  "); err == nil {
-			_ = os.MkdirAll(dataDir, 0700)
-			_ = schema.WriteFileAtomicSecure(filepath.Join(dataDir, "config.last-known-good.json"), data)
-		}
-	}
-	if len(configData) > 0 && configFileName != "" {
-		_ = os.MkdirAll(etcDir, 0700)
-		_ = schema.WriteFileAtomicSecure(filepath.Join(etcDir, configFileName+".bak"), configData)
-	}
-}
-
-func (m *Manager) resolveLastKnownGoodIRLocked() *schema.ConfigIR {
-	if m.lastKnownGoodIR != nil {
-		return m.lastKnownGoodIR.Clone()
-	}
-	if m.workDir == "" {
-		return nil
-	}
-	goodFile := filepath.Join(m.workDir, "data", "config.last-known-good.json")
-	if gData, err := os.ReadFile(goodFile); err == nil && len(gData) > 0 {
-		var goodIR schema.ConfigIR
-		if uErr := json.Unmarshal(gData, &goodIR); uErr == nil {
-			goodIR.NormalizeDefaults()
-			schema.SyncAllStrategyGroups(&goodIR)
-			m.lastKnownGoodIR = goodIR.Clone()
-			return goodIR.Clone()
-		}
-	}
-	return nil
-}
-
-func (m *Manager) restoreIRFromLKGLocked(activeEng schema.EngineType, snapshot map[string]string) {
-	if lkg := m.resolveLastKnownGoodIRLocked(); lkg != nil {
-		lkg.Meta.ActiveEngine = activeEng
-		for i := range lkg.Groups {
-			if nowNode, ok := snapshot[lkg.Groups[i].Name]; ok && nowNode != "" {
-				lkg.Groups[i].Now = nowNode
-			}
-		}
-		m.ir = lkg
-		if lkg.Network.ClashAPIPort > 0 {
-			m.clashAPI = config.ResolveClashAPIBase(lkg.Network.ClashAPIPort)
-		}
-	} else if m.ir != nil {
-		m.ir.Meta.ActiveEngine = activeEng
-	}
-	atomic.AddUint64(&m.irVersion, 1)
-	m.precompiledMu.Lock()
-	m.precompiledConfig = make(map[schema.EngineType][]byte)
-	m.precompiledMu.Unlock()
-	if m.ir != nil && m.workDir != "" {
-		dataDir := filepath.Join(m.workDir, "data")
-		_ = os.MkdirAll(dataDir, 0700)
-		if data, mErr := json.MarshalIndent(m.ir, "", "  "); mErr == nil {
-			_ = schema.WriteFileAtomicSecure(filepath.Join(dataDir, "config.ir.json"), data)
-		}
-	}
-}
-
 func isTCPPortFree(port int) bool {
 	for _, host := range []string{"127.0.0.1", "0.0.0.0"} {
 		addr := fmt.Sprintf("%s:%d", host, port)
@@ -1236,13 +1339,15 @@ const (
 func (m *Manager) Stop() {
 	m.mu.Lock()
 	m.stopping = true
+	m.setLifecycleState(LifecycleStopping, "正在停止代理核心")
 	active := m.activeEngine
-	m.stopCurrentCoreWithGrace(active, ShutdownGracePeriod)
 	waitPorts := collectCorePorts(m.ir, m.lastKnownGoodIR)
+	m.stopCurrentCoreWithGrace(active, ShutdownGracePeriod)
 	if len(waitPorts) > 0 && !m.waitForPortsRelease(waitPorts, 2*time.Second) {
 		log.Printf("⚠️ [Engine] Timeout waiting for ports %v release during Stop()", waitPorts)
 	}
 	m.activeEngine = ""
+	m.setLifecycleState(LifecycleStopped, "已停止")
 	m.reclaimOSMemory()
 	m.mu.Unlock()
 
@@ -1310,6 +1415,9 @@ func (m *Manager) stopCurrentCoreWithGrace(target schema.EngineType, gracePeriod
 			return
 		case <-time.After(1500 * time.Millisecond):
 			log.Printf("🚨 [Engine] Process group %d stuck after SIGKILL", pid)
+			if m.currentProc != nil {
+				_ = m.currentProc.Kill()
+			}
 			if runtime.GOOS != "windows" {
 				// 仅清理当前失控引擎对应进程名，绝不误杀另一内核
 				_ = exec.Command("pkill", "-9", "-x", procBin).Run()
@@ -1325,23 +1433,32 @@ func (m *Manager) probeCoreHealth(target schema.EngineType, maxWait time.Duratio
 		clashSecret = m.ir.Network.ClashSecret
 		mixedPort = m.ir.Network.MixedPort
 	}
-	return m.probeCoreHealthForWithMeta(m.currentProc, m.procDone, target, m.clashAPI, clashSecret, mixedPort, maxWait)
+	return m.probeCoreHealthForWithPorts(m.currentProc, m.procDone, target, m.clashAPI, clashSecret, mixedPort, maxWait)
 }
 
 func (m *Manager) probeCoreHealthFor(proc *os.Process, procDone <-chan struct{}, target schema.EngineType, clashAPI string, maxWait time.Duration) bool {
-	return m.probeCoreHealthForWithMeta(proc, procDone, target, clashAPI, "", 0, maxWait)
+	return m.probeCoreHealthForWithPorts(proc, procDone, target, clashAPI, "", 0, maxWait)
 }
 
-func (m *Manager) probeCoreHealthForWithMeta(proc *os.Process, procDone <-chan struct{}, target schema.EngineType, clashAPI, clashSecret string, mixedPort int, maxWait time.Duration) bool {
+func (m *Manager) probeCoreHealthForWithPorts(proc *os.Process, procDone <-chan struct{}, target schema.EngineType, clashAPI, clashSecret string, mixedPort int, maxWait time.Duration) bool {
 	deadline := time.Now().Add(maxWait)
-	backoff := 3 * time.Millisecond
-	maxBackoff := 25 * time.Millisecond
+	backoff := 5 * time.Millisecond
+	maxBackoff := 30 * time.Millisecond
 
-	baseURL := strings.TrimRight(clashAPI, "/")
+	baseURL := strings.TrimRight(strings.TrimSpace(clashAPI), "/")
 	if baseURL == "" {
-		baseURL = config.ResolveClashAPIBase(0)
+		baseURL = "http://" + config.ResolveClashAPIAddr(0)
+	} else if !strings.HasPrefix(baseURL, "http://") && !strings.HasPrefix(baseURL, "https://") {
+		baseURL = "http://" + baseURL
 	}
-	probeClient := &http.Client{Timeout: 80 * time.Millisecond}
+
+	probeClient := &http.Client{
+		Timeout: 120 * time.Millisecond,
+		Transport: &http.Transport{
+			DisableKeepAlives: true,
+		},
+	}
+	defer probeClient.CloseIdleConnections()
 
 	for time.Now().Before(deadline) {
 		if proc == nil {
@@ -1358,6 +1475,7 @@ func (m *Manager) probeCoreHealthForWithMeta(proc *os.Process, procDone <-chan s
 			}
 		}
 
+		// Verify Clash API HTTP server responds (prevents false positives on raw TCP port blockers)
 		req, reqErr := http.NewRequest(http.MethodGet, baseURL+"/version", nil)
 		if reqErr == nil {
 			if clashSecret != "" {
@@ -1368,6 +1486,7 @@ func (m *Manager) probeCoreHealthForWithMeta(proc *os.Process, procDone <-chan s
 				_, _ = io.Copy(io.Discard, resp.Body)
 				_ = resp.Body.Close()
 
+				// Also verify MixedPort dataplane listener when configured
 				mixedReady := true
 				if mixedPort > 0 && mixedPort <= 65535 {
 					mc, mErr := net.DialTimeout("tcp", fmt.Sprintf("127.0.0.1:%d", mixedPort), 30*time.Millisecond)
@@ -1435,9 +1554,22 @@ func (m *Manager) rollback(eng schema.EngineType, etcDir string, snapshot map[st
 		return false
 	}
 
+	m.setLifecycleState(LifecycleRollingBack, fmt.Sprintf("异常回退至上一可用核心 %s", eng))
 	log.Printf("🛡️ [Engine] Initiating emergency self-healing rollback to %s...", eng)
 	if strings.TrimSpace(etcDir) == "" {
 		etcDir = filepath.Join(m.workDir, "etc")
+	}
+	_ = os.MkdirAll(etcDir, 0700)
+	lkgIR := m.resolveLastKnownGoodIRLocked()
+
+	waitPorts := collectCorePorts(m.ir, lkgIR)
+	if len(waitPorts) > 0 && !m.waitForPortsRelease(waitPorts, 1500*time.Millisecond) {
+		log.Printf("⚠️ [Engine] Timeout waiting for ports %v release before rollback to %s", waitPorts, eng)
+	}
+
+	layout := m.storageLayout()
+	if strings.TrimSpace(etcDir) == "" {
+		etcDir = layout.EtcDir
 	}
 	_ = os.MkdirAll(etcDir, 0700)
 	lkgIR := m.resolveLastKnownGoodIRLocked()
@@ -1500,6 +1632,7 @@ func (m *Manager) rollback(eng schema.EngineType, etcDir string, snapshot map[st
 	})
 
 	if m.probeCoreHealth(eng, 3*time.Second) {
+		m.restoreIRFromLKGLocked(layout, eng, snapshot)
 		m.activeEngine = eng
 		m.coreReady.Store(true)
 		clashAPI := m.clashAPI
@@ -1510,7 +1643,7 @@ func (m *Manager) rollback(eng schema.EngineType, etcDir string, snapshot map[st
 			clashSecret = m.ir.Network.ClashSecret
 		}
 		m.restoreClashStateWithMeta(clashAPI, clashSecret, snapshot)
-		m.restoreIRFromLKGLocked(eng, snapshot)
+		m.setLifecycleState(LifecycleRunning, fmt.Sprintf("已自动回退至上一可用快照 (%s)", eng))
 		log.Printf("✅ [Engine] Self-healing rollback to %s succeeded! Network & LKG IR preserved.", eng)
 		return true
 	}
@@ -1528,6 +1661,7 @@ func (m *Manager) triggerAllCoresDown(reason string) {
 	m.activeEngine = ""
 	m.currentProc = nil
 	m.procDone = nil
+	m.setLifecycleState(LifecycleDegraded, reason)
 	m.log("ERROR", "ENGINE", fmt.Sprintf("🚨 双核均启动/回滚失败，触发保底直通逃生: %s", reason))
 	m.cbMu.RLock()
 	cb := m.onAllCoresDown
@@ -1571,11 +1705,20 @@ func (m *Manager) SwitchEngine(target schema.EngineType) (*SwitchResult, error) 
 		m.mu.Unlock()
 	}()
 
+	if fromEngine != "" && m.currentProc != nil {
+		m.setLifecycleState(LifecycleSwitching, fmt.Sprintf("%s -> %s", fromEngine, target))
+	}
+
 	if fromEngine == target {
 		m.log("INFO", "ENGINE", fmt.Sprintf("执行核心配置热重载: %s (配置同步与连接平滑保持)", target))
 	} else {
 		m.log("INFO", "ENGINE", fmt.Sprintf("发起双核热切换: %s ➔ %s (Zero-Downtime 平滑容灾)", fromEngine, target))
 	}
+
+	layout := m.storageLayout()
+	etcDir := layout.EtcDir
+	_ = os.MkdirAll(etcDir, 0700)
+	_ = os.MkdirAll(layout.DataDir, 0700)
 
 	// Step 1: Snapshot active selections (lock already held by SwitchEngine)
 	t0 := time.Now()
@@ -1584,10 +1727,16 @@ func (m *Manager) SwitchEngine(target schema.EngineType) (*SwitchResult, error) 
 
 	abortBeforeStop := func(errMsg string, cause error) (*SwitchResult, error) {
 		if fromEngine != "" && m.currentProc != nil && m.coreReady.Load() {
-			m.restoreIRFromLKGLocked(fromEngine, snapshot)
+			m.setLifecycleState(LifecycleRollingBack, errMsg)
+			m.restoreIRFromLKGLocked(layout, fromEngine, snapshot)
+			m.setLifecycleState(LifecycleRunning, fmt.Sprintf("预检拦截异常变更，继续保持 %s 稳定运行", fromEngine))
+			res.RolledBack = true
+		} else {
+			m.setLifecycleState(LifecycleDegraded, errMsg)
 		}
 		res.Success = false
 		res.ErrorMessage = errMsg
+		res.LifecycleState = m.GetLifecycleState()
 		m.lastResult = res
 		return res, cause
 	}
@@ -1602,6 +1751,7 @@ func (m *Manager) SwitchEngine(target schema.EngineType) (*SwitchResult, error) 
 	}
 
 	// Step 2: Compile target config (checking pre-compiled standby cache first)
+	m.setLifecycleState(LifecycleRendering, fmt.Sprintf("编译渲染 %s 配置与规则集", target))
 	tCompStart := time.Now()
 	var configData []byte
 	var configFileName string
@@ -1640,8 +1790,6 @@ func (m *Manager) SwitchEngine(target schema.EngineType) (*SwitchResult, error) 
 
 	// Persist target config (save previous config bytes for rollback)
 	tWriteStart := time.Now()
-	etcDir := filepath.Join(m.workDir, "etc")
-	_ = os.MkdirAll(etcDir, 0700)
 	targetConfigPath := filepath.Join(etcDir, configFileName)
 	var prevConfigBytes []byte
 	hadPrevConfig := false
@@ -1667,6 +1815,7 @@ func (m *Manager) SwitchEngine(target schema.EngineType) (*SwitchResult, error) 
 	binPath := m.findBinary(binName)
 
 	// Step 2.2: Pre-flight port range & /dev/net/tun availability check before launching core
+	m.setLifecycleState(LifecycleValidating, fmt.Sprintf("校验 %s 配置语法与运行环境", target))
 	if portErr := validateIRNetworkPorts(m.ir); portErr != nil {
 		restoreTargetConfigFile()
 		m.setLastCoreError(portErr.Error())
@@ -1731,15 +1880,16 @@ func (m *Manager) SwitchEngine(target schema.EngineType) (*SwitchResult, error) 
 	}
 	m.stopCurrentCore(prevBin)
 	waitPorts := collectCorePorts(m.ir, m.lastKnownGoodIR)
-	if m.ir != nil && m.ir.Network.ClashAPIPort > 0 {
-		m.clashAPI = config.ResolveClashAPIBase(m.ir.Network.ClashAPIPort)
-	}
 	if len(waitPorts) > 0 && !m.waitForPortsRelease(waitPorts, 1500*time.Millisecond) {
 		log.Printf("⚠️ [Engine] Timeout waiting for ports %v release before spawning %s", waitPorts, target)
+	}
+	if m.ir != nil && m.ir.Network.ClashAPIPort > 0 {
+		m.clashAPI = config.ResolveClashAPIBase(m.ir.Network.ClashAPIPort)
 	}
 	dStop := time.Since(tStopStart).Milliseconds()
 
 	// Step 5: Start new engine
+	m.setLifecycleState(LifecycleStarting, fmt.Sprintf("启动 %s 并等待健康探针", target))
 	tStartStart := time.Now()
 	m.clearRecentCoreOutput()
 	cmd := m.buildCmd(target, binPath, etcDir, targetConfigPath)
@@ -1755,10 +1905,13 @@ func (m *Manager) SwitchEngine(target schema.EngineType) (*SwitchResult, error) 
 		if fromEngine == target {
 			rollbackPrev = prevConfigBytes
 		}
-		if fromEngine == "" || !m.rollback(fromEngine, etcDir, snapshot, rollbackPrev) {
+		if fromEngine != "" && m.rollback(fromEngine, etcDir, snapshot, rollbackPrev) {
+			res.RolledBack = true
+		} else {
 			m.triggerAllCoresDown(res.ErrorMessage)
 		}
 		res.Success = false
+		res.LifecycleState = m.GetLifecycleState()
 		m.lastResult = res
 		return res, err
 	}
@@ -1796,10 +1949,13 @@ func (m *Manager) SwitchEngine(target schema.EngineType) (*SwitchResult, error) 
 		if fromEngine == target {
 			rollbackPrev = prevConfigBytes
 		}
-		if fromEngine == "" || !m.rollback(fromEngine, etcDir, snapshot, rollbackPrev) {
+		if fromEngine != "" && m.rollback(fromEngine, etcDir, snapshot, rollbackPrev) {
+			res.RolledBack = true
+		} else {
 			m.triggerAllCoresDown(res.ErrorMessage)
 		}
 		res.Success = false
+		res.LifecycleState = m.GetLifecycleState()
 		m.lastResult = res
 		return res, fmt.Errorf("%s", res.ErrorMessage)
 	}
@@ -1831,14 +1987,16 @@ func (m *Manager) SwitchEngine(target schema.EngineType) (*SwitchResult, error) 
 		m.precompiledConfig = make(map[schema.EngineType][]byte)
 		m.precompiledMu.Unlock()
 		if data, mErr := json.MarshalIndent(m.ir, "", "  "); mErr == nil {
-			_ = schema.WriteFileAtomicSecure(filepath.Join(m.workDir, "data", "config.ir.json"), data)
+			_ = schema.WriteFileAtomicSecure(filepath.Join(layout.DataDir, "config.ir.json"), data)
 		}
 	}
 	// Immediately persist LKG IR & engine config backup as soon as health probe succeeds
-	m.persistLastKnownGoodLocked(target, configFileName, configData)
+	m.persistLastKnownGoodLocked(layout, target, configFileName, configData)
 	m.activeEngine = target
 	m.coreReady.Store(true)
+	m.setLifecycleState(LifecycleRunning, fmt.Sprintf("%s 运行就绪", target))
 	res.Success = true
+	res.LifecycleState = LifecycleRunning
 	m.lastResult = res
 
 	// Stage 7.5: Reclaim unused Go heap spans back to OS kernel (maintains ~35MB RSS ceiling)
@@ -2121,39 +2279,31 @@ func (m *Manager) StartSupervisor() {
 }
 
 func (m *Manager) saveLastKnownGoodConfig() {
-
 	if m.workDir == "" {
-
 		return
-
 	}
-
-	src := filepath.Join(m.workDir, "data", "config.ir.json")
-
-	dst := filepath.Join(m.workDir, "data", "config.last-known-good.json")
-
+	layout := m.storageLayout()
+	src := filepath.Join(layout.DataDir, "config.ir.json")
+	dst := filepath.Join(layout.DataDir, "config.last-known-good.json")
 	if data, err := os.ReadFile(src); err == nil && len(data) > 0 {
-
 		_ = schema.WriteFileAtomicSecure(dst, data)
-
+		var goodIR schema.ConfigIR
+		if json.Unmarshal(data, &goodIR) == nil {
+			m.mu.Lock()
+			m.lastKnownGoodIR = goodIR.Clone()
+			m.mu.Unlock()
+		}
 	}
-
 }
 
 // GetLastKnownGoodTime returns when the last known good snapshot was persisted.
-
 func (m *Manager) GetLastKnownGoodTime() string {
-
-	dst := filepath.Join(m.workDir, "data", "config.last-known-good.json")
-
+	layout := m.storageLayout()
+	dst := filepath.Join(layout.DataDir, "config.last-known-good.json")
 	if info, err := os.Stat(dst); err == nil {
-
 		return info.ModTime().Format("2006-01-02 15:04:05")
-
 	}
-
 	return "就绪保护中"
-
 }
 
 // PatrolCircuitBreaker audits all Selector groups in Clash API (127.0.0.1:9090).
@@ -2236,7 +2386,7 @@ func (m *Manager) PatrolCircuitBreaker() int {
 					m.precompiledConfig = make(map[schema.EngineType][]byte)
 					m.precompiledMu.Unlock()
 					if data, err := json.MarshalIndent(m.ir, "", "  "); err == nil {
-						_ = schema.WriteFileAtomicSecure(filepath.Join(m.workDir, "data", "config.ir.json"), data)
+						_ = schema.WriteFileAtomicSecure(filepath.Join(m.storageLayout().DataDir, "config.ir.json"), data)
 					}
 				}
 				m.mu.Unlock()

@@ -83,7 +83,22 @@ EOF
     apply_linux_netstack_tuning
 
     msg "${YELLOW}📁 [2/4] 初始化目录与数据包释放 (${INSTALL_DIR})...${NC}"
-    mkdir -p "$INSTALL_DIR/bin" "$INSTALL_DIR/etc/rules" "$INSTALL_DIR/data"
+    if [ "$INSTALL_DIR" = "/opt/cubex" ]; then
+        if [ -L /opt/cubex ]; then
+            rm -f /opt/cubex 2>/dev/null || true
+        fi
+        mkdir -p /opt/cubex/bin /opt/cubex/etc/rules /opt/cubex/data
+        if [ -d /opt/CubeX ] && [ ! -L /opt/CubeX ]; then
+            cubex_copy_missing_tree /opt/CubeX/data /opt/cubex/data
+            cubex_copy_missing_tree /opt/CubeX/etc /opt/cubex/etc
+            [ -d /opt/CubeX/store ] && cubex_copy_missing_tree /opt/CubeX/store /opt/cubex/store
+            [ -f /opt/CubeX/install.manifest.json ] && [ ! -f /opt/cubex/install.manifest.json ] && cp -f /opt/CubeX/install.manifest.json /opt/cubex/install.manifest.json 2>/dev/null || true
+            mv /opt/CubeX "/opt/CubeX.migrated.$(date +%s)" 2>/dev/null || true
+        fi
+        [ -e /opt/CubeX ] || ln -s /opt/cubex /opt/CubeX 2>/dev/null || true
+    else
+        mkdir -p "$INSTALL_DIR/bin" "$INSTALL_DIR/etc/rules" "$INSTALL_DIR/data"
+    fi
 
     _pl_script_dir=$(dirname -- "$0" 2>/dev/null || printf '%s\n' ".")
     CURRENT_SCRIPT_DIR=$(cd "$_pl_script_dir" 2>/dev/null && pwd -P || pwd -P)
@@ -158,13 +173,49 @@ EOF
         fi
     fi
 
+    MANIFEST_PATH="${INSTALL_DIR}/install.manifest.json"
     if [ "$DEPLOY_MODE" = "docker" ]; then
+        DOCKER_STORE_DIR="${INSTALL_DIR}/store"
+        MANIFEST_PATH="${DOCKER_STORE_DIR}/install.manifest.json"
+        mkdir -p "${DOCKER_STORE_DIR}/data" "${DOCKER_STORE_DIR}/etc/rules"
+
+        if docker ps -a --format '{{.Names}}' | grep -Eq '^cubex$'; then
+            _pl_old_etc=$(docker inspect -f '{{range .Mounts}}{{if eq .Destination "/app/etc"}}{{.Source}}{{end}}{{end}}' cubex 2>/dev/null || true)
+            _pl_old_data=$(docker inspect -f '{{range .Mounts}}{{if eq .Destination "/app/data"}}{{.Source}}{{end}}{{end}}' cubex 2>/dev/null || true)
+            if [ -n "$_pl_old_etc" ] && [ -d "$_pl_old_etc" ] && [ "$_pl_old_etc" != "${DOCKER_STORE_DIR}/etc" ]; then
+                cubex_copy_missing_tree "$_pl_old_etc" "${DOCKER_STORE_DIR}/etc"
+            fi
+            if [ -n "$_pl_old_data" ] && [ -d "$_pl_old_data" ] && [ "$_pl_old_data" != "${DOCKER_STORE_DIR}/data" ]; then
+                cubex_copy_missing_tree "$_pl_old_data" "${DOCKER_STORE_DIR}/data"
+            fi
+        fi
+        if [ -d "${INSTALL_DIR}/data" ]; then
+            cubex_copy_missing_tree "${INSTALL_DIR}/data" "${DOCKER_STORE_DIR}/data"
+        fi
+        if [ -d "${INSTALL_DIR}/etc" ]; then
+            cubex_copy_missing_tree "${INSTALL_DIR}/etc" "${DOCKER_STORE_DIR}/etc"
+        fi
+
         msg "${CYAN}💡 正在准备最新版 Docker 镜像 (本地离线包 -> 国内 Registry -> GitHub Release)...${NC}"
         if ! cubex_pull_or_load_docker_image "$TARGET_ARCH" "${CUSTOM_PKG:-}" "${CUSTOM_VER:-}" "${OFFLINE_MODE:-0}" "fyasshole/cubex:latest"; then
             msg "${RED}❌ 无法获取 CubeX Docker 运行镜像！(已保留现有运行容器不变)${NC}"
             msg "${YELLOW}💡 建议: 请检查网络或下载 CubeX-*-docker-${TARGET_ARCH}.tar.gz 后通过 --pkg= 指定离线安装。${NC}"
             exit 1
         fi
+
+        cubex_write_install_manifest \
+            "${MANIFEST_PATH}" \
+            "${REL_TAG:-${CUBEX_DEFAULT_TAG}}" \
+            "linux" \
+            "docker" \
+            "${INSTALL_DIR}" \
+            "single_store" \
+            "/app/store" \
+            "/app/store/data" \
+            "/app/store/etc" \
+            "${APP_PORT}" \
+            "host"
+
         cat <<EOF > "$INSTALL_DIR/docker-compose.yml"
 services:
   cubex:
@@ -179,15 +230,16 @@ services:
     devices:
       - /dev/net/tun:/dev/net/tun
     volumes:
-      - ./data:/app/data
-      - ./etc:/app/etc
+      - ./store:/app/store
       - /etc/timezone:/etc/timezone:ro
       - /etc/localtime:/etc/localtime:ro
     environment:
       - TZ=Asia/Shanghai
       - CUBEX_PORT=${APP_PORT}
       - CUBEX_LISTEN=:${APP_PORT}
+      - CUBEX_STORAGE_MODE=single_store
       - CUBEX_HOST_PLATFORM=${DETECTED_HOST}
+      - CUBEX_DEPLOY_METHOD=docker
       - GOMEMLIMIT=${HOST_GOMEMLIMIT}
       - GOGC=${HOST_GOGC}
     logging:
@@ -196,7 +248,7 @@ services:
         max-size: "10m"
         max-file: "3"
 EOF
-        msg "${GREEN}✅ 已生成 docker-compose.yml 配置文件 (内存配额: ${HOST_GOMEMLIMIT})${NC}"
+        msg "${GREEN}✅ 已生成 docker-compose.yml 配置文件 (v10 单卷 /app/store · 内存配额: ${HOST_GOMEMLIMIT})${NC}"
         cd "$INSTALL_DIR"
         if command -v docker-compose >/dev/null 2>&1; then
             docker-compose down 2>/dev/null || true
@@ -214,12 +266,13 @@ EOF
               --cap-add NET_ADMIN \
               --cap-add NET_BIND_SERVICE \
               --device /dev/net/tun:/dev/net/tun \
-              -v "$INSTALL_DIR/data:/app/data" \
-              -v "$INSTALL_DIR/etc:/app/etc" \
+              -v "$DOCKER_STORE_DIR:/app/store" \
               -e TZ=Asia/Shanghai \
               -e CUBEX_PORT=${APP_PORT} \
               -e CUBEX_LISTEN=:${APP_PORT} \
+              -e CUBEX_STORAGE_MODE=single_store \
               -e CUBEX_HOST_PLATFORM=${DETECTED_HOST} \
+              -e CUBEX_DEPLOY_METHOD=docker \
               -e GOMEMLIMIT=${HOST_GOMEMLIMIT} \
               -e GOGC=${HOST_GOGC} \
               "fyasshole/cubex:latest" || true
@@ -373,6 +426,19 @@ EOF
             nohup "$INSTALL_DIR/bin/cubexd" -dir "$INSTALL_DIR" -listen ":${APP_PORT}" </dev/null >/var/log/cubex.log 2>&1 &
             msg "${GREEN}✅ 后台守护进程已拉起 (PID: $!)${NC}"
         fi
+
+        cubex_write_install_manifest \
+            "${MANIFEST_PATH}" \
+            "${REL_TAG:-${CUBEX_DEFAULT_TAG}}" \
+            "linux" \
+            "native" \
+            "${INSTALL_DIR}" \
+            "legacy_dual" \
+            "" \
+            "${INSTALL_DIR}/data" \
+            "${INSTALL_DIR}/etc" \
+            "${APP_PORT}" \
+            "host"
     fi
 
     msg "${YELLOW}🔗 [4/4] 注册全局管理快捷指令 (cubex)...${NC}"
@@ -441,7 +507,7 @@ EOF
     LOCAL_IP=$(ip route get 1.1.1.1 2>/dev/null | awk '{for(i=1;i<=NF;i++)if($i=="src")print $(i+1)}' || hostname -i 2>/dev/null | awk '{print $1}' || echo "127.0.0.1")
     check_resolv_self_loop
 
-    cubex_write_unix_uninstaller "$INSTALL_DIR" "$DEPLOY_MODE" "cubex"
+    cubex_write_unix_uninstaller "$INSTALL_DIR" "$DEPLOY_MODE" "cubex" "$MANIFEST_PATH"
 
     if ! cubex_verify_panel_alive "$LOCAL_IP" "${APP_PORT:-2026}" "15"; then
         echo ""

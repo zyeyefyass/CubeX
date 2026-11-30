@@ -16,16 +16,23 @@ func IsRuleSetAvailable(ruleFilename string, minSize int64) bool {
 func isRuleSetAvailable(ruleFilename string, minSize int64) bool {
 	clean := strings.TrimPrefix(ruleFilename, "./")
 	clean = strings.TrimPrefix(clean, "/")
-	candidates := []string{
+	var candidates []string
+	if envStore := strings.TrimSpace(os.Getenv("CUBEX_STORE_DIR")); envStore != "" {
+		candidates = append(candidates, filepath.Join(envStore, "etc", clean))
+	}
+	candidates = append(candidates,
+		filepath.Join("/app/store/etc", clean),
+		filepath.Join("/opt/cubex/store/etc", clean),
 		filepath.Join("/opt/CubeX/etc", clean),
 		filepath.Join("/opt/cubex/etc", clean),
 		filepath.Join("/app/etc", clean),
+		filepath.Join("store", "etc", clean),
 		filepath.Join("etc", clean),
 		clean,
 		ruleFilename,
 		filepath.Join("..", "etc", clean),
 		filepath.Join("..", "..", "etc", clean),
-	}
+	)
 	for _, c := range candidates {
 		if fi, err := os.Stat(c); err == nil && fi.Size() > minSize {
 			return true

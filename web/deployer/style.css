@@ -1,0 +1,29 @@
+@import '../src/styles/tokens.css';
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+.deployer-topbar {
+  background: var(--cbx-surface-topbar);
+  border-bottom: 1px solid var(--cbx-border);
+  color: var(--cbx-text-primary);
+}
+
+.deployer-capsule {
+  background: var(--cbx-surface-capsule);
+  border: 1px solid var(--cbx-border);
+  color: var(--cbx-text-primary);
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.deployer-capsule:hover:not(:disabled) {
+  background: var(--cbx-surface-sub-hover);
+  border-color: var(--cbx-border-strong);
+}
+
+/* 非侵入式交互后校验反馈（遵循 modern-web-guidance forms 规范，禁止裸 :invalid） */
+input[aria-invalid="true"],
+select[aria-invalid="true"] {
+  border-color: var(--cbx-danger-fg);
+}
