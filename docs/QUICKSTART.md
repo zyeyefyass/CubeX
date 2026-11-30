@@ -1,6 +1,6 @@
 # CubeX v10.0 快速上手指引 (Quickstart Guide)
 
-> `~12MB Binary · ~80MB LXC RAM | 全自动双核自愈网关 (sing-box/Mihomo) · 影音/NAS 刮削与 PT 专属分流 · 断网秒级直通保底 · ROS/PVE/OpenWrt/iKuai/fnOS 一键共生`
+> `~12MB Binary · ~80MB LXC RAM | 全自动双核网关 (sing-box/Mihomo) · 影音/NAS 刮削与 PT 专属分流 · ROS/iKuai/OpenWrt 主路由一键共生自愈 · PVE/fnOS/Linux 轻量沙盒部署`
 
 感谢关注 **CubeX · 宿主共生零感网络系统**！为了让你在 **5 分钟内** 完成从部署到全屋无感分流（国内流量主路由满血直出 + 国际业务协同流量双擎接管 + 断网秒级直通保底），请按以下三步操作：
 

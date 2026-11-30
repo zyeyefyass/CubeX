@@ -1,7 +1,7 @@
 appname               = cubex
 version               = 10.0
 display_name          = CubeX 网络与影音中枢
-desc                  = ~12MB 单文件主控 · 全自动双核自愈网关 · 影音/NAS 刮削与 PT 专属分流 · 断网秒级直通保底
+desc                  = ~12MB 单文件主控 · 全自动双核网关 · 影音/NAS 刮削与 PT 专属分流 · PVE/fnOS/Linux 轻量沙盒部署
 arch                  = x86_64
 source                = thirdparty
 maintainer            = CubeX Lab

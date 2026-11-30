@@ -2,7 +2,7 @@
   "name": "cubex",
   "title": "CubeX",
   "version": "v10.0",
-  "description": "~12MB Binary · ~80MB LXC RAM | 全自动双核自愈网关 (sing-box/Mihomo) · 影音/NAS 刮削与 PT 专属分流 · 断网秒级直通保底 · ROS/PVE/OpenWrt/iKuai/fnOS 一键共生",
+  "description": "~12MB Binary · ~80MB LXC RAM | 全自动双核网关 (sing-box/Mihomo) · 影音/NAS 刮削与 PT 专属分流 · ROS/iKuai/OpenWrt 主路由一键共生自愈 · PVE/fnOS/Linux 轻量沙盒部署",
   "icon": "https://raw.githubusercontent.com/zyeyefyass/CubeX/main/logo-cubex.svg",
   "developer": "fyasshole",
   "homepage": "https://github.com/zyeyefyass/CubeX",

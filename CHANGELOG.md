@@ -8,9 +8,9 @@
 
 ### Web Deployer `/deploy` · Single-Volume 单卷架构 · 双核状态机 LKG 自愈 · Doctor 深度体检
 
-1. **Web Deployer `/deploy` 可视化编排与全链路脱敏**：统一覆盖 **Linux / PVE / RouterOS / OpenWrt (iStoreOS) / 爱快 iKuai / 飞牛 fnOS** 六大平台；免密模式下高危写入与回滚接口返回 `HTTP 403` 拦截；`TargetSpec.Redacted()`、`EventHub` SSE 流、诊断日志与作业快照全链路擦除明文凭据。
+1. **Web Deployer `/deploy` 可视化编排与全链路脱敏**：**RouterOS v7 / 爱快 iKuai / OpenWrt (iStoreOS)** 三大主路由一键共生自愈，**PVE LXC / 飞牛 fnOS / 通用 Linux (Docker)** 轻量沙盒统一交付；免密模式下高危写入与回滚接口返回 `HTTP 403` 拦截；`TargetSpec.Redacted()`、`EventHub` SSE 流、诊断日志与作业快照全链路擦除明文凭据。
 2. **Single-Volume 单卷存储与平滑迁移回滚**：统一收敛 `/opt/cubex/store`（Docker 为 `/app/store`）并保持向下兼容；`v9.999 → v10.0` 升级自动打快照 `pre-v10-*`、收敛软链、清理旧 `cubexd` 单元，首启失败自动回滚还原旧版目录、配置与口令。
-3. **六大底座统一交付与纯国内直连体验**：`install.sh` 接入 `cubex_preflight_check_deps` 依赖预检、`--connect-timeout 8` 超时快切、HTML 错误页拒收与 SHA256 强校验；独立 `uninstall.sh [--purge]` 完整清理 `table 2022`/`pref 9000..9020` 策略路由、`cubex_symbiotic` nftables 表与孤立回环 `/etc/resolv.conf`，卸载后直连不断网。
+3. **轻量沙盒底座统一交付与纯国内直连体验**：`install.sh` 接入 `cubex_preflight_check_deps` 依赖预检、`--connect-timeout 8` 超时快切、HTML 错误页拒收与 SHA256 强校验；独立 `uninstall.sh [--purge]` 完整清理 `table 2022`/`pref 9000..9020` 策略路由、`cubex_symbiotic` nftables 表与孤立回环 `/etc/resolv.conf`，卸载后直连不断网。
 4. **双核状态机 LKG 自愈与低内存压测验证**：规范化 `sing-box`/`singbox` 引擎别名，双核连续热切 0 僵尸进程、无端口残留；语法预检拦截、运行期端口冲突回退、损坏磁盘隔离与 `kill -9` Supervisor 自愈；256MB / 0 Swap PVE LXC 压测 0 OOM（Linux 单文件主控 `~12MB`，LXC 整机实测 `~80MB`，`RulePruner` 49→33 活跃规则）。
 5. **Doctor 深度体检、国内 DNS `#DIRECT` 与 Calm Precision v2.0**：实现国内/海外 DoH TCP 443 对比探针、`:53` 占坑通用进程定位与 `kill -TERM` 修复建议；补全国内常用 DNS `#DIRECT` 防绕路规则及 Calm Precision v2.0 视觉收口。
 

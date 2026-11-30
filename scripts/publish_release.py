@@ -58,28 +58,38 @@ def get_tag():
 
 TAG = get_tag()
 
-RELEASE_TITLE = f"CubeX {TAG} · Web Deployer /deploy · 单卷存储与快照回滚 · 双核 LKG 自愈与 Doctor 深度体检"
+RELEASE_TITLE = f"CubeX {TAG}"
 
-RELEASE_BODY = f"""~12MB Binary · ~80MB LXC RAM | 全自动双核自愈网关 (sing-box/Mihomo) · 影音/NAS 刮削与 PT 专属分流 · 断网秒级直通保底 · ROS/PVE/OpenWrt/iKuai/fnOS 一键共生
+RELEASE_BODY = f"""## CubeX {TAG}
 
-### 我该下载哪个文件？
+`~12MB` 单文件主控 · PVE LXC 整机实测 `~80MB` 内存 · **ROS / 爱快 iKuai / OpenWrt** 三大主路由一键共生自愈 · **PVE / 飞牛 fnOS / 通用 Linux** 轻量沙盒部署。
 
-| 你的宿主平台 | 推荐下载 / 部署方式 | 说明与用途 |
-| :--- | :--- | :--- |
-| **飞牛 fnOS** | `cubex_fnos_{TAG}_{{amd64,arm64}}.fpk` | 飞牛应用中心「手动安装」直接上传首选（单卷挂载 `${{TRIM_PKGVAR:-/vol1/@appdata/cubex}}:/app/store`）；命令行亦可在飞牛 SSH 运行 `install.sh` 部署 Docker 版（默认 `/vol1/1000/docker/cubex:/app/store`） |
-| **OpenWrt / iStoreOS** | `cubex_istoreos_{TAG}_{{amd64,arm64}}.run` | 纯原生直装首选离线 `.run`（独立 `uninstall.sh` 完整还原策略路由、`nftables` 与 `/etc/resolv.conf`，卸载不断网）；已装 Docker 可在 SSH 运行 `install.sh` |
-| **MikroTik RouterOS v7** | `CubeX-{TAG}-ros-{{amd64,arm64}}.tar` + `setup-routeros-v7.rsc` | `.tar` 拖入 WinBox `Files`，终端 `/import setup-routeros-v7.rsc`；亦支持通过 `/deploy` 向导编排推送（免密模式下高危写入接口触发 `HTTP 403` 拦截） |
-| **爱快 iKuai（Web 后台容器 / KVM）** | `CubeX-{TAG}-docker-amd64.tar.gz` | 爱快官方无 Root SSH（不可直接跑 `install.sh`）；无代理环境在 Web 后台「容器 → 镜像管理」离线导入并单卷挂载 `-v /docker/cubex:/app/store`（**老用户多卷 `/app/etc` + `/app/data` 请合并迁入 `/app/store`**）；KVM 虚拟机内可直接运行 `install.sh` |
-| **Linux / PVE LXC** | 优先运行 `install.sh` 一键脚本 | 含依赖预检、`--connect-timeout 8`、HTML 错页拒收与 SHA256 校验；默认单卷 `/opt/cubex/store`，`v9.999 -> v10.0` 自动打快照 `pre-v10-*` 并在首启失败时自动回滚 |
+### 核心升级
 
-> **产物用途说明**：`cubexd-linux-*`（单文件主控 `~12MB`）与 `CubeX-{TAG}-linux-*.zip` 为面板自更新及 `install.sh` 自动拉取/离线兜底专用；`CubeX-{TAG}-docker-*.tar.gz` 同时供爱快/通用 Docker 后台手动离线导入及 `install.sh` 无代理兜底使用。
+#### 1. Web 可视化编排引擎（`/deploy`）与架构分层
+* **三大主路由一键共生自愈**：原生驱动覆盖 **RouterOS v7 / 爱快 iKuai / OpenWrt (iStoreOS)**，控制台直接下发策略路由与 DNS 接管，自带断网秒级自动回切保底，告别手动登录主路由逐条配置。
+* **轻量沙盒底座统一交付**：覆盖 **PVE LXC / 飞牛 fnOS (`.fpk` / Docker) / 通用 Linux (`install.sh` / Docker)**，统一离线打包与安装/升级/卸载契约；卸载完整还原策略路由、`nftables` 与 `/etc/resolv.conf`，消除卸载断网风险。
+* **生产级凭据安全**：SSH 密码/私钥、PVE Token 与主路由凭据内存即用即焚；全链路覆盖 SSE 事件流、核心诊断日志、Checkpoint 与 Doctor 导出的敏感信息正则脱敏；控制台免密模式下自动拦截高危远程写入（`HTTP 403`）。
 
----
+#### 2. 单卷存储布局（Single-Volume）与无损升级回滚
+* 配置、运行态数据与有界诊断日志收敛至统一单卷目录，彻底解决旧版路径分散与容器多卷挂载分裂问题。
+* 支持 `v9.999 -> v10.0` 原地平滑迁移：升级前自动生成带时间戳的原子快照，内置旧/新双路径冲突检测，首次启动健康检查失败自动触发回滚还原。
 
-1. **Web Deployer `/deploy` 与全链路凭证脱敏**：覆盖 Linux / PVE / RouterOS / OpenWrt (iStoreOS) / 爱快 iKuai / 飞牛 fnOS 六大平台；免密模式高危写入触发 `HTTP 403` 安全拦截；`EventHub` SSE 流、作业快照与诊断日志全链路擦除明文凭据。
-2. **Single-Volume 单卷存储与平滑回滚**：统一收敛至 `/opt/cubex/store` 与 Docker `/app/store`（向下兼容历史双卷），`v9.999 -> v10.0` 原地升级自动创建迁移快照并支持首启失败干净回滚；独立卸载器完整还原策略路由、`nftables` 与 `/etc/resolv.conf` 不断网。
-3. **双核状态机 LKG 自愈与低内存压测**：Mihomo ⇄ sing-box 连续热切 0 僵尸进程、无端口残留；语法预检拦截、运行期冲突回退、损坏文件隔离与 `kill -9` Supervisor 自愈；`RulePruner` 在 256MB / 0 Swap PVE LXC 下实现 0 OOM（整机实测内存 `~80MB`）。
-4. **Doctor 深度体检、国内 DNS `#DIRECT` 与 Calm Precision v2.0**：支持海外/国内 DoH TCP 443 对比探针与 `:53` 占坑进程通用定位；国内 DNS 死锁 `#DIRECT` 不绕路，界面视觉与响应式体验持续收口。
+#### 3. 双核生命周期状态机与低配容器抗压
+* `sing-box` 与 `Mihomo` 接入统一状态机与配置预检拦截：热切换零僵尸进程、零端口残留，配置错误或进程异常终止时自动回退 LKG（Last Known Good）保底配置。
+* 完整承接 `v9.999` 内存优化（Mihomo 对称 MRS `RulePruner` 剪枝 + 四档宿主内存分级缓存 + 定长日志/延迟缓冲）：实测 `256MB / 0 Swap` 容器压测全程 `0 OOM`，PVE LXC 整机稳态约 `80MB`。
+
+#### 4. Doctor 深度体检与全链路 DNS 免疫
+* 新增 **Doctor 一键体检卡片**：内置绕过 Fake-IP 的真实海外 DoH（TCP 443）vs 国内 DoH 对比探针，同步检测 `ip_forward`、`:53` 端口占坑进程（精准识别 `systemd-resolved` / `dnsmasq` 等冲突进程 PID）、CA 根证书与磁盘剩余空间，并附可执行修复建议。
+* 国内直连 DNS 显式锁死 `#DIRECT` 与顶层直连 CIDR，防止策略组切换导致国内 DNS 绕路；同步优化 `streamLogPipe` 抑制并发竞速 `context canceled` 误报刷屏，同时保留真实 DNS/DoH 故障日志。
+
+#### 5. 纯国内直连安装加固与界面契约统一
+* 全平台安装脚本统一纯国内无代理直连下载校验：内置连接超时控制、多源回退、SHA256 强校验、HTML 错误页拒收与系统依赖前置预检。
+* 主控制台与 `/deploy` 共享 **Calm Precision v2.0** 设计规范（Dark/Light 双主题统一），完整承接 `v9.999` 的 Issue #16 闭环、订阅源 SLA 三态守恒与无假评分兜底。
+
+### 升级说明
+* **Linux / PVE LXC 老用户（`v9.999 -> v10.0`）**：直接原地升级即可自动备份快照并迁入单卷目录；
+* **Docker / 飞牛 fnOS / 爱快老用户**：请按新版文档将旧多卷挂载统一调整为单卷挂载路径，避免触发新旧双路径冲突。
 
 ---
 
@@ -524,7 +534,7 @@ def build_dockerhub_description(tag: str, highlights: str = "") -> tuple[str, st
     hl = (highlights or _extract_changelog_highlights(ver)).strip()
     # Docker Hub Overview 不展示已移除的向导/重置历史描述，避免引导偏差
     hl = hl.replace("彻底移除高危冗余「系统出厂初始化向导」及出厂重置前后端链路，重排系统页为等高双栏 Bento；", "系统设置重构为等高双栏 Bento 并精简冗余交互；")
-    short_raw = "~12MB Binary · ~80MB LXC RAM | 全自动双核自愈网关 · 六大平台一键共生"
+    short_raw = "~12MB Binary · ~80MB LXC RAM | 全自动双核网关 · ROS/iKuai/OpenWrt 主路由共生 · PVE/fnOS/Linux 沙盒"
     # Docker Hub repository short description 严格限制 <= 100 UTF-8 字节
     short_bytes = short_raw.encode("utf-8")
     short_desc = short_bytes[:96].decode("utf-8", errors="ignore").rstrip() if len(short_bytes) > 96 else short_raw
