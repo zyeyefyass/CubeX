@@ -726,7 +726,9 @@ func (m *Manager) UpdateIRWithErr(newIR *schema.ConfigIR) error {
 
 	cloned := newIR.Clone()
 	if cloned.Meta.ActiveEngine == "" && m.activeEngine != "" {
-		cloned.Meta.ActiveEngine = m.activeEngine
+		cloned.Meta.ActiveEngine = schema.NormalizeEngineType(m.activeEngine)
+	} else if cloned.Meta.ActiveEngine != "" {
+		cloned.Meta.ActiveEngine = schema.NormalizeEngineType(cloned.Meta.ActiveEngine)
 	}
 	m.ir = cloned
 
@@ -1667,6 +1669,7 @@ func (m *Manager) triggerAllCoresDown(reason string) {
 // SwitchEngine performs the Make-Before-Break Zero-Downtime Hot-Swap with health probe & auto-rollback.
 
 func (m *Manager) SwitchEngine(target schema.EngineType) (*SwitchResult, error) {
+	target = schema.NormalizeEngineType(target)
 
 	m.mu.Lock()
 

@@ -240,7 +240,7 @@ func (s *Server) handleSubAdd(w http.ResponseWriter, r *http.Request) {
 
 	} else if strings.HasPrefix(req.URL, "file://") {
 
-		dataDir := filepath.Clean(filepath.Join(s.workDir, "data"))
+		dataDir := filepath.Clean(s.dataDir())
 		rawPath := strings.TrimPrefix(req.URL, "file://")
 		absPath, absErr := filepath.Abs(rawPath)
 		rel, relErr := filepath.Rel(dataDir, absPath)

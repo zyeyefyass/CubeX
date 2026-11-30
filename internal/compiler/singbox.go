@@ -2061,6 +2061,26 @@ func BuildSingBoxWithResolvConf(ir *schema.ConfigIR, resolvConfPath string, loca
 		}
 	}
 
+	// Domestic DNS IP-CIDR & domain direct routing rules (prevents bypass/detour even if 🎯 国内流量 is non-DIRECT)
+	routeRules = append(routeRules, map[string]any{
+		"ip_cidr": []string{
+			"223.5.5.5/32",
+			"223.6.6.6/32",
+			"119.29.29.29/32",
+			"119.28.28.28/32",
+			"1.12.12.12/32",
+			"120.53.53.53/32",
+		},
+		"outbound": "direct",
+	})
+	routeRules = append(routeRules, map[string]any{
+		"domain": []string{
+			"dns.alidns.com",
+			"doh.pub",
+		},
+		"outbound": "direct",
+	})
+
 	// Overseas DoH IP-CIDR proxy routing rule (prevents direct timeout when proxy path is active)
 	if hasProxyPath && validOutbounds[foreignDetour] {
 		dohCIDRs := []string{"1.1.1.1/32", "8.8.8.8/32"}

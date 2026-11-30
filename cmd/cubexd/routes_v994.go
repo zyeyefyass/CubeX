@@ -574,7 +574,7 @@ func (s *Server) handleSystemBackupImport(w http.ResponseWriter, r *http.Request
 		}
 	}
 	if hasIR && s.engMgr != nil {
-		irPath := filepath.Join(s.workDir, "data", "config.ir.json")
+		irPath := filepath.Join(s.dataDir(), "config.ir.json")
 		if raw, rErr := os.ReadFile(irPath); rErr == nil {
 			var restoredIR schema.ConfigIR
 			if json.Unmarshal(raw, &restoredIR) == nil {

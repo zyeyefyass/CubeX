@@ -534,7 +534,7 @@ func (o *Orchestrator) transitionActiveJob(jobID string, next JobPhase, progress
 }
 
 func (o *Orchestrator) failJob(jobID, reason string) {
-	reason = ScrubSensitiveText(reason)
+	reason = o.events.Scrub(reason)
 	o.mu.Lock()
 	var snap *JobSnapshot
 	if o.currentJob != nil && o.currentJob.JobID == jobID {
@@ -704,6 +704,7 @@ func (s *jobEventSink) OnStepFailed(stepID string, err error) {
 }
 
 func (s *jobEventSink) finishStep(stepID string, status StepStatus, message string) {
+	message = s.orch.events.Scrub(message)
 	now := time.Now().UTC()
 	s.orch.mu.Lock()
 	if s.orch.currentJob != nil && s.orch.currentJob.JobID == s.jobID {
@@ -775,12 +776,17 @@ func cloneJobSnapshot(src *JobSnapshot) *JobSnapshot {
 	}
 	cp := *src
 	cp.Target = src.Target.Redacted()
+	cp.LastError = ScrubSensitiveText(cp.LastError)
 	if len(src.Steps) > 0 {
 		cp.Steps = make([]StepState, len(src.Steps))
-		copy(cp.Steps, src.Steps)
+		for i, st := range src.Steps {
+			st.Message = ScrubSensitiveText(st.Message)
+			cp.Steps[i] = st
+		}
 	}
 	if src.Receipt != nil {
 		rcp := *src.Receipt
+		rcp.PanelURL = ScrubSensitiveText(rcp.PanelURL)
 		if len(src.Receipt.CreatedPaths) > 0 {
 			rcp.CreatedPaths = append([]string{}, src.Receipt.CreatedPaths...)
 		}

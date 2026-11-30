@@ -90,6 +90,19 @@ func (h *EventHub) ClearSecrets() {
 	h.secrets = make(map[string]struct{})
 }
 
+// Scrub 对任意消息应用全局敏感模式规则与已注册作业密钥擦除
+func (h *EventHub) Scrub(msg string) string {
+	if msg == "" {
+		return ""
+	}
+	if h == nil {
+		return ScrubSensitiveText(msg)
+	}
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+	return h.scrubLocked(msg)
+}
+
 func (h *EventHub) scrubLocked(msg string) string {
 	if msg == "" {
 		return msg

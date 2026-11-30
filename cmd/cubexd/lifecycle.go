@@ -443,7 +443,7 @@ func (s *Server) handleEngineSwitch(w http.ResponseWriter, r *http.Request) {
 
 	_ = json.NewDecoder(r.Body).Decode(&req)
 
-	target := schema.EngineType(req.Engine)
+	target := schema.NormalizeEngineType(schema.EngineType(req.Engine))
 
 	if target == "" {
 

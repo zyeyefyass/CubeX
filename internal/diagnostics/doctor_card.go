@@ -503,6 +503,11 @@ func defaultListPort53(ctx context.Context) (string, error) {
 	return string(out), err
 }
 
+var (
+	ssProcPidRegex      = regexp.MustCompile(`users:\(\("([^"]+)",pid=(\d+)`)
+	netstatProcPidRegex = regexp.MustCompile(`\b(\d+)/([A-Za-z0-9._\-]+)`)
+)
+
 func checkPort53Listener(ctx context.Context) CheckItemStatus {
 	item := CheckItemStatus{
 		ID:       "port_53_listener",
@@ -516,31 +521,75 @@ func checkPort53Listener(ctx context.Context) CheckItemStatus {
 		return item
 	}
 	var conflicts []string
+	var conflictPIDs []string
 	var activeCores []string
+	seenConflict := make(map[string]bool)
+	addConflict := func(name, pid string) {
+		label := name
+		if pid != "" {
+			label = fmt.Sprintf("%s (PID %s)", name, pid)
+		}
+		if !seenConflict[label] {
+			seenConflict[label] = true
+			conflicts = append(conflicts, label)
+			if pid != "" {
+				conflictPIDs = append(conflictPIDs, pid)
+			}
+		}
+	}
 	for _, line := range strings.Split(out, "\n") {
 		if !strings.Contains(line, ":53 ") && !strings.Contains(line, ":53\t") {
 			continue
 		}
 		lower := strings.ToLower(line)
+		if strings.Contains(lower, "mihomo") || strings.Contains(lower, "sing-box") || strings.Contains(lower, "cubexd") {
+			activeCores = append(activeCores, strings.TrimSpace(line))
+			continue
+		}
+		pid := ""
+		procName := ""
+		if m := ssProcPidRegex.FindStringSubmatch(line); len(m) >= 3 {
+			procName = m[1]
+			pid = m[2]
+		} else if m := netstatProcPidRegex.FindStringSubmatch(line); len(m) >= 3 {
+			pid = m[1]
+			procName = m[2]
+		}
 		switch {
 		case strings.Contains(lower, "systemd-resolve"):
-			conflicts = append(conflicts, "systemd-resolved")
+			addConflict("systemd-resolved", pid)
 		case strings.Contains(lower, "dnsmasq"):
-			conflicts = append(conflicts, "dnsmasq")
+			addConflict("dnsmasq", pid)
 		case strings.Contains(lower, "unbound"):
-			conflicts = append(conflicts, "unbound")
+			addConflict("unbound", pid)
 		case strings.Contains(lower, "coredns"):
-			conflicts = append(conflicts, "coredns")
+			addConflict("coredns", pid)
 		case strings.Contains(lower, "adguardhome"):
-			conflicts = append(conflicts, "AdGuardHome")
-		case strings.Contains(lower, "mihomo") || strings.Contains(lower, "sing-box") || strings.Contains(lower, "cubexd"):
-			activeCores = append(activeCores, strings.TrimSpace(line))
+			addConflict("AdGuardHome", pid)
+		case procName != "":
+			addConflict(procName, pid)
+		default:
+			addConflict("未知占用进程", "")
 		}
 	}
 	if len(conflicts) > 0 {
 		item.Passed = false
 		item.Detail = fmt.Sprintf("检测到 :53 端口被 %s 占用，可能与 CubeX DNS 监听冲突", strings.Join(conflicts, ", "))
-		item.Remediation = "【systemd-resolved 冲突】在 /etc/systemd/resolved.conf 设置 DNSStubListener=no 后执行 systemctl restart systemd-resolved；\n【dnsmasq 冲突】若与主路由 dnsmasq 共宿主，请在 /etc/dnsmasq.conf 设置 port=0 或改用独立容器 IP。"
+		var rem []string
+		for _, c := range conflicts {
+			switch {
+			case strings.Contains(c, "systemd-resolved"):
+				rem = append(rem, "【systemd-resolved 冲突】在 /etc/systemd/resolved.conf 设置 DNSStubListener=no 后执行 systemctl restart systemd-resolved")
+			case strings.Contains(c, "dnsmasq"):
+				rem = append(rem, "【dnsmasq 冲突】若与主路由 dnsmasq 共宿主，请在 /etc/dnsmasq.conf 设置 port=0 或改用独立容器 IP")
+			}
+		}
+		if len(conflictPIDs) > 0 {
+			rem = append(rem, fmt.Sprintf("【释放 :53 端口占坑进程】ss -lntup 'sport = :53' && kill -TERM %s", strings.Join(conflictPIDs, " ")))
+		} else if len(rem) == 0 {
+			rem = append(rem, "ss -lntup 'sport = :53' || netstat -lntup | grep ':53 ' # 定位并停止占用 53 端口的服务后重启 CubeX")
+		}
+		item.Remediation = strings.Join(rem, "；\n")
 		return item
 	}
 	if len(activeCores) > 0 {

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"github.com/zyeyefyass/CubeX/internal/backup"
+	"github.com/zyeyefyass/CubeX/internal/compiler"
 	"github.com/zyeyefyass/CubeX/internal/config"
 	"github.com/zyeyefyass/CubeX/internal/diagnostics"
 	"github.com/zyeyefyass/CubeX/internal/engine"
@@ -1183,7 +1184,7 @@ func (s *Server) handleSystemEdition(w http.ResponseWriter, r *http.Request) {
 
 
 func (s *Server) handleUIState(w http.ResponseWriter, r *http.Request) {
-	stateFile := filepath.Join(s.workDir, "data", "ui_state.json")
+	stateFile := filepath.Join(s.dataDir(), "ui_state.json")
 	if r.Method == http.MethodGet {
 		if b, err := os.ReadFile(stateFile); err == nil && len(b) > 0 {
 			w.Header().Set("Content-Type", "application/json; charset=utf-8")
@@ -1253,6 +1254,7 @@ func (s *Server) handleConfigIR(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "invalid network port range in ConfigIR", http.StatusBadRequest)
 			return
 		}
+		newIR.Meta.ActiveEngine = schema.NormalizeEngineType(newIR.Meta.ActiveEngine)
 		if newIR.Meta.ActiveEngine != "" &&
 			newIR.Meta.ActiveEngine != schema.EngineMihomo &&
 			newIR.Meta.ActiveEngine != schema.EngineSingbox {
@@ -1261,6 +1263,14 @@ func (s *Server) handleConfigIR(w http.ResponseWriter, r *http.Request) {
 		}
 
 		newIR.UpdatedAt = time.Now()
+
+		if newIR.UserOverrides != nil && s.userOverrideMgr != nil {
+			_ = s.userOverrideMgr.UpdateSpec(compiler.UserOverrideSpec{
+				ForceDirectDomains: newIR.UserOverrides.ForceDirectDomains,
+				ForceProxyDomains:  newIR.UserOverrides.ForceProxyDomains,
+				ForceRejectDomains: newIR.UserOverrides.ForceRejectDomains,
+			})
+		}
 
 		if err := s.engMgr.UpdateIRWithErr(&newIR); err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
@@ -1514,7 +1524,7 @@ func (s *Server) handleBackupImport(w http.ResponseWriter, r *http.Request) {
 
 	// Reload IR into running engine manager
 
-	irFile := filepath.Join(s.workDir, "data", "config.ir.json")
+	irFile := filepath.Join(s.dataDir(), "config.ir.json")
 
 	var subCount, proxyCount int
 
@@ -2442,7 +2452,7 @@ func (s *Server) handleSnapshotRestore(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	res, err := s.snapshotMgr.RestoreSnapshot(body, func() error {
-		irFile := filepath.Join(s.workDir, "data", "config.ir.json")
+		irFile := filepath.Join(s.dataDir(), "config.ir.json")
 		if data, rErr := os.ReadFile(irFile); rErr == nil {
 			var restoredIR schema.ConfigIR
 			if uErr := json.Unmarshal(data, &restoredIR); uErr == nil {
@@ -2476,7 +2486,7 @@ func (s *Server) handleSnapshotRestore(w http.ResponseWriter, r *http.Request) {
 
 
 func (s *Server) handleSnapshotStatus(w http.ResponseWriter, r *http.Request) {
-	snapPath := filepath.Join(s.workDir, "data", "config.ir.json")
+	snapPath := filepath.Join(s.dataDir(), "config.ir.json")
 	var snapMeta map[string]any
 	if d, err := os.ReadFile(snapPath); err == nil {
 		var m map[string]any

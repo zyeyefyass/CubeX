@@ -468,6 +468,16 @@ cubex_backup_before_v10_migration() {
     if [ -d "${_cbm_work}/etc" ] && [ ! -L "${_cbm_work}/etc" ]; then
         cubex_copy_missing_tree "${_cbm_work}/etc" "${_cbm_snap}/etc"
     fi
+    if [ -f "${_cbm_work}/install.manifest.json" ] && [ ! -L "${_cbm_work}/install.manifest.json" ]; then
+        cp -p "${_cbm_work}/install.manifest.json" "${_cbm_snap}/install.manifest.json" 2>/dev/null || cp "${_cbm_work}/install.manifest.json" "${_cbm_snap}/install.manifest.json" 2>/dev/null || true
+    fi
+    if [ -f "${_cbm_work}/bin/cubexd" ]; then
+        mkdir -p "${_cbm_snap}/bin" 2>/dev/null || true
+        cp -p "${_cbm_work}/bin/cubexd" "${_cbm_snap}/bin/cubexd" 2>/dev/null || true
+    fi
+    if [ ! -f "${_cbm_store}/install.manifest.json" ]; then
+        printf '%s\n' "legacy_dual" > "${_cbm_snap}/.pre_v10_mode" 2>/dev/null || true
+    fi
     CUBEX_LAST_MIGRATION_SNAP="$_cbm_snap"
     return 0
 }
@@ -477,13 +487,109 @@ cubex_rollback_v10_migration() {
     _crm_work="$2"
     [ -n "$_crm_snap" ] && [ -d "$_crm_snap" ] && [ -n "$_crm_work" ] || return 1
     if [ -d "${_crm_snap}/data" ]; then
+        [ -L "${_crm_work}/data" ] && rm -f "${_crm_work}/data" 2>/dev/null || true
         mkdir -p "${_crm_work}/data" 2>/dev/null || true
         cp -rf "${_crm_snap}/data/." "${_crm_work}/data/" 2>/dev/null || true
     fi
     if [ -d "${_crm_snap}/etc" ]; then
+        [ -L "${_crm_work}/etc" ] && rm -f "${_crm_work}/etc" 2>/dev/null || true
         mkdir -p "${_crm_work}/etc" 2>/dev/null || true
         cp -rf "${_crm_snap}/etc/." "${_crm_work}/etc/" 2>/dev/null || true
     fi
+    if [ -f "${_crm_snap}/install.manifest.json" ]; then
+        [ -L "${_crm_work}/install.manifest.json" ] && rm -f "${_crm_work}/install.manifest.json" 2>/dev/null || true
+        cp -f "${_crm_snap}/install.manifest.json" "${_crm_work}/install.manifest.json" 2>/dev/null || true
+    fi
+    if [ -f "${_crm_snap}/bin/cubexd" ]; then
+        mkdir -p "${_crm_work}/bin" 2>/dev/null || true
+        cp -f "${_crm_snap}/bin/cubexd" "${_crm_work}/bin/cubexd" 2>/dev/null || true
+        chmod 755 "${_crm_work}/bin/cubexd" 2>/dev/null || true
+    fi
+    if [ -f "${_crm_snap}/.pre_v10_mode" ]; then
+        rm -f "${_crm_work}/store/install.manifest.json" 2>/dev/null || true
+        rm -rf "${_crm_work}/store/data" "${_crm_work}/store/etc" 2>/dev/null || true
+    fi
+    return 0
+}
+
+cubex_converge_single_store_links() {
+    _ccsl_work="$1"
+    _ccsl_store="$2"
+    [ -n "$_ccsl_work" ] && [ -n "$_ccsl_store" ] || return 1
+    mkdir -p "${_ccsl_store}/data" "${_ccsl_store}/etc/rules" 2>/dev/null || true
+
+    if [ -d "${_ccsl_work}/data" ] && [ ! -L "${_ccsl_work}/data" ]; then
+        cubex_copy_missing_tree "${_ccsl_work}/data" "${_ccsl_store}/data"
+        if [ -d "${_ccsl_store}/data" ]; then
+            rm -rf "${_ccsl_work}/data" 2>/dev/null || true
+        fi
+    fi
+    if [ ! -e "${_ccsl_work}/data" ] && [ ! -L "${_ccsl_work}/data" ]; then
+        ln -s "store/data" "${_ccsl_work}/data" 2>/dev/null || ln -s "${_ccsl_store}/data" "${_ccsl_work}/data" 2>/dev/null || true
+    fi
+
+    if [ -d "${_ccsl_work}/etc" ] && [ ! -L "${_ccsl_work}/etc" ]; then
+        cubex_copy_missing_tree "${_ccsl_work}/etc" "${_ccsl_store}/etc"
+        if [ -d "${_ccsl_store}/etc" ]; then
+            rm -rf "${_ccsl_work}/etc" 2>/dev/null || true
+        fi
+    fi
+    if [ ! -e "${_ccsl_work}/etc" ] && [ ! -L "${_ccsl_work}/etc" ]; then
+        ln -s "store/etc" "${_ccsl_work}/etc" 2>/dev/null || ln -s "${_ccsl_store}/etc" "${_ccsl_work}/etc" 2>/dev/null || true
+    fi
+    return 0
+}
+
+cubex_cleanup_legacy_service_units() {
+    if command -v systemctl >/dev/null 2>&1 && [ -d /etc/systemd/system ]; then
+        if [ -f /etc/systemd/system/cubexd.service ]; then
+            systemctl stop cubexd >/dev/null 2>&1 || true
+            systemctl disable cubexd >/dev/null 2>&1 || true
+            rm -f /etc/systemd/system/cubexd.service 2>/dev/null || true
+            systemctl daemon-reload >/dev/null 2>&1 || true
+        fi
+    fi
+    if command -v rc-service >/dev/null 2>&1 || [ -f /etc/init.d/cubexd ]; then
+        if [ -f /etc/init.d/cubexd ]; then
+            rc-service cubexd stop >/dev/null 2>&1 || true
+            command -v rc-update >/dev/null 2>&1 && rc-update del cubexd default >/dev/null 2>&1 || true
+            rm -f /etc/init.d/cubexd 2>/dev/null || true
+        fi
+    fi
+    return 0
+}
+
+cubex_extract_native_into_store() {
+    _ceni_zf="$1"
+    _ceni_idir="$2"
+    _ceni_store="$3"
+    [ -f "$_ceni_zf" ] && [ -n "$_ceni_idir" ] && [ -n "$_ceni_store" ] || return 1
+    _ceni_stage="/tmp/cubex_stage_$$"
+    rm -rf "$_ceni_stage" 2>/dev/null || true
+    mkdir -p "$_ceni_stage" "$_ceni_idir/bin" "${_ceni_store}/data" "${_ceni_store}/etc/rules" || return 1
+    zip_extract_pkg "$_ceni_zf" "$_ceni_stage" "0"
+    if [ -d "${_ceni_stage}/bin" ]; then
+        cp -f "${_ceni_stage}/bin/"* "${_ceni_idir}/bin/" 2>/dev/null || true
+        chmod +x "${_ceni_idir}/bin/"* 2>/dev/null || true
+    fi
+    for _ceni_meta in meta.json README.md LICENSE docker-compose.yml; do
+        [ -f "${_ceni_stage}/${_ceni_meta}" ] && cp -f "${_ceni_stage}/${_ceni_meta}" "${_ceni_idir}/${_ceni_meta}" 2>/dev/null || true
+    done
+    if [ -d "${_ceni_stage}/etc/rules" ]; then
+        cp -rf "${_ceni_stage}/etc/rules/." "${_ceni_store}/etc/rules/" 2>/dev/null || true
+    fi
+    for _ceni_gf in GeoIP.dat geosite.dat; do
+        [ -f "${_ceni_stage}/etc/${_ceni_gf}" ] && cp -f "${_ceni_stage}/etc/${_ceni_gf}" "${_ceni_store}/etc/${_ceni_gf}" 2>/dev/null || true
+    done
+    for _ceni_cfg in config.yaml config.json; do
+        if [ -f "${_ceni_stage}/etc/${_ceni_cfg}" ] && [ ! -e "${_ceni_store}/etc/${_ceni_cfg}" ]; then
+            cp -f "${_ceni_stage}/etc/${_ceni_cfg}" "${_ceni_store}/etc/${_ceni_cfg}" 2>/dev/null || true
+        fi
+    done
+    if [ -f "${_ceni_stage}/data/config.ir.json" ] && [ ! -s "${_ceni_store}/data/config.ir.json" ]; then
+        cp -f "${_ceni_stage}/data/config.ir.json" "${_ceni_store}/data/config.ir.json" 2>/dev/null || true
+    fi
+    rm -rf "$_ceni_stage" 2>/dev/null || true
     return 0
 }
 
@@ -735,9 +841,9 @@ if command -v docker >/dev/null 2>&1; then
     docker rm "$CONTAINER_NAME" >/dev/null 2>&1 || true
 fi
 if command -v systemctl >/dev/null 2>&1; then
-    systemctl stop cubex >/dev/null 2>&1 || true
-    systemctl disable cubex >/dev/null 2>&1 || true
-    rm -f /etc/systemd/system/cubex.service 2>/dev/null || true
+    systemctl stop cubex cubexd >/dev/null 2>&1 || true
+    systemctl disable cubex cubexd >/dev/null 2>&1 || true
+    rm -f /etc/systemd/system/cubex.service /etc/systemd/system/cubexd.service 2>/dev/null || true
     systemctl daemon-reload >/dev/null 2>&1 || true
 fi
 if command -v rc-service >/dev/null 2>&1 || [ -f /etc/init.d/cubex ] || [ -f /etc/init.d/cubexd ]; then
@@ -753,6 +859,41 @@ pkill -x sing-box >/dev/null 2>&1 || true
 rm -f /usr/local/bin/cubex /usr/bin/cubex 2>/dev/null || true
 if command -v nft >/dev/null 2>&1; then
     nft delete table inet cubex >/dev/null 2>&1 || true
+    nft delete table inet cubex_symbiotic >/dev/null 2>&1 || true
+fi
+if command -v ip >/dev/null 2>&1; then
+    while ip rule del table 2022 >/dev/null 2>&1; do :; done
+    while ip rule del iif cubex-tun >/dev/null 2>&1; do :; done
+    for _u_pref in $(ip rule show 2>/dev/null | awk -F: '/suppress_prefixlength 0|from all nop/ {gsub(/^[[:space:]]+/,"",$1); if ($1+0 >= 9000 && $1+0 <= 9020) print $1}'); do
+        ip rule del pref "$_u_pref" >/dev/null 2>&1 || true
+    done
+    while ip -6 rule del table 2022 >/dev/null 2>&1; do :; done
+    for _u_pref6 in $(ip -6 rule show 2>/dev/null | awk -F: '/suppress_prefixlength 0|from all nop/ {gsub(/^[[:space:]]+/,"",$1); if ($1+0 >= 9000 && $1+0 <= 9020) print $1}'); do
+        ip -6 rule del pref "$_u_pref6" >/dev/null 2>&1 || true
+    done
+    ip route flush table 2022 >/dev/null 2>&1 || true
+    ip -6 route flush table 2022 >/dev/null 2>&1 || true
+    ip route del 198.18.0.0/15 dev cubex-tun >/dev/null 2>&1 || true
+    ip link del cubex-tun >/dev/null 2>&1 || true
+fi
+if command -v iptables >/dev/null 2>&1; then
+    while iptables -t nat -C POSTROUTING -j MASQUERADE >/dev/null 2>&1; do
+        iptables -t nat -D POSTROUTING -j MASQUERADE >/dev/null 2>&1 || break
+    done
+    iptables -t nat -D OUTPUT -p udp --dport 53 -j CUBEX_DNS >/dev/null 2>&1 || true
+    iptables -t nat -F CUBEX_DNS >/dev/null 2>&1 || true
+    iptables -t nat -X CUBEX_DNS >/dev/null 2>&1 || true
+fi
+if [ -f /etc/resolv.conf ] && [ ! -L /etc/resolv.conf ]; then
+    _u_ns=$(awk '/^[[:space:]]*nameserver[[:space:]]+/ {print $2}' /etc/resolv.conf 2>/dev/null || true)
+    _u_ext=$(printf '%s\n' "$_u_ns" | grep -Ev '^(127\.0\.0\.1|::1)?$' || true)
+    if [ -n "$_u_ns" ] && [ -z "$_u_ext" ]; then
+        _u_gw=$(ip route show default 2>/dev/null | awk '/default/ {print $3; exit}' || true)
+        {
+            [ -n "$_u_gw" ] && printf 'nameserver %s\n' "$_u_gw"
+            printf 'nameserver 223.5.5.5\nnameserver 119.29.29.29\n'
+        } > /etc/resolv.conf 2>/dev/null || true
+    fi
 fi
 rm -rf "${INSTALL_DIR}/bin" 2>/dev/null || true
 rm -f "${INSTALL_DIR}/meta.json" "${INSTALL_DIR}/uninstall.sh" "${INSTALL_DIR}/install.manifest.json" "${INSTALL_DIR}/store/install.manifest.json" 2>/dev/null || true

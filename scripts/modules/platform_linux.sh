@@ -178,6 +178,7 @@ EOF
     if [ "$DEPLOY_MODE" = "docker" ]; then
         DOCKER_STORE_DIR="${INSTALL_DIR}/store"
         MANIFEST_PATH="${DOCKER_STORE_DIR}/install.manifest.json"
+        cubex_backup_before_v10_migration "$INSTALL_DIR" "$DOCKER_STORE_DIR" || true
         mkdir -p "${DOCKER_STORE_DIR}/data" "${DOCKER_STORE_DIR}/etc/rules"
 
         if docker ps -a --format '{{.Names}}' | grep -Eq '^cubex$'; then
@@ -190,12 +191,7 @@ EOF
                 cubex_copy_missing_tree "$_pl_old_data" "${DOCKER_STORE_DIR}/data"
             fi
         fi
-        if [ -d "${INSTALL_DIR}/data" ]; then
-            cubex_copy_missing_tree "${INSTALL_DIR}/data" "${DOCKER_STORE_DIR}/data"
-        fi
-        if [ -d "${INSTALL_DIR}/etc" ]; then
-            cubex_copy_missing_tree "${INSTALL_DIR}/etc" "${DOCKER_STORE_DIR}/etc"
-        fi
+        cubex_converge_single_store_links "$INSTALL_DIR" "$DOCKER_STORE_DIR" || true
 
         msg "${CYAN}💡 正在准备最新版 Docker 镜像 (本地离线包 -> 国内 Registry -> GitHub Release)...${NC}"
         if ! cubex_pull_or_load_docker_image "$TARGET_ARCH" "${CUSTOM_PKG:-}" "${CUSTOM_VER:-}" "${OFFLINE_MODE:-0}" "fyasshole/cubex:latest"; then
@@ -204,6 +200,9 @@ EOF
             exit 1
         fi
 
+        if [ -n "${CUSTOM_VER:-}" ] && [ -z "${REL_TAG:-}" ]; then
+            REL_TAG="$CUSTOM_VER"
+        fi
         cubex_write_install_manifest \
             "${MANIFEST_PATH}" \
             "${REL_TAG:-${CUBEX_DEFAULT_TAG}}" \
@@ -279,7 +278,16 @@ EOF
               "fyasshole/cubex:latest" || true
         fi
     else
-        msg "${PURPLE}⚡ [3/4] 正在配置原生单二进制 Systemd/OpenRC 守护进程...${NC}"
+        msg "${PURPLE}⚡ [3/4] 正在配置原生单二进制 Systemd/OpenRC 守护进程 (v10 单卷存储)...${NC}"
+        NATIVE_STORE_DIR="${INSTALL_DIR}/store"
+        MANIFEST_PATH="${NATIVE_STORE_DIR}/install.manifest.json"
+        if [ -f "${INSTALL_DIR}/install.manifest.json" ] && [ ! -f "${MANIFEST_PATH}" ]; then
+            mkdir -p "${NATIVE_STORE_DIR}" 2>/dev/null || true
+            cp -p "${INSTALL_DIR}/install.manifest.json" "${MANIFEST_PATH}" 2>/dev/null || true
+        fi
+        cubex_backup_before_v10_migration "$INSTALL_DIR" "$NATIVE_STORE_DIR" || true
+        mkdir -p "${NATIVE_STORE_DIR}/data" "${NATIVE_STORE_DIR}/etc/rules" 2>/dev/null || true
+
         NEED_DOWNLOAD=1
         LOCAL_ZIP=""
         if [ -n "${CUSTOM_PKG:-}" ]; then
@@ -299,25 +307,23 @@ EOF
         fi
         if [ -n "$LOCAL_ZIP" ] && [ -f "$LOCAL_ZIP" ] && zip_is_valid "$LOCAL_ZIP"; then
             msg "${GREEN}📦 发现本地发行归档包 (${LOCAL_ZIP})，直接 0 秒解压部署...${NC}"
-            if command -v systemctl >/dev/null 2>&1; then systemctl stop cubex 2>/dev/null || true; fi
+            if command -v systemctl >/dev/null 2>&1; then systemctl stop cubex cubexd 2>/dev/null || true; fi
             if command -v rc-service >/dev/null 2>&1; then rc-service cubex stop 2>/dev/null || rc-service cubexd stop 2>/dev/null || true; fi
             pkill -x cubexd 2>/dev/null || true
-            if [ -s "$INSTALL_DIR/data/config.ir.json" ]; then
-                zip_extract_pkg "$LOCAL_ZIP" "$INSTALL_DIR" "1"
-            else
-                zip_extract_pkg "$LOCAL_ZIP" "$INSTALL_DIR" "0"
-            fi
+            cubex_converge_single_store_links "$INSTALL_DIR" "$NATIVE_STORE_DIR" || true
+            cubex_extract_native_into_store "$LOCAL_ZIP" "$INSTALL_DIR" "$NATIVE_STORE_DIR"
             NEED_DOWNLOAD=0
         elif [ -f "$CURRENT_SCRIPT_DIR/../dist/cubexd-linux-$TARGET_ARCH" ]; then
-            if command -v systemctl >/dev/null 2>&1; then systemctl stop cubex 2>/dev/null || true; fi
+            if command -v systemctl >/dev/null 2>&1; then systemctl stop cubex cubexd 2>/dev/null || true; fi
             if command -v rc-service >/dev/null 2>&1; then rc-service cubex stop 2>/dev/null || rc-service cubexd stop 2>/dev/null || true; fi
             pkill -x cubexd 2>/dev/null || true
+            cubex_converge_single_store_links "$INSTALL_DIR" "$NATIVE_STORE_DIR" || true
             cp "$CURRENT_SCRIPT_DIR/../dist/cubexd-linux-$TARGET_ARCH" "$INSTALL_DIR/bin/cubexd"
             NEED_DOWNLOAD=0
         fi
 
         if [ "$NEED_DOWNLOAD" -eq 1 ] && [ "${OFFLINE_MODE:-0}" -ne 1 ]; then
-            msg "${CYAN}🌐 正在从 GitHub Releases 加速源拉取最新完整发布包 (保留 data/ 与 etc/config.* 幂等升级)...${NC}"
+            msg "${CYAN}🌐 正在从 GitHub Releases 加速源拉取最新完整发布包 (无损迁入 store 单卷存储)...${NC}"
             cubex_resolve_latest_tag "${CUSTOM_VER:-}"
             ZIP_NAME="CubeX-${REL_TAG}-linux-${TARGET_ARCH}.zip"
             ZIP_URL="https://github.com/zyeyefyass/CubeX/releases/download/${REL_TAG}/${ZIP_NAME}"
@@ -331,15 +337,12 @@ EOF
             fi
 
             if [ -s "$TMP_ZIP" ] && zip_is_valid "$TMP_ZIP"; then
-                if command -v systemctl >/dev/null 2>&1; then systemctl stop cubex 2>/dev/null || true; fi
+                if command -v systemctl >/dev/null 2>&1; then systemctl stop cubex cubexd 2>/dev/null || true; fi
                 if command -v rc-service >/dev/null 2>&1; then rc-service cubex stop 2>/dev/null || rc-service cubexd stop 2>/dev/null || true; fi
                 pkill -x cubexd 2>/dev/null || true
-                if [ -s "$INSTALL_DIR/data/config.ir.json" ]; then
-                    zip_extract_pkg "$TMP_ZIP" "$INSTALL_DIR" "1"
-                else
-                    zip_extract_pkg "$TMP_ZIP" "$INSTALL_DIR" "0"
-                fi
-                msg "${GREEN}✅ 完整归档已成功释放至 ${INSTALL_DIR} (包含 Mihomo + sing-box 双核及全量规则)${NC}"
+                cubex_converge_single_store_links "$INSTALL_DIR" "$NATIVE_STORE_DIR" || true
+                cubex_extract_native_into_store "$TMP_ZIP" "$INSTALL_DIR" "$NATIVE_STORE_DIR"
+                msg "${GREEN}✅ 完整归档已成功释放至 ${INSTALL_DIR} (单卷 store: ${NATIVE_STORE_DIR})${NC}"
             else
                 msg "${RED}❌ 完整离线包 (${ZIP_NAME}) 全部镜像源拉取失败！（已保留现有服务与配置不变）${NC}"
                 msg "${YELLOW}👉 国内无代理环境离线部署指引:${NC}"
@@ -348,6 +351,11 @@ EOF
                 msg "   3. 执行离线安装: ${CYAN}sh install.sh --platform=linux --native --pkg=/tmp/${ZIP_NAME} --offline${NC}"
                 exit 1
             fi
+        fi
+
+        cubex_converge_single_store_links "$INSTALL_DIR" "$NATIVE_STORE_DIR" || true
+        if [ -f "${INSTALL_DIR}/install.manifest.json" ] && [ ! -L "${INSTALL_DIR}/install.manifest.json" ]; then
+            rm -f "${INSTALL_DIR}/install.manifest.json" 2>/dev/null || true
         fi
 
         chmod +x "$INSTALL_DIR/bin/"* 2>/dev/null || true
@@ -367,8 +375,9 @@ EOF
             chmod +x /usr/local/bin/cubex 2>/dev/null || true
         fi
 
+        cubex_cleanup_legacy_service_units
         if command -v systemctl >/dev/null 2>&1 && [ -d /etc/systemd/system ]; then
-            mkdir -p "$INSTALL_DIR/data/logs" 2>/dev/null || true
+            mkdir -p "$NATIVE_STORE_DIR/data/logs" 2>/dev/null || true
             cat <<EOF > /etc/systemd/system/cubex.service
 [Unit]
 Description=CubeX Dual-Engine Cyber Gateway Daemon
@@ -386,6 +395,8 @@ SyslogIdentifier=cubexd
 Restart=always
 RestartSec=2s
 LimitNOFILE=65535
+Environment=CUBEX_STORAGE_MODE=single_store
+Environment=CUBEX_STORE_DIR=${NATIVE_STORE_DIR}
 Environment=GOMEMLIMIT=${HOST_GOMEMLIMIT}
 Environment=GOGC=${HOST_GOGC}
 
@@ -395,7 +406,7 @@ EOF
             systemctl daemon-reload
             systemctl enable cubex >/dev/null 2>&1 || true
             systemctl restart cubex || true
-            msg "${GREEN}✅ systemd 服务已注册并启动 (/etc/systemd/system/cubex.service, 软上限: ${HOST_GOMEMLIMIT})${NC}"
+            msg "${GREEN}✅ systemd 服务已注册并启动 (/etc/systemd/system/cubex.service, 单卷: ${NATIVE_STORE_DIR}, 软上限: ${HOST_GOMEMLIMIT})${NC}"
         elif command -v rc-service >/dev/null 2>&1 || [ -d /etc/init.d ]; then
             cat <<EOF > /etc/init.d/cubex
 #!/sbin/openrc-run
@@ -409,6 +420,8 @@ respawn_max=0
 output_log="/var/log/cubex.log"
 error_log="/var/log/cubex.err"
 
+export CUBEX_STORAGE_MODE="single_store"
+export CUBEX_STORE_DIR="${NATIVE_STORE_DIR}"
 export GOMEMLIMIT="${HOST_GOMEMLIMIT}"
 export GOGC="${HOST_GOGC}"
 export GODEBUG="madvdontneed=1"
@@ -422,22 +435,27 @@ EOF
             chmod 755 /etc/init.d/cubex
             command -v rc-update >/dev/null 2>&1 && rc-update add cubex default >/dev/null 2>&1 || true
             command -v rc-service >/dev/null 2>&1 && { rc-service cubex restart >/dev/null 2>&1 || rc-service cubex start >/dev/null 2>&1 || true; }
-            msg "${GREEN}✅ OpenRC 服务已注册并启动 (/etc/init.d/cubex, 软上限: ${HOST_GOMEMLIMIT})${NC}"
+            msg "${GREEN}✅ OpenRC 服务已注册并启动 (/etc/init.d/cubex, 单卷: ${NATIVE_STORE_DIR}, 软上限: ${HOST_GOMEMLIMIT})${NC}"
         else
-            nohup "$INSTALL_DIR/bin/cubexd" -dir "$INSTALL_DIR" -listen ":${APP_PORT}" </dev/null >/var/log/cubex.log 2>&1 &
+            CUBEX_STORAGE_MODE=single_store CUBEX_STORE_DIR="${NATIVE_STORE_DIR}" nohup "$INSTALL_DIR/bin/cubexd" -dir "$INSTALL_DIR" -listen ":${APP_PORT}" </dev/null >/var/log/cubex.log 2>&1 &
             msg "${GREEN}✅ 后台守护进程已拉起 (PID: $!)${NC}"
         fi
 
+        if [ -n "${CUSTOM_VER:-}" ] && [ -z "${REL_TAG:-}" ]; then
+            REL_TAG="$CUSTOM_VER"
+        elif [ -z "${REL_TAG:-}" ] && [ -f "${INSTALL_DIR}/meta.json" ]; then
+            REL_TAG=$(cubex_manifest_get "${INSTALL_DIR}/meta.json" "version" || true)
+        fi
         cubex_write_install_manifest \
             "${MANIFEST_PATH}" \
             "${REL_TAG:-${CUBEX_DEFAULT_TAG}}" \
             "linux" \
             "native" \
             "${INSTALL_DIR}" \
-            "legacy_dual" \
-            "" \
-            "${INSTALL_DIR}/data" \
-            "${INSTALL_DIR}/etc" \
+            "single_store" \
+            "${NATIVE_STORE_DIR}" \
+            "${NATIVE_STORE_DIR}/data" \
+            "${NATIVE_STORE_DIR}/etc" \
             "${APP_PORT}" \
             "host"
     fi
@@ -525,6 +543,20 @@ EOF
             tail -n 20 "${INSTALL_DIR}/data/cubexd.log" 2>/dev/null || true
         fi
         msg "${RED}═════════════════════════════════════════════════════════════════════════${NC}"
+        if [ -n "${CUBEX_LAST_MIGRATION_SNAP:-}" ] && [ -d "${CUBEX_LAST_MIGRATION_SNAP}" ]; then
+            msg "${YELLOW}⏪ 检测到首次迁移启动异常，正在从快照自动执行原子回滚 (${CUBEX_LAST_MIGRATION_SNAP})...${NC}"
+            if cubex_rollback_v10_migration "$CUBEX_LAST_MIGRATION_SNAP" "$INSTALL_DIR"; then
+                if command -v systemctl >/dev/null 2>&1 && [ -f /etc/systemd/system/cubex.service ]; then
+                    sed -i '/CUBEX_STORAGE_MODE=single_store/d; /CUBEX_STORE_DIR=/d' /etc/systemd/system/cubex.service 2>/dev/null || true
+                    systemctl daemon-reload >/dev/null 2>&1 || true
+                    systemctl restart cubex >/dev/null 2>&1 || true
+                elif command -v rc-service >/dev/null 2>&1 && [ -f /etc/init.d/cubex ]; then
+                    sed -i '/CUBEX_STORAGE_MODE=/d; /CUBEX_STORE_DIR=/d' /etc/init.d/cubex 2>/dev/null || true
+                    rc-service cubex restart >/dev/null 2>&1 || true
+                fi
+                msg "${GREEN}✅ 快照回滚成功，已恢复迁移前 data/、etc/ 与守护二进制状态。${NC}"
+            fi
+        fi
         exit 1
     fi
 

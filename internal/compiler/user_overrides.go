@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/zyeyefyass/CubeX/internal/config"
 	"github.com/zyeyefyass/CubeX/internal/schema"
 )
 
@@ -37,7 +38,7 @@ type UserOverrideManager struct {
 
 // NewUserOverrideManager 初始化用户自定义分流规则管理器
 func NewUserOverrideManager(workDir string) *UserOverrideManager {
-	dataDir := filepath.Join(workDir, "data")
+	dataDir := config.ResolveStorageLayout(workDir).DataDir
 	m := &UserOverrideManager{
 		filePath: filepath.Join(dataDir, "user_overrides.json"),
 	}

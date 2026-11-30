@@ -2,6 +2,7 @@ package deployer
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -271,5 +272,54 @@ func TestTokenGuard_ConstantTimeAuthAndSessionCookie(t *testing.T) {
 	req.AddCookie(&http.Cookie{Name: SessionCookieName, Value: sid})
 	if !guard.AuthenticateRequest(req) {
 		t.Fatal("session cookie request should be authenticated")
+	}
+}
+
+func TestOrchestrator_RedactsHostCredentialsInStepsCheckpointsAndSSE(t *testing.T) {
+	workDir := t.TempDir()
+	reg := NewRegistry()
+	errSecret := "InlineStepSecret999"
+	drv := &mockDriver{
+		platform: PlatformLinux,
+		execErr:  errors.New("dial tcp: address https://admin:" + errSecret + "@192.0.2.77:2222: too many colons"),
+	}
+	reg.Register(drv)
+
+	orch := NewOrchestrator(workDir, "v10.0-test", reg)
+	spec := TargetSpec{
+		Platform: PlatformLinux,
+		Host:     "https://admin:" + errSecret + "@192.0.2.77",
+		Password: "ExplicitPassSecret999",
+		ExtraOptions: map[string]string{
+			"note": "https://user:ExtraSecret999@example.com",
+		},
+	}
+	plan, err := orch.BuildPlan(context.Background(), spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(plan.Target.Host, errSecret) {
+		t.Fatalf("Host secret leaked in BuildPlan: %s", plan.Target.Host)
+	}
+	job, err := orch.StartJob(spec, plan)
+	if err != nil {
+		t.Fatal(err)
+	}
+	snap := waitForTerminalJob(t, orch, 3*time.Second)
+	rawSnap, _ := json.Marshal(snap)
+	cpRaw, _ := os.ReadFile(filepath.Join(workDir, "store", "data", jobCheckpointFile))
+	evs := orch.Events().Replay(job.JobID, 0)
+	evRaw, _ := json.Marshal(evs)
+
+	for _, sec := range []string{errSecret, "ExplicitPassSecret999", "ExtraSecret999"} {
+		for name, blob := range map[string]string{
+			"snapshot":   string(rawSnap),
+			"checkpoint": string(cpRaw),
+			"events":     string(evRaw),
+		} {
+			if strings.Contains(blob, sec) {
+				t.Fatalf("secret %q leaked in %s: %s", sec, name, blob)
+			}
+		}
 	}
 }

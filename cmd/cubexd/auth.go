@@ -16,6 +16,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/zyeyefyass/CubeX/internal/config"
 	"github.com/zyeyefyass/CubeX/internal/schema"
 )
 
@@ -42,8 +43,9 @@ type ConsoleAuthManager struct {
 
 // NewConsoleAuthManager initializes or loads persisted console lock state.
 func NewConsoleAuthManager(workDir string) *ConsoleAuthManager {
+	dataDir := config.ResolveStorageLayout(workDir).DataDir
 	mgr := &ConsoleAuthManager{
-		filePath: filepath.Join(workDir, "data", "console-auth.json"),
+		filePath: filepath.Join(dataDir, "console-auth.json"),
 		sessions: make(map[string]time.Time),
 	}
 	mgr.load()

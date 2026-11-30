@@ -119,6 +119,7 @@ func (s TargetSpec) Secrets() []string {
 // Redacted 返回擦除全部明文密钥后的安全副本，可安全序列化落盘或返回前端
 func (s TargetSpec) Redacted() TargetSpec {
 	cp := s
+	cp.Host = ScrubSensitiveText(cp.Host)
 	if strings.TrimSpace(cp.Password) != "" {
 		cp.Password = RedactedPlaceholder
 	}
@@ -138,7 +139,7 @@ func (s TargetSpec) Redacted() TargetSpec {
 					continue
 				}
 			}
-			cp.ExtraOptions[k] = v
+			cp.ExtraOptions[k] = ScrubSensitiveText(v)
 		}
 	}
 	return cp

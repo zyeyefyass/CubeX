@@ -290,4 +290,22 @@ func TestV10_MigrationSnapshotDualPathConflictAndRollback(t *testing.T) {
 	if string(restored) != `{"version":"v9.999"}` {
 		t.Fatalf("expected original v9.999 config restored, got %s", string(restored))
 	}
+
+	// Verify symlinked legacy dir rollback cleanly unlinks symlink and restores standalone directory
+	_ = os.RemoveAll(legacyData)
+	if err := os.Symlink(filepath.Join(storeDir, "data"), legacyData); err == nil {
+		if err := os.WriteFile(filepath.Join(storeDir, "data", "config.ir.json"), []byte(`{"broken":"store"}`), 0644); err != nil {
+			t.Fatal(err)
+		}
+		if err := RollbackMigrationSnapshot(layout.MigrationSnapshotPath, root); err != nil {
+			t.Fatalf("RollbackMigrationSnapshot over symlink failed: %v", err)
+		}
+		if isSymlink(legacyData) {
+			t.Fatalf("expected rollback to replace symlink with standalone legacy data directory")
+		}
+		restoredAfterSym, _ := os.ReadFile(filepath.Join(legacyData, "config.ir.json"))
+		if string(restoredAfterSym) != `{"version":"v9.999"}` {
+			t.Fatalf("expected v9.999 config restored after symlink rollback, got %s", string(restoredAfterSym))
+		}
+	}
 }

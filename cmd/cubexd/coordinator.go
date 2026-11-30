@@ -64,7 +64,7 @@ func (c *RuntimeCoordinator) CoordinatedSwitchEngine(ctx context.Context, target
 	var res *engine.SwitchResult
 	var err error
 	if c.engineMgr != nil {
-		res, err = c.engineMgr.SwitchEngine(schema.EngineType(targetEngine))
+		res, err = c.engineMgr.SwitchEngine(schema.NormalizeEngineType(schema.EngineType(targetEngine)))
 		if err != nil {
 			return res, fmt.Errorf("coordinated engine switch failed: %w", err)
 		}

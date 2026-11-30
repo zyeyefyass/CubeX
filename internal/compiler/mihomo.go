@@ -1633,12 +1633,17 @@ func BuildMihomo(ir *schema.ConfigIR) ([]byte, error) {
 		rulesList = append(rulesList, fmt.Sprintf("IP-CIDR,%s/32,DIRECT,no-resolve", ip))
 	}
 	addDirectDNSIPRule("223.5.5.5")
+	addDirectDNSIPRule("223.6.6.6")
 	addDirectDNSIPRule("119.29.29.29")
+	addDirectDNSIPRule("119.28.28.28")
+	addDirectDNSIPRule("1.12.12.12")
+	addDirectDNSIPRule("120.53.53.53")
 	for _, ep := range directDNSList {
 		if !isOverseasDNSEndpoint(ep) {
 			addDirectDNSIPRule(extractDNSIPv4Host(ep))
 		}
 	}
+	rulesList = append(rulesList, "DOMAIN,dns.alidns.com,DIRECT", "DOMAIN,doh.pub,DIRECT")
 
 	if hasProxyPath && validTargets[foreignGroup] {
 		seenDoHIP := make(map[string]struct{}, 4)

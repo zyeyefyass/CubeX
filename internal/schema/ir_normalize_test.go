@@ -31,3 +31,24 @@ func TestConfigIR_NormalizeDefaults(t *testing.T) {
 		t.Fatalf("expected nil slices initialized")
 	}
 }
+
+func TestConfigIR_NormalizeEngineType(t *testing.T) {
+	cases := map[EngineType]EngineType{
+		"sing-box":   EngineSingbox,
+		"SING-BOX":   EngineSingbox,
+		" singbox ":  EngineSingbox,
+		"sing_box":   EngineSingbox,
+		"Mihomo":     EngineMihomo,
+		"HYBRID":     EngineHybrid,
+	}
+	for in, want := range cases {
+		if got := NormalizeEngineType(in); got != want {
+			t.Fatalf("NormalizeEngineType(%q)=%q, want %q", in, got, want)
+		}
+	}
+	ir := &ConfigIR{Meta: MetaConfig{ActiveEngine: "sing-box"}}
+	ir.NormalizeDefaults()
+	if ir.Meta.ActiveEngine != EngineSingbox {
+		t.Fatalf("expected sing-box alias preserved as %q, got %q", EngineSingbox, ir.Meta.ActiveEngine)
+	}
+}

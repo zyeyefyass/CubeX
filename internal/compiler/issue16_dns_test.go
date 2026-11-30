@@ -266,17 +266,23 @@ func TestV10_DomesticDNSDirectBindingAndRealCoreValidation(t *testing.T) {
 	if len(mhCfg.DNS.DirectNameserver) < 2 || mhCfg.DNS.DirectNameserver[0] != "223.5.5.5#DIRECT" || mhCfg.DNS.DirectNameserver[1] != "119.29.29.29#DIRECT" {
 		t.Fatalf("expected direct-nameserver with #DIRECT, got %v", mhCfg.DNS.DirectNameserver)
 	}
-	has223Rule, has119Rule := false, false
+	has223Rule, has223BackupRule, has119Rule, hasAliDomain := false, false, false, false
 	for _, r := range mhCfg.Rules {
 		if r == "IP-CIDR,223.5.5.5/32,DIRECT,no-resolve" {
 			has223Rule = true
 		}
+		if r == "IP-CIDR,223.6.6.6/32,DIRECT,no-resolve" {
+			has223BackupRule = true
+		}
 		if r == "IP-CIDR,119.29.29.29/32,DIRECT,no-resolve" {
 			has119Rule = true
 		}
+		if r == "DOMAIN,dns.alidns.com,DIRECT" {
+			hasAliDomain = true
+		}
 	}
-	if !has223Rule || !has119Rule {
-		t.Fatalf("missing top IP-CIDR DIRECT rules for 223.5.5.5 / 119.29.29.29: %v", mhCfg.Rules[:minInt(10, len(mhCfg.Rules))])
+	if !has223Rule || !has223BackupRule || !has119Rule || !hasAliDomain {
+		t.Fatalf("missing top DIRECT rules for domestic DNS: %v", mhCfg.Rules[:minInt(14, len(mhCfg.Rules))])
 	}
 	for _, g := range mhCfg.ProxyGroups {
 		if g.Name == "🎯 国内流量" && (len(g.Proxies) == 0 || g.Proxies[0] != "DIRECT") {
@@ -291,6 +297,9 @@ func TestV10_DomesticDNSDirectBindingAndRealCoreValidation(t *testing.T) {
 	sbStr := string(sbBytes)
 	if !strings.Contains(sbStr, `"detour":"direct"`) && !strings.Contains(sbStr, `"detour": "direct"`) {
 		t.Fatalf("expected sing-box domestic DNS detour: direct")
+	}
+	if !strings.Contains(sbStr, "223.5.5.5/32") || !strings.Contains(sbStr, "119.29.29.29/32") {
+		t.Fatalf("expected sing-box top-level domestic DNS ip_cidr direct rules")
 	}
 
 	// Real dual-core validation when binaries exist in repo bin/

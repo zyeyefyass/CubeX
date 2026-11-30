@@ -332,8 +332,8 @@ func TestNewManager_EmptyProxiesPreservedAndCorruptBackedUp(t *testing.T) {
 	mgr := NewManager(tmpDir, schema.NewDefaultIR())
 	defer mgr.Stop()
 	got := mgr.GetIR()
-	if got.Network.MixedPort != 17890 || got.Meta.ProxyMode != schema.ModeGlobal {
-		t.Fatalf("expected empty-proxy custom config preserved, got mixed_port=%d mode=%s", got.Network.MixedPort, got.Meta.ProxyMode)
+	if got.Network.MixedPort != 17890 || got.Meta.ProxyMode != schema.ModeGlobal || got.Meta.ActiveEngine != schema.EngineSingbox {
+		t.Fatalf("expected empty-proxy custom config preserved (including sing-box alias -> singbox), got mixed_port=%d mode=%s engine=%s", got.Network.MixedPort, got.Meta.ProxyMode, got.Meta.ActiveEngine)
 	}
 
 	// 2. Corrupt config.ir.json must be backed up as .corrupt.*

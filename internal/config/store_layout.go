@@ -309,6 +309,13 @@ func CreateMigrationSnapshot(workDir string) (*MigrationSnapshot, error) {
 	if dirExists(legacyEtc) && !isSymlink(legacyEtc) {
 		_ = copyMissingFiles(legacyEtc, filepath.Join(snapDir, "etc"))
 	}
+	legacyManifest := filepath.Join(layout.WorkDir, ManifestFileName)
+	if fileExists(legacyManifest) {
+		if rawMf, rErr := os.ReadFile(legacyManifest); rErr == nil {
+			_ = WriteFileAtomic(filepath.Join(snapDir, ManifestFileName), rawMf, 0644)
+			candidateFiles = append(candidateFiles, ManifestFileName)
+		}
+	}
 
 	snap := &MigrationSnapshot{
 		SnapshotDir:   snapDir,
@@ -342,6 +349,9 @@ func RollbackMigrationSnapshot(snapshotDir, workDir string) error {
 		if !dirExists(srcDir) {
 			return nil
 		}
+		if isSymlink(dstDir) {
+			_ = os.Remove(dstDir)
+		}
 		return filepath.WalkDir(srcDir, func(path string, d os.DirEntry, err error) error {
 			if err != nil {
 				return err
@@ -365,7 +375,16 @@ func RollbackMigrationSnapshot(snapshotDir, workDir string) error {
 	if err := restoreTree(snapData, dstData); err != nil {
 		return err
 	}
-	return restoreTree(snapEtc, dstEtc)
+	if err := restoreTree(snapEtc, dstEtc); err != nil {
+		return err
+	}
+	snapManifest := filepath.Join(cleanSnap, ManifestFileName)
+	if fileExists(snapManifest) {
+		if rawMf, rErr := os.ReadFile(snapManifest); rErr == nil {
+			_ = WriteFileAtomic(filepath.Join(cleanWork, ManifestFileName), rawMf, 0644)
+		}
+	}
+	return nil
 }
 
 // LoadInstallManifest 读取并解析跨平台安装清单文件

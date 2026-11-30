@@ -181,3 +181,25 @@ func TestConsoleAuth_CorruptConfigFailsClosedAndEngineModeValidation(t *testing.
 		t.Fatalf("expected ProxyMode persisted to IR as global, got %s", engMgr.GetIR().Meta.ProxyMode)
 	}
 }
+
+func TestConsoleAuth_SingleStoreLayout(t *testing.T) {
+	root := t.TempDir()
+	storeData := filepath.Join(root, "store", "data")
+	if err := os.MkdirAll(storeData, 0755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("CUBEX_STORE_DIR", filepath.Join(root, "store"))
+
+	mgr := NewConsoleAuthManager(root)
+	if err := mgr.SetPassword("", "v10-store-pass"); err != nil {
+		t.Fatalf("SetPassword failed: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(storeData, "console-auth.json")); err != nil {
+		t.Fatalf("expected console-auth.json under store/data: %v", err)
+	}
+
+	reloaded := NewConsoleAuthManager(root)
+	if !reloaded.IsEnabled() || !reloaded.VerifyPassword("v10-store-pass") {
+		t.Fatalf("expected reloaded ConsoleAuthManager to read password from single_store layout")
+	}
+}

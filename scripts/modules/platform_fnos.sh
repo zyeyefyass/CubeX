@@ -46,6 +46,7 @@ run_platform_fnos() {
 
     # Legacy dual-volume upgrade detection: if existing container mapped /app/etc or /app/data elsewhere, preserve non-destructively
     if docker ps -a --format '{{.Names}}' | grep -Eq '^cubex$'; then
+        cubex_backup_before_v10_migration "$_fnos_storage" "$_fnos_storage" || true
         _fnos_old_etc=$(docker inspect -f '{{range .Mounts}}{{if eq .Destination "/app/etc"}}{{.Source}}{{end}}{{end}}' cubex 2>/dev/null || true)
         _fnos_old_data=$(docker inspect -f '{{range .Mounts}}{{if eq .Destination "/app/data"}}{{.Source}}{{end}}{{end}}' cubex 2>/dev/null || true)
         if [ -n "$_fnos_old_etc" ] && [ -d "$_fnos_old_etc" ] && [ "$_fnos_old_etc" != "${_fnos_storage}/etc" ]; then

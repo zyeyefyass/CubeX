@@ -179,6 +179,12 @@ func TestV10_DoctorHostSystemChecks(t *testing.T) {
 		t.Fatalf("expected systemd-resolved conflict: %+v", st)
 	}
 	listPort53Func = func(ctx context.Context) (string, error) {
+		return `tcp LISTEN 0 5 0.0.0.0:53 0.0.0.0:* users:(("python3",pid=9876,fd=4))`, nil
+	}
+	if st := checkPort53Listener(context.Background()); st.Passed || !strings.Contains(st.Detail, "python3") || !strings.Contains(st.Remediation, "9876") {
+		t.Fatalf("expected generic :53 squatter detection with PID remediation, got %+v", st)
+	}
+	listPort53Func = func(ctx context.Context) (string, error) {
 		return `udp UNCONN 0 0 0.0.0.0:53 0.0.0.0:* users:(("mihomo",pid=900,fd=12))`, nil
 	}
 	if st := checkPort53Listener(context.Background()); !st.Passed {

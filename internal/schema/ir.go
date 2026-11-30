@@ -17,6 +17,21 @@ const (
 	EngineHybrid  EngineType = "hybrid"
 )
 
+// NormalizeEngineType canonicalizes user/API engine aliases (e.g. "sing-box" -> "singbox").
+func NormalizeEngineType(raw EngineType) EngineType {
+	norm := strings.ToLower(strings.TrimSpace(string(raw)))
+	switch norm {
+	case "mihomo":
+		return EngineMihomo
+	case "singbox", "sing-box", "sing_box":
+		return EngineSingbox
+	case "hybrid":
+		return EngineHybrid
+	default:
+		return EngineType(norm)
+	}
+}
+
 // ProxyMode represents routing operational modes.
 type ProxyMode string
 
@@ -433,6 +448,7 @@ func (ir *ConfigIR) NormalizeDefaults() {
 	if strings.TrimSpace(ir.Meta.Version) == "" {
 		ir.Meta.Version = def.Meta.Version
 	}
+	ir.Meta.ActiveEngine = NormalizeEngineType(ir.Meta.ActiveEngine)
 	if ir.Meta.ActiveEngine != EngineMihomo && ir.Meta.ActiveEngine != EngineSingbox {
 		ir.Meta.ActiveEngine = def.Meta.ActiveEngine
 	}
