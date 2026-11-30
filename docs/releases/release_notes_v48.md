@@ -23,7 +23,7 @@
 - **深度舒适视觉重塑**：全站 250+ 处刺眼明黄按钮（`#FF9E5E` / `#F59E0B` 与黑字 `text-[#1E1106]`）彻底重构为 Twilight 极光天青温润渐变（`from-sky-600 via-sky-500 to-cyan-500`）与冷白高清晰文字（`text-white`）。
 - 长时间盯屏运维眼睛极度温润舒适，杜绝视觉疲劳与眩光感。
 
-#### 4. ⚡ 120 FPS 满帧硬件加速引擎
+#### 4. 120 FPS 满帧硬件加速引擎
 - 全局主卡片引入 `contain: content; content-visibility: auto; transform: translateZ(0)` GPU 硬件加速管线。
 - 百兆级节点矩阵渲染、千行策略日志滚屏及监控抽屉展开均保持 120 FPS 满帧丝滑，彻底消除拖拽与长列表卡顿。
 

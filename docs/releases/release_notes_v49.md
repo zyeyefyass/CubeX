@@ -12,7 +12,7 @@
 - **全生命周期自愈保护**：守护进程开机启动序列深度挂载 `RestoreRulesAfterBoot()` 与 `EnsureFakeIPRoute()`，全自动解除 RouterOS 规则的 `disabled` 状态并刷新 DNS 缓存，杜绝任何重启后策略路由丢失问题；
 - **固件信息解码加固**：彻底根治 RouterOS `/rest/system/resource` 接口高版本返回数值字符串引发的反序列化假阳性未认证异常。
 
-#### 2. ⚡ sing-box 编译内核直连通道死锁根除
+#### 2. sing-box 编译内核直连通道死锁根除
 - **消除递归劫持自锁**：修复 `makeSingboxDNSServer` 剥离 `detour: "direct"` 的缺陷，确保 `dns-direct` 严格保留直连出站标记；
 - **DNS 双栈极速穿透**：杜绝 sing-box 本地出站 DNS 查询被自身 `port: 53` 路由规则递归捕获的问题，国内真实 IP 直连与 Fake-IP 映射秒级响应，彻底根除高并发下的 DNS 超时黑洞。
 

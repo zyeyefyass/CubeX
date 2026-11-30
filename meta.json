@@ -33,5 +33,5 @@
   },
   "memory_limit_mb": 60,
   "license": "MIT",
-  "description": "~12MB Binary · ~80MB LXC RAM | 全自动双核网关 (sing-box/Mihomo) · 影音/NAS 刮削与 PT 专属分流 · ROS/iKuai/OpenWrt 主路由一键共生自愈 · PVE/fnOS/Linux 轻量沙盒部署"
+  "description": "12MB 单文件 · 实测仅占 80MB 内存 | 自动防断网双核网关 (sing-box/Mihomo) · 影音刮削/PT 不踩坑 · 爱快/ROS/OpenWrt 主路由一键共生自愈 · PVE/飞牛/Linux 轻量沙盒运行"
 }

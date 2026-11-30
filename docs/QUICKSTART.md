@@ -1,8 +1,8 @@
-# CubeX v10.0 快速上手指引 (Quickstart Guide)
+# CubeX v10.0 快速上手指南 (小白 5 分钟看懂)
 
-> `~12MB Binary · ~80MB LXC RAM | 全自动双核网关 (sing-box/Mihomo) · 影音/NAS 刮削与 PT 专属分流 · ROS/iKuai/OpenWrt 主路由一键共生自愈 · PVE/fnOS/Linux 轻量沙盒部署`
+> `12MB 单文件 · 实测仅占 80MB 内存 | 自动防断网双核网关 (sing-box/Mihomo) · 影音刮削/PT 不踩坑 · 爱快/ROS/OpenWrt 主路由一键共生自愈 · PVE/飞牛/Linux 轻量沙盒运行`
 
-感谢关注 **CubeX · 宿主共生零感网络系统**！为了让你在 **5 分钟内** 完成从部署到全屋无感分流（国内流量主路由满血直出 + 国际业务协同流量双擎接管 + 断网秒级直通保底），请按以下三步操作：
+欢迎使用 **CubeX**！为了让你在 **5 分钟内** 搞定从安装到全屋无感分流（国内网站直接走主路由满速直出 + 海外和影音刮削自动分流 + 万一断网秒切回原网络），跟着下面三步走就行：
 
 ---
 
@@ -23,15 +23,15 @@
 
 假设你的主路由网段为 `192.168.x.1/24`，分配给 CubeX 的静态 IP 为 `<CubeX-IP>`（如 `192.168.x.11`）：
 
-### 方案 A：PVE LXC / 通用 Linux 部署（极力推荐 · 单文件 `~12MB` · LXC 整机 `~80MB`）
-1. 在 PVE 创建 Debian / Alpine LXC 容器（1 核 CPU / 256MB 内存实测 0 OOM），透传 `/dev/net/tun` 后执行统一脚本（内建 `cubex_preflight_check_deps` 依赖预检、`--connect-timeout 8`、HTML 错页拒收与 SHA256 强校验）：
+### 方案 A：PVE 容器 / 普通 Linux 部署（最推荐 · 主程序约 `12MB` · PVE 容器整机约 `80MB` 内存）
+1. 在 PVE 新建 Debian 或 Alpine 容器（1 核 CPU / 256MB 内存实测零崩溃），开启 `/dev/net/tun` 网卡权限后运行下面这行命令（纯国内网络直接就能装，自动检查缺少的小工具、超时换源并核对文件完整度）：
    ```bash
    curl -4 -fsSL https://gh-proxy.com/https://raw.githubusercontent.com/zyeyefyass/CubeX/main/install.sh | sh
    ```
-2. v10.0 默认采用单卷持久化目录 `/opt/cubex/store/{data,etc,install.manifest.json}`（`data`/`etc` 自动软链收敛），有界诊断日志落盘于 `/opt/cubex/store/data/logs/core-diag.log`；从 `v9.999` 原地升级自动备份快照 `/opt/cubex/store/migrations/pre-v10-*` 并在首启异常时自动回滚；卸载执行 `sh /opt/cubex/uninstall.sh --purge`。
+2. v10.0 把所有数据统一收进 `/opt/cubex/store` 同一个文件夹（老路径自动兼容）；从 `v9.999` 升级会自动完整备份旧配置，万一升级后启动异常会自动退回旧版本；需要彻底卸载时运行 `sh /opt/cubex/uninstall.sh --purge`（会自动把系统网络还原干净，不断网）。
 
-### 方案 B：OpenWrt / iStoreOS / 飞牛 fnOS / 爱快 iKuai (Docker 单卷部署)
-在宿主机终端执行以下命令（使用 `host` 网络模式与单卷 `/app/store`；无 Docker 的 OpenWrt/iStoreOS 原生安装请使用 `.run` 安装包，独立 `uninstall.sh` 卸载可完整还原策略路由、`nftables` 与 `/etc/resolv.conf` 不断网）：
+### 方案 B：OpenWrt / iStoreOS / 飞牛 fnOS / 爱快 iKuai (Docker 单文件夹挂载)
+在宿主机终端运行下面命令（所有数据统一挂进 `/app/store` 同一个文件夹；没装 Docker 的 OpenWrt/iStoreOS 请用 `.run` 离线安装包，卸载时会自动还原系统路由和 DNS，不断网）：
 ```bash
 docker run -d --name cubex \
   --restart always \
@@ -50,7 +50,7 @@ docker run -d --name cubex \
 > **老用户多卷迁移提醒**：若此前使用 `-v .../data:/app/data` 与 `-v .../etc:/app/etc` 双卷挂载，`entrypoint.sh` 仍保持向下兼容；建议于维护窗口合并目录迁至单卷 `/app/store`（飞牛 `.fpk` 默认单卷 `${TRIM_PKGVAR:-/vol1/@appdata/cubex}:/app/store`，飞牛 Docker 默认 `/vol1/1000/docker/cubex:/app/store`）。
 
 ### 方案 C：RouterOS v7 原生容器 (RB5009 / CCR2004 / x86)
-1. 推荐直接使用 `setup-routeros-v7.rsc` 自动创建 `veth-cubex` 与策略路由表 `cubex`，或在已有 CubeX 节点通过 `/deploy` 可视化向导推送（需先设置控制台登录口令，免密模式将触发 `HTTP 403` 安全拦截）。
+1. 推荐直接运行 `setup-routeros-v7.rsc` 自动建好容器和防断网路由，或者在已有 CubeX 的网页 `/deploy` 里一键推送（没设后台密码前系统会拦住远程改主路由的操作，请先设好登录密码）。
 2. 手动部署时选择 `arm64` 或 `amd64` `.tar` 镜像包，容器内持久化挂载目录为 `/app/store`（向下兼容 `/app/etc` 与 `/app/data`）。
 
 ---
@@ -61,25 +61,17 @@ docker run -d --name cubex \
    浏览器访问 `http://<CubeX-IP>:2026`（支持按 `Ctrl + K` 呼出极客指令舱）或 `http://<CubeX-IP>:2026/deploy`。
 2. **导入订阅并选择引擎**：
    在「规则与订阅」填入你的合规国际业务协同网络节点配置链接，点击更新；顶部可随时一键无感热切 `Mihomo` 或 `sing-box v1.14+`。
-3. **主路由共生绑定与毫秒级逃生（以 RouterOS v7 为例）**：
-   直接在面板点击「生成 ROS 共生脚本」，或在 RouterOS 终端粘贴以下核心配置（将 `<CubeX-IP>` 替换为你的 CubeX IP）：
-   ```routeros
-   # 1. 将 Fake-IP 流量导向 CubeX 隧道（国内真实 IP 自动走主路由满血直出）
-   /ip route add dst-address=198.18.0.0/15 gateway=<CubeX-IP> distance=1 comment="CubeX-FakeIP-Backtrack"
-
-   # 2. 主路由 DNS 指向 CubeX 零泄露 DNS 端口
-   /ip dns set servers=<CubeX-IP> allow-remote-requests=yes
-   /ip dns cache flush
-
-   # 3. 启用 Netwatch 看门狗（CubeX 面板内支持一键下发带 2.2s 防抖的完整逃生脚本）
-   ```
-   *(注：若主路由为 **OpenWrt / 爱快 iKuai**，只需在主路由添加静态路由 `198.18.0.0/255.254.0.0` 下一跳填 `<CubeX-IP>`，并将主路由 DHCP/上游 DNS 设为 `<CubeX-IP>` 即可！)*
+3. **主路由配一下（方法一 / 方法二任选）**：
+   - **方法一（推荐，爱快 / ROS / OpenWrt 主路由）**：根本不用自己进主路由瞎折腾！先给 CubeX 后台设好登录密码，点开网页的 `/deploy` 或主路由联动，填一下信息就能一键自动配好，还自带断网自动切回原网络保底，家人完全无感。
+   - **方法二（手动配置，适合华硕/小米/TP-Link 等其他主路由，或不想让软件连主路由的朋友）**：
+     1. 登录主路由后台，加一条静态路由：目标网段填 `198.18.0.0/15`（子网掩码 `255.254.0.0`），下一跳填 `<CubeX-IP>`；
+     2. 把主路由的上游 DNS 改成 `<CubeX-IP>`——**大白话提醒：主路由上游 DNS 建议只填 CubeX 的 IP**（如果顺手填了 `223.5.5.5` 当备用，很多路由器会两个一起问，导致海外网站抢跑直连打不开）；只有纯手动且宁愿偶尔漏流也要兜底时再填备用 DNS。
 
 ---
 
-## 常见排障与 Doctor 体检
+## 常见排障与一键网络体检
 
-- **`Ctrl + K` / `Cmd + K`**：在 WebUI 任意界面呼出「极客瞬态指令舱」，一键执行双核热切、开启/退出「旁路维护模式（不断网停机）」、导出脱敏诊断包。
-- **Doctor 深度体检接口**：访问 `http://<CubeX-IP>:2026/api/v1/doctor/export-card` 可查看真实探针结果：
-  - **海外/国内 DoH TCP 443 对比 (`doh_tcp443_comparison`)**：当 `1.1.1.1:443` 不可达时，CubeX 已自动锁死国内 DNS（`223.5.5.5` / `119.29.29.29` / `dns.alidns.com`）走 `#DIRECT` 直连不绕路；
-  - **`:53` 端口占坑冲突 (`port_53_listener`)**：自动识别占用 `:53` 的外部进程及 PID，执行 `ss -lntup 'sport = :53' && kill -TERM <PID>` 即可快速释放。
+- **`Ctrl + K` / `Cmd + K`**：在后台任意页面按快捷键呼出快捷指令面板，一键切换内核、开启维护模式（不断网停机）或导出脱敏诊断包。
+- **一键网络体检**：在后台点开体检卡片，或访问 `http://<CubeX-IP>:2026/api/v1/doctor/export-card` 查看体检结果：
+  - **国内/海外解析对比**：当海外公共加密 DNS（如 `1.1.1.1`）直连不通时，CubeX 已自动锁死国内常用 DNS（`223.5.5.5` / `119.29.29.29` / `dns.alidns.com`）走直连不绕路；
+  - **53 端口被占用**：自动识别占用了 53 端口的程序名和编号，执行 `ss -lntup 'sport = :53' && kill -TERM <程序编号>` 即可快速释放。

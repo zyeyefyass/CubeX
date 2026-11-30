@@ -6,13 +6,13 @@
 
 ## [v10.0] - 2026-12-01
 
-### Web Deployer `/deploy` · Single-Volume 单卷架构 · 双核状态机 LKG 自愈 · Doctor 深度体检
+### 网页一键部署 `/deploy` · 所有文件收进同一个文件夹 · 改错配置自动保底 · 一键网络体检
 
-1. **Web Deployer `/deploy` 可视化编排与全链路脱敏**：**RouterOS v7 / 爱快 iKuai / OpenWrt (iStoreOS)** 三大主路由一键共生自愈，**PVE LXC / 飞牛 fnOS / 通用 Linux (Docker)** 轻量沙盒统一交付；免密模式下高危写入与回滚接口返回 `HTTP 403` 拦截；`TargetSpec.Redacted()`、`EventHub` SSE 流、诊断日志与作业快照全链路擦除明文凭据。
-2. **Single-Volume 单卷存储与平滑迁移回滚**：统一收敛 `/opt/cubex/store`（Docker 为 `/app/store`）并保持向下兼容；`v9.999 → v10.0` 升级自动打快照 `pre-v10-*`、收敛软链、清理旧 `cubexd` 单元，首启失败自动回滚还原旧版目录、配置与口令。
-3. **轻量沙盒底座统一交付与纯国内直连体验**：`install.sh` 接入 `cubex_preflight_check_deps` 依赖预检、`--connect-timeout 8` 超时快切、HTML 错误页拒收与 SHA256 强校验；独立 `uninstall.sh [--purge]` 完整清理 `table 2022`/`pref 9000..9020` 策略路由、`cubex_symbiotic` nftables 表与孤立回环 `/etc/resolv.conf`，卸载后直连不断网。
-4. **双核状态机 LKG 自愈与低内存压测验证**：规范化 `sing-box`/`singbox` 引擎别名，双核连续热切 0 僵尸进程、无端口残留；语法预检拦截、运行期端口冲突回退、损坏磁盘隔离与 `kill -9` Supervisor 自愈；256MB / 0 Swap PVE LXC 压测 0 OOM（Linux 单文件主控 `~12MB`，LXC 整机实测 `~80MB`，`RulePruner` 49→33 活跃规则）。
-5. **Doctor 深度体检、国内 DNS `#DIRECT` 与 Calm Precision v2.0**：实现国内/海外 DoH TCP 443 对比探针、`:53` 占坑通用进程定位与 `kill -TERM` 修复建议；补全国内常用 DNS `#DIRECT` 防绕路规则及 Calm Precision v2.0 视觉收口。
+1. **装机和连主路由不用再敲黑框命令**：**RouterOS / 爱快 iKuai / OpenWrt (iStoreOS)** 三大主路由一键共生自愈，**PVE / 飞牛 fnOS / 普通 Linux（及 Docker）** 作为轻量沙盒运行；没设后台密码前禁止远程改主路由，密码用完就清不存硬盘、不写日志。
+2. **所有文件收进同一个文件夹 & 升级有后悔药**：配置、数据和日志统一合并进 `/opt/cubex/store`（Docker 为 `/app/store`），老路径自动兼容；从 `v9.999` 升级到 `v10.0` 自动完整备份旧配置，万一升级后启动异常自动退回旧版本。
+3. **纯国内直连就能装，卸载不断网**：安装脚本自带超时换源、防下到残缺文件与缺组件中文提醒；卸载时自动把系统网络设置和路由还原干净，不会一卸载就上不了网。
+4. **双核随便切、改错不断网、小内存稳跑**：`sing-box` 和 `Mihomo` 随时热切换，不留卡死进程；填错配置或内核意外退出时自动退回“上次能用的保底存档”；规则按需瘦身省内存，256MB 内存不开虚拟内存高强度压测零崩溃（主程序约 `12MB`，PVE 容器整机约 `80MB` 内存）。
+5. **一键网络体检 & 国内解析不绕路**：后台一键对比国内和海外加密解析是否通畅、自动揪出占用了 53 端口的程序并给出关闭命令、顺带检查转发开关、证书和硬盘空间；彻底锁死国内常用网址解析走直连不绕弯，深浅双色界面统一收口。
 
 ---
 

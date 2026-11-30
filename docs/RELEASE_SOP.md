@@ -32,6 +32,6 @@
 - 发版前本地门禁必须全部全绿通过：`go vet ./...`、`go test -count=1 ./...`、`python scripts/audit_codebase_health.py`（0 警告 0 阻断），并对新构建的 `.fpk` 套件包抽检内部挂载路径（`/app/store`）。
 
 ### 门禁 5：全平台发布一致性与 10 版本存留清算门禁
-- GitHub Release 必须校验全部 15 项资产（含 `SHA256SUMS`）均为 `state: uploaded` 且字节与本地一致，正文采用纯中文简明说明（无重复主标题）并附完整资产清单表。
+- GitHub Release 必须校验全部 15 项资产（含 `SHA256SUMS`）均为 `state: uploaded` 且字节与本地一致，正文与所有对外说明必须口语化、小白友好，禁用晦涩缩写与开发黑话，严守“三大主路由（ROS/爱快/OpenWrt）一键共生自愈”与“三大轻量沙盒（PVE/飞牛/Linux）运行”两层架构边界，并附完整资产清单表。
 - Tag 推送后确认 GitHub Actions 多架构 Docker 镜像（`vX.YZ` 与 `latest`）构建推送成功，同步更新 Docker Hub 仓库说明页并回查 `PATCH/GET HTTP 200`（UTF-8 ≤ 25,000 字节）。
 - 每次发版收尾强制运行 `scripts/enforce_10_version_retention.py`，确保 GitHub Releases、Git Tags、Docker Hub 与本地 `dist/release` 仅保留最新 10 个版本，并保持工作区 `git status` 洁净。
