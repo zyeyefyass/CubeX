@@ -1780,6 +1780,7 @@ EOF
         fi
 
         if command -v systemctl >/dev/null 2>&1 && [ -d /etc/systemd/system ]; then
+            mkdir -p "$INSTALL_DIR/data/logs" 2>/dev/null || true
             cat <<EOF > /etc/systemd/system/cubex.service
 [Unit]
 Description=CubeX Dual-Engine Cyber Gateway Daemon
@@ -1791,6 +1792,9 @@ Type=simple
 User=root
 WorkingDirectory=$INSTALL_DIR
 ExecStart=$INSTALL_DIR/bin/cubexd -dir $INSTALL_DIR -listen :${APP_PORT}
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=cubexd
 Restart=always
 RestartSec=2s
 LimitNOFILE=65535

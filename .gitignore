@@ -43,15 +43,11 @@ oppo-dv-mkv*/
 !scripts/audit_codebase_health.py
 !scripts/desensitize.py
 !scripts/enforce_10_version_retention.py
-!scripts/chaos_resilience_test.py
 !scripts/bump_version.py
 !scripts/protect_script.py
 !scripts/verify_big_three_routers.py
-!scripts/verify_network_dual_core.py
-!scripts/deploy_ct107.py
 !scripts/sync_dockerhub.py
 !scripts/publish_release*.py
-!scripts/pack_theme.py
 !scripts/precompress_dist.py
 !scripts/compile_linux.py
 !scripts/build_oci.py

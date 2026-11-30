@@ -353,8 +353,6 @@ func (s *Server) RegisterRoutes(mux *http.ServeMux) {
 
 	mux.HandleFunc("/api/v1/security/radar", s.handleSecurityRadar)
 
-	mux.HandleFunc("/api/v1/security/audit", s.handleSecurityRadar)
-
 	mux.HandleFunc("/api/v1/security/remediate", s.handleSecurityRemediate)
 
 	mux.HandleFunc("/api/v1/config/subscriptions", s.handleSubList)
@@ -501,7 +499,6 @@ func (s *Server) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/v1/ai/config", s.handleAIConfig)
 	mux.HandleFunc("/api/v1/ai/diagnose", s.handleAIDiagnose)
 	mux.HandleFunc("/api/v1/system/heal", s.handleSystemHeal)
-	mux.HandleFunc("/api/v1/failover/trigger", s.handleSmartPingTrigger)
 
 	// 10.2 Realtime Telemetry & Traffic Speed (Overview Module)
 
@@ -517,10 +514,6 @@ func (s *Server) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/v1/devices/alias", s.handleDeviceAlias)
 
 	mux.HandleFunc("/api/v1/devices/policy", s.handleDevicePolicy)
-
-	mux.HandleFunc("/api/v1/devices/toggle", s.handleDeviceToggle)
-
-	mux.HandleFunc("/api/v1/devices/batch", s.handleDeviceBatch)
 
 	// 11.1 Router Panorama & Hardware Telemetry (方向一：主路由全景透视驾驶舱)
 
@@ -574,23 +567,11 @@ func (s *Server) RegisterRoutes(mux *http.ServeMux) {
 		},
 	))
 
-	mux.HandleFunc("/api/v1/ros/routing/status", s.handleROSInspect)
-
-	mux.HandleFunc("/api/v1/ros/routing/apply", s.handleROSApply)
-
 	mux.HandleFunc("/api/v1/ros/routing/clean-and-reapply", s.handleROSCleanAndReapply)
 
 	mux.HandleFunc("/api/v1/ros/clean-and-reapply", s.handleROSCleanAndReapply)
 
 	mux.HandleFunc("/api/v1/ros/ipv6/setup", s.handleROSIpv6Setup)
-
-	mux.HandleFunc("/api/v1/ros/routing/script", s.handleRosScript)
-
-	mux.HandleFunc("/api/v1/system/geodata/update", s.handleUpgradeGeoData)
-
-	mux.HandleFunc("/api/v1/system/upgrade-panel", s.handleUpgradePanel)
-
-	mux.HandleFunc("/api/v1/ros/upgrade-mihomo", s.handleUpgradeCore)
 
 	mux.HandleFunc("/api/v1/system/latency", s.handleSystemLatency)
 

@@ -3967,16 +3967,13 @@ const {
   connectionSearchQuery,
   isPaused: isStreamPaused,
   isHovered,
-  isStressActive,
   nodeCols,
   nodeRows,
   updateNodeCols,
   toggleDeviceExpand,
   onMouseEnterTree,
   onMouseLeaveTree,
-  togglePause: toggleStreamPause,
-  startStressTest,
-  stopStressTest
+  togglePause: toggleStreamPause
 } = useStreamBuffer()
 
 const onVirtualNodeSelect = (node) => {
@@ -4000,7 +3997,7 @@ const ir = ref({
 })
 
 watch(() => ir.value?.proxies, (newProxies) => {
-  if (!isStressActive.value && newProxies && newProxies.length > 0) {
+  if (newProxies && newProxies.length > 0) {
     nodeBuffer.value = freezeTelemetryPayload(newProxies)
   }
 }, { immediate: true })
