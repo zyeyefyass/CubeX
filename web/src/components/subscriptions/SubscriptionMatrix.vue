@@ -11,7 +11,7 @@
             <h3 class="cbx-text-main font-semibold text-sm sm:text-base tracking-wide flex items-center gap-1.5">
               全息订阅源 SLA 质量透视
             </h3>
-            <span class="text-[11px] font-mono px-2 py-0.5 rounded-full border font-bold" :class="summaryBadgeClass">
+            <span class="text-[11px] font-mono px-2 py-0.5 rounded-full border font-bold tabular-nums" :class="summaryBadgeClass">
               {{ summaryText }}
             </span>
           </div>
@@ -72,7 +72,7 @@
             <div class="mb-3">
               <div class="flex justify-between text-xs mb-1">
                 <span class="cbx-text-sub">可用率 (SLA)</span>
-                <span class="font-mono font-bold tabular-nums" style="color: var(--cbx-accent-fg);">{{ sub.displayState.rateText }}</span>
+                <span class="font-mono font-bold tabular-nums" :style="{ color: sub.displayState.rateColor }">{{ sub.displayState.rateText }}</span>
               </div>
               <div class="w-full h-1.5 cbx-progress-track rounded-full overflow-hidden">
                 <div
@@ -87,35 +87,28 @@
             <div class="grid grid-cols-3 gap-2 text-center cbx-sub-card p-2">
               <div>
                 <div class="text-[10px] cbx-text-muted">健康节点</div>
-                <div class="text-xs font-mono font-bold mt-0.5 tabular-nums" style="color: var(--cbx-ok-fg);">
-                  {{ sub.online_nodes }} / {{ sub.total_nodes }}
+                <div class="text-xs font-mono font-bold mt-0.5 tabular-nums" :style="{ color: sub.displayState.healthyColor }">
+                  {{ sub.displayState.healthyText }}
                 </div>
               </div>
               <div>
                 <div class="text-[10px] cbx-text-muted">中位延迟</div>
-                <div class="text-xs font-mono font-bold mt-0.5 tabular-nums" style="color: var(--cbx-accent-fg);">
-                  {{ sub.median_latency_ms > 0 ? `${sub.median_latency_ms}ms` : '--' }}
+                <div class="text-xs font-mono font-bold mt-0.5 tabular-nums" :style="{ color: sub.displayState.latencyColor }">
+                  {{ sub.displayState.latencyText }}
                 </div>
               </div>
               <div>
                 <div class="text-[10px] cbx-text-muted">失联节点</div>
-                <div class="text-xs font-mono font-bold mt-0.5 tabular-nums" :style="{ color: sub.offline_nodes > 0 && sub.displayState.state !== 'STANDBY' ? 'var(--cbx-warn-fg)' : 'var(--cbx-text-secondary)' }">
-                  {{ sub.displayState.state === 'STANDBY' ? 0 : sub.offline_nodes }}
+                <div class="text-xs font-mono font-bold mt-0.5 tabular-nums" :style="{ color: sub.displayState.offlineColor }">
+                  {{ sub.displayState.offlineText }}
                 </div>
               </div>
             </div>
           </div>
 
-          <div v-if="sub.displayState.state === 'STANDBY'" class="mt-3 pt-2 border-t text-[11px] flex items-center justify-between" style="border-color: var(--cbx-border-soft); color: var(--cbx-accent-fg);">
-            <span>待命就绪</span>
-            <span class="text-[10px] cbx-text-muted font-mono">按需发起测速评估</span>
-          </div>
-          <div v-else-if="sub.offline_nodes > 0" class="mt-3 pt-2 border-t text-[11px] flex items-center justify-between" style="border-color: var(--cbx-border-soft); color: var(--cbx-warn-fg);">
-            <span>存在 {{ sub.offline_nodes }} 个失联节点</span>
-            <span class="text-[10px] cbx-text-muted">已智能旁路隔离</span>
-          </div>
-          <div v-else class="mt-3 pt-2 border-t text-[11px] flex items-center gap-1" style="border-color: var(--cbx-border-soft); color: var(--cbx-ok-fg);">
-            <span>全节点 100% 满分可用</span>
+          <div class="mt-3 pt-2 border-t text-[11px] flex items-center justify-between gap-2" style="border-color: var(--cbx-border-soft);" :style="{ color: sub.displayState.footerColor }">
+            <span>{{ sub.displayState.footerText }}</span>
+            <span v-if="sub.displayState.footerSubText" class="text-[10px] cbx-text-muted font-mono">{{ sub.displayState.footerSubText }}</span>
           </div>
         </div>
       </div>
@@ -126,6 +119,7 @@
 <script setup>
 import { ref, computed, inject, onMounted } from 'vue'
 import { apiFetch } from '../../utils/apiFetch'
+import { normalizeSubQualityReport, resolveSlaDisplayState, computeSlaSummary } from '../../utils/subscriptionSla'
 import CbxIcon from '../CbxIcon.vue'
 
 const app = inject('cubexApp', null)
@@ -133,78 +127,20 @@ const loading = ref(false)
 const reports = ref([])
 const isExpanded = ref(false)
 
-function resolveSlaDisplayState(totalProbes, successProbes, avgRttMs, rawState, healthGrade) {
-  if (rawState === 'STANDBY' || healthGrade === '待命就绪' || !totalProbes || totalProbes <= 0) {
-    return {
-      state: 'STANDBY',
-      badgeText: '已就绪 · 待测速',
-      rateText: '待命自适应',
-      toneClass: 'cbx-badge-info',
-      barClass: 'bg-sky-600',
-      progressWidth: 100
-    }
-  }
-
-  const ratio = (successProbes / totalProbes) * 100
-  if (ratio >= 80) {
-    return {
-      state: 'HEALTHY',
-      badgeText: `健康 (${avgRttMs || 0}ms)`,
-      rateText: `${ratio.toFixed(1)}%`,
-      toneClass: 'cbx-badge-ok',
-      barClass: 'bg-emerald-600',
-      progressWidth: Math.min(ratio, 100)
-    }
-  }
-  if (ratio >= 30) {
-    return {
-      state: 'DEGRADED',
-      badgeText: '部分节点波动',
-      rateText: `${ratio.toFixed(1)}%`,
-      toneClass: 'cbx-badge-warn',
-      barClass: 'bg-amber-500',
-      progressWidth: Math.min(ratio, 100)
-    }
-  }
-  return {
-    state: 'OFFLINE',
-    badgeText: '节点不可达',
-    rateText: `${ratio.toFixed(1)}%`,
-    toneClass: 'cbx-badge-danger',
-    barClass: 'bg-rose-600',
-    progressWidth: Math.min(ratio, 100)
-  }
-}
-
 const enhancedReports = computed(() => {
-  return reports.value.map(sub => ({
-    ...sub,
-    displayState: resolveSlaDisplayState(
-      sub.total_nodes,
-      sub.online_nodes,
-      sub.median_latency_ms,
-      sub.state,
-      sub.health_grade
-    )
-  }))
+  return reports.value.map(sub => {
+    const norm = normalizeSubQualityReport(sub)
+    return {
+      ...sub,
+      norm,
+      displayState: resolveSlaDisplayState(norm)
+    }
+  })
 })
 
-const summaryText = computed(() => {
-  if (reports.value.length === 0) return '未接入订阅'
-  const isAllStandby = enhancedReports.value.every(r => r.displayState.state === 'STANDBY')
-  if (isAllStandby) {
-    return `${reports.value.length} 个订阅源 · 待命就绪`
-  }
-  const avgRate = enhancedReports.value.reduce((acc, cur) => acc + (cur.availability_rate || 0), 0) / (reports.value.length || 1)
-  return `${reports.value.length} 个订阅源 · 平均可用率 ${avgRate.toFixed(1)}%`
-})
-
-const summaryBadgeClass = computed(() => {
-  if (reports.value.length === 0) return 'cbx-btn-ghost'
-  const isAllStandby = enhancedReports.value.every(r => r.displayState.state === 'STANDBY')
-  if (isAllStandby) return 'cbx-badge-info'
-  return 'cbx-badge-ok'
-})
+const summary = computed(() => computeSlaSummary(enhancedReports.value))
+const summaryText = computed(() => summary.value.text)
+const summaryBadgeClass = computed(() => summary.value.badgeClass)
 
 const refreshQuality = async () => {
   loading.value = true
