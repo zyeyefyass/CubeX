@@ -33,10 +33,10 @@
 | **🐧 普通 Linux (Debian/Alpine/Ubuntu)** | `curl -fsSL https://gh-proxy.com/https://raw.githubusercontent.com/zyeyefyass/CubeX/main/install.sh | sh`（自动检查系统环境、下载超时自动换源并核对文件完整度；主程序单文件仅约 `12MB`） |
 | **🧩 OpenWrt / iStoreOS** | **无 Docker 首选** Releases 离线 `.run`（网页端上传或 `sh cubex_istoreos_*_amd64.run`，卸载自动还原系统网络设置不断网）；**已装 Docker** 在 SSH 运行 `install.sh` |
 | **🐳 飞牛 fnOS (.fpk / Docker)** | 应用中心手动安装 `.fpk`（数据统一挂到 `/app/store`）；Docker：`docker run -d --name cubex --restart unless-stopped --network host --privileged --cap-add=NET_ADMIN --device /dev/net/tun:/dev/net/tun -v /vol1/1000/docker/cubex:/app/store fyasshole/cubex:latest` |
-| **📶 RouterOS v7 (单机容器)** | `/tool fetch url="https://gh-proxy.com/https://raw.githubusercontent.com/zyeyefyass/CubeX/main/setup-routeros-v7.rsc" mode=https dst-path=setup-routeros-v7.rsc; /import setup-routeros-v7.rsc`（也支持在网页 `/deploy` 一键推送，需先设后台登录密码） |
+| **📶 RouterOS v7 (单机容器)** | `/tool fetch url="https://gh-proxy.com/https://raw.githubusercontent.com/zyeyefyass/CubeX/main/setup-routeros-v7.rsc" mode=https dst-path=setup-routeros-v7.rsc; /import setup-routeros-v7.rsc`（也支持在浏览器输入 `http://你的设备IP:2026/deploy` 一键推送，联动前需先在主后台设好登录密码） |
 | **🧭 爱快 iKuai (原生容器 / 虚拟机)** | **原生容器（推荐）**：无代理环境下载 `CubeX-v10.0-docker-amd64.tar.gz` 在爱快网页后台离线导入，挂载 `-v /docker/cubex:/app/store`；**虚拟机**：在爱快新建 Debian/Alpine 虚拟机后在 SSH 内运行 `install.sh`（爱快物理机不开放命令行权限） |
 
-> 💡 **纯国内网络直接就能装**：在线脚本自带国内加速源、超时自动切换、防下到残缺文件与完整度校验；**iStoreOS 离线 `.run`、飞牛 `.fpk`、Docker/ROS 离线包与 Linux `.zip` 均支持 100% 纯国内无代理离线安装**；网页后台还内置了 `/deploy` 一键部署页。
+> 💡 **纯国内网络直接就能装**：在线脚本自带国内加速源、超时自动切换、防下到残缺文件与完整度校验；**iStoreOS 离线 `.run`、飞牛 `.fpk`、Docker/ROS 离线包与 Linux `.zip` 均支持 100% 纯国内无代理离线安装**；还自带独立网页部署入口（在浏览器地址栏输入 `http://你的设备IP:2026/deploy`，即在平时进 CubeX 后台的网址末尾加上 `/deploy` 即可进入）。
 
 </div>
 
@@ -369,11 +369,11 @@
 ## 📢 核心演进与最新亮点 (完整记录见 [CHANGELOG.md](CHANGELOG.md) 与 [Releases 最新发布页](https://github.com/zyeyefyass/CubeX/releases/latest))
 
 > [!IMPORTANT]
-> ### 👑【v10.0 · 网页一键部署 `/deploy` · 所有文件收进同一个文件夹 · 改错配置自动保底 · 一键网络体检】
+> ### 👑【v10.0 · 独立网页一键部署 `http://你的设备IP:2026/deploy` · 所有文件收进同一个文件夹 · 改错配置自动保底 · 一键网络体检】
 >
 > | 这次升级了什么？ | 小白也能看懂的真实体验 |
 > | :--- | :--- |
-> | **网页一键部署（`/deploy`）与分工明确** | **三大主路由一键共生自愈**：支持 **爱快（iKuai）/ RouterOS（ROS）/ OpenWrt（iStoreOS）** 自动下发分流和防断网规则；**三大轻量沙盒运行**：支持 **PVE 容器 / 飞牛 fnOS / 普通 Linux（及 Docker）**。没设后台密码前禁止改主路由，密码用完就清不存硬盘、不写日志 |
+> | **独立网页部署（`http://你的设备IP:2026/deploy`）与分工明确** | 直接在浏览器输入 `http://你的设备IP:2026/deploy`（即平时进 CubeX 后台的网址末尾加上 `/deploy`）即可进入。**三大主路由一键共生自愈**：支持 **爱快（iKuai）/ RouterOS（ROS）/ OpenWrt（iStoreOS）** 自动下发分流和防断网规则；**三大轻量沙盒运行**：支持 **PVE 容器 / 飞牛 fnOS / 普通 Linux（及 Docker）**。进入后如果要一键联动主路由，需先在主后台设置好登录密码，否则系统会出于安全原因自动拦住；密码用完就清不存硬盘、不写日志 |
 > | **所有数据统一收进一个文件夹 & 升级有后悔药** | 以前分散的文件统一合并进 `/opt/cubex/store`（Docker 为 `/app/store`）；从 `v9.999` 升级到 `v10.0` 自动备份旧版，万一升级后启动异常自动退回旧版本，配置和密码都不会丢 |
 > | **彻底卸载不断网** | 安装脚本纯国内直连就能装，自动核对文件完整度；卸载时自动把系统网络设置和路由还原干净，不会一卸载就上不了网 |
 > | **双核随便切、改错不断网 & 极省内存** | `Mihomo` 和 `sing-box` 两个内核随时热切换，不留卡死进程；改错配置或内核意外退出时自动退回“上次能用的保底存档”；规则按需瘦身省内存，256MB 内存不开虚拟内存高强度压测零崩溃（PVE 容器整机约 80MB） |
@@ -450,12 +450,12 @@ sh install.sh --uninstall --purge      # 彻底卸载并清空服务、规则与
 > 2. 自动建好轻量隔离容器（PVE 容器整机实测只占约 `80MB` 内存，256MB 内存不开虚拟内存高强度压测零崩溃）；
 > 3. 所有配置、数据和日志统一收进 `/opt/cubex/store` 同一个文件夹（老目录自动兼容），诊断日志限制大小不占满硬盘；
 > 4. 从 `v9.999` 直接升级到 `v10.0` 时会自动完整备份旧配置，万一升级后启动异常会自动退回旧版本；
-> 5. 屏幕上直接打印出你的 CubeX 后台和网页部署向导网址（`http://<host-ip>:2026` 和 `http://<host-ip>:2026/deploy`）。
+> 5. 屏幕上直接打印出你的 CubeX 后台网址（`http://<host-ip>:2026`）和独立网页部署入口（`http://<host-ip>:2026/deploy`，即在后台网址末尾加上 `/deploy`）。
 
 #### 2. 主路由配一下（30 秒搞定 · 一键自动配与手动配置二选一）
 
 - **方法一（推荐，爱快 / ROS / OpenWrt 主路由）**：
-  - **根本不用自己进主路由瞎折腾！** 先给 CubeX 后台设好登录密码，点开网页的 `/deploy` 或主路由联动，填一下信息就能一键自动配好，还自带断网自动切回原网络保底，家人完全无感（没设后台密码前系统会直接拦住远程改主路由的操作，防止误点或被别人乱改）。
+  - **根本不用自己进主路由瞎折腾！** 直接在浏览器地址栏输入 `http://你的设备IP:2026/deploy`（即在平时进 CubeX 后台的网址末尾加上 `/deploy`）即可进入独立部署页面，填一下信息就能一键自动配好，还自带断网自动切回原网络保底，家人完全无感（提醒：进入后如果要一键联动主路由，需先在主后台设置好登录密码，否则系统会出于安全原因自动拦住）。
 - **方法二（手动配置，适合华硕/小米/TP-Link 等其他主路由，或不想让软件连主路由的朋友）**：
   1. 登录物理主路由后台，加一条静态路由：目标网段填 `198.18.0.0/15`（如果路由器要求填子网掩码，就填 `255.254.0.0`），下一跳填 CubeX 的 IP（如 `<host-ip>`）；
   2. 把主路由的上游 DNS 改成 CubeX 的 IP——**大白话提醒：主路由上游 DNS 建议只填 CubeX 的 IP**（如果顺手填了 `223.5.5.5` 当备用，很多路由器会两个一起问，导致海外网站抢跑直连打不开）；只有纯手动且宁愿偶尔漏流也要兜底时再填备用 DNS；
@@ -473,10 +473,10 @@ sh install.sh --uninstall --purge      # 彻底卸载并清空服务、规则与
 
 2. **传进路由器**：打开 WinBox，把 `.tar` 文件直接拖进【Files】列表（推荐放在 U 盘或 SSD 磁盘如 `disk1/`）；
 
-3. **一键运行脚本或使用 `/deploy` 向导推送**：打开 WinBox 的【Terminal】终端，执行 `/tool fetch url="https://gh-proxy.com/https://raw.githubusercontent.com/zyeyefyass/CubeX/main/setup-routeros-v7.rsc" mode=https dst-path=setup-routeros-v7.rsc; /import setup-routeros-v7.rsc`；也可在另一台 CubeX 节点的 **`/deploy` 部署向导** 中选择 `RouterOS` 进行远程编排推送。
+3. **一键运行脚本或通过独立网页入口推送**：打开 WinBox 的【Terminal】终端，执行 `/tool fetch url="https://gh-proxy.com/https://raw.githubusercontent.com/zyeyefyass/CubeX/main/setup-routeros-v7.rsc" mode=https dst-path=setup-routeros-v7.rsc; /import setup-routeros-v7.rsc`；也可以在另一台已装好 CubeX 的设备浏览器地址栏输入 `http://你的设备IP:2026/deploy`（即在平时进 CubeX 后台的网址末尾加上 `/deploy`），选择 `RouterOS` 一键推送。
 
 > [!NOTE]
-> **安全提醒**：通过 `/deploy` 远程联动配置或还原 RouterOS 属于修改主路由的重要操作。如果你没给 CubeX 后台设登录密码，系统会直接拦住这类操作；请先在后台设置登录密码后再使用。
+> **安全提醒**：进入 `http://你的设备IP:2026/deploy` 后如果要一键联动或还原 RouterOS 主路由，需先在主后台设置好登录密码，否则系统会出于安全原因自动拦住。
 
 4. 30 秒内脚本会自动建好容器、配置好 VETH 网卡和 Netwatch 0 秒逃生看门狗，控制台立刻可用！
 

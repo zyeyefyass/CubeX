@@ -13,7 +13,7 @@
   1. **零断网逃生（Zero Downtime）**：全家终端 DHCP 网关与首选 DNS 100% 保持在主路由原生 IP（`<主路由IP>`），拔掉旁路由电源全家国内网络 0 掉线、0 影响。
   2. **双引擎混动（Dual-Engine）**：融合 `Mihomo` 极速转发与 `sing-box v1.14+` 微秒级路由，统一基于 Universal IR 中间表示层解析，支持秒级热重载与崩溃无感自动切换。
   3. **极致轻量（Zero Overhead）**：Linux 主程序单文件仅约 `12MB`，PVE 容器整机实测只占约 `80MB` 内存（256MB 内存不开虚拟内存高强度压测零崩溃）。
-  4. **架构职责分层（三大主路由共生 vs 轻量沙盒运行）**：面向 **RouterOS (ROS) / 爱快 (iKuai) / OpenWrt (iStoreOS)** 三大主路由提供一键共生与断网自愈回切；面向 **PVE / 飞牛 fnOS / 通用 Linux** 提供轻量沙盒运行，统一由网页部署工具 `/deploy` 与单数据文件夹承载。
+  4. **架构职责分层（三大主路由共生 vs 轻量沙盒运行）**：面向 **RouterOS (ROS) / 爱快 (iKuai) / OpenWrt (iStoreOS)** 三大主路由提供一键共生与断网自愈回切；面向 **PVE / 飞牛 fnOS / 通用 Linux** 提供轻量沙盒运行，统一由独立网页部署入口（`http://你的设备IP:2026/deploy`）与单数据文件夹承载。
 
 ---
 
