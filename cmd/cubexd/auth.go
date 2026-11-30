@@ -33,23 +33,69 @@ type consoleAuthConfig struct {
 	UpdatedAt    string `json:"updated_at,omitempty"`
 }
 
+type consoleSessionStore struct {
+	Sessions map[string]time.Time `json:"sessions"`
+}
+
 // ConsoleAuthManager manages optional Web console access password and session tokens.
 type ConsoleAuthManager struct {
-	mu       sync.RWMutex
-	filePath string
-	cfg      consoleAuthConfig
-	sessions map[string]time.Time
+	mu              sync.RWMutex
+	filePath        string
+	sessionFilePath string
+	cfg             consoleAuthConfig
+	sessions        map[string]time.Time
 }
 
 // NewConsoleAuthManager initializes or loads persisted console lock state.
 func NewConsoleAuthManager(workDir string) *ConsoleAuthManager {
 	dataDir := config.ResolveStorageLayout(workDir).DataDir
 	mgr := &ConsoleAuthManager{
-		filePath: filepath.Join(dataDir, "console-auth.json"),
-		sessions: make(map[string]time.Time),
+		filePath:        filepath.Join(dataDir, "console-auth.json"),
+		sessionFilePath: filepath.Join(dataDir, "console-sessions.json"),
+		sessions:        make(map[string]time.Time),
 	}
 	mgr.load()
+	mgr.loadSessions()
 	return mgr
+}
+
+func (m *ConsoleAuthManager) loadSessions() {
+	if strings.TrimSpace(m.sessionFilePath) == "" {
+		return
+	}
+	data, err := os.ReadFile(m.sessionFilePath)
+	if err != nil {
+		return
+	}
+	var store consoleSessionStore
+	if err := json.Unmarshal(data, &store); err != nil || store.Sessions == nil {
+		return
+	}
+	now := time.Now()
+	for tok, exp := range store.Sessions {
+		if tok != "" && exp.After(now) {
+			m.sessions[tok] = exp
+		}
+	}
+}
+
+func (m *ConsoleAuthManager) saveSessionsLocked() error {
+	if strings.TrimSpace(m.sessionFilePath) == "" {
+		return nil
+	}
+	now := time.Now()
+	active := make(map[string]time.Time, len(m.sessions))
+	for tok, exp := range m.sessions {
+		if tok != "" && exp.After(now) {
+			active[tok] = exp
+		}
+	}
+	m.sessions = active
+	data, err := json.MarshalIndent(consoleSessionStore{Sessions: active}, "", "  ")
+	if err != nil {
+		return err
+	}
+	return schema.WriteFileAtomicSecure(m.sessionFilePath, data)
 }
 
 func (m *ConsoleAuthManager) load() {
@@ -132,6 +178,7 @@ func (m *ConsoleAuthManager) SetPassword(currentPassword, newPassword string) er
 			UpdatedAt: time.Now().Format(time.RFC3339),
 		}
 		m.sessions = make(map[string]time.Time)
+		_ = m.saveSessionsLocked()
 		return m.saveLocked()
 	}
 
@@ -150,6 +197,7 @@ func (m *ConsoleAuthManager) SetPassword(currentPassword, newPassword string) er
 		UpdatedAt:    time.Now().Format(time.RFC3339),
 	}
 	m.sessions = make(map[string]time.Time)
+	_ = m.saveSessionsLocked()
 	return m.saveLocked()
 }
 
@@ -177,6 +225,7 @@ func (m *ConsoleAuthManager) CreateSession() (string, error) {
 		}
 	}
 	m.sessions[token] = now.Add(sessionTTL)
+	_ = m.saveSessionsLocked()
 	return token, nil
 }
 
@@ -209,6 +258,7 @@ func (m *ConsoleAuthManager) ValidateRequest(r *http.Request) bool {
 	if time.Now().After(exp) {
 		m.mu.Lock()
 		delete(m.sessions, token)
+		_ = m.saveSessionsLocked()
 		m.mu.Unlock()
 		return false
 	}
@@ -223,6 +273,7 @@ func (m *ConsoleAuthManager) RevokeRequest(r *http.Request) {
 	}
 	m.mu.Lock()
 	delete(m.sessions, token)
+	_ = m.saveSessionsLocked()
 	m.mu.Unlock()
 }
 

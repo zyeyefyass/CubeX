@@ -56,7 +56,10 @@ type HostInfo struct {
 	// Local Container / Host Metrics
 	IsContainer        bool   `json:"is_container"`
 	ContainerType      string `json:"container_type,omitempty"`
+	LocalPlatformID    string `json:"local_platform_id,omitempty"`
 	LocalOSName        string `json:"local_os_name,omitempty"`
+	LocalArch          string `json:"local_arch,omitempty"`
+	RuntimeLabel       string `json:"runtime_label,omitempty"`
 	LinkedGateway      string `json:"linked_gateway,omitempty"`
 	GatewayMemoryTotal string `json:"gateway_memory_total,omitempty"`
 	GatewayMemoryUsed  string `json:"gateway_memory_used,omitempty"`
@@ -2144,6 +2147,53 @@ func detectLocalHostInfoFrom(openwrtRelease, osRelease, kernelRelease, hostname 
 		IsContainer:   isContainer,
 		ContainerType: containerType,
 	}
+}
+
+// FormatLocalRuntimeLabel returns a concise, honest label for where cubexd actually runs,
+// strictly separated from any linked upstream main router (RouterOS / iKuai / OpenWrt).
+func FormatLocalRuntimeLabel(local LocalHostInfo) string {
+	plat := strings.ToLower(strings.TrimSpace(local.PlatformID))
+	ct := strings.TrimSpace(local.ContainerType)
+	ctLower := strings.ToLower(ct)
+	osLower := strings.ToLower(strings.TrimSpace(local.OSName))
+
+	if plat == "routeros" {
+		return "RouterOS 容器"
+	}
+	if plat == "pve" || strings.Contains(ctLower, "pve lxc") || strings.Contains(osLower, "pve lxc") {
+		return "PVE LXC"
+	}
+	if plat == "fnos" || strings.Contains(osLower, "fnos") || strings.Contains(osLower, "飞牛") {
+		return "飞牛 fnOS"
+	}
+	if plat == "openwrt" || strings.Contains(osLower, "openwrt") || strings.Contains(osLower, "istoreos") {
+		return "OpenWrt / iStoreOS"
+	}
+	if plat == "debian" || strings.Contains(osLower, "debian") {
+		if local.IsContainer && strings.Contains(ctLower, "docker") {
+			return "Docker (Debian)"
+		}
+		return "Debian"
+	}
+	if plat == "ubuntu" || strings.Contains(osLower, "ubuntu") {
+		if local.IsContainer && strings.Contains(ctLower, "docker") {
+			return "Docker (Ubuntu)"
+		}
+		return "Ubuntu"
+	}
+	if plat == "alpine" || strings.Contains(osLower, "alpine") {
+		if local.IsContainer && strings.Contains(ctLower, "docker") {
+			return "Docker (Alpine)"
+		}
+		return "Alpine Linux"
+	}
+	if plat == "synology" || strings.Contains(osLower, "synology") {
+		return "群晖 DSM"
+	}
+	if local.IsContainer && ct != "" {
+		return ct
+	}
+	return "Linux"
 }
 
 // GetGatewayRouterInfo returns telemetry for the linked upstream gateway router (OpenWrt/iKuai/RouterOS)

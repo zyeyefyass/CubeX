@@ -203,3 +203,67 @@ func TestConsoleAuth_SingleStoreLayout(t *testing.T) {
 		t.Fatalf("expected reloaded ConsoleAuthManager to read password from single_store layout")
 	}
 }
+
+func TestConsoleAuth_SessionPersistsAcrossRestartAndInvalidatesOnPasswordChange(t *testing.T) {
+	root := t.TempDir()
+	storeData := filepath.Join(root, "store", "data")
+	if err := os.MkdirAll(storeData, 0755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("CUBEX_STORE_DIR", filepath.Join(root, "store"))
+
+	mgr1 := NewConsoleAuthManager(root)
+	if err := mgr1.SetPassword("", "pass-before-upgrade"); err != nil {
+		t.Fatalf("SetPassword failed: %v", err)
+	}
+	tok1, err := mgr1.CreateSession()
+	if err != nil || tok1 == "" {
+		t.Fatalf("CreateSession tok1 failed: %v", err)
+	}
+	tok2, err := mgr1.CreateSession()
+	if err != nil || tok2 == "" {
+		t.Fatalf("CreateSession tok2 failed: %v", err)
+	}
+
+	sessFile := filepath.Join(storeData, "console-sessions.json")
+	if _, err := os.Stat(sessFile); err != nil {
+		t.Fatalf("expected persisted session file at %s: %v", sessFile, err)
+	}
+
+	makeReq := func(tok string) *http.Request {
+		req := httptest.NewRequest(http.MethodGet, "/api/v1/system/status", nil)
+		req.AddCookie(&http.Cookie{Name: consoleAuthCookieName, Value: tok})
+		return req
+	}
+
+	// Simulate process restart after online self-upgrade
+	mgr2 := NewConsoleAuthManager(root)
+	if !mgr2.ValidateRequest(makeReq(tok1)) {
+		t.Fatalf("expected tok1 to remain valid after process restart")
+	}
+	if !mgr2.ValidateRequest(makeReq(tok2)) {
+		t.Fatalf("expected tok2 to remain valid after process restart")
+	}
+
+	// Explicit logout revokes only that session across restarts
+	mgr2.RevokeRequest(makeReq(tok2))
+	mgr3 := NewConsoleAuthManager(root)
+	if mgr3.ValidateRequest(makeReq(tok2)) {
+		t.Fatalf("expected revoked tok2 to stay invalid after restart")
+	}
+	if !mgr3.ValidateRequest(makeReq(tok1)) {
+		t.Fatalf("expected unrevoked tok1 to remain valid")
+	}
+
+	// Changing password immediately invalidates all old sessions across restarts
+	if err := mgr3.SetPassword("pass-before-upgrade", "pass-after-change"); err != nil {
+		t.Fatalf("password change failed: %v", err)
+	}
+	if mgr3.ValidateRequest(makeReq(tok1)) {
+		t.Fatalf("expected tok1 to be invalidated immediately after password change")
+	}
+	mgr4 := NewConsoleAuthManager(root)
+	if mgr4.ValidateRequest(makeReq(tok1)) {
+		t.Fatalf("expected tok1 to remain invalid after restart following password change")
+	}
+}

@@ -950,7 +950,115 @@ type ROSFirmwareCheckResult struct {
 
 	HasUpdate bool `json:"has_update"`
 
+	UpToDate bool `json:"up_to_date"`
+
+	CheckFailed bool `json:"check_failed"`
+
+	ErrorMessage string `json:"error_message,omitempty"`
+
 	Message string `json:"message"`
+}
+
+func isROSUpdateStatusError(status string) bool {
+	lower := strings.ToLower(strings.TrimSpace(status))
+	if lower == "" {
+		return false
+	}
+	for _, kw := range []string{
+		"error",
+		"timed out",
+		"timeout",
+		"could not resolve",
+		"failed",
+		"connection refused",
+		"unreachable",
+		"no internet",
+		"disconnected",
+	} {
+		if strings.Contains(lower, kw) {
+			return true
+		}
+	}
+	return false
+}
+
+func formatROSUpdateErrorMessage(status string) string {
+	lower := strings.ToLower(strings.TrimSpace(status))
+	if strings.Contains(lower, "timed out") || strings.Contains(lower, "timeout") {
+		return "连接 MikroTik 官方更新服务器超时，暂时无法确认是否有新固件，请检查主路由外网连通性后重试"
+	}
+	if strings.Contains(lower, "could not resolve") || strings.Contains(lower, "dns") {
+		return "主路由暂时无法解析 MikroTik 官方更新服务器地址，请检查主路由外网与 DNS 设置后重试"
+	}
+	return "连接 MikroTik 官方更新服务器失败，暂时无法确认是否有新固件，请检查主路由外网连通性后重试"
+}
+
+func buildROSFirmwareCheckResult(installed, latest, channel, status string) *ROSFirmwareCheckResult {
+	if channel == "" {
+		channel = "stable"
+	}
+	if isROSUpdateStatusError(status) {
+		msg := formatROSUpdateErrorMessage(status)
+		return &ROSFirmwareCheckResult{
+			InstalledVersion: installed,
+			LatestVersion:    "",
+			Channel:          channel,
+			Status:           status,
+			HasUpdate:        false,
+			UpToDate:         false,
+			CheckFailed:      true,
+			ErrorMessage:     status,
+			Message:          msg,
+		}
+	}
+
+	if status == "" {
+		status = "System is already up to date"
+	}
+	lowerStatus := strings.ToLower(status)
+	if latest == "" && installed != "" && (strings.Contains(lowerStatus, "up to date") || strings.Contains(lowerStatus, "already")) {
+		latest = installed
+	}
+
+	hasUpdate := IsVersionNewer(latest, installed)
+	if hasUpdate {
+		return &ROSFirmwareCheckResult{
+			InstalledVersion: installed,
+			LatestVersion:    latest,
+			Channel:          channel,
+			Status:           status,
+			HasUpdate:        true,
+			UpToDate:         false,
+			CheckFailed:      false,
+			Message:          fmt.Sprintf("发现 RouterOS 官方新固件 %s（当前版本 %s，升级通道 %s）", latest, installed, channel),
+		}
+	}
+	if installed != "" && (strings.Contains(lowerStatus, "up to date") || strings.Contains(lowerStatus, "already") || latest != "") {
+		if latest == "" {
+			latest = installed
+		}
+		return &ROSFirmwareCheckResult{
+			InstalledVersion: installed,
+			LatestVersion:    latest,
+			Channel:          channel,
+			Status:           status,
+			HasUpdate:        false,
+			UpToDate:         true,
+			CheckFailed:      false,
+			Message:          fmt.Sprintf("RouterOS 固件已是最新稳定版本（当前版本 %s，升级通道 %s）", installed, channel),
+		}
+	}
+	return &ROSFirmwareCheckResult{
+		InstalledVersion: installed,
+		LatestVersion:    "",
+		Channel:          channel,
+		Status:           status,
+		HasUpdate:        false,
+		UpToDate:         false,
+		CheckFailed:      true,
+		ErrorMessage:     status,
+		Message:          "暂时无法确认 RouterOS 官方最新固件版本，请检查主路由外网连通性后重试",
+	}
 }
 
 func parseROSUpdateJSON(data []byte) (installed, latest, channel, status string) {
@@ -1133,56 +1241,7 @@ func (m *Manager) CheckROSFirmwareUpgradeDetails() (*ROSFirmwareCheckResult, err
 
 	}
 
-	if channel == "" {
-
-		channel = "stable"
-
-	}
-
-	if status == "" {
-
-		status = "System is already up to date"
-
-	}
-
-	if latest == "" && installed != "" && (strings.Contains(strings.ToLower(status), "up to date") || strings.Contains(strings.ToLower(status), "already")) {
-
-		latest = installed
-
-	}
-
-	hasUpdate := IsVersionNewer(latest, installed)
-
-	msg := ""
-
-	if hasUpdate {
-
-		msg = fmt.Sprintf("发现 RouterOS 官方新固件: %s (当前版本: %s, 升级通道: %s, 状态: %s)", latest, installed, channel, status)
-
-	} else if installed != "" {
-
-		msg = fmt.Sprintf("RouterOS 固件已是最新稳定版本 (当前版本: %s, 升级通道: %s, 状态: %s)", installed, channel, status)
-
-	} else {
-
-		msg = fmt.Sprintf("RouterOS 升级通道状态: %s (通道: %s)", status, channel)
-
-	}
-
-	return &ROSFirmwareCheckResult{
-
-		InstalledVersion: installed,
-
-		LatestVersion: latest,
-
-		Channel: channel,
-
-		Status: status,
-
-		HasUpdate: hasUpdate,
-
-		Message: msg,
-	}, nil
+	return buildROSFirmwareCheckResult(installed, latest, channel, status), nil
 
 }
 

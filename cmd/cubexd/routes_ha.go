@@ -1338,6 +1338,16 @@ func (s *Server) handleHostInfo(w http.ResponseWriter, r *http.Request) {
 
 	}
 
+	if info != nil {
+		localHost := s.hostMgr.DetectLocalHostInfo()
+		info.LocalPlatformID = localHost.PlatformID
+		info.LocalOSName = localHost.OSName
+		info.LocalArch = localHost.Arch
+		info.IsContainer = localHost.IsContainer
+		info.ContainerType = localHost.ContainerType
+		info.RuntimeLabel = host.FormatLocalRuntimeLabel(localHost)
+	}
+
 	sendJSON(w, info)
 
 }
@@ -2103,6 +2113,9 @@ func (s *Server) handleHostUpgradeCheck(w http.ResponseWriter, r *http.Request) 
 				"channel":           res.Channel,
 				"status":            res.Status,
 				"has_update":        res.HasUpdate,
+				"up_to_date":        res.UpToDate,
+				"check_failed":      res.CheckFailed,
+				"error_message":     res.ErrorMessage,
 				"is_routeros":       true,
 				"platform_id":       "routeros",
 			})
@@ -2129,6 +2142,9 @@ func (s *Server) handleHostUpgradeCheck(w http.ResponseWriter, r *http.Request) 
 			"channel":           res.Channel,
 			"status":            res.Status,
 			"has_update":        res.HasUpdate,
+			"up_to_date":        res.UpToDate,
+			"check_failed":      res.CheckFailed,
+			"error_message":     res.ErrorMessage,
 			"is_routeros":       true,
 			"platform_id":       "routeros",
 		})

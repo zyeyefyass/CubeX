@@ -111,3 +111,33 @@ func TestDownloadFile_CustomAndLoopbackSkipsGitHubMirrors(t *testing.T) {
 		t.Fatalf("unexpected requested paths: %v", requestedPaths)
 	}
 }
+
+func TestBuildROSFirmwareCheckResult_TimeoutAndDNSError(t *testing.T) {
+	rawErr := "ERROR: IPv4: connection timed out / IPv6: could not resolve dns name (timeout)"
+	res := buildROSFirmwareCheckResult("7.19.4", "", "stable", rawErr)
+	if !res.CheckFailed {
+		t.Fatalf("expected CheckFailed=true for timeout error, got %+v", res)
+	}
+	if res.UpToDate || res.HasUpdate {
+		t.Fatalf("expected UpToDate=false and HasUpdate=false on timeout, got %+v", res)
+	}
+	if res.LatestVersion != "" {
+		t.Fatalf("must not backfill installed version into LatestVersion on failure, got %q", res.LatestVersion)
+	}
+	if strings.Contains(res.Message, "已是最新稳定版本") {
+		t.Fatalf("failure message must not falsely claim up-to-date: %q", res.Message)
+	}
+	if !strings.Contains(res.Message, "MikroTik") || !strings.Contains(res.Message, "超时") {
+		t.Fatalf("expected plain Chinese timeout hint, got %q", res.Message)
+	}
+
+	okRes := buildROSFirmwareCheckResult("7.19.4", "", "stable", "System is already up to date")
+	if okRes.CheckFailed || !okRes.UpToDate || okRes.HasUpdate || okRes.LatestVersion != "7.19.4" {
+		t.Fatalf("expected clean up-to-date result, got %+v", okRes)
+	}
+
+	updRes := buildROSFirmwareCheckResult("7.19.4", "7.20.1", "stable", "New version is available")
+	if updRes.CheckFailed || updRes.UpToDate || !updRes.HasUpdate || updRes.LatestVersion != "7.20.1" {
+		t.Fatalf("expected clean update-available result, got %+v", updRes)
+	}
+}

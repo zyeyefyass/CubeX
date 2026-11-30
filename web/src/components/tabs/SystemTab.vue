@@ -336,13 +336,13 @@
                 <span class="cbx-text-muted">云端最新: <span class="cbx-text-main font-bold tabular-nums">{{ app.systemOverview.panel_latest_version || app.systemOverview.cubex_version || '--' }}</span></span>
               </div>
               <div class="flex items-center justify-between gap-2 flex-wrap text-xs">
-                <span class="cbx-text-muted">运行底座: <span class="cbx-text-main font-bold">{{ app.hostBadge.name || '自适应网关底座' }} ({{ app.hostInfo.architecture || 'amd64' }})</span></span>
+                <span class="cbx-text-muted">运行底座: <span class="cbx-text-main font-bold tabular-nums">{{ app.localRuntimeDisplay }}</span></span>
                 <span class="cbx-text-sub font-medium flex items-center gap-1.5"><span class="cbx-dot" style="background: var(--cbx-ok-fg);"></span><span>主控活跃守护</span></span>
               </div>
             </div>
 
             <div class="min-h-[44px] space-y-2">
-              <button @click="app.upgradePanel" :disabled="app.upgradingPanel"
+              <button @click="app.upgradePanel(false)" :disabled="app.upgradingPanel"
                 :class="app.systemOverview.panel_update_avail ? 'cbx-btn-primary font-extrabold' : 'cbx-btn-ghost font-semibold'"
                 class="w-full h-11 rounded-xl text-xs sm:text-sm transition cursor-pointer active:scale-95 flex items-center justify-center gap-2 disabled:opacity-50">
                 <CbxIcon name="refresh" :size="15" :class="{'animate-spin': app.upgradingPanel}" />
@@ -569,17 +569,25 @@
                 </span>
               </div>
 
-              <span v-if="app.checkingHostUpgrade" class="cbx-dot-badge font-mono shrink-0">
+              <span v-if="app.checkingHostUpgrade" class="cbx-dot-badge font-mono shrink-0 whitespace-nowrap">
                 <CbxIcon name="refresh" :size="12" class="animate-spin" />
                 <span>通道核对中...</span>
               </span>
-              <span v-else-if="app.hostUpgradeDetails.hasUpdate" class="cbx-dot-badge font-mono shrink-0 tabular-nums">
+              <span v-else-if="app.hostUpgradeDetails.checkFailed" class="cbx-dot-badge font-mono shrink-0 whitespace-nowrap">
+                <span class="cbx-dot" style="background: var(--cbx-danger-fg);"></span>
+                <span>检查失败</span>
+              </span>
+              <span v-else-if="app.hostUpgradeDetails.hasUpdate" class="cbx-dot-badge font-mono shrink-0 tabular-nums whitespace-nowrap">
                 <span class="cbx-dot" style="background: var(--cbx-warn-fg);"></span>
                 <span>发现新固件 {{ app.hostUpgradeDetails.latestVersion }}</span>
               </span>
-              <span v-else class="cbx-dot-badge font-mono shrink-0">
+              <span v-else-if="app.hostUpgradeDetails.checked && app.hostUpgradeDetails.upToDate" class="cbx-dot-badge font-mono shrink-0 whitespace-nowrap">
                 <span class="cbx-dot" style="background: var(--cbx-ok-fg);"></span>
                 <span>已是最新稳定版</span>
+              </span>
+              <span v-else class="cbx-dot-badge font-mono shrink-0 whitespace-nowrap">
+                <span class="cbx-dot" style="background: var(--cbx-text-muted);"></span>
+                <span>待核对</span>
               </span>
             </div>
 
@@ -590,10 +598,10 @@
                   <span class="cbx-text-muted">升级通道: <span class="cbx-text-main font-bold">{{ app.hostUpgradeDetails.channel || 'stable' }}</span></span>
                 </div>
                 <div class="flex justify-between items-center gap-2 flex-wrap">
-                  <span class="cbx-text-sub">云端最新: <strong class="cbx-text-main font-bold text-sm tabular-nums">{{ app.hostUpgradeDetails.latestVersion || (app.hostUpgradeDetails.installedVersion ? app.hostUpgradeDetails.installedVersion : (app.hostUpgradeDetails.checked ? '已是最新稳定版' : '待连通检测')) }}</strong></span>
-                  <span class="cbx-text-sub font-medium inline-flex items-center gap-1.5">
-                    <span class="cbx-dot" :style="{ background: app.hostUpgradeDetails.hasUpdate ? 'var(--cbx-warn-fg)' : 'var(--cbx-ok-fg)' }"></span>
-                    <span>{{ app.hostUpgradeDetails.hasUpdate ? '存在新版本' : (app.hostUpgradeDetails.checked ? '最新稳定版' : '待核对') }}</span>
+                  <span class="cbx-text-sub">云端最新: <strong class="font-bold text-sm tabular-nums" :style="{ color: app.hostUpgradeDetails.checkFailed ? 'var(--cbx-danger-fg)' : 'var(--cbx-text-main)' }">{{ app.hostUpgradeDetails.checkFailed ? '获取失败' : (app.hostUpgradeDetails.latestVersion || (app.hostUpgradeDetails.upToDate && app.hostUpgradeDetails.installedVersion ? app.hostUpgradeDetails.installedVersion : (app.hostUpgradeDetails.checked && app.hostUpgradeDetails.upToDate ? '已是最新稳定版' : '待连通检测'))) }}</strong></span>
+                  <span class="cbx-text-sub font-medium inline-flex items-center gap-1.5 whitespace-nowrap">
+                    <span class="cbx-dot" :style="{ background: app.hostUpgradeDetails.checkFailed ? 'var(--cbx-danger-fg)' : (app.hostUpgradeDetails.hasUpdate ? 'var(--cbx-warn-fg)' : (app.hostUpgradeDetails.checked && app.hostUpgradeDetails.upToDate ? 'var(--cbx-ok-fg)' : 'var(--cbx-text-muted)')) }"></span>
+                    <span>{{ app.hostUpgradeDetails.checkFailed ? '检查失败' : (app.hostUpgradeDetails.hasUpdate ? '存在新版本' : (app.hostUpgradeDetails.checked && app.hostUpgradeDetails.upToDate ? '最新稳定版' : '待核对')) }}</span>
                   </span>
                 </div>
               </template>
@@ -619,8 +627,8 @@
                 <span>检查 {{ app.isRouterOS ? 'ROS 固件' : (app.hostBadge.shortName || '宿主') }} 更新</span>
               </button>
 
-              <button @click="app.executeHostUpgrade" :disabled="app.executingHostUpgrade || (app.isRouterOS && app.hostUpgradeDetails.checked && !app.hostUpgradeDetails.hasUpdate)"
-                :class="(app.isRouterOS && app.hostUpgradeDetails.checked && !app.hostUpgradeDetails.hasUpdate) ? 'cbx-btn-disabled-neutral font-semibold' : (app.hostUpgradeDetails.hasUpdate ? 'cbx-btn-primary font-extrabold cursor-pointer active:scale-95' : 'cbx-btn-ghost font-semibold cursor-pointer active:scale-95')"
+              <button @click="app.executeHostUpgrade" :disabled="app.executingHostUpgrade || (app.isRouterOS && (app.hostUpgradeDetails.checkFailed || (app.hostUpgradeDetails.checked && !app.hostUpgradeDetails.hasUpdate)))"
+                :class="(app.isRouterOS && (app.hostUpgradeDetails.checkFailed || (app.hostUpgradeDetails.checked && !app.hostUpgradeDetails.hasUpdate))) ? 'cbx-btn-disabled-neutral font-semibold' : (app.hostUpgradeDetails.hasUpdate ? 'cbx-btn-primary font-extrabold cursor-pointer active:scale-95' : 'cbx-btn-ghost font-semibold cursor-pointer active:scale-95')"
                 class="h-11 rounded-xl text-xs sm:text-sm transition flex items-center justify-center gap-1.5 disabled:opacity-75">
                 <CbxIcon v-if="app.executingHostUpgrade" name="refresh" :size="15" class="animate-spin" />
                 <CbxIcon v-else name="rocket" :size="15" />

@@ -9330,9 +9330,29 @@ function openUpgradeModal() {
 
 }
 
+async function ensureConsoleAuthenticatedBeforeAction(actionLabel = '执行该操作') {
+  try {
+    const authRes = await apiFetch('/api/v1/auth/status', { timeoutMs: 4000, cache: 'no-store' })
+    if (authRes.ok) {
+      const st = await authRes.json()
+      authState.value = {
+        checked: true,
+        enabled: !!st.enabled,
+        authenticated: !st.enabled || !!st.authenticated
+      }
+      if (st.enabled && !st.authenticated) {
+        showToast(`请先验证后台登录密码，再${actionLabel}`, true)
+        return false
+      }
+    }
+  } catch (_) {}
+  return true
+}
+
 async function startModalUpgrade() {
 
   if (upgradingPanel.value) return
+  if (!(await ensureConsoleAuthenticatedBeforeAction('执行在线热更'))) return
   if (!(await ensurePasswordSafetyConfirmed())) return
 
   upgradingPanel.value = true
@@ -9341,7 +9361,7 @@ async function startModalUpgrade() {
 
   upgradeProgress.value = 20
 
-  panelUpgradeLog.value = '⏳ 正在向云端核验最新版本与发布物数字签名...'
+  panelUpgradeLog.value = '正在向云端核验最新版本与发布物校验信息...'
 
   try {
 
@@ -9351,10 +9371,19 @@ async function startModalUpgrade() {
 
     upgradeProgress.value = 45
 
-    panelUpgradeLog.value = '⏳ 正在极速拉取对应硬件架构最新二进制...'
+    panelUpgradeLog.value = '正在拉取对应硬件架构的最新程序...'
 
     const res = await apiFetch('/api/v1/upgrade/panel?force=true', {
       timeoutMs: 120000, method: 'POST' })
+
+    if (res.status === 401) {
+      authState.value.enabled = true
+      authState.value.authenticated = false
+      showUpgradeModal.value = false
+      panelUpgradeLog.value = ''
+      showToast('请先验证后台登录密码，再执行在线热更', true)
+      return
+    }
 
     const data = await res.json()
 
@@ -9362,7 +9391,7 @@ async function startModalUpgrade() {
 
     upgradeProgress.value = 75
 
-    panelUpgradeLog.value = '⏳ 正在执行物理无损热替换与执行权限对齐...'
+    panelUpgradeLog.value = '正在执行平滑热替换与权限校验...'
 
     await new Promise(r => setTimeout(r, 600))
 
@@ -9370,7 +9399,7 @@ async function startModalUpgrade() {
 
     upgradeProgress.value = 90
 
-    panelUpgradeLog.value = '⏳ 守护进程正在平滑重启生效，恢复实时连接状态...'
+    panelUpgradeLog.value = '守护进程正在平滑重启生效，等待恢复连接...'
 
     await new Promise(r => setTimeout(r, 800))
 
@@ -9380,7 +9409,7 @@ async function startModalUpgrade() {
 
       upgradeProgress.value = 95
 
-      panelUpgradeLog.value = `🔄 新版二进制已部署，正在探测新守护进程心跳连通性...`
+      panelUpgradeLog.value = `新版本程序已部署，正在探测守护进程恢复连通...`
 
       // Smart health probe retry loop (彻底杜绝 ERR_CONNECTION_REFUSED)
 
@@ -9484,6 +9513,10 @@ const hostUpgradeDetails = ref({
 
   hasUpdate: false,
 
+  upToDate: false,
+
+  checkFailed: false,
+
   installedVersion: '',
 
   latestVersion: '',
@@ -9516,6 +9549,14 @@ const hostInfo = ref({
 
   platform_id: 'linux',
 
+  local_platform_id: '',
+
+  local_os_name: '',
+
+  local_arch: '',
+
+  runtime_label: '',
+
   kernel_version: '-',
 
   arch: '-',
@@ -9528,6 +9569,27 @@ const hostInfo = ref({
 
   ip_forward: true
 
+})
+
+const localRuntimeDisplay = computed(() => {
+  const info = hostInfo.value || {}
+  const arch = info.local_arch || info.arch || info.architecture || 'amd64'
+  const label = String(info.runtime_label || '').trim()
+  if (label) return `${label} (${arch})`
+  const lp = String(info.local_platform_id || '').toLowerCase()
+  if (lp === 'routeros') return `RouterOS 容器 (${arch})`
+  if (lp === 'pve') return `PVE LXC (${arch})`
+  if (lp === 'fnos') return `飞牛 fnOS (${arch})`
+  if (lp === 'openwrt') return `OpenWrt / iStoreOS (${arch})`
+  if (lp === 'debian') return `Debian (${arch})`
+  if (lp === 'ubuntu') return `Ubuntu (${arch})`
+  if (lp === 'alpine') return `Alpine Linux (${arch})`
+  if (lp === 'synology') return `群晖 DSM (${arch})`
+  const localOs = String(info.local_os_name || '').trim()
+  if (localOs && !localOs.toLowerCase().includes('routeros') && !localOs.toLowerCase().includes('mikrotik')) {
+    return `${localOs} (${arch})`
+  }
+  return `Linux (${arch})`
 })
 
 const hostMemoryPercentNum = computed(() => {
@@ -13726,28 +13788,36 @@ async function waitForPanelRestartAndReload({ initialDelayMs = 1200, maxWaitMs =
 async function triggerOneClickHotUpgrade(force = true) {
 
   if (upgradingPanel.value) return
+  if (!(await ensureConsoleAuthenticatedBeforeAction('执行在线热更'))) return
   if (!(await ensurePasswordSafetyConfirmed())) return
 
   upgradingPanel.value = true
 
   if (systemStatus.value?.in_docker) {
-    showToast('🐳 容器环境提示：在线热更仅替换控制面，含双核与规则集的完整升级建议拉取最新镜像重建容器')
+    showToast('容器环境提示：在线热更仅替换控制面，含双核与规则集的完整升级建议拉取最新镜像重建容器')
   } else {
-    showToast('⚡ 正在从云端拉取最新系统控制面与补丁，执行平滑热更...')
+    showToast('正在从云端拉取最新控制面程序，执行平滑热更...')
   }
 
   try {
 
-    const url = force ? '/api/v1/upgrade/panel?force=true' : '/api/v1/upgrade/panel'
+    const url = force === true ? '/api/v1/upgrade/panel?force=true' : '/api/v1/upgrade/panel'
 
     const res = await apiFetch(url, { method: 'POST', timeoutMs: 120000 })
+
+    if (res.status === 401) {
+      authState.value.enabled = true
+      authState.value.authenticated = false
+      showToast('请先验证后台登录密码，再执行在线热更', true)
+      return
+    }
 
     const data = await res.json()
 
     if (data.status === 'upgraded') {
 
       const initialDelayMs = systemStatus.value?.in_docker ? 2000 : 1200
-      showToast(`🎉 恭喜！CubeX 控制面已平滑热更完成 (${data.version})，正在等待服务重启恢复后自动刷新...`)
+      showToast(`CubeX 控制面已平滑热更完成 (${data.version})，正在等待服务重启恢复后自动刷新...`)
 
       void waitForPanelRestartAndReload({
         initialDelayMs,
@@ -13756,17 +13826,17 @@ async function triggerOneClickHotUpgrade(force = true) {
 
     } else if (data.status === 'already_latest') {
 
-      showToast(`✅ 当前系统已是最新版本 (${data.version || 'vcheck'})`)
+      showToast(`当前系统已是最新版本 (${data.version || '当前版本'})`)
 
     } else {
 
-      showToast(`❌ 热更失败: ${data.error || data.message || '未知异常'}`)
+      showToast(`热更失败: ${data.error || data.message || '未知异常'}`, true)
 
     }
 
   } catch (e) {
 
-    showToast(`❌ 热更请求异常: ${e.message}`)
+    showToast(`热更请求异常: ${e.message}`, true)
 
   } finally {
 
@@ -13779,33 +13849,42 @@ async function triggerOneClickHotUpgrade(force = true) {
 async function upgradePanel(force = false) {
 
   if (upgradingPanel.value) return
+  if (!(await ensureConsoleAuthenticatedBeforeAction('执行在线热更'))) return
   if (!(await ensurePasswordSafetyConfirmed())) return
 
   upgradingPanel.value = true
 
   panelUpgradeLog.value = systemStatus.value?.in_docker
-    ? '🐳 容器环境提示：在线热更仅更新控制面，完整含双核升级建议重建容器；正在核对最新版本...'
-    : '⏳ 正在通过云端探针核对最新版本并执行平滑热更...'
+    ? '容器环境提示：在线热更仅更新控制面，完整含双核升级建议重建容器；正在核对最新版本...'
+    : '正在核对最新版本并准备平滑热更...'
 
   try {
 
-    const url = force ? '/api/v1/upgrade/panel?force=true' : '/api/v1/upgrade/panel'
+    const url = force === true ? '/api/v1/upgrade/panel?force=true' : '/api/v1/upgrade/panel'
 
     const res = await apiFetch(url, { method: 'POST', timeoutMs: 120000 })
+
+    if (res.status === 401) {
+      authState.value.enabled = true
+      authState.value.authenticated = false
+      panelUpgradeLog.value = ''
+      showToast('请先验证后台登录密码，再执行在线热更', true)
+      return
+    }
 
     const data = await res.json()
 
     if (data.status === 'upgraded') {
 
       const initialDelayMs = systemStatus.value?.in_docker ? 2000 : 1200
-      panelUpgradeLog.value = `🎉 升级成功！CubeX 已成功平滑热更至 ${data.version}，正在等待守护进程重启恢复 (/api/health)...`
+      panelUpgradeLog.value = `升级成功！CubeX 已平滑热更至 ${data.version}，正在等待守护进程重启恢复...`
 
-      showToast(`🎉 升级成功！已热更至 ${data.version}，守护进程恢复后将自动刷新网页...`)
+      showToast(`升级成功！已热更至 ${data.version}，守护进程恢复后将自动刷新网页...`)
 
       void waitForPanelRestartAndReload({
         initialDelayMs,
         onStatus: (msg) => {
-          panelUpgradeLog.value = `⚠️ ${msg}`
+          panelUpgradeLog.value = msg
           showToast(msg, true)
         }
       })
@@ -13814,15 +13893,15 @@ async function upgradePanel(force = false) {
 
       const timeStr = new Date().toLocaleTimeString()
 
-      panelUpgradeLog.value = `✅ [${timeStr}] 校验完成：CubeX 主控守护进程已是最新版本 (${data.version || 'vcheck'})，无需重复更新。`
+      panelUpgradeLog.value = `[${timeStr}] 校验完成：CubeX 主控守护进程已是最新版本 (${data.version || '当前版本'})，无需重复更新。`
 
       showToast(data.message || 'CubeX 系统已是最新版本')
 
     } else {
 
-      panelUpgradeLog.value = `❌ 热更反馈异常: ${data.error || data.message || '未知异常'}`
+      panelUpgradeLog.value = `热更反馈异常: ${data.error || data.message || '未知异常'}`
 
-      showToast(`❌ 热更失败: ${data.error || data.message || '未知异常'}`)
+      showToast(`热更失败: ${data.error || data.message || '未知异常'}`, true)
 
     }
 
@@ -13830,9 +13909,9 @@ async function upgradePanel(force = false) {
 
   } catch (e) {
 
-    panelUpgradeLog.value = `❌ 请求异常: ${e.message}`
+    panelUpgradeLog.value = `请求异常: ${e.message}`
 
-    showToast(`❌ 请求异常: ${e.message}`)
+    showToast(`请求异常: ${e.message}`, true)
 
   } finally {
 
@@ -14185,27 +14264,53 @@ async function checkHostUpgrade(silent = false) {
 
     hostUpgradeCheckTime.value = new Date().toLocaleTimeString()
 
-    if (data.error) {
+    if (data.error || data.check_failed) {
 
-      hostUpgradeResult.value = `⚠️ 检查反馈: ${data.error}`
+      const failMsg = data.output || data.error || '连接官方更新服务器失败，请检查主路由外网连通性后重试'
+
+      hostUpgradeResult.value = failMsg
 
       if (!silent) {
 
-        showToast('⚠️ 检查反馈: ' + data.error)
+        showToast(failMsg, true)
 
       }
 
-      hostUpgradeDetails.value.checked = true
+      hostUpgradeDetails.value = {
 
-      hostUpgradeDetails.value.message = data.error
+        checked: true,
+
+        hasUpdate: false,
+
+        upToDate: false,
+
+        checkFailed: true,
+
+        installedVersion: data.installed_version || hostUpgradeDetails.value.installedVersion || '',
+
+        latestVersion: '',
+
+        channel: data.channel || hostUpgradeDetails.value.channel || 'stable',
+
+        status: data.status || '',
+
+        message: failMsg
+
+      }
 
     } else {
+
+      const isUpToDate = data.up_to_date !== undefined ? !!data.up_to_date : !data.has_update
 
       hostUpgradeDetails.value = {
 
         checked: true,
 
         hasUpdate: !!data.has_update,
+
+        upToDate: isUpToDate,
+
+        checkFailed: false,
 
         installedVersion: data.installed_version || '',
 
@@ -14225,11 +14330,11 @@ async function checkHostUpgrade(silent = false) {
 
       }
 
-      hostUpgradeResult.value = data.output || (isRouterOS.value ? `RouterOS 固件已是最新稳定版本 (${data.installed_version || 'vcheck'} stable)` : hostBadge.value.shortName + ' 已是最新版本')
+      hostUpgradeResult.value = data.output || (isRouterOS.value ? `RouterOS 固件已是最新稳定版本 (${data.installed_version || '当前版本'} stable)` : hostBadge.value.shortName + ' 已是最新版本')
 
       if (!silent) {
 
-        showToast(data.has_update ? `🎉 发现 RouterOS 新版本: ${data.latest_version}！` : `✓ 固件核对完成：已是最新稳定版本 (${data.installed_version || 'vcheck'})`)
+        showToast(data.has_update ? `发现 RouterOS 新版本: ${data.latest_version}` : `固件核对完成：已是最新稳定版本 (${data.installed_version || '当前版本'})`)
 
       }
 
@@ -14237,11 +14342,31 @@ async function checkHostUpgrade(silent = false) {
 
   } catch (e) {
 
-    hostUpgradeResult.value = `⚠️ 检查连接失败: ${e.message}`
+    const errMsg = `连接官方更新服务器失败，请检查主路由外网连通性后重试 (${e.message})`
+
+    hostUpgradeResult.value = errMsg
+
+    hostUpgradeDetails.value = {
+
+      ...hostUpgradeDetails.value,
+
+      checked: true,
+
+      hasUpdate: false,
+
+      upToDate: false,
+
+      checkFailed: true,
+
+      latestVersion: '',
+
+      message: errMsg
+
+    }
 
     if (!silent) {
 
-      showToast('⚠️ 检查连接失败: ' + e.message)
+      showToast(errMsg, true)
 
     }
 
@@ -21719,7 +21844,7 @@ let handleGlobalKeyDown = null
 let handleHashChange = null
 
 provide('cubexApp', reactive({
-  needsAuthUnlock, colorMode, toggleColorMode, showToast, isBackendOnline, checkBackendHeartbeat, activeEngine, adblockStats, addFakeIpFilter, addWhitelistItem, aiActionResult, aiActions, aiConfig, aiLoading, aiPresetQuestions, aiPrompt, aiProviders, aiReply, authState, batchAddingNodes, batchImportingSubs, batchNodeText, batchSubText, chaosDrillReport, chaosReportModal, checkHostUpgrade, checkingGeoUpgrade, checkingHostUpgrade, cleanActionLabelMap, cleaningRosFirewall, clearSystemLogs, confirmSystemReboot, copyDiagnosticMarkdown, copyText, coreUpgradeFrozen, coreUpgradeLog, creatingGithubIssue, customNodes, deleteDnsRewriteRule, deleteNode, deleteSourceItem, deleteSubscription, diagnosticModal, displayedLogs, dnsBlockedLastY, dnsBlockedPath, dnsFilterStats, dnsLatencyLastY, dnsLatencyPath, dnsQueryLastY, dnsQueryPath, dnsRewriteConfig, editingDnsRewriteRule, editingRuleSource, executeAIAction, executeHostUpgrade, executingAIActionId, executingHostUpgrade, executionModal, exportBackup, exportingBackup, fakeIpBuiltinCount, fakeIpBuiltinEnabled, fakeIpFilters, fakeIpLoading, fetchDnsFilterStats, fetchRouterHardware, fetchSystemLogs, filterConfig, filteredGeodataFiles, formatExpire, geoAutoUpdateEnabled, geoUpdateLog, geodataFilterCategory, geodataFilterEngine, geodataLastUpdateText, geodataSearchQuery, geodataStatus, getNodeDelayClass, getSubRegions, hasAnyUpdate, healingSteps, hostBadge, hostConfig, hostInfo, hostLastExecution, hostUpgradeDetails, hostUpgradeResult, importBackup, importingBackup, inspectAndCleanReapplyRos, ir, isHotRestarting, isIKuai, isOpenWrt, isProbingAll, isRouterOS, isSubDrawerExpanded, isUpdatingSource, lockConsoleNow, logContainerRef, logFilterLevel, logFilterModule, logSearchQuery, newFakeIpInput, newWhitelistDomain, openAddDnsRewriteModal, openAddSourceModal, openEditDnsRewriteModal, openEditSourceModal, openGitHubIssuePrompt, openProbeModal, openSourcePreview, openUpgradeModal, onHostPlatformChange, panelUpgradeLog, parsedBatchNodes, parsedBatchSubs, previewingSource, probeAllFourDimensions, probeChecked, probeLastTime, refreshSourceItem, removeFakeIpFilter, removeWhitelistItem, resetDnsRewriteDefaults, routerHW, routerHWMemoryDisplay, runSecurityAudit, runSubSpeedTest, saveAIConfig, saveDnsRewriteRule, saveFilterAutoUpdate, saveRuleSource, savingAndLinkingHost, savingAndLinkingStage, securityAudit, selectAIProvider, sendAIChat, setNodeAsPrimaryOutbound, showAISettingsModal, showAuthManageModal, showDnsRewriteModal, showImportModal, showLogsModal, showProbeModal, showGeodataDetailModal, showRuleSourceModal, showSourcePreviewModal, saveCredentialsAndLinkHost, subHealthMap, subMetaMap, subModalTab, subNodesMap, subQuotaMap, subSpeedTesting, submitBatchNodes, submitBatchSubs, systemOverview, systemStatus, toggleCoreUpgradeFreeze, toggleDnsRewriteMaster, toggleDnsRewriteRule, toggleFakeIpBuiltin, toggleFilterMaster, toggleGeoAutoUpdate, toggleSourceItem, toggleSubDrawer, toggleSubscription, triggerFastSelfHeal, triggerHotRestart, triggerWANHeal, triggerQuickAIPrompt, updateAllSubscriptions, updateDetailText, updateGeoData, updateSubscription, updateSummaryText, updatingGeo, upgradeCore, upgradePanel, upgradingCoreMihomo, upgradingCoreSingbox, upgradingPanel, uploadToGithubIssue, withdrawHostBypass, withdrawingHostBypass
+  needsAuthUnlock, colorMode, toggleColorMode, showToast, isBackendOnline, checkBackendHeartbeat, activeEngine, adblockStats, addFakeIpFilter, addWhitelistItem, aiActionResult, aiActions, aiConfig, aiLoading, aiPresetQuestions, aiPrompt, aiProviders, aiReply, authState, batchAddingNodes, batchImportingSubs, batchNodeText, batchSubText, chaosDrillReport, chaosReportModal, checkHostUpgrade, checkingGeoUpgrade, checkingHostUpgrade, cleanActionLabelMap, cleaningRosFirewall, clearSystemLogs, confirmSystemReboot, copyDiagnosticMarkdown, copyText, coreUpgradeFrozen, coreUpgradeLog, creatingGithubIssue, customNodes, deleteDnsRewriteRule, deleteNode, deleteSourceItem, deleteSubscription, diagnosticModal, displayedLogs, dnsBlockedLastY, dnsBlockedPath, dnsFilterStats, dnsLatencyLastY, dnsLatencyPath, dnsQueryLastY, dnsQueryPath, dnsRewriteConfig, editingDnsRewriteRule, editingRuleSource, executeAIAction, executeHostUpgrade, executingAIActionId, executingHostUpgrade, executionModal, exportBackup, exportingBackup, fakeIpBuiltinCount, fakeIpBuiltinEnabled, fakeIpFilters, fakeIpLoading, fetchDnsFilterStats, fetchRouterHardware, fetchSystemLogs, filterConfig, filteredGeodataFiles, formatExpire, geoAutoUpdateEnabled, geoUpdateLog, geodataFilterCategory, geodataFilterEngine, geodataLastUpdateText, geodataSearchQuery, geodataStatus, getNodeDelayClass, getSubRegions, hasAnyUpdate, healingSteps, hostBadge, hostConfig, hostInfo, hostLastExecution, hostUpgradeDetails, hostUpgradeResult, localRuntimeDisplay, importBackup, importingBackup, inspectAndCleanReapplyRos, ir, isHotRestarting, isIKuai, isOpenWrt, isProbingAll, isRouterOS, isSubDrawerExpanded, isUpdatingSource, lockConsoleNow, logContainerRef, logFilterLevel, logFilterModule, logSearchQuery, newFakeIpInput, newWhitelistDomain, openAddDnsRewriteModal, openAddSourceModal, openEditDnsRewriteModal, openEditSourceModal, openGitHubIssuePrompt, openProbeModal, openSourcePreview, openUpgradeModal, onHostPlatformChange, panelUpgradeLog, parsedBatchNodes, parsedBatchSubs, previewingSource, probeAllFourDimensions, probeChecked, probeLastTime, refreshSourceItem, removeFakeIpFilter, removeWhitelistItem, resetDnsRewriteDefaults, routerHW, routerHWMemoryDisplay, runSecurityAudit, runSubSpeedTest, saveAIConfig, saveDnsRewriteRule, saveFilterAutoUpdate, saveRuleSource, savingAndLinkingHost, savingAndLinkingStage, securityAudit, selectAIProvider, sendAIChat, setNodeAsPrimaryOutbound, showAISettingsModal, showAuthManageModal, showDnsRewriteModal, showImportModal, showLogsModal, showProbeModal, showGeodataDetailModal, showRuleSourceModal, showSourcePreviewModal, saveCredentialsAndLinkHost, subHealthMap, subMetaMap, subModalTab, subNodesMap, subQuotaMap, subSpeedTesting, submitBatchNodes, submitBatchSubs, systemOverview, systemStatus, toggleCoreUpgradeFreeze, toggleDnsRewriteMaster, toggleDnsRewriteRule, toggleFakeIpBuiltin, toggleFilterMaster, toggleGeoAutoUpdate, toggleSourceItem, toggleSubDrawer, toggleSubscription, triggerFastSelfHeal, triggerHotRestart, triggerWANHeal, triggerQuickAIPrompt, updateAllSubscriptions, updateDetailText, updateGeoData, updateSubscription, updateSummaryText, updatingGeo, upgradeCore, upgradePanel, upgradingCoreMihomo, upgradingCoreSingbox, upgradingPanel, uploadToGithubIssue, withdrawHostBypass, withdrawingHostBypass
 }))
 
 onMounted(async () => {

@@ -80,3 +80,62 @@ func TestIssue16_LocalHostIsolatedFromGatewayRouterCache(t *testing.T) {
 		t.Fatalf("expected bare Debian detection, got %+v", bareDeb)
 	}
 }
+
+func TestV1002_LocalRuntimeLabelIsolatedFromLinkedRouterOS(t *testing.T) {
+	pveDeb := detectLocalHostInfoFrom(
+		"",
+		"PRETTY_NAME=\"Debian GNU/Linux 13 (trixie)\"\nID=debian\n",
+		"6.8.12-4-pve",
+		"cubex-ct",
+		false,
+		false,
+		"container=lxc",
+		"",
+		"amd64",
+		2,
+	)
+	if got := FormatLocalRuntimeLabel(pveDeb); got != "PVE LXC" {
+		t.Fatalf("expected PVE LXC runtime label, got %q", got)
+	}
+
+	bareDeb := detectLocalHostInfoFrom(
+		"",
+		"PRETTY_NAME=\"Debian GNU/Linux 12 (bookworm)\"\nID=debian\n",
+		"6.1.0-25-amd64",
+		"cubex-linux",
+		false,
+		false,
+		"",
+		"",
+		"arm64",
+		4,
+	)
+	if got := FormatLocalRuntimeLabel(bareDeb); got != "Debian" {
+		t.Fatalf("expected Debian runtime label, got %q", got)
+	}
+
+	rosContainer := LocalHostInfo{
+		PlatformID:    "routeros",
+		OSName:        "RouterOS Container",
+		Arch:          "arm64",
+		IsContainer:   true,
+		ContainerType: "RouterOS 容器",
+	}
+	if got := FormatLocalRuntimeLabel(rosContainer); got != "RouterOS 容器" {
+		t.Fatalf("expected RouterOS 容器 only for real local RouterOS container, got %q", got)
+	}
+
+	// Ensure linked RouterOS gateway cache never leaks into local runtime label
+	mgr := NewManager(t.TempDir())
+	mgr.mu.Lock()
+	mgr.cachedInfo = &HostInfo{
+		Connected:  true,
+		PlatformID: "routeros",
+		OSName:     "MikroTik RouterOS 7.19.4 (stable)",
+	}
+	mgr.mu.Unlock()
+	local := mgr.DetectLocalHostInfo()
+	if got := FormatLocalRuntimeLabel(local); got == "RouterOS 容器" {
+		t.Fatalf("linked remote RouterOS must not overwrite local runtime label: local=%+v", local)
+	}
+}

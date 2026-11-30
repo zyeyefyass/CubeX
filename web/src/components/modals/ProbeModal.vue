@@ -203,9 +203,11 @@
 
               </span>
 
-              <span v-if="app.hostUpgradeDetails.hasUpdate" class="text-[10px] font-mono px-2 py-0.5 rounded cbx-badge-purple shrink-0 font-bold tabular-nums">可升级 {{ app.hostUpgradeDetails.latestVersion }}</span>
+              <span v-if="app.hostUpgradeDetails.checkFailed" class="text-[10px] font-mono px-2 py-0.5 rounded cbx-badge-danger shrink-0 font-bold whitespace-nowrap">检查失败</span>
 
-              <span v-else class="text-[10px] font-mono px-2 py-0.5 rounded cbx-badge-ok shrink-0 font-bold">✓ 系统健康</span>
+              <span v-else-if="app.hostUpgradeDetails.hasUpdate" class="text-[10px] font-mono px-2 py-0.5 rounded cbx-badge-purple shrink-0 font-bold tabular-nums whitespace-nowrap">可升级 {{ app.hostUpgradeDetails.latestVersion }}</span>
+
+              <span v-else class="text-[10px] font-mono px-2 py-0.5 rounded cbx-badge-ok shrink-0 font-bold whitespace-nowrap">✓ 系统健康</span>
 
             </div>
 
