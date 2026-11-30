@@ -1296,14 +1296,38 @@ func (s *Server) TriggerSelfHeal() (string, error) {
 
 
 
-func (s *Server) handleSubQualityMatrix(w http.ResponseWriter, r *http.Request) {
-	ir := s.engMgr.GetIR()
+// buildQualityLatencyMap merges positive delayCache entries with ewmaMgr failure/RTT
+// observations so timed-out nodes deleted from delayCache remain accounted for as offline.
+func (s *Server) buildQualityLatencyMap() map[string]int {
 	s.delayCacheMu.RLock()
 	latencyMap := make(map[string]int, len(s.delayCache))
 	for k, v := range s.delayCache {
-		latencyMap[k] = v.result.Delay
+		if v.result.Delay > 0 && v.result.Delay < 9999 {
+			latencyMap[k] = v.result.Delay
+		} else if v.result.Delay >= 9999 {
+			latencyMap[k] = 9999
+		}
 	}
 	s.delayCacheMu.RUnlock()
+
+	if s.ewmaMgr != nil {
+		for nodeName, stat := range s.ewmaMgr.GetAllScores() {
+			if stat.TotalSamples <= 0 {
+				continue
+			}
+			if stat.ConsecutiveFails > 0 {
+				latencyMap[nodeName] = 9999
+			} else if _, ok := latencyMap[nodeName]; !ok && stat.SRTT > 0 {
+				latencyMap[nodeName] = int(math.Round(stat.SRTT))
+			}
+		}
+	}
+	return latencyMap
+}
+
+func (s *Server) handleSubQualityMatrix(w http.ResponseWriter, r *http.Request) {
+	ir := s.engMgr.GetIR()
+	latencyMap := s.buildQualityLatencyMap()
 
 	subNodes := make(map[string][]schema.ProxyNode)
 	for _, p := range ir.Proxies {
@@ -1375,12 +1399,7 @@ func (s *Server) handleProxyBandwidthProbe(w http.ResponseWriter, r *http.Reques
 
 func (s *Server) handleProxyNodeScores(w http.ResponseWriter, r *http.Request) {
 	ir := s.engMgr.GetIR()
-	s.delayCacheMu.RLock()
-	latencyMap := make(map[string]int, len(s.delayCache))
-	for k, v := range s.delayCache {
-		latencyMap[k] = v.result.Delay
-	}
-	s.delayCacheMu.RUnlock()
+	latencyMap := s.buildQualityLatencyMap()
 
 	subNodes := make(map[string][]schema.ProxyNode)
 	for _, p := range ir.Proxies {
@@ -1392,7 +1411,9 @@ func (s *Server) handleProxyNodeScores(w http.ResponseWriter, r *http.Request) {
 	for _, subCfg := range ir.Subscriptions {
 		nodes := subNodes[subCfg.ID]
 		rep := sub.EvaluateQuality(subCfg.ID, subCfg.Name, nodes, latencyMap)
-		subSLAMap[subCfg.ID] = rep.AvailabilityRate
+		if rep.TestedNodes > 0 {
+			subSLAMap[subCfg.ID] = rep.AvailabilityRate
+		}
 	}
 
 	targetNode := r.URL.Query().Get("node")
@@ -1405,7 +1426,9 @@ func (s *Server) handleProxyNodeScores(w http.ResponseWriter, r *http.Request) {
 		lat := latencyMap[p.Name]
 		sla := 95.0
 		if p.SubID != "" {
-			if sRate, ok := subSLAMap[p.SubID]; ok {
+			if lat >= 9999 {
+				sla = 0.0
+			} else if sRate, ok := subSLAMap[p.SubID]; ok {
 				sla = sRate
 			}
 		} else if lat == 0 || lat >= 9999 {

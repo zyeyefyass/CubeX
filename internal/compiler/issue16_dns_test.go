@@ -1,0 +1,228 @@
+package compiler_test
+
+import (
+	"encoding/json"
+	"net/url"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/zyeyefyass/CubeX/internal/compiler"
+	"github.com/zyeyefyass/CubeX/internal/schema"
+	"gopkg.in/yaml.v3"
+)
+
+func TestIssue16_MihomoEmojiSpaceGroupDoHAndDryRun(t *testing.T) {
+	const emojiGroup = "🌐 国外流量"
+	escapedGroup := url.PathEscape(emojiGroup)
+	if strings.Contains(escapedGroup, "+") {
+		t.Fatalf("url.PathEscape must not produce '+' for spaces: %s", escapedGroup)
+	}
+
+	gotURL := compiler.FormatMihomoDoHWithProxy("https://1.1.1.1/dns-query", emojiGroup)
+	wantURL := "https://1.1.1.1/dns-query#" + escapedGroup + "&disable-qtype-65=true"
+	if gotURL != wantURL {
+		t.Fatalf("FormatMihomoDoHWithProxy mismatch:\n got: %s\nwant: %s", gotURL, wantURL)
+	}
+
+	ir := schema.NewDefaultIR()
+	ir.Proxies = []schema.ProxyNode{
+		{Name: "HK-Edge-01", Type: "ss", Server: "198.51.100.10", Port: 443, Cipher: "aes-128-gcm", Password: "secret"},
+	}
+	schema.SyncAllStrategyGroups(ir)
+
+	mhBytes, err := compiler.BuildMihomo(ir)
+	if err != nil {
+		t.Fatalf("BuildMihomo failed: %v", err)
+	}
+
+	var mhCfg struct {
+		DNS struct {
+			Nameserver       []string            `yaml:"nameserver"`
+			Fallback         []string            `yaml:"fallback"`
+			NameserverPolicy map[string][]string `yaml:"nameserver-policy"`
+		} `yaml:"dns"`
+		Rules []string `yaml:"rules"`
+	}
+	if err := yaml.Unmarshal(mhBytes, &mhCfg); err != nil {
+		t.Fatalf("unmarshal mihomo yaml failed: %v", err)
+	}
+
+	// Verify fallback/remote DNS carries escaped Emoji+space group fragment
+	remoteEndpoints := mhCfg.DNS.Fallback
+	if len(remoteEndpoints) == 0 {
+		remoteEndpoints = mhCfg.DNS.Nameserver
+	}
+	foundEscaped := false
+	for _, ep := range remoteEndpoints {
+		if strings.Contains(ep, "#"+escapedGroup) && strings.Contains(ep, "disable-qtype-65=true") {
+			foundEscaped = true
+			break
+		}
+		if strings.Contains(ep, "+") {
+			t.Fatalf("DoH endpoint contains '+' which breaks Mihomo proxy matching: %s", ep)
+		}
+	}
+	if !foundEscaped {
+		t.Fatalf("expected DoH endpoint with escaped group %q, got %v", escapedGroup, remoteEndpoints)
+	}
+
+	// Verify top-level IP-CIDR rules route 1.1.1.1/32 & 8.8.8.8/32 via emojiGroup
+	wantRule1 := "IP-CIDR,1.1.1.1/32," + emojiGroup + ",no-resolve"
+	wantRule2 := "IP-CIDR,8.8.8.8/32," + emojiGroup + ",no-resolve"
+	hasR1, hasR2 := false, false
+	for _, r := range mhCfg.Rules {
+		if r == wantRule1 {
+			hasR1 = true
+		}
+		if r == wantRule2 {
+			hasR2 = true
+		}
+	}
+	if !hasR1 || !hasR2 {
+		t.Fatalf("missing DoH IP-CIDR proxy rules (1.1.1.1=%v, 8.8.8.8=%v) in rules: %v", hasR1, hasR2, mhCfg.Rules[:minInt(10, len(mhCfg.Rules))])
+	}
+
+	// Real mihomo.exe -t validation if binary exists in repo
+	mhBin := filepath.Join("..", "..", "bin", "mihomo.exe")
+	if _, statErr := os.Stat(mhBin); statErr == nil {
+		tmpDir := t.TempDir()
+		cfgPath := filepath.Join(tmpDir, "config.yaml")
+		if err := os.WriteFile(cfgPath, mhBytes, 0644); err != nil {
+			t.Fatal(err)
+		}
+		out, chkErr := exec.Command(mhBin, "-t", "-d", tmpDir, "-f", cfgPath).CombinedOutput()
+		if chkErr != nil {
+			t.Fatalf("mihomo.exe -t failed with Emoji+space group: %v\n%s", chkErr, string(out))
+		}
+		t.Logf("mihomo.exe -t output:\n%s", strings.TrimSpace(string(out)))
+	}
+
+	// Also validate sing-box check with Emoji+space group
+	sbBytes, err := compiler.BuildSingBox(ir)
+	if err != nil {
+		t.Fatalf("BuildSingBox failed: %v", err)
+	}
+	sbBin := filepath.Join("..", "..", "bin", "sing-box.exe")
+	etcDir := filepath.Join("..", "..", "etc")
+	if _, statErr := os.Stat(sbBin); statErr == nil {
+		tmpDir := t.TempDir()
+		cfgPath := filepath.Join(tmpDir, "config.json")
+		if err := os.WriteFile(cfgPath, sbBytes, 0644); err != nil {
+			t.Fatal(err)
+		}
+		if out, chkErr := exec.Command(sbBin, "check", "-c", cfgPath, "-D", etcDir).CombinedOutput(); chkErr != nil {
+			t.Fatalf("sing-box.exe check failed: %v\n%s", chkErr, string(out))
+		}
+	}
+}
+
+func TestIssue16_ZeroProxyDowngradesToDomesticDoHNeverPlainUDP1111(t *testing.T) {
+	ir := schema.NewDefaultIR()
+	ir.Proxies = nil
+	schema.SyncAllStrategyGroups(ir)
+
+	mhBytes, err := compiler.BuildMihomo(ir)
+	if err != nil {
+		t.Fatalf("BuildMihomo failed: %v", err)
+	}
+	mhStr := string(mhBytes)
+	if strings.Contains(mhStr, "https://1.1.1.1/dns-query") || strings.Contains(mhStr, "https://8.8.8.8/dns-query") {
+		t.Fatalf("zero-proxy Mihomo config must not dial overseas DoH 1.1.1.1/8.8.8.8 directly")
+	}
+	if !strings.Contains(mhStr, "https://dns.alidns.com/dns-query") {
+		t.Fatalf("zero-proxy Mihomo config must use domestic DoH dns.alidns.com")
+	}
+
+	sbBytes, err := compiler.BuildSingBox(ir)
+	if err != nil {
+		t.Fatalf("BuildSingBox failed: %v", err)
+	}
+	var sbCfg struct {
+		DNS struct {
+			Servers []map[string]any `json:"servers"`
+			Final   string           `json:"final"`
+		} `json:"dns"`
+	}
+	if err := json.Unmarshal(sbBytes, &sbCfg); err != nil {
+		t.Fatalf("unmarshal singbox json failed: %v", err)
+	}
+	if sbCfg.DNS.Final != "dns-remote" {
+		t.Fatalf("zero-proxy sing-box dns.final = %q, want dns-remote (backed by domestic DoH)", sbCfg.DNS.Final)
+	}
+	for _, srv := range sbCfg.DNS.Servers {
+		if srv["tag"] == "dns-remote" {
+			if srv["server"] == "1.1.1.1" || srv["server"] == "8.8.8.8" {
+				t.Fatalf("zero-proxy sing-box dns-remote must not use overseas/plaintext %v", srv)
+			}
+			if srv["type"] != "https" || srv["server"] != "dns.alidns.com" {
+				t.Fatalf("zero-proxy sing-box dns-remote = %v, want https://dns.alidns.com", srv)
+			}
+		}
+	}
+}
+
+func TestIssue16_DNSPolicyStrictPrecedence_ProxyOverDirectOverBuiltinPT(t *testing.T) {
+	ir := schema.NewDefaultIR()
+	ir.Proxies = []schema.ProxyNode{
+		{Name: "JP-01", Type: "ss", Server: "198.51.100.20", Port: 443, Cipher: "aes-128-gcm", Password: "secret"},
+	}
+	ir.UserOverrides = &schema.UserOverrideRules{
+		// Conflict: audiences.me is in BuiltinPT, ForceDirectDomains, AND ForceProxyDomains.
+		// ForceProxyDomains MUST win across fake-ip-filter, nameserver-policy, and rules.
+		ForceProxyDomains:  []string{"audiences.me"},
+		ForceDirectDomains: []string{"audiences.me", "nas-direct.example.cn"},
+	}
+	schema.SyncAllStrategyGroups(ir)
+
+	policy := compiler.ResolveDomainDNSPolicy(ir, false)
+	for _, f := range policy.MihomoFakeIPFilter {
+		if strings.Contains(f, "audiences.me") {
+			t.Fatalf("ForceProxyDomain audiences.me leaked into MihomoFakeIPFilter: %v", f)
+		}
+	}
+	for _, d := range policy.MihomoDirectNSPolicyDomains {
+		if strings.Contains(d, "audiences.me") {
+			t.Fatalf("ForceProxyDomain audiences.me leaked into MihomoDirectNSPolicyDomains: %v", d)
+		}
+	}
+	for _, s := range policy.SingboxDirectSuffixes {
+		if s == "audiences.me" {
+			t.Fatalf("ForceProxyDomain audiences.me leaked into SingboxDirectSuffixes")
+		}
+	}
+
+	// Non-overridden builtin PT domain (keepfrds.com) MUST remain in FakeIPFilter AND Mihomo nameserver-policy
+	mhBytes, err := compiler.BuildMihomo(ir)
+	if err != nil {
+		t.Fatalf("BuildMihomo failed: %v", err)
+	}
+	var mhCfg struct {
+		DNS struct {
+			FakeIPFilter     []string            `yaml:"fake-ip-filter"`
+			NameserverPolicy map[string][]string `yaml:"nameserver-policy"`
+		} `yaml:"dns"`
+		Rules []string `yaml:"rules"`
+	}
+	if err := yaml.Unmarshal(mhBytes, &mhCfg); err != nil {
+		t.Fatalf("unmarshal mihomo yaml failed: %v", err)
+	}
+	if _, ok := mhCfg.DNS.NameserverPolicy["+.keepfrds.com"]; !ok {
+		t.Fatalf("expected +.keepfrds.com in Mihomo nameserver-policy")
+	}
+	if _, ok := mhCfg.DNS.NameserverPolicy["+.nas-direct.example.cn"]; !ok {
+		t.Fatalf("expected ForceDirectDomain +.nas-direct.example.cn in Mihomo nameserver-policy")
+	}
+	if len(mhCfg.Rules) == 0 || mhCfg.Rules[0] != "DOMAIN-SUFFIX,audiences.me,🌐 国外流量" {
+		t.Fatalf("expected ForceProxyDomain audiences.me at top of rules, got %v", mhCfg.Rules[:minInt(5, len(mhCfg.Rules))])
+	}
+}
+
+func minInt(a, b int) int {
+	if a < b {
+		return a
+	}
+	return b
+}

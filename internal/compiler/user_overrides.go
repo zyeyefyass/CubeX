@@ -97,19 +97,12 @@ func (m *UserOverrideManager) CompilePatch(primaryProxyGroup string) *CompiledOv
 		})
 	}
 
-	// 2. 次高优：强制直连规则 (DIRECT) + 同步注入 Fake-IP 免劫持白名单！
-	if len(spec.ForceDirectDomains) > 0 {
-		for _, d := range spec.ForceDirectDomains {
-			patch.ExtraFakeIPBypass = append(patch.ExtraFakeIPBypass, "+."+d)
-			patch.MihomoPrependRules = append(patch.MihomoPrependRules, "DOMAIN-SUFFIX,"+d+",DIRECT")
-		}
-		patch.SingBoxPrependRules = append(patch.SingBoxPrependRules, map[string]any{
-			"domain_suffix": spec.ForceDirectDomains,
-			"outbound":      "direct",
-		})
+	proxySet := make(map[string]struct{}, len(spec.ForceProxyDomains))
+	for _, d := range spec.ForceProxyDomains {
+		proxySet[d] = struct{}{}
 	}
 
-	// 3. 第三优：强制代理规则 (PROXY)
+	// 2. 次高优：强制代理规则 (PROXY) — 优先级高于 ForceDirectDomains
 	if len(spec.ForceProxyDomains) > 0 {
 		for _, d := range spec.ForceProxyDomains {
 			patch.MihomoPrependRules = append(patch.MihomoPrependRules, "DOMAIN-SUFFIX,"+d+","+primaryProxyGroup)
@@ -117,6 +110,23 @@ func (m *UserOverrideManager) CompilePatch(primaryProxyGroup string) *CompiledOv
 		patch.SingBoxPrependRules = append(patch.SingBoxPrependRules, map[string]any{
 			"domain_suffix": spec.ForceProxyDomains,
 			"outbound":      primaryProxyGroup,
+		})
+	}
+
+	// 3. 第三优：强制直连规则 (DIRECT) + 同步注入 Fake-IP 免劫持白名单（剔除已被 ForceProxyDomains 覆盖的域）
+	var effectiveDirect []string
+	for _, d := range spec.ForceDirectDomains {
+		if isCoveredByDomainSet(d, proxySet) {
+			continue
+		}
+		effectiveDirect = append(effectiveDirect, d)
+		patch.ExtraFakeIPBypass = append(patch.ExtraFakeIPBypass, "+."+d)
+		patch.MihomoPrependRules = append(patch.MihomoPrependRules, "DOMAIN-SUFFIX,"+d+",DIRECT")
+	}
+	if len(effectiveDirect) > 0 {
+		patch.SingBoxPrependRules = append(patch.SingBoxPrependRules, map[string]any{
+			"domain_suffix": effectiveDirect,
+			"outbound":      "direct",
 		})
 	}
 

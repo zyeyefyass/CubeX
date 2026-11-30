@@ -567,9 +567,13 @@
                       <span class="cbx-dot" style="background: var(--cbx-danger-fg);" aria-hidden="true"></span>
                       <span>离线静态快照 · 等待重连</span>
                     </span>
+                    <span v-else-if="typeof healthRadar.overall_score === 'number' && !Number.isNaN(healthRadar.overall_score)" class="cbx-dot-badge font-mono tabular-nums">
+                      <span class="cbx-dot" :style="{ background: healthRadar.overall_score >= 80 ? 'var(--cbx-ok-fg)' : 'var(--cbx-warn-fg)' }" aria-hidden="true"></span>
+                      <span>{{ healthRadar.overall_score }} 分 · {{ healthRadar.overall_score >= 80 ? '网络畅通' : '需关注' }}</span>
+                    </span>
                     <span v-else class="cbx-dot-badge font-mono tabular-nums">
-                      <span class="cbx-dot" style="background: var(--cbx-ok-fg);" aria-hidden="true"></span>
-                      <span>{{ healthRadar.overall_score || 98 }} 分 · 网络畅通</span>
+                      <span class="cbx-dot" style="background: var(--cbx-text-muted);" aria-hidden="true"></span>
+                      <span>-- · 检测中</span>
                     </span>
                   </div>
                   <p class="text-xs cbx-text-sub mt-1">
@@ -1067,7 +1071,7 @@
 
             <!-- Universal Top Bar: 3 Sub-tabs & Global Operations (Height h-[42px] Unified Capsule, High Contrast Text) -->
 
-            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 py-1.5 select-none">
+            <div class="flex flex-col sm:flex-row sm:flex-wrap sm:items-center justify-between gap-3 py-1.5 select-none">
 
               <!-- Left: 3 Sub-tabs Capsule Switcher -->
 
@@ -1155,7 +1159,7 @@
 
               <!-- Right: Quick Tools & Context Action Buttons -->
 
-              <div class="flex items-center gap-2 shrink-0 flex-wrap">
+              <div class="flex items-center gap-2 flex-wrap min-w-0">
 
                 <!-- 极简 / 完整视图 快捷切换（持久化） -->
                 <div class="inline-flex items-center p-1 cbx-sub-card gap-1" role="group" aria-label="策略视图模式切换">
@@ -3967,16 +3971,13 @@ const {
   connectionSearchQuery,
   isPaused: isStreamPaused,
   isHovered,
-  isStressActive,
   nodeCols,
   nodeRows,
   updateNodeCols,
   toggleDeviceExpand,
   onMouseEnterTree,
   onMouseLeaveTree,
-  togglePause: toggleStreamPause,
-  startStressTest,
-  stopStressTest
+  togglePause: toggleStreamPause
 } = useStreamBuffer()
 
 const onVirtualNodeSelect = (node) => {
@@ -4000,7 +4001,7 @@ const ir = ref({
 })
 
 watch(() => ir.value?.proxies, (newProxies) => {
-  if (!isStressActive.value && newProxies && newProxies.length > 0) {
+  if (newProxies && newProxies.length > 0) {
     nodeBuffer.value = freezeTelemetryPayload(newProxies)
   }
 }, { immediate: true })
@@ -4548,9 +4549,9 @@ const refreshingHealth = ref(false)
 
 const healthRadar = ref({
 
-  overall_score: 100,
+  overall_score: null,
 
-  rating: '暮光晶盾级 · 极佳',
+  rating: '检测中',
 
   active_engine: 'mihomo',
 
@@ -6843,7 +6844,8 @@ const runStreamingDiagnosis = async () => {
       const data = await res.json()
       if (data.report) {
         streamingReport.value = data.report
-        showToast('流媒体 4K 深度体检完成，当前评分: ' + (data.report.overall_score || 98) + ' 分！')
+        const scoreText = (typeof data.report.overall_score === 'number' && !Number.isNaN(data.report.overall_score)) ? `${data.report.overall_score} 分` : '未检测'
+        showToast(`流媒体 4K 深度体检完成，当前评分: ${scoreText}`)
       }
     }
   } catch (e) {
@@ -7264,7 +7266,8 @@ const runRootCauseDiagnosis = async () => {
     if (res.ok) {
       const data = await res.json()
       if (data.report) rootCauseReport.value = data.report
-      showToast('3秒全网极速体检完成，全链路评分: ' + (data.report.overall_score || 99) + ' 分！')
+      const rcScore = (typeof data.report?.overall_score === 'number' && !Number.isNaN(data.report.overall_score)) ? `${data.report.overall_score} 分` : '未检测'
+      showToast(`3秒全网极速体检完成，全链路评分: ${rcScore}`)
     }
   } catch (e) {
     showToast('体检失败: ' + e.message, true)
@@ -12014,195 +12017,9 @@ const adblockStats = ref({
 // ── Hardcore Security Radar State ──
 
 const securityAudit = ref({
-
   loading: false,
-
   remediating: false,
-
-  report: {
-
-    total_score: 100,
-
-    security_rating: '暮光晶盾级 (100% 零泄露)',
-
-    active_engine: 'sing-box',
-
-    tested_at: new Date().toISOString(),
-
-    summary: '所有 6 大硬核防泄露测试全量通过！DNS 0 明文回退、WebRTC Fake-IP 隔离已就绪。',
-
-    items: [
-
-      {
-
-        id: 'ipv6_leak',
-
-        name: 'IPv6 幽灵侧漏检测与阻断',
-
-        category: '协议栈防御',
-
-        risk_level: 'CRITICAL',
-
-        status: 'PASS',
-
-        score: 100,
-
-        details: '双栈 IPv6 幽灵穿透已全面阻断。境外流量强制走 IPv4 代理隧道，DNS 自动清洗 AAAA 记录，真实公网 IPv6 绝不发生幽灵侧漏。',
-
-        technical_specs: 'RFC 4291 / IPv6 Dual-Stack Leakage Prevention',
-
-        recommendation: '已达到最高安全防护标准，无需调整。',
-
-        remediated: true
-
-      },
-
-      {
-
-        id: 'apple_type65',
-
-        name: 'Apple Type 65 (HTTPS/SVCB) 嗅探防御',
-
-        category: 'DNS安全',
-
-        risk_level: 'HIGH',
-
-        status: 'PASS',
-
-        score: 100,
-
-        details: 'Apple Type 65 (HTTPS/SVCB) 专用探针已被 100% 阻断清洗。iOS/macOS 设备无法通过 ALPN/ECH 探测绕过 Fake-IP 网段，彻底杜绝苹果私有漏球。',
-
-        technical_specs: 'RFC 9460 / HTTPS RRType 65 & SVCB Filtering',
-
-        recommendation: '已达到最高安全防护标准，无需调整。',
-
-        remediated: true
-
-      },
-
-      {
-
-        id: 'webrtc_stun',
-
-        name: 'WebRTC / STUN 逆向溯源防御',
-
-        category: '隐私溯源',
-
-        risk_level: 'CRITICAL',
-
-        status: 'PASS',
-
-        score: 100,
-
-        details: '所有境外 STUN 探测 100% 收敛入 Fake-IP (198.18.0.0/15) 保密网段并走代理加密隧道，浏览器 JS 无法逆向刺探；国内腾讯会议/微信直连直出。',
-
-        technical_specs: 'RFC 8489 / WebRTC STUN NAT Traversal Shield',
-
-        recommendation: '已达到最高安全防护标准，无需调整。',
-
-        remediated: true
-
-      },
-
-      {
-
-        id: 'ecs_privacy',
-
-        name: 'EDNS0 Client Subnet (ECS) 真实子网剥离',
-
-        category: '隐私溯源',
-
-        risk_level: 'HIGH',
-
-        status: 'PASS',
-
-        score: 100,
-
-        details: '上游加密 DNS 请求已彻底剥离客户端 ECS 子网掩码 (0.0.0.0/0)。CDN 和境外权威 DNS 绝对无法获取真实宽带城市与 IP 段。',
-
-        technical_specs: 'RFC 7871 / Client Subnet Privacy De-identification',
-
-        recommendation: '已达到最高安全防护标准，无需调整。',
-
-        remediated: true
-
-      },
-
-      {
-
-        id: 'dns_fallback',
-
-        name: 'DNS 故障 0 明文回退熔断测试',
-
-        category: 'DNS安全',
-
-        risk_level: 'CRITICAL',
-
-        status: 'PASS',
-
-        score: 100,
-
-        details: 'DNS 故障熔断机制生效：DoH/DoT 加密上游抖动时拒绝回退至本地明文 UDP:53，强制保持 SERVFAIL 熔断阻断，100% 阻断运营商嗅探。',
-
-        technical_specs: 'RFC 8484 / DNS over HTTPS Strict Circuit Breaker',
-
-        recommendation: '已达到最高安全防护标准，无需调整。',
-
-        remediated: true
-
-      },
-
-      {
-
-        id: 'quic_degrade',
-
-        name: 'QUIC / UDP 443 智能降级测试',
-
-        category: '协议栈防御',
-
-        risk_level: 'MEDIUM',
-
-        status: 'PASS',
-
-        score: 100,
-
-        details: 'QUIC 智能降级策略已生效：自动阻断境外高丢包 UDP 443 流量，引导浏览器平滑回退至高可用 TCP TLS (HTTP/2)，零卡顿抗限速。',
-
-        technical_specs: 'RFC 9000 / HTTP/3 QUIC Traffic Shaping & Degradation',
-
-        recommendation: '已达到最佳流控与防限速状态，无需调整。',
-
-        remediated: true
-
-      }
-
-    ],
-
-    audit_logs: [
-
-      '[INIT] ⚡ CubeX 全维度安全防泄露渗透测试雷达已就绪',
-
-      '[PASS] [AUDIT-1] IPv6 幽灵侧漏探针测试: NODATA 阻断生效 (RFC 4291)',
-
-      '[PASS] [AUDIT-2] Apple Type 65 探针测试: HTTPS/SVCB 清洗生效 (RFC 9460)',
-
-      '[PASS] [AUDIT-3] WebRTC STUN 逆向溯源测试: 境外 100% Fake-IP 隔离 (RFC 8489)',
-
-      '[PASS] [AUDIT-4] EDNS0 ECS 隐私剥离测试: 客户端子网已抹除 0.0.0.0/0 (RFC 7871)',
-
-      '[PASS] [AUDIT-5] DNS 故障 0 明文回退熔断: 强制 SERVFAIL 熔断 (RFC 8484)',
-
-      '[PASS] [AUDIT-6] QUIC / UDP 443 智能降级测试: 平滑回退 TCP TLS (RFC 9000)',
-
-      '[SUMMARY] 🛡️ 渗透体检完成：综合安全评分 100 / 100 (暮光晶盾级 0 泄露防御)'
-
-    ],
-
-    can_auto_remediate: false
-
-  }
-
+  report: null
 })
 
 // ── Region Clusters & Strategies (Default 8 Regions: 香港, 台湾, 日本, 韩国, 新加坡, 美国, 自建, 其它) ──

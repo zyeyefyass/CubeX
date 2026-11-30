@@ -83,6 +83,8 @@ type Manager struct {
 
 	ir *schema.ConfigIR
 
+	lastKnownGoodIR *schema.ConfigIR
+
 	workDir string
 
 	activeEngine schema.EngineType
@@ -131,6 +133,9 @@ type Manager struct {
 	switchHook          func(schema.EngineType) (*SwitchResult, error)
 	onAllCoresDown      func(reason string)
 	onUpstreamStall     func(active schema.EngineType, detail string)
+
+	diagLogOnce sync.Once
+	diagLogger  *boundedDiagLogger
 }
 
 // NewManager creates a dual-engine manager.
@@ -191,34 +196,29 @@ func NewManager(workDir string, initialIR *schema.ConfigIR) *Manager {
 
 	}
 
-	// Fallback to last-known-good snapshot if primary config is missing or corrupted
-
-	if !loaded {
-
-		goodFile := filepath.Join(workDir, "data", "config.last-known-good.json")
-
-		if gData, gErr := os.ReadFile(goodFile); gErr == nil {
-
-			var goodIR schema.ConfigIR
-
-			if uErr := json.Unmarshal(gData, &goodIR); uErr == nil {
-
+	// Load or fallback to last-known-good snapshot
+	var bootLKG *schema.ConfigIR
+	goodFile := filepath.Join(workDir, "data", "config.last-known-good.json")
+	if gData, gErr := os.ReadFile(goodFile); gErr == nil {
+		var goodIR schema.ConfigIR
+		if uErr := json.Unmarshal(gData, &goodIR); uErr == nil {
+			goodIR.NormalizeDefaults()
+			schema.SyncAllStrategyGroups(&goodIR)
+			bootLKG = goodIR.Clone()
+			if !loaded {
 				initialIR = &goodIR
-
 				log.Printf("🛡️ [Engine] Restored configuration from last-known-good snapshot (%d proxies)", len(goodIR.Proxies))
-
-			} else {
-
-				log.Printf("⚠️ [Engine] Failed to parse last-known-good snapshot (%v)", uErr)
-
 			}
-
+		} else if !loaded {
+			log.Printf("⚠️ [Engine] Failed to parse last-known-good snapshot (%v)", uErr)
 		}
-
 	}
 
 	initialIR.NormalizeDefaults()
 	schema.SyncAllStrategyGroups(initialIR)
+	if bootLKG == nil {
+		bootLKG = initialIR.Clone()
+	}
 
 	if cleanData, err := json.MarshalIndent(initialIR, "", "  "); err == nil {
 
@@ -231,6 +231,8 @@ func NewManager(workDir string, initialIR *schema.ConfigIR) *Manager {
 	mgr := &Manager{
 
 		ir: initialIR,
+
+		lastKnownGoodIR: bootLKG,
 
 		workDir: workDir,
 
@@ -826,7 +828,9 @@ func (m *Manager) streamLogPipe(eng schema.EngineType, pipeType string, r io.Rea
 
 			strings.Contains(lower, "graceful shutdown")
 
-		if isBenign {
+		isDNSDiagRelevant := isDNSDiagRelevantLine(lower)
+
+		if isBenign && !isDNSDiagRelevant {
 
 			continue
 
@@ -834,11 +838,11 @@ func (m *Manager) streamLogPipe(eng schema.EngineType, pipeType string, r io.Rea
 
 			level = "INFO"
 
-		} else if strings.Contains(lower, "error") || strings.Contains(lower, "fatal") || strings.Contains(lower, "panic") || strings.Contains(lower, "fail") {
+		} else if strings.Contains(lower, "error") || strings.Contains(lower, "fatal") || strings.Contains(lower, "panic") || strings.Contains(lower, "fail") || strings.Contains(lower, "servfail") || (isDNSDiagRelevant && (strings.Contains(lower, "timeout") || strings.Contains(lower, "deadline exceeded"))) {
 
 			level = "ERROR"
 
-		} else if strings.Contains(lower, "warn") {
+		} else if strings.Contains(lower, "warn") || isDNSDiagRelevant {
 
 			level = "WARN"
 
@@ -846,6 +850,10 @@ func (m *Manager) streamLogPipe(eng schema.EngineType, pipeType string, r io.Rea
 
 			level = "DEBUG"
 
+		}
+
+		if isDNSDiagRelevant || level == "ERROR" {
+			m.writeDiagLog(level, module, cleanLine)
 		}
 
 		if pipeType == "stderr" {
@@ -988,9 +996,13 @@ func (m *Manager) waitEngineProcess(eng schema.EngineType, cmd *exec.Cmd, pipeWG
 	if err != nil || (state != nil && !state.Success()) {
 		detail := m.summarizeRecentStderr()
 		if detail != "" {
-			m.setLastCoreError(fmt.Sprintf("%s (PID %d) 异常退出 (%v): %s", eng, pid, err, detail))
+			errMsg := fmt.Sprintf("%s (PID %d) 异常退出 (%v): %s", eng, pid, err, detail)
+			m.setLastCoreError(errMsg)
+			m.writeDiagLog("ERROR", strings.ToUpper(string(eng)), errMsg)
 		} else {
-			m.setLastCoreError(fmt.Sprintf("%s (PID %d) 异常退出 (%v, state: %v)", eng, pid, err, state))
+			errMsg := fmt.Sprintf("%s (PID %d) 异常退出 (%v, state: %v)", eng, pid, err, state)
+			m.setLastCoreError(errMsg)
+			m.writeDiagLog("ERROR", strings.ToUpper(string(eng)), errMsg)
 		}
 	}
 	log.Printf("⚠️ [Engine] Core process %s (PID %d) exited: %v (state: %v)", eng, pid, err, state)
@@ -1032,6 +1044,7 @@ func (m *Manager) dryRunCheck(eng schema.EngineType, binPath, etcDir, configPath
 	if err != nil {
 
 		m.log("ERROR", engTag, fmt.Sprintf("内核预检失败: %s (%v)", outStr, err))
+		m.writeDiagLog("ERROR", engTag, fmt.Sprintf("内核预检失败: %s (%v)", outStr, err))
 
 		return fmt.Errorf("%s dry-run failed: %s (%w)", eng, outStr, err)
 
@@ -1051,6 +1064,141 @@ func (m *Manager) dryRunCheck(eng schema.EngineType, binPath, etcDir, configPath
 
 }
 
+func collectCorePorts(irs ...*schema.ConfigIR) []int {
+	seen := make(map[int]bool, 4)
+	var ports []int
+	add := func(p int) {
+		if p > 0 && p <= 65535 && !seen[p] {
+			seen[p] = true
+			ports = append(ports, p)
+		}
+	}
+	for _, ir := range irs {
+		if ir == nil {
+			continue
+		}
+		add(ir.Network.ClashAPIPort)
+		add(ir.Network.MixedPort)
+	}
+	return ports
+}
+
+func validateIRNetworkPorts(ir *schema.ConfigIR) error {
+	if ir == nil {
+		return nil
+	}
+	checks := []struct {
+		name string
+		port int
+	}{
+		{"clash_api_port", ir.Network.ClashAPIPort},
+		{"mixed_port", ir.Network.MixedPort},
+		{"dns_port", ir.Network.DNSPort},
+		{"redir_port", ir.Network.RedirPort},
+		{"tproxy_port", ir.Network.TProxyPort},
+	}
+	for _, item := range checks {
+		if item.port < 0 || item.port > 65535 {
+			return fmt.Errorf("invalid %s=%d (must be within 0..65535)", item.name, item.port)
+		}
+	}
+	return nil
+}
+
+func resolveExecutablePath(binPath string) string {
+	if strings.TrimSpace(binPath) == "" {
+		return ""
+	}
+	if info, err := os.Stat(binPath); err == nil && !info.IsDir() {
+		return binPath
+	}
+	if lookedUp, err := exec.LookPath(binPath); err == nil {
+		return lookedUp
+	}
+	return ""
+}
+
+func (m *Manager) persistLastKnownGoodLocked(target schema.EngineType, configFileName string, configData []byte) {
+	if m.workDir == "" {
+		return
+	}
+	dataDir := filepath.Join(m.workDir, "data")
+	etcDir := filepath.Join(m.workDir, "etc")
+	if m.ir != nil {
+		cloned := m.ir.Clone()
+		cloned.Meta.ActiveEngine = target
+		m.lastKnownGoodIR = cloned
+		if data, err := json.MarshalIndent(cloned, "", "  "); err == nil {
+			_ = os.MkdirAll(dataDir, 0700)
+			_ = schema.WriteFileAtomicSecure(filepath.Join(dataDir, "config.last-known-good.json"), data)
+		}
+	}
+	if len(configData) > 0 && configFileName != "" {
+		_ = os.MkdirAll(etcDir, 0700)
+		_ = schema.WriteFileAtomicSecure(filepath.Join(etcDir, configFileName+".bak"), configData)
+	}
+}
+
+func (m *Manager) resolveLastKnownGoodIRLocked() *schema.ConfigIR {
+	if m.lastKnownGoodIR != nil {
+		return m.lastKnownGoodIR.Clone()
+	}
+	if m.workDir == "" {
+		return nil
+	}
+	goodFile := filepath.Join(m.workDir, "data", "config.last-known-good.json")
+	if gData, err := os.ReadFile(goodFile); err == nil && len(gData) > 0 {
+		var goodIR schema.ConfigIR
+		if uErr := json.Unmarshal(gData, &goodIR); uErr == nil {
+			goodIR.NormalizeDefaults()
+			schema.SyncAllStrategyGroups(&goodIR)
+			m.lastKnownGoodIR = goodIR.Clone()
+			return goodIR.Clone()
+		}
+	}
+	return nil
+}
+
+func (m *Manager) restoreIRFromLKGLocked(activeEng schema.EngineType, snapshot map[string]string) {
+	if lkg := m.resolveLastKnownGoodIRLocked(); lkg != nil {
+		lkg.Meta.ActiveEngine = activeEng
+		for i := range lkg.Groups {
+			if nowNode, ok := snapshot[lkg.Groups[i].Name]; ok && nowNode != "" {
+				lkg.Groups[i].Now = nowNode
+			}
+		}
+		m.ir = lkg
+		if lkg.Network.ClashAPIPort > 0 {
+			m.clashAPI = config.ResolveClashAPIBase(lkg.Network.ClashAPIPort)
+		}
+	} else if m.ir != nil {
+		m.ir.Meta.ActiveEngine = activeEng
+	}
+	atomic.AddUint64(&m.irVersion, 1)
+	m.precompiledMu.Lock()
+	m.precompiledConfig = make(map[schema.EngineType][]byte)
+	m.precompiledMu.Unlock()
+	if m.ir != nil && m.workDir != "" {
+		dataDir := filepath.Join(m.workDir, "data")
+		_ = os.MkdirAll(dataDir, 0700)
+		if data, mErr := json.MarshalIndent(m.ir, "", "  "); mErr == nil {
+			_ = schema.WriteFileAtomicSecure(filepath.Join(dataDir, "config.ir.json"), data)
+		}
+	}
+}
+
+func isTCPPortFree(port int) bool {
+	for _, host := range []string{"127.0.0.1", "0.0.0.0"} {
+		addr := fmt.Sprintf("%s:%d", host, port)
+		l, err := net.Listen("tcp", addr)
+		if err != nil {
+			return false
+		}
+		_ = l.Close()
+	}
+	return true
+}
+
 func (m *Manager) waitForPortsRelease(ports []int, timeout time.Duration) bool {
 	deadline := time.Now().Add(timeout)
 	for {
@@ -1059,16 +1207,13 @@ func (m *Manager) waitForPortsRelease(ports []int, timeout time.Duration) bool {
 			if port <= 0 {
 				continue
 			}
-			addr := fmt.Sprintf("0.0.0.0:%d", port)
-			l, err := net.Listen("tcp", addr)
-			if err != nil {
+			if !isTCPPortFree(port) {
 				allFree = false
 				if time.Now().After(deadline) {
-					log.Printf("⚠️ [Engine] Port %d still occupied: %v", port, err)
+					log.Printf("⚠️ [Engine] Port %d still occupied after %v", port, timeout)
 				}
 				break
 			}
-			_ = l.Close()
 		}
 		if allFree {
 			return true
@@ -1093,6 +1238,11 @@ func (m *Manager) Stop() {
 	m.stopping = true
 	active := m.activeEngine
 	m.stopCurrentCoreWithGrace(active, ShutdownGracePeriod)
+	waitPorts := collectCorePorts(m.ir, m.lastKnownGoodIR)
+	if len(waitPorts) > 0 && !m.waitForPortsRelease(waitPorts, 2*time.Second) {
+		log.Printf("⚠️ [Engine] Timeout waiting for ports %v release during Stop()", waitPorts)
+	}
+	m.activeEngine = ""
 	m.reclaimOSMemory()
 	m.mu.Unlock()
 
@@ -1158,7 +1308,7 @@ func (m *Manager) stopCurrentCoreWithGrace(target schema.EngineType, gracePeriod
 		case <-done:
 			log.Printf("✨ [Engine] Core (PID %d) terminated via SIGKILL barrier", pid)
 			return
-		case <-time.After(500 * time.Millisecond):
+		case <-time.After(1500 * time.Millisecond):
 			log.Printf("🚨 [Engine] Process group %d stuck after SIGKILL", pid)
 			if runtime.GOOS != "windows" {
 				// 仅清理当前失控引擎对应进程名，绝不误杀另一内核
@@ -1169,18 +1319,29 @@ func (m *Manager) stopCurrentCoreWithGrace(target schema.EngineType, gracePeriod
 }
 
 func (m *Manager) probeCoreHealth(target schema.EngineType, maxWait time.Duration) bool {
-	return m.probeCoreHealthFor(m.currentProc, m.procDone, target, m.clashAPI, maxWait)
+	clashSecret := ""
+	mixedPort := 0
+	if m.ir != nil {
+		clashSecret = m.ir.Network.ClashSecret
+		mixedPort = m.ir.Network.MixedPort
+	}
+	return m.probeCoreHealthForWithMeta(m.currentProc, m.procDone, target, m.clashAPI, clashSecret, mixedPort, maxWait)
 }
 
 func (m *Manager) probeCoreHealthFor(proc *os.Process, procDone <-chan struct{}, target schema.EngineType, clashAPI string, maxWait time.Duration) bool {
+	return m.probeCoreHealthForWithMeta(proc, procDone, target, clashAPI, "", 0, maxWait)
+}
+
+func (m *Manager) probeCoreHealthForWithMeta(proc *os.Process, procDone <-chan struct{}, target schema.EngineType, clashAPI, clashSecret string, mixedPort int, maxWait time.Duration) bool {
 	deadline := time.Now().Add(maxWait)
 	backoff := 3 * time.Millisecond
 	maxBackoff := 25 * time.Millisecond
 
-	probeAddr := config.ResolveClashAPIAddr(0)
-	if u, err := url.Parse(clashAPI); err == nil && u.Host != "" {
-		probeAddr = u.Host
+	baseURL := strings.TrimRight(clashAPI, "/")
+	if baseURL == "" {
+		baseURL = config.ResolveClashAPIBase(0)
 	}
+	probeClient := &http.Client{Timeout: 80 * time.Millisecond}
 
 	for time.Now().Before(deadline) {
 		if proc == nil {
@@ -1197,11 +1358,36 @@ func (m *Manager) probeCoreHealthFor(proc *os.Process, procDone <-chan struct{},
 			}
 		}
 
-		// Fast TCP connect probe: as soon as Clash API port accepts connection, core is fully initialized
-		c, err := net.DialTimeout("tcp", probeAddr, 10*time.Millisecond)
-		if err == nil {
-			_ = c.Close()
-			return true
+		req, reqErr := http.NewRequest(http.MethodGet, baseURL+"/version", nil)
+		if reqErr == nil {
+			if clashSecret != "" {
+				req.Header.Set("Authorization", "Bearer "+clashSecret)
+			}
+			resp, err := probeClient.Do(req)
+			if err == nil && resp != nil {
+				_, _ = io.Copy(io.Discard, resp.Body)
+				_ = resp.Body.Close()
+
+				mixedReady := true
+				if mixedPort > 0 && mixedPort <= 65535 {
+					mc, mErr := net.DialTimeout("tcp", fmt.Sprintf("127.0.0.1:%d", mixedPort), 30*time.Millisecond)
+					if mErr != nil {
+						mixedReady = false
+					} else {
+						_ = mc.Close()
+					}
+				}
+				if mixedReady {
+					if procDone != nil {
+						select {
+						case <-procDone:
+							return false
+						default:
+						}
+					}
+					return true
+				}
+			}
 		}
 
 		time.Sleep(backoff)
@@ -1250,6 +1436,16 @@ func (m *Manager) rollback(eng schema.EngineType, etcDir string, snapshot map[st
 	}
 
 	log.Printf("🛡️ [Engine] Initiating emergency self-healing rollback to %s...", eng)
+	if strings.TrimSpace(etcDir) == "" {
+		etcDir = filepath.Join(m.workDir, "etc")
+	}
+	_ = os.MkdirAll(etcDir, 0700)
+	lkgIR := m.resolveLastKnownGoodIRLocked()
+
+	waitPorts := collectCorePorts(m.ir, lkgIR)
+	if len(waitPorts) > 0 && !m.waitForPortsRelease(waitPorts, 1500*time.Millisecond) {
+		log.Printf("⚠️ [Engine] Timeout waiting for ports %v release before rollback to %s", waitPorts, eng)
+	}
 
 	binName := "mihomo"
 	configFile := "config.yaml"
@@ -1262,6 +1458,29 @@ func (m *Manager) rollback(eng schema.EngineType, etcDir string, snapshot map[st
 	configPath := filepath.Join(etcDir, configFile)
 	if len(prevConfig) > 0 {
 		_ = schema.WriteFileAtomicSecure(configPath, prevConfig)
+	} else if bakData, bErr := os.ReadFile(configPath + ".bak"); bErr == nil && len(bakData) > 0 {
+		_ = schema.WriteFileAtomicSecure(configPath, bakData)
+	} else if _, sErr := os.Stat(configPath); os.IsNotExist(sErr) {
+		seedIR := lkgIR
+		if seedIR == nil && m.ir != nil {
+			seedIR = m.ir.Clone()
+		}
+		if seedIR != nil {
+			var compiled []byte
+			var cErr error
+			if eng == schema.EngineMihomo {
+				compiled, cErr = compiler.BuildMihomo(seedIR)
+			} else {
+				compiled, cErr = compiler.BuildSingBox(seedIR)
+			}
+			if cErr == nil && len(compiled) > 0 {
+				_ = schema.WriteFileAtomicSecure(configPath, compiled)
+			}
+		}
+	}
+
+	if lkgIR != nil && lkgIR.Network.ClashAPIPort > 0 {
+		m.clashAPI = config.ResolveClashAPIBase(lkgIR.Network.ClashAPIPort)
 	}
 
 	cmd := m.buildCmd(eng, binPath, etcDir, configPath)
@@ -1285,22 +1504,22 @@ func (m *Manager) rollback(eng schema.EngineType, etcDir string, snapshot map[st
 		m.coreReady.Store(true)
 		clashAPI := m.clashAPI
 		clashSecret := ""
-		if m.ir != nil {
+		if lkgIR != nil {
+			clashSecret = lkgIR.Network.ClashSecret
+		} else if m.ir != nil {
 			clashSecret = m.ir.Network.ClashSecret
 		}
 		m.restoreClashStateWithMeta(clashAPI, clashSecret, snapshot)
-		if m.ir != nil {
-			m.ir.Meta.ActiveEngine = eng
-			if data, mErr := json.MarshalIndent(m.ir, "", "  "); mErr == nil {
-				_ = schema.WriteFileAtomicSecure(filepath.Join(m.workDir, "data", "config.ir.json"), data)
-			}
-		}
-		log.Printf("✅ [Engine] Self-healing rollback to %s succeeded! Network preserved.", eng)
+		m.restoreIRFromLKGLocked(eng, snapshot)
+		log.Printf("✅ [Engine] Self-healing rollback to %s succeeded! Network & LKG IR preserved.", eng)
 		return true
 	}
 
 	log.Printf("🚨 [Engine] Critical: rollback process %s failed health probe; stopping orphaned rollback process", eng)
 	m.stopCurrentCore(binName)
+	if len(waitPorts) > 0 {
+		m.waitForPortsRelease(waitPorts, 1500*time.Millisecond)
+	}
 	return false
 }
 
@@ -1363,6 +1582,16 @@ func (m *Manager) SwitchEngine(target schema.EngineType) (*SwitchResult, error) 
 	snapshot := m.snapshotClashStateLocked()
 	dSnapshot := time.Since(t0).Milliseconds()
 
+	abortBeforeStop := func(errMsg string, cause error) (*SwitchResult, error) {
+		if fromEngine != "" && m.currentProc != nil && m.coreReady.Load() {
+			m.restoreIRFromLKGLocked(fromEngine, snapshot)
+		}
+		res.Success = false
+		res.ErrorMessage = errMsg
+		m.lastResult = res
+		return res, cause
+	}
+
 	// Synchronize snapshot selections into IR so new engine defaults directly to active nodes
 	if m.ir != nil && len(snapshot) > 0 {
 		for i := range m.ir.Groups {
@@ -1397,71 +1626,72 @@ func (m *Manager) SwitchEngine(target schema.EngineType) (*SwitchResult, error) 
 	} else if target == schema.EngineMihomo {
 		compiled, err := compiler.BuildMihomo(m.ir)
 		if err != nil {
-			res.Success = false
-			res.ErrorMessage = "mihomo compile error: " + err.Error()
-			m.lastResult = res
-			return res, err
+			return abortBeforeStop("mihomo compile error: "+err.Error(), err)
 		}
 		configData = compiled
 	} else {
 		compiled, err := compiler.BuildSingBox(m.ir)
 		if err != nil {
-			res.Success = false
-			res.ErrorMessage = "singbox compile error: " + err.Error()
-			m.lastResult = res
-			return res, err
+			return abortBeforeStop("singbox compile error: "+err.Error(), err)
 		}
 		configData = compiled
 	}
 	dCompile := time.Since(tCompStart).Milliseconds()
 
-	// Persist target config (save previous config bytes for in-place reload rollback)
+	// Persist target config (save previous config bytes for rollback)
 	tWriteStart := time.Now()
 	etcDir := filepath.Join(m.workDir, "etc")
 	_ = os.MkdirAll(etcDir, 0700)
 	targetConfigPath := filepath.Join(etcDir, configFileName)
 	var prevConfigBytes []byte
+	hadPrevConfig := false
 	if oldData, rErr := os.ReadFile(targetConfigPath); rErr == nil {
 		prevConfigBytes = oldData
+		hadPrevConfig = true
+	}
+	restoreTargetConfigFile := func() {
+		if hadPrevConfig && len(prevConfigBytes) > 0 {
+			_ = schema.WriteFileAtomicSecure(targetConfigPath, prevConfigBytes)
+		} else if bakData, bErr := os.ReadFile(targetConfigPath + ".bak"); bErr == nil && len(bakData) > 0 {
+			_ = schema.WriteFileAtomicSecure(targetConfigPath, bakData)
+		} else {
+			_ = os.Remove(targetConfigPath)
+		}
 	}
 
 	if err := schema.WriteFileAtomicSecure(targetConfigPath, configData); err != nil {
-		res.Success = false
-		res.ErrorMessage = "failed to write config: " + err.Error()
-		m.lastResult = res
-		return res, err
+		return abortBeforeStop("failed to write config: "+err.Error(), err)
 	}
 	dWrite := time.Since(tWriteStart).Milliseconds()
 
 	binPath := m.findBinary(binName)
 
-	// Step 2.2: Pre-flight /dev/net/tun availability & permission check before launching core
+	// Step 2.2: Pre-flight port range & /dev/net/tun availability check before launching core
+	if portErr := validateIRNetworkPorts(m.ir); portErr != nil {
+		restoreTargetConfigFile()
+		m.setLastCoreError(portErr.Error())
+		m.log("ERROR", "ENGINE", fmt.Sprintf("❌ 启动前端口契约预检失败 (%s): %v", target, portErr))
+		return abortBeforeStop(portErr.Error(), portErr)
+	}
 	if tunOK, tunReason := CheckTunDevice(); !tunOK {
+		restoreTargetConfigFile()
 		m.setLastCoreError(tunReason)
 		m.log("ERROR", "ENGINE", fmt.Sprintf("❌ 启动前 TUN 设备预检失败 (%s): %s", target, tunReason))
-		res.Success = false
-		res.ErrorMessage = tunReason
-		m.lastResult = res
-		return res, fmt.Errorf("%s", tunReason)
+		return abortBeforeStop(tunReason, fmt.Errorf("%s", tunReason))
 	}
 
-	// Step 2.5: Mandatory Pre-Switch Dry-Run Guard (Guarantees zero crashes from corrupt airport nodes)
+	// Step 2.5: Mandatory Pre-Switch Dry-Run Guard across all platforms whenever core binary is present
 	tDryStart := time.Now()
-	if binPath != "" && runtime.GOOS == "linux" {
+	if execPath := resolveExecutablePath(binPath); execPath != "" {
 		configHash := sha256.Sum256(configData)
 		cacheKey := fmt.Sprintf("%s:%x", target, configHash)
 
 		if _, verified := m.dryRunCache.Load(cacheKey); !verified {
-			if err := m.dryRunCheck(target, binPath, etcDir, targetConfigPath); err != nil {
-				if fromEngine == target && len(prevConfigBytes) > 0 {
-					_ = schema.WriteFileAtomicSecure(targetConfigPath, prevConfigBytes)
-				}
+			if err := m.dryRunCheck(target, execPath, etcDir, targetConfigPath); err != nil {
+				restoreTargetConfigFile()
 				m.setLastCoreError(err.Error())
 				m.log("ERROR", "ENGINE", fmt.Sprintf("⚠️ 目标内核配置预检失败，阻断热重载以保护当前稳定运行态: %v", err))
-				res.Success = false
-				res.ErrorMessage = "dry-run verification failed: " + err.Error()
-				m.lastResult = res
-				return res, err
+				return abortBeforeStop("dry-run verification failed: "+err.Error(), err)
 			}
 			// 限制 dryRunCache 上限，避免长期频繁切配导致无界增长
 			if m.dryRunCacheSize.Load() >= 16 {
@@ -1500,14 +1730,9 @@ func (m *Manager) SwitchEngine(target schema.EngineType) (*SwitchResult, error) 
 		prevBin = "sing-box"
 	}
 	m.stopCurrentCore(prevBin)
-	var waitPorts []int
-	if m.ir != nil {
-		if m.ir.Network.ClashAPIPort > 0 {
-			waitPorts = append(waitPorts, m.ir.Network.ClashAPIPort)
-		}
-		if m.ir.Network.MixedPort > 0 {
-			waitPorts = append(waitPorts, m.ir.Network.MixedPort)
-		}
+	waitPorts := collectCorePorts(m.ir, m.lastKnownGoodIR)
+	if m.ir != nil && m.ir.Network.ClashAPIPort > 0 {
+		m.clashAPI = config.ResolveClashAPIBase(m.ir.Network.ClashAPIPort)
 	}
 	if len(waitPorts) > 0 && !m.waitForPortsRelease(waitPorts, 1500*time.Millisecond) {
 		log.Printf("⚠️ [Engine] Timeout waiting for ports %v release before spawning %s", waitPorts, target)
@@ -1523,6 +1748,9 @@ func (m *Manager) SwitchEngine(target schema.EngineType) (*SwitchResult, error) 
 		log.Printf("🚨 [Engine] Failed to spawn %s: %v. Triggering self-healing rollback to %s!", target, err, fromEngine)
 		m.setLastCoreError(err.Error())
 		res.ErrorMessage = fmt.Sprintf("failed to spawn %s: %v", target, err)
+		if fromEngine != target {
+			restoreTargetConfigFile()
+		}
 		var rollbackPrev []byte
 		if fromEngine == target {
 			rollbackPrev = prevConfigBytes
@@ -1545,7 +1773,7 @@ func (m *Manager) SwitchEngine(target schema.EngineType) (*SwitchResult, error) 
 	})
 	dStart := time.Since(tStartStart).Milliseconds()
 
-	// Step 6: Active Health Probe (verify Clash API and DNS readiness within 3s)
+	// Step 6: Active Health Probe (verify Clash API readiness within 3s)
 	tProbeStart := time.Now()
 	if !m.probeCoreHealth(target, 3*time.Second) {
 		detail := m.summarizeRecentStderr()
@@ -1558,6 +1786,12 @@ func (m *Manager) SwitchEngine(target schema.EngineType) (*SwitchResult, error) 
 		m.setLastCoreError(res.ErrorMessage)
 		log.Printf("🚨 [Engine] Target core %s failed health probe after launch! Triggering self-healing rollback to %s...", target, fromEngine)
 		m.stopCurrentCore(binName)
+		if len(waitPorts) > 0 && !m.waitForPortsRelease(waitPorts, 1500*time.Millisecond) {
+			log.Printf("⚠️ [Engine] Timeout waiting for failed target %s ports %v release before rollback", target, waitPorts)
+		}
+		if fromEngine != target {
+			restoreTargetConfigFile()
+		}
 		var rollbackPrev []byte
 		if fromEngine == target {
 			rollbackPrev = prevConfigBytes
@@ -1600,6 +1834,8 @@ func (m *Manager) SwitchEngine(target schema.EngineType) (*SwitchResult, error) 
 			_ = schema.WriteFileAtomicSecure(filepath.Join(m.workDir, "data", "config.ir.json"), data)
 		}
 	}
+	// Immediately persist LKG IR & engine config backup as soon as health probe succeeds
+	m.persistLastKnownGoodLocked(target, configFileName, configData)
 	m.activeEngine = target
 	m.coreReady.Store(true)
 	res.Success = true

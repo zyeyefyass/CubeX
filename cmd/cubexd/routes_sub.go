@@ -2420,7 +2420,7 @@ func (s *Server) testNodeRealDelayWithOpts(node schema.ProxyNode, clashPort int,
 	// 仅缓存有效成功延迟 (Delay > 0)；失败/超时节点严禁写入 20s 缓存污染后续重试，并剔除陈旧缓存
 	s.delayCacheMu.Lock()
 	if res.Delay > 0 {
-		s.delayCache[node.Name] = delayCacheEntry{result: res, testedAt: time.Now()}
+		s.setDelayCacheEntryLocked(node.Name, delayCacheEntry{result: res, testedAt: time.Now()})
 	} else if s.delayCache != nil {
 		delete(s.delayCache, node.Name)
 	}

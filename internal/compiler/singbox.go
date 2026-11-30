@@ -175,77 +175,11 @@ func isSRSAvailable(ruleFilename string) bool {
 	return isRuleSetAvailable(ruleFilename, 100)
 }
 
-// buildSingboxFakeIPBypassRules collects deduplicated domain_suffix and domain_regex rules for dns-direct,
-// honoring ir.DNS.IsFakeIPBuiltinEnabled() and merging custom FakeIPFilter + UserOverrides.ForceDirectDomains.
+// buildSingboxFakeIPBypassRules collects deduplicated domain_suffix and domain_regex rules for dns-direct
+// from the shared ResolveDomainDNSPolicy source of truth (ForceProxyDomains > ForceDirectDomains > Builtin).
 func buildSingboxFakeIPBypassRules(ir *schema.ConfigIR) (suffixes []string, regexes []string) {
-	seenSuffix := make(map[string]struct{})
-	seenRegex := make(map[string]struct{})
-
-	addSuffix := func(s string) {
-		if s == "" {
-			return
-		}
-		if _, dup := seenSuffix[s]; dup {
-			return
-		}
-		seenSuffix[s] = struct{}{}
-		suffixes = append(suffixes, s)
-	}
-	addRegex := func(r string) {
-		if r == "" {
-			return
-		}
-		if _, dup := seenRegex[r]; dup {
-			return
-		}
-		seenRegex[r] = struct{}{}
-		regexes = append(regexes, r)
-	}
-	addPattern := func(raw string) {
-		clean := strings.TrimSpace(raw)
-		if clean == "" {
-			return
-		}
-		lower := strings.ToLower(clean)
-		if strings.HasPrefix(lower, "geosite:") || strings.HasPrefix(lower, "rule-set:") {
-			return
-		}
-		clean = strings.TrimPrefix(clean, "+.")
-		clean = strings.TrimPrefix(clean, "*.")
-		clean = strings.TrimPrefix(clean, ".")
-		if clean == "" {
-			return
-		}
-		if strings.Contains(clean, "*") {
-			escaped := strings.ReplaceAll(clean, ".", `\.`)
-			escaped = strings.ReplaceAll(escaped, "*", `.*`)
-			addRegex(`^(?:.*\.)?` + escaped + `$`)
-			return
-		}
-		if clean == "cn" {
-			addSuffix(".cn")
-			return
-		}
-		addSuffix(clean)
-	}
-
-	if ir.DNS.IsFakeIPBuiltinEnabled() {
-		for _, builtin := range schema.BuiltinFakeIPFilterDomains {
-			addPattern(builtin)
-		}
-		addRegex(`^(stun|turn)[0-9]*\.`)
-		addRegex(`\.(stun|turn)[0-9]*\.`)
-	}
-
-	for _, f := range ir.DNS.FakeIPFilter {
-		addPattern(f)
-	}
-	if ir.UserOverrides != nil {
-		for _, d := range ir.UserOverrides.ForceDirectDomains {
-			addPattern(d)
-		}
-	}
-	return suffixes, regexes
+	policy := ResolveDomainDNSPolicy(ir, false)
+	return policy.SingboxDirectSuffixes, policy.SingboxDirectRegexes
 }
 
 // BuildSingBox transcompiles CubeX Universal IR to sing-box v1.14.5+ config.json
@@ -371,13 +305,30 @@ func BuildSingBoxWithResolvConf(ir *schema.ConfigIR, resolvConfPath string, loca
 
 	}
 
-	remoteServer := makeSingboxDNSServer("dns-remote", remoteDNSAddr, foreignDetour)
+	hasRealProxy := hasUsableProxyNodes(ir)
+	hasProxyPath := !isDirectPassthrough && hasRealProxy && foreignDetour != "" && foreignDetour != "direct" && foreignDetour != "DIRECT"
+
+	effectiveRemoteAddr := remoteDNSAddr
+	effectiveRemoteDetour := foreignDetour
+	if !hasProxyPath {
+		effectiveRemoteDetour = "direct"
+		if isOverseasDNSEndpoint(effectiveRemoteAddr) || !strings.HasPrefix(strings.ToLower(strings.TrimSpace(effectiveRemoteAddr)), "https://") {
+			effectiveRemoteAddr = "https://dns.alidns.com/dns-query"
+		}
+	}
+
+	remoteServer := makeSingboxDNSServer("dns-remote", effectiveRemoteAddr, effectiveRemoteDetour)
 
 	if remoteServer["type"] == "https" && remoteServer["server_port"] == nil {
 
 		remoteServer["server_port"] = 443
 
 	}
+	if srvHost, ok := remoteServer["server"].(string); ok && srvHost != "" && !isIPAddress(srvHost) {
+		remoteServer["domain_resolver"] = "dns-hosts"
+	}
+
+	dnsPolicy := ResolveDomainDNSPolicy(ir, false)
 
 	// Collect all proxy server domains & camouflage SNIs so they NEVER resolve to Fake-IP
 
@@ -712,7 +663,14 @@ func BuildSingBoxWithResolvConf(ir *schema.ConfigIR, resolvConfPath string, loca
 				},
 			}...)
 
-			fakeIPSuffixes, fakeIPRegexes := buildSingboxFakeIPBypassRules(ir)
+			if len(dnsPolicy.SingboxProxySuffixes) > 0 {
+				baseRules = append(baseRules, map[string]any{
+					"domain_suffix": dnsPolicy.SingboxProxySuffixes,
+					"server":        "dns-fakeip",
+				})
+			}
+
+			fakeIPSuffixes, fakeIPRegexes := dnsPolicy.SingboxDirectSuffixes, dnsPolicy.SingboxDirectRegexes
 			if len(fakeIPSuffixes) > 0 {
 				baseRules = append(baseRules, map[string]any{
 					"domain_suffix": fakeIPSuffixes,
@@ -760,7 +718,7 @@ func BuildSingBoxWithResolvConf(ir *schema.ConfigIR, resolvConfPath string, loca
 			return "prefer_ipv4"
 		}(),
 
-		"cache_capacity": 2048,
+		"cache_capacity": ResolveMemoryTierProfile().SingboxDNSCacheCap,
 
 		"optimistic": map[string]any{
 
@@ -2064,7 +2022,7 @@ func BuildSingBoxWithResolvConf(ir *schema.ConfigIR, resolvConfPath string, loca
 		"action": "hijack-dns",
 	})
 
-	// User Custom Overrides (Absolute Top Priority - Never Lost & Precedes All)
+	// User Custom Overrides (Strict Priority: Reject > ForceProxyDomains > ForceDirectDomains)
 	if ir.UserOverrides != nil {
 		if len(ir.UserOverrides.ForceRejectDomains) > 0 {
 			routeRules = append(routeRules, map[string]any{
@@ -2073,22 +2031,34 @@ func BuildSingBoxWithResolvConf(ir *schema.ConfigIR, resolvConfPath string, loca
 				"method":        "drop",
 			})
 		}
-		if len(ir.UserOverrides.ForceDirectDomains) > 0 {
-			routeRules = append(routeRules, map[string]any{
-				"domain_suffix": ir.UserOverrides.ForceDirectDomains,
-				"outbound":      "direct",
-			})
-		}
-		if len(ir.UserOverrides.ForceProxyDomains) > 0 {
-			proxyTarget := "🌐 国外流量"
-			if !validOutbounds[proxyTarget] {
+		if len(dnsPolicy.ForceProxyDomains) > 0 {
+			proxyTarget := foreignDetour
+			if !hasProxyPath || !validOutbounds[proxyTarget] {
 				proxyTarget = "direct"
 			}
 			routeRules = append(routeRules, map[string]any{
-				"domain_suffix": ir.UserOverrides.ForceProxyDomains,
+				"domain_suffix": dnsPolicy.ForceProxyDomains,
 				"outbound":      proxyTarget,
 			})
 		}
+		if len(dnsPolicy.ForceDirectDomains) > 0 {
+			routeRules = append(routeRules, map[string]any{
+				"domain_suffix": dnsPolicy.ForceDirectDomains,
+				"outbound":      "direct",
+			})
+		}
+	}
+
+	// Overseas DoH IP-CIDR proxy routing rule (prevents direct timeout when proxy path is active)
+	if hasProxyPath && validOutbounds[foreignDetour] {
+		dohCIDRs := []string{"1.1.1.1/32", "8.8.8.8/32"}
+		if srvIP, ok := remoteServer["server"].(string); ok && srvIP != "" && srvIP != "1.1.1.1" && srvIP != "8.8.8.8" && isIPAddress(srvIP) && !strings.Contains(srvIP, ":") {
+			dohCIDRs = append(dohCIDRs, srvIP+"/32")
+		}
+		routeRules = append(routeRules, map[string]any{
+			"ip_cidr":  dohCIDRs,
+			"outbound": foreignDetour,
+		})
 	}
 
 	// B. Intelligent QUIC Strategy (Smart Fallback / Full Block / Direct Pass-through)
@@ -2461,14 +2431,6 @@ func BuildSingBoxWithResolvConf(ir *schema.ConfigIR, resolvConfPath string, loca
 
 		routeRules = append(routeRules, nodeRule)
 
-	}
-
-	hasRealProxy := false
-	for _, p := range ir.Proxies {
-		if strings.TrimSpace(p.Server) != "" && p.Port > 0 {
-			hasRealProxy = true
-			break
-		}
 	}
 
 	// D. Device Policies (Top Priority)

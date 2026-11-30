@@ -11,11 +11,10 @@ export function useStreamBuffer(batchWindowMs = 300) {
   const trafficBuffer = shallowRef({ up: 0, down: 0 })
 
   // 2. 交互状态：展开设备集合、搜索关键词、悬停冻结与手动暂停开关
-  const expandedDevices = ref(new Set(['10.0.0.5', '10.0.0.8', '10.0.0.9'])) // 默认展开主要设备
+  const expandedDevices = ref(new Set())
   const connectionSearchQuery = ref('')
   const isPaused = ref(false)
   const isHovered = ref(false)
-  const isStressActive = ref(false)
 
   // 3. 待合帧暂存队列 (非响应式纯变量，性能零开销)
   let pendingNodes = null
@@ -25,7 +24,6 @@ export function useStreamBuffer(batchWindowMs = 300) {
 
   let lastFlushTime = performance.now()
   let rafId = null
-  let stressTimer = null
 
   // 4. 重计算前移至合帧窗口：拍平同构固定行高数组 (每行固定 44px)
   const precomputeFlattenedConnections = (connections, search, expanded) => {
@@ -211,83 +209,9 @@ export function useStreamBuffer(batchWindowMs = 300) {
     return Object.freeze(rows)
   })
 
-  // 9. 内置压测注入器 (window.__CUBEX_STRESS__(500, 3000) 或 ?stress=1)
-  const startStressTest = (nodeCount = 500, connCount = 3000) => {
-    isStressActive.value = true
-    console.log(`[CUBEX-STRESS] 启动极端高压压测: ${nodeCount} 节点 + ${connCount} 连接合帧推送...`)
-
-    // 生成 500 个模拟节点
-    const regions = ['HK', 'JP', 'SG', 'US', 'KR', 'DE', 'GB', 'TW']
-    const mockNodes = []
-    for (let i = 1; i <= nodeCount; i++) {
-      const reg = regions[i % regions.length]
-      mockNodes.push({
-        id: `node_stress_${i}`,
-        name: `${reg} 0${(i % 50) + 1} | 极速专线 [${i}]`,
-        region: reg,
-        delay: Math.floor(15 + Math.random() * 120),
-        type: i % 2 === 0 ? 'vless' : 'hysteria2',
-        active: i === 1
-      })
-    }
-    pendingNodes = mockNodes
-
-    // 定时每 300ms 注入 3000 条活跃连接
-    stressTimer = setInterval(() => {
-      const mockConns = []
-      const domains = ['youtube.com', 'github.com', 'google.com', 'netflix.com', 'bilibili.com', 'tmdb.org', 'openai.com']
-      const rules = ['国际跨境业务协同', '流媒体加速', '应用分流', 'DIRECT', 'AI智能中枢']
-      const deviceIPs = []
-      for (let d = 1; d <= 25; d++) deviceIPs.push(`10.0.0.${d + 2}`)
-
-      for (let c = 1; c <= connCount; c++) {
-        const ip = deviceIPs[c % deviceIPs.length]
-        const domain = domains[c % domains.length]
-        mockConns.push({
-          id: `stress_c_${c}`,
-          ip: ip,
-          host: `${c}.${domain}`,
-          rule: rules[c % rules.length],
-          outbound: mockNodes[c % mockNodes.length].name,
-          uploadSpeed: Math.floor(Math.random() * 500000),
-          downloadSpeed: Math.floor(Math.random() * 5000000)
-        })
-      }
-      pendingRawConnections = mockConns
-      pendingTraffic = {
-        up: Math.floor(Math.random() * 1024 * 1024 * 20),
-        down: Math.floor(Math.random() * 1024 * 1024 * 120)
-      }
-    }, 300)
-  }
-
-  const stopStressTest = () => {
-    isStressActive.value = false
-    if (stressTimer) {
-      clearInterval(stressTimer)
-      stressTimer = null
-    }
-    console.log('[CUBEX-STRESS] 压测已停止。')
-  }
-
   onMounted(() => {
     if (typeof window !== 'undefined') {
       rafId = requestAnimationFrame(flushFrame)
-
-      // 注册全局压测控制钩子
-      window.__CUBEX_STRESS__ = (n = 500, c = 3000) => startStressTest(n, c)
-      window.__CUBEX_STOP_STRESS__ = () => stopStressTest()
-      window.__CUBEX_DOM_COUNT__ = () => {
-        const nodeEls = document.querySelectorAll('.virtual-node-card')
-        const connEls = document.querySelectorAll('.virtual-conn-row')
-        const total = nodeEls.length + connEls.length
-        return { nodes: nodeEls.length, connections: connEls.length, total }
-      }
-
-      // URL 暗号触发 (?stress=1)
-      if (window.location.search.includes('stress=1')) {
-        startStressTest(500, 3000)
-      }
     }
   })
 
@@ -295,10 +219,6 @@ export function useStreamBuffer(batchWindowMs = 300) {
     if (rafId) {
       cancelAnimationFrame(rafId)
       rafId = null
-    }
-    if (stressTimer) {
-      clearInterval(stressTimer)
-      stressTimer = null
     }
   })
 
@@ -310,15 +230,12 @@ export function useStreamBuffer(batchWindowMs = 300) {
     connectionSearchQuery,
     isPaused,
     isHovered,
-    isStressActive,
     nodeCols,
     nodeRows,
     updateNodeCols,
     toggleDeviceExpand,
     onMouseEnterTree,
     onMouseLeaveTree,
-    togglePause,
-    startStressTest,
-    stopStressTest
+    togglePause
   }
 }

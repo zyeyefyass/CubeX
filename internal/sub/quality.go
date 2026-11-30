@@ -14,6 +14,8 @@ type SubQualityReport struct {
 	TotalNodes       int       `json:"total_nodes"`
 	OnlineNodes      int       `json:"online_nodes"`
 	OfflineNodes     int       `json:"offline_nodes"`
+	UntestedNodes    int       `json:"untested_nodes"`
+	TestedNodes      int       `json:"tested_nodes"`
 	AvailabilityRate float64   `json:"availability_rate"` // e.g., 96.5%
 	MedianLatencyMs  int       `json:"median_latency_ms"`
 	AvgLatencyMs     int       `json:"avg_latency_ms"`
@@ -37,40 +39,44 @@ func EvaluateQuality(subID, subName string, nodes []schema.ProxyNode, latencyMap
 	if len(nodes) == 0 {
 		report.HealthGrade = "暂无节点"
 		report.State = "STANDBY"
+		report.AvailabilityRate = 0
 		return report
 	}
 
 	var validLatencies []int
 	var latencySum int
-	sampledCount := 0
 
 	for _, n := range nodes {
 		lat, ok := latencyMap[n.Name]
-		if ok && lat > 0 {
-			sampledCount++
-			if lat < 9999 {
-				report.OnlineNodes++
-				validLatencies = append(validLatencies, lat)
-				latencySum += lat
-			} else {
-				report.OfflineNodes++
-				report.OfflineNodeNames = append(report.OfflineNodeNames, n.Name)
-			}
+		if !ok {
+			report.UntestedNodes++
+			continue
+		}
+		if lat > 0 && lat < 9999 {
+			report.OnlineNodes++
+			validLatencies = append(validLatencies, lat)
+			latencySum += lat
+		} else {
+			report.OfflineNodes++
+			report.OfflineNodeNames = append(report.OfflineNodeNames, n.Name)
 		}
 	}
 
-	// 彻底去焦虑：未进行有效测速采样前，处于待命就绪中立态，严禁除零判定为 0.0% 严重降级误报
-	if sampledCount == 0 {
+	report.TestedNodes = report.OnlineNodes + report.OfflineNodes
+
+	// 未进行有效测速采样前，处于待命就绪中立态，严格保持 Online=0/Offline=0/Untested=Total 且 AvailabilityRate=0
+	if report.TestedNodes == 0 {
 		report.HealthGrade = "待命就绪"
 		report.State = "STANDBY"
-		report.AvailabilityRate = 100.0
-		report.OnlineNodes = len(nodes)
+		report.AvailabilityRate = 0
+		report.OnlineNodes = 0
 		report.OfflineNodes = 0
+		report.UntestedNodes = len(nodes)
 		report.OfflineNodeNames = make([]string, 0)
 		return report
 	}
 
-	report.AvailabilityRate = (float64(report.OnlineNodes) / float64(sampledCount)) * 100.0
+	report.AvailabilityRate = (float64(report.OnlineNodes) / float64(report.TotalNodes)) * 100.0
 
 	if len(validLatencies) > 0 {
 		sort.Ints(validLatencies)

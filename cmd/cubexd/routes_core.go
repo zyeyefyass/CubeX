@@ -353,8 +353,6 @@ func (s *Server) RegisterRoutes(mux *http.ServeMux) {
 
 	mux.HandleFunc("/api/v1/security/radar", s.handleSecurityRadar)
 
-	mux.HandleFunc("/api/v1/security/audit", s.handleSecurityRadar)
-
 	mux.HandleFunc("/api/v1/security/remediate", s.handleSecurityRemediate)
 
 	mux.HandleFunc("/api/v1/config/subscriptions", s.handleSubList)
@@ -501,7 +499,6 @@ func (s *Server) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/v1/ai/config", s.handleAIConfig)
 	mux.HandleFunc("/api/v1/ai/diagnose", s.handleAIDiagnose)
 	mux.HandleFunc("/api/v1/system/heal", s.handleSystemHeal)
-	mux.HandleFunc("/api/v1/failover/trigger", s.handleSmartPingTrigger)
 
 	// 10.2 Realtime Telemetry & Traffic Speed (Overview Module)
 
@@ -517,10 +514,6 @@ func (s *Server) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/v1/devices/alias", s.handleDeviceAlias)
 
 	mux.HandleFunc("/api/v1/devices/policy", s.handleDevicePolicy)
-
-	mux.HandleFunc("/api/v1/devices/toggle", s.handleDeviceToggle)
-
-	mux.HandleFunc("/api/v1/devices/batch", s.handleDeviceBatch)
 
 	// 11.1 Router Panorama & Hardware Telemetry (方向一：主路由全景透视驾驶舱)
 
@@ -574,23 +567,11 @@ func (s *Server) RegisterRoutes(mux *http.ServeMux) {
 		},
 	))
 
-	mux.HandleFunc("/api/v1/ros/routing/status", s.handleROSInspect)
-
-	mux.HandleFunc("/api/v1/ros/routing/apply", s.handleROSApply)
-
 	mux.HandleFunc("/api/v1/ros/routing/clean-and-reapply", s.handleROSCleanAndReapply)
 
 	mux.HandleFunc("/api/v1/ros/clean-and-reapply", s.handleROSCleanAndReapply)
 
 	mux.HandleFunc("/api/v1/ros/ipv6/setup", s.handleROSIpv6Setup)
-
-	mux.HandleFunc("/api/v1/ros/routing/script", s.handleRosScript)
-
-	mux.HandleFunc("/api/v1/system/geodata/update", s.handleUpgradeGeoData)
-
-	mux.HandleFunc("/api/v1/system/upgrade-panel", s.handleUpgradePanel)
-
-	mux.HandleFunc("/api/v1/ros/upgrade-mihomo", s.handleUpgradeCore)
 
 	mux.HandleFunc("/api/v1/system/latency", s.handleSystemLatency)
 
@@ -2179,41 +2160,40 @@ func (s *Server) handleSystemDiagnoseExport(w http.ResponseWriter, r *http.Reque
 		"health_probes": liveHealth,
 	}
 
-	var safeHost map[string]any
+	localHost := s.hostMgr.DetectLocalHostInfo()
+	safeHost := map[string]any{
+		"platform_id":    localHost.PlatformID,
+		"os_name":        localHost.OSName,
+		"hostname":       localHost.HostName,
+		"kernel_version": localHost.KernelVersion,
+		"arch":           localHost.Arch,
+		"cpu_cores":      localHost.CPUCores,
+		"cpu_load":       localHost.CPULoad,
+		"memory_total":   localHost.MemoryTotal,
+		"memory_used":    localHost.MemoryUsed,
+		"is_container":   localHost.IsContainer,
+		"container_type": localHost.ContainerType,
+	}
 
-	if hInfo := s.hostMgr.GetCachedHostInfo(); hInfo != nil {
-
-		safeHost = map[string]any{
-
-			"platform_id": hInfo.PlatformID,
-
-			"os_name": hInfo.OSName,
-
-			"hostname": hInfo.HostName,
-
-			"kernel_version": hInfo.KernelVersion,
-
-			"arch": hInfo.Arch,
-
-			"cpu_cores": hInfo.CPUCores,
-
-			"cpu_load": hInfo.CPULoad,
-
-			"memory_total": hInfo.MemoryTotal,
-
-			"memory_used": hInfo.MemoryUsed,
-
-			"ip_forward": hInfo.IPForward,
-
-			"docker_running": hInfo.DockerRunning,
-
-			"firewall_configured": hInfo.FirewallConfigured,
+	gatewayRouter := map[string]any{
+		"connected": false,
+		"status":    "not_linked",
+	}
+	if gw := s.hostMgr.GetGatewayRouterInfo(); gw != nil {
+		gatewayRouter = map[string]any{
+			"connected":           gw.Connected,
+			"platform_id":         gw.PlatformID,
+			"os_name":             gw.OSName,
+			"hostname":            gw.HostName,
+			"kernel_version":      gw.KernelVersion,
+			"arch":                gw.Arch,
+			"cpu_cores":           gw.CPUCores,
+			"cpu_load":            gw.CPULoad,
+			"memory_total":        gw.MemoryTotal,
+			"memory_used":         gw.MemoryUsed,
+			"ip_forward":          gw.IPForward,
+			"firewall_configured": gw.FirewallConfigured,
 		}
-
-	} else {
-
-		safeHost = map[string]any{"status": "not_cached"}
-
 	}
 
 	rosStatus := s.rosMgr.GetOverview()
@@ -2276,6 +2256,10 @@ func (s *Server) handleSystemDiagnoseExport(w http.ResponseWriter, r *http.Reque
 
 		"engine": engineStatus,
 
+		"local_host": safeHost,
+
+		"gateway_router": gatewayRouter,
+
 		"host": safeHost,
 
 		"routeros": safeROS,
@@ -2324,10 +2308,10 @@ func (s *Server) handleSnapshotExport(w http.ResponseWriter, r *http.Request) {
 		sendJSON(w, map[string]any{"status": "error", "message": "snapshot manager not initialized"})
 		return
 	}
-	hInfo := s.hostMgr.GetCachedHostInfo()
+	localHost := s.hostMgr.DetectLocalHostInfo()
 	plat := "Generic Linux"
-	if hInfo != nil && hInfo.OSName != "" {
-		plat = hInfo.OSName
+	if localHost.OSName != "" {
+		plat = localHost.OSName
 	}
 	snap, finalBytes, err := s.snapshotMgr.CreateSnapshot(version, plat)
 	if err != nil {

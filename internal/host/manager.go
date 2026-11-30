@@ -66,6 +66,22 @@ type HostInfo struct {
 	WANList         []WANInterface `json:"wan_list,omitempty"`
 }
 
+// LocalHostInfo strictly describes the local host / container where cubexd runs,
+// completely isolated from any linked remote gateway router telemetry.
+type LocalHostInfo struct {
+	OSName        string `json:"os_name"`
+	PlatformID    string `json:"platform_id"`
+	KernelVersion string `json:"kernel_version"`
+	Arch          string `json:"arch"`
+	HostName      string `json:"hostname"`
+	CPUCores      int    `json:"cpu_cores"`
+	CPULoad       string `json:"cpu_load"`
+	MemoryUsed    string `json:"memory_used"`
+	MemoryTotal   string `json:"memory_total"`
+	IsContainer   bool   `json:"is_container"`
+	ContainerType string `json:"container_type,omitempty"`
+}
+
 // WANInterface represents a physical or PPPoE WAN interface on the gateway.
 type WANInterface struct {
 	Name    string `json:"name"`    // e.g. "wan1", "pppoe-out1"
@@ -592,6 +608,7 @@ func (m *Manager) testIKuaiRPC(cfg HostConfig) (map[string]any, error) {
 				CPULoad:            stat.CPULoad,
 				MemoryUsed:         stat.MemoryUsed,
 				MemoryTotal:        stat.MemoryTot,
+				LinkedGateway:      fmt.Sprintf("爱快 iKuai %s", stat.Version),
 			}
 			m.mu.Unlock()
 
@@ -645,6 +662,7 @@ func (m *Manager) testOpenWrt(cfg HostConfig) (map[string]any, error) {
 				HostName:           info.Hostname,
 				IPForward:          true,
 				FirewallConfigured: true,
+				LinkedGateway:      info.Release,
 			}
 			m.mu.Unlock()
 
@@ -699,6 +717,7 @@ func (m *Manager) testSSHClientSession(client *ssh.Client, cfg HostConfig) (map[
 				CPULoad:            load,
 				MemoryUsed:         memUsed,
 				MemoryTotal:        memTotal,
+				LinkedGateway:      fmt.Sprintf("MikroTik RouterOS %s", ver),
 			}
 			m.mu.Unlock()
 			return res, nil
@@ -2035,19 +2054,125 @@ func probeLocalMetrics() (isContainer bool, containerType string, osName string,
 	return
 }
 
-// DetectLocalSummary 返回当前宿主本机识别出的平台 ID 与容器类型（供系统能力接口直接复用）。
-// Must remain non-blocking: reads only in-memory cachedInfo and falls back to local OS probing without remote SSH/HTTP calls.
-func (m *Manager) DetectLocalSummary() (platformID string, containerType string) {
+// DetectLocalHostInfo always probes the local host / container OS directly from local kernel and OS release files,
+// never allowing remote gateway router cachedInfo (e.g. OpenWrt/RouterOS/iKuai) to overwrite local OS identity.
+func (m *Manager) DetectLocalHostInfo() LocalHostInfo {
+	openwrtRel, _ := os.ReadFile("/etc/openwrt_release")
+	osRel, _ := os.ReadFile("/etc/os-release")
+	kernelRel, _ := os.ReadFile("/proc/sys/kernel/osrelease")
+	if len(bytes.TrimSpace(kernelRel)) == 0 {
+		if verData, err := os.ReadFile("/proc/version"); err == nil {
+			fields := strings.Fields(string(verData))
+			if len(fields) >= 3 {
+				kernelRel = []byte(fields[2])
+			}
+		}
+	}
+	hostname, _ := os.Hostname()
+	_, dockerErr := os.Stat("/.dockerenv")
+	supervised := os.Getenv("CUBEX_SUPERVISED") == "1"
+	proc1Env, _ := os.ReadFile("/proc/1/environ")
+	proc1Cg, _ := os.ReadFile("/proc/1/cgroup")
+
+	info := detectLocalHostInfoFrom(
+		string(openwrtRel),
+		string(osRel),
+		string(kernelRel),
+		hostname,
+		dockerErr == nil,
+		supervised,
+		string(proc1Env),
+		string(proc1Cg),
+		runtime.GOARCH,
+		runtime.NumCPU(),
+	)
+	_, _, _, _, loadStr, memUsed, memTotal, _ := probeLocalMetrics()
+	info.CPULoad = loadStr
+	info.MemoryUsed = memUsed
+	info.MemoryTotal = memTotal
+	return info
+}
+
+func detectLocalHostInfoFrom(openwrtRelease, osRelease, kernelRelease, hostname string, hasDockerEnv, cubexSupervised bool, proc1Environ, proc1Cgroup, arch string, cpuCores int) LocalHostInfo {
+	if cpuCores < 1 {
+		cpuCores = 1
+	}
+	if strings.TrimSpace(arch) == "" {
+		arch = runtime.GOARCH
+	}
+
+	osName := detectLocalHostFrom(openwrtRelease, osRelease, hasDockerEnv, cubexSupervised, proc1Environ, proc1Cgroup)
+	platID := detectLocalPlatformIDStatic(osName)
+	if parsedName, parsedPlat := parseOSRelease(osRelease); parsedName != "" && strings.TrimSpace(openwrtRelease) == "" {
+		if platID == "linux" || platID == "debian" || platID == "ubuntu" || platID == "alpine" {
+			osName = parsedName
+			if parsedPlat != "" && parsedPlat != "linux" {
+				platID = parsedPlat
+			}
+		}
+	}
+
+	envLower := strings.ToLower(proc1Environ)
+	cgLower := strings.ToLower(proc1Cgroup)
+	isContainer := false
+	containerType := ""
+	if hasDockerEnv || cubexSupervised ||
+		strings.Contains(cgLower, "docker") || strings.Contains(cgLower, "containerd") ||
+		strings.Contains(envLower, "container=docker") || strings.Contains(envLower, "container=oci") {
+		isContainer = true
+		containerType = "Docker 容器"
+	} else if strings.Contains(envLower, "container=lxc") || strings.Contains(cgLower, "lxc") || strings.Contains(envLower, "lxc") {
+		isContainer = true
+		containerType = "PVE LXC (CT) 容器"
+	}
+
+	kVer := strings.TrimSpace(kernelRelease)
+	if kVer != "" && !strings.HasPrefix(strings.ToLower(kVer), "linux ") {
+		kVer = "Linux " + kVer
+	}
+	if kVer == "" {
+		kVer = runtime.GOOS
+	}
+
+	return LocalHostInfo{
+		OSName:        osName,
+		PlatformID:    platID,
+		KernelVersion: kVer,
+		Arch:          arch,
+		HostName:      strings.TrimSpace(hostname),
+		CPUCores:      cpuCores,
+		IsContainer:   isContainer,
+		ContainerType: containerType,
+	}
+}
+
+// GetGatewayRouterInfo returns telemetry for the linked upstream gateway router (OpenWrt/iKuai/RouterOS)
+// without conflating it with the local host OS.
+func (m *Manager) GetGatewayRouterInfo() *HostInfo {
+	if m == nil {
+		return nil
+	}
 	m.mu.RLock()
 	cached := m.cachedInfo
+	cfg := m.config
 	m.mu.RUnlock()
-	if cached != nil && strings.TrimSpace(cached.PlatformID) != "" {
-		return cached.PlatformID, cached.ContainerType
+	if cached == nil || !cached.Connected {
+		return nil
 	}
-	osName := m.detectLocalHost()
-	platformID = m.detectLocalPlatformID(osName)
-	_, containerType, _, _, _, _, _, _ = probeLocalMetrics()
-	return platformID, containerType
+	plat := strings.ToLower(strings.TrimSpace(cached.PlatformID))
+	isGatewayPlat := plat == "openwrt" || plat == "ikuai" || plat == "routeros"
+	if !cfg.Enabled && !isGatewayPlat && strings.TrimSpace(cached.LinkedGateway) == "" {
+		return nil
+	}
+	cp := *cached
+	return &cp
+}
+
+// DetectLocalSummary 返回当前宿主本机识别出的平台 ID 与容器类型（供系统能力接口直接复用）。
+// Must remain non-blocking and strictly isolated from remote gateway router cachedInfo.
+func (m *Manager) DetectLocalSummary() (platformID string, containerType string) {
+	info := m.DetectLocalHostInfo()
+	return info.PlatformID, info.ContainerType
 }
 
 func (m *Manager) detectLocalHost() string {
@@ -2110,6 +2235,10 @@ func detectLocalHostFrom(openwrtRelease, osRelease string, hasDockerEnv, cubexSu
 }
 
 func (m *Manager) detectLocalPlatformID(name string) string {
+	return detectLocalPlatformIDStatic(name)
+}
+
+func detectLocalPlatformIDStatic(name string) string {
 	lower := strings.ToLower(name)
 	if strings.Contains(lower, "openwrt") || strings.Contains(lower, "immortalwrt") || strings.Contains(lower, "lede") {
 		return "openwrt"

@@ -127,9 +127,11 @@
         <!-- Left: Circular Score Gauge -->
         <div class="flex items-center gap-4 sm:gap-5">
           <div class="relative w-20 h-20 sm:w-24 sm:h-24 flex items-center justify-center shrink-0">
-            <div class="w-20 h-20 rounded-full cbx-sub-card border-2 border-emerald-500/50 flex flex-col items-center justify-center shadow-sm">
-              <span class="text-2xl font-black font-mono tracking-tighter tabular-nums" style="color: var(--cbx-ok-fg);">
-                {{ app.securityAudit.report?.total_score || 100 }}
+            <div class="w-20 h-20 rounded-full cbx-sub-card border-2 flex flex-col items-center justify-center shadow-sm"
+              :style="{ borderColor: (typeof app.securityAudit.report?.total_score === 'number' && !Number.isNaN(app.securityAudit.report.total_score)) ? (app.securityAudit.report.total_score >= 80 ? 'var(--cbx-ok-border)' : 'var(--cbx-warn-border)') : 'var(--cbx-border)' }">
+              <span class="text-2xl font-black font-mono tracking-tighter tabular-nums"
+                :style="{ color: (typeof app.securityAudit.report?.total_score === 'number' && !Number.isNaN(app.securityAudit.report.total_score)) ? (app.securityAudit.report.total_score >= 80 ? 'var(--cbx-ok-fg)' : 'var(--cbx-warn-fg)') : 'var(--cbx-text-secondary)' }">
+                {{ (typeof app.securityAudit.report?.total_score === 'number' && !Number.isNaN(app.securityAudit.report.total_score)) ? app.securityAudit.report.total_score : '--' }}
               </span>
               <span class="text-[10px] font-mono cbx-text-muted uppercase tracking-widest font-bold">/ 100 分</span>
             </div>
@@ -138,7 +140,7 @@
           <div class="space-y-1 min-w-0">
             <div class="flex items-center gap-2 flex-wrap">
               <span class="text-base sm:text-lg font-black cbx-text-main">
-                {{ app.securityAudit.report?.security_rating || '暮光晶盾级 (100% 零泄露)' }}
+                {{ app.securityAudit.report?.security_rating || (!app.isBackendOnline ? '离线 · 暂未获取安全评估' : (app.securityAudit.loading ? '安全体检执行中...' : '未检测')) }}
               </span>
               <span class="px-2.5 py-0.5 rounded-full text-[11px] font-mono font-bold flex items-center gap-1 border shadow-sm"
                 :class="app.activeEngine === 'singbox' ? 'cbx-badge-purple' : 'cbx-badge-info'">
@@ -147,10 +149,10 @@
               </span>
             </div>
             <p class="text-xs cbx-text-sub max-w-xl leading-relaxed font-medium">
-              {{ app.securityAudit.report?.summary || '所有 6 大硬核防泄露测试全量通过！DNS 0 明文回退、WebRTC Fake-IP 隔离已就绪。' }}
+              {{ app.securityAudit.report?.summary || (!app.isBackendOnline ? '后端守护进程离线，暂无法获取实时防泄露体检结果。' : '点击右上角“重新体检”获取最新防泄露评估结果。') }}
             </p>
             <div class="text-[10px] cbx-text-muted font-mono font-medium tabular-nums">
-              最新渗透测试时间: {{ new Date(app.securityAudit.report?.tested_at || Date.now()).toLocaleTimeString() }}
+              最新渗透测试时间: {{ app.securityAudit.report?.tested_at ? new Date(app.securityAudit.report.tested_at).toLocaleTimeString() : '未检测' }}
             </div>
           </div>
         </div>

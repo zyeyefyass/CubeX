@@ -3,6 +3,7 @@
 package engine
 
 import (
+	"errors"
 	"os"
 	"os/exec"
 	"syscall"
@@ -18,5 +19,19 @@ func signalProcessGroup(pid int, sig syscall.Signal) error {
 	if err != nil {
 		return nil
 	}
-	return p.Signal(sig)
+	if sig == syscall.SIGKILL {
+		if kErr := p.Kill(); kErr != nil && !errors.Is(kErr, os.ErrProcessDone) {
+			return kErr
+		}
+		return nil
+	}
+	if sErr := p.Signal(sig); sErr != nil {
+		if errors.Is(sErr, os.ErrProcessDone) {
+			return nil
+		}
+		if kErr := p.Kill(); kErr != nil && !errors.Is(kErr, os.ErrProcessDone) {
+			return kErr
+		}
+	}
+	return nil
 }

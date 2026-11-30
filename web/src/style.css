@@ -298,16 +298,23 @@ body::before {
   border-color: var(--cbx-border-strong);
 }
 
+.cbx-btn-disabled-neutral {
+  background: var(--cbx-surface-sub);
+  border: 1px solid var(--cbx-border);
+  color: var(--cbx-text-muted);
+  cursor: not-allowed;
+}
+
 /* Calm Precision 中性底 + 6px 语义圆点徽章 */
 .cbx-dot-badge {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 2px 8px;
+  padding: 3px 10px;
   border-radius: 6px;
   background: var(--cbx-surface-sub);
   border: 1px solid var(--cbx-border);
-  color: var(--cbx-text-secondary);
+  color: var(--cbx-text-primary);
   font-size: 11px;
   font-weight: 500;
   line-height: 1.4;
@@ -345,7 +352,7 @@ body::before {
   border: 1px solid var(--cbx-purple-border);
 }
 
-/* 独立深色终端窗口 */
+/* 独立深色终端窗口（仅用于全屏日志模态框） */
 .cbx-terminal-box,
 .bg-\[\#000d1a\] {
   color-scheme: dark;
@@ -361,6 +368,48 @@ body::before {
 .cbx-term-warn { color: #fbbf24; }
 .cbx-term-danger { color: #f87171; }
 .cbx-term-purple { color: #a78bfa; }
+
+/* 系统更新与维保卡片底部状态栏（Light 浅灰容器 #F5F6F8 + #E2E6EC，Dark 深色基底） */
+.cbx-status-bar {
+  background: #F5F6F8;
+  border: 1px solid #E2E6EC;
+  border-radius: 10px;
+  color: #374151;
+}
+.cbx-status-bar-tag {
+  color: #181A1F;
+  font-weight: 700;
+}
+.cbx-status-bar-muted {
+  color: #525866;
+}
+.cbx-status-bar-action {
+  background: #FFFFFF;
+  border: 1px solid #D7DCE4;
+  color: #181A1F;
+}
+.cbx-status-bar-action:hover {
+  background: #F0F2F5;
+}
+[data-theme="dark"] .cbx-status-bar {
+  background: var(--cbx-surface-terminal);
+  border: 1px solid var(--cbx-border);
+  color: #D8DCE2;
+}
+[data-theme="dark"] .cbx-status-bar-tag {
+  color: #E4E4E7;
+}
+[data-theme="dark"] .cbx-status-bar-muted {
+  color: #9BA3AE;
+}
+[data-theme="dark"] .cbx-status-bar-action {
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  color: #D8DCE2;
+}
+[data-theme="dark"] .cbx-status-bar-action:hover {
+  background: rgba(255, 255, 255, 0.14);
+}
 
 /* 输入控件规范 */
 input, select, textarea {
