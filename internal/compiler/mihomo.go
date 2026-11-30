@@ -7,6 +7,8 @@ import (
 
 	"log"
 
+	"regexp"
+
 	"strings"
 
 	"github.com/zyeyefyass/CubeX/internal/schema"
@@ -95,7 +97,7 @@ func BuildMihomo(ir *schema.ConfigIR) ([]byte, error) {
 
 		"geodata-mode": true,
 
-		"geodata-loader": "memconservative",
+		"geodata-loader": ResolveMemoryTierProfile().MihomoGeodataLoader,
 
 		"find-process-mode": "off",
 
@@ -321,7 +323,7 @@ func BuildMihomo(ir *schema.ConfigIR) ([]byte, error) {
 
 		"cache-algorithm": "arc",
 
-		"cache-size": 4096,
+		"cache-size": ResolveMemoryTierProfile().MihomoDNSCacheSize,
 
 		"serve-stale": true,
 
@@ -396,13 +398,13 @@ func BuildMihomo(ir *schema.ConfigIR) ([]byte, error) {
 				"localhost": directDNSList,
 			}
 
-			if hasCNNotDomainMRS {
+			if hasProxyPath && hasCNNotDomainMRS {
 
 				nsPolicy["rule-set:cn_not_domain_mrs"] = fallbackDNSList
 
 			}
 
-			if hasGFWMRS {
+			if hasProxyPath && hasGFWMRS {
 
 				nsPolicy["rule-set:gfw_mrs"] = fallbackDNSList
 
@@ -1762,34 +1764,35 @@ func BuildMihomo(ir *schema.ConfigIR) ([]byte, error) {
 		}
 	}
 
-	// High-Performance Dynamic MRS Business Rules (Dual-Engine Symmetrical Acceleration)
+	// High-Performance Dynamic MRS Business Rules (Dual-Engine Symmetrical RulePruner)
 
 	for _, m := range bizMRSMappings {
 
-		if _, ok := ruleProviders[m.tag]; ok {
+		if _, ok := ruleProviders[m.tag]; !ok {
+			continue
+		}
 
-			targetOut := m.outbound
-
-			if !validTargets[targetOut] {
-
-				if targetOut == "Telegram" && validTargets[foreignGroup] {
-
-					targetOut = foreignGroup
-
-				} else if validTargets[foreignGroup] {
-
-					targetOut = foreignGroup
-
-				} else {
-
-					targetOut = "DIRECT"
-
-				}
-
+		// Overseas global rule-sets only apply when a real proxy path is active
+		if m.tag == "gfw_mrs" || m.tag == "cn_not_domain_mrs" {
+			if !hasProxyPath || !validTargets[foreignGroup] {
+				continue
 			}
+			rulesList = append(rulesList, fmt.Sprintf("RULE-SET,%s,%s", m.tag, foreignGroup))
+			continue
+		}
 
-			rulesList = append(rulesList, fmt.Sprintf("RULE-SET,%s,%s", m.tag, targetOut))
+		// Domestic ecosystem MRS sets are redundant when cn_domain.mrs is active
+		if hasCNDomainMRS && m.outbound == domesticGroup {
+			continue
+		}
 
+		// Generic overseas MRS sets targeting foreignGroup are redundant when gfw_mrs + cn_not_domain_mrs are active
+		if m.outbound == foreignGroup && (!hasProxyPath || (hasCNNotDomainMRS && hasGFWMRS)) {
+			continue
+		}
+
+		if validTargets[m.outbound] {
+			rulesList = append(rulesList, fmt.Sprintf("RULE-SET,%s,%s", m.tag, m.outbound))
 		}
 
 	}
@@ -2099,11 +2102,7 @@ func BuildMihomo(ir *schema.ConfigIR) ([]byte, error) {
 
 				case "category-ads-all":
 
-					if !ir.AdBlockEnabled {
-
-						rulesList = append(rulesList, fmt.Sprintf("RULE-SET,217heidai_ads,%s", target))
-
-					}
+					// AdBlock rules are strictly gated by ir.AdBlockEnabled in section 2 above.
 
 				case "cn":
 
@@ -2247,12 +2246,77 @@ func BuildMihomo(ir *schema.ConfigIR) ([]byte, error) {
 	}
 
 	if isDirectPassthrough {
-		cfg["rules"] = []string{"MATCH,DIRECT"}
+		directRules := []string{"MATCH,DIRECT"}
+		prunedProviders := pruneUnusedMihomoRuleProviders(ruleProviders, dnsMap, directRules)
+		if len(prunedProviders) == 0 {
+			delete(cfg, "rule-providers")
+		} else {
+			cfg["rule-providers"] = prunedProviders
+		}
+		cfg["rules"] = directRules
 		return yaml.Marshal(cfg)
 	}
 
+	prunedProviders := pruneUnusedMihomoRuleProviders(ruleProviders, dnsMap, optimizedRules)
+	if len(prunedProviders) == 0 {
+		delete(cfg, "rule-providers")
+	} else {
+		cfg["rule-providers"] = prunedProviders
+	}
 	cfg["rules"] = optimizedRules
 
 	return yaml.Marshal(cfg)
 
+}
+
+var mihomoRuleSetRefRegex = regexp.MustCompile(`RULE-SET,([A-Za-z0-9_.-]+)`)
+
+// pruneUnusedMihomoRuleProviders prunes Mihomo rule-providers that are not referenced by any active rule or DNS policy.
+func pruneUnusedMihomoRuleProviders(allProviders map[string]any, dnsMap map[string]any, rules []string) map[string]any {
+	if len(allProviders) == 0 {
+		return allProviders
+	}
+	referenced := make(map[string]struct{}, 32)
+	for _, r := range rules {
+		for _, m := range mihomoRuleSetRefRegex.FindAllStringSubmatch(r, -1) {
+			if len(m) >= 2 && m[1] != "" {
+				referenced[m[1]] = struct{}{}
+			}
+		}
+	}
+	collectDNSRuleSet := func(raw string) {
+		for _, part := range strings.Split(raw, ",") {
+			part = strings.TrimSpace(part)
+			if strings.HasPrefix(part, "rule-set:") {
+				tag := strings.TrimSpace(strings.TrimPrefix(part, "rule-set:"))
+				if tag != "" {
+					referenced[tag] = struct{}{}
+				}
+			}
+		}
+	}
+	if dnsMap != nil {
+		if filters, ok := dnsMap["fake-ip-filter"].([]string); ok {
+			for _, f := range filters {
+				collectDNSRuleSet(f)
+			}
+		}
+		if nsPolicy, ok := dnsMap["nameserver-policy"].(map[string]any); ok {
+			for k := range nsPolicy {
+				collectDNSRuleSet(k)
+			}
+		}
+	}
+
+	pruned := make(map[string]any, len(referenced))
+	for tag, val := range allProviders {
+		if _, used := referenced[tag]; used {
+			pruned[tag] = val
+		}
+	}
+	if len(allProviders) > len(pruned) {
+		log.Printf("[RulePruner] Mihomo rule-providers pruned from %d to %d active sets (saved %d unused .mrs sets from cold deserialization)",
+			len(allProviders), len(pruned), len(allProviders)-len(pruned))
+	}
+	return pruned
 }

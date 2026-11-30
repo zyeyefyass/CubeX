@@ -718,7 +718,7 @@ func BuildSingBoxWithResolvConf(ir *schema.ConfigIR, resolvConfPath string, loca
 			return "prefer_ipv4"
 		}(),
 
-		"cache_capacity": 2048,
+		"cache_capacity": ResolveMemoryTierProfile().SingboxDNSCacheCap,
 
 		"optimistic": map[string]any{
 

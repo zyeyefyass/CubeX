@@ -210,7 +210,7 @@ func ResolveDomainDNSPolicy(ir *schema.ConfigIR, hasCNDomainMRS bool) DomainDNSP
 		}
 	}
 
-	// Mihomo Fake-IP filter (with ForceProxyDomains strictly exempted)
+	// Mihomo Fake-IP filter (with ForceProxyDomains strictly exempted & redundant duplicates pruned)
 	seenFakeIP := make(map[string]struct{}, len(schema.BuiltinFakeIPFilterDomains)+len(ir.DNS.FakeIPFilter)+16)
 	appendFakeIP := func(item string) {
 		trimmed := strings.TrimSpace(item)
@@ -223,10 +223,10 @@ func ResolveDomainDNSPolicy(ir *schema.ConfigIR, hasCNDomainMRS bool) DomainDNSP
 				return
 			}
 		}
-		if _, dup := seenFakeIP[trimmed]; dup {
+		if _, dup := seenFakeIP[lower]; dup {
 			return
 		}
-		seenFakeIP[trimmed] = struct{}{}
+		seenFakeIP[lower] = struct{}{}
 		policy.MihomoFakeIPFilter = append(policy.MihomoFakeIPFilter, trimmed)
 	}
 
@@ -238,6 +238,10 @@ func ResolveDomainDNSPolicy(ir *schema.ConfigIR, hasCNDomainMRS bool) DomainDNSP
 			appendFakeIP("geosite:cn")
 		}
 		for _, builtin := range schema.BuiltinFakeIPFilterDomains {
+			// Skip exact host duplicate when "+.<host>" is already present in BuiltinFakeIPFilterDomains
+			if strings.EqualFold(strings.TrimSpace(builtin), "pool.ntp.org") {
+				continue
+			}
 			appendFakeIP(builtin)
 		}
 	}
@@ -252,21 +256,15 @@ func ResolveDomainDNSPolicy(ir *schema.ConfigIR, hasCNDomainMRS bool) DomainDNSP
 			continue
 		}
 		appendFakeIP(trimmed)
-		if !strings.HasPrefix(trimmed, "+.") && !strings.HasPrefix(trimmed, "*.") &&
-			!strings.Contains(trimmed, "*") && !strings.Contains(lower, ":") && lower != "localhost" {
-			appendFakeIP("+." + trimmed)
-		}
 	}
 
 	for _, p := range ir.Proxies {
 		if p.Server != "" && net.ParseIP(p.Server) == nil {
-			appendFakeIP(p.Server)
 			appendFakeIP("+." + p.Server)
 		}
 	}
 
 	for _, d := range policy.ForceDirectDomains {
-		appendFakeIP(d)
 		appendFakeIP("+." + d)
 	}
 

@@ -156,9 +156,12 @@ func NewServer(dir string, listenAddr string) (*Server, error) {
 
 	devMgr := device.NewManager(dir, rosMgr, config.ResolveClashAPIBase(cfgIR.Network.ClashAPIPort))
 
-	// Ring Log Buffer (Fixed 500 entries FIFO, strict RAM <2MB)
-
-	logBuffer := NewRingLogBuffer(500)
+	// Ring Log Buffer (Fixed-size true circular buffer calibrated by host RAM)
+	ringCap := 350
+	if perf.DetectTotalRAMMb() < 1024 {
+		ringCap = 250
+	}
+	logBuffer := NewRingLogBuffer(ringCap)
 
 	logWriter := &LogBufferWriter{buf: logBuffer}
 
@@ -231,7 +234,7 @@ func NewServer(dir string, listenAddr string) (*Server, error) {
 		sentinel:      sentinel.GetSentinel(filepath.Join(dir, "data")),
 		quicMgr:       netstack.NewQUICMigrationManager(),
 		sceneMgr:      profile.NewScenePresetManager(filepath.Join(dir, "data")),
-		timeMachine:   telemetry.NewTimeMachine(288),
+		timeMachine:   telemetry.NewTimeMachine(144),
 		dnsRadarMgr:        dnsradar.NewDNSRadarManager(filepath.Join(dir, "data")),
 		multiWANBindingMgr: host.GetMultiWANBindingManager(filepath.Join(dir, "data")),
 		jitterRadarMgr:     netstack.GetJitterRadarManager(),
@@ -267,7 +270,7 @@ func NewServer(dir string, listenAddr string) (*Server, error) {
 		authMgr:            NewConsoleAuthManager(dir),
 		ewmaMgr:            probe.NewEWMAManager(),
 		triangleEngine: probe.NewTriangleEngine(0.40, 0.30, 0.30),
-		targetRouter: probe.NewTargetAwareRoutingEngine(512),
+		targetRouter: probe.NewTargetAwareRoutingEngine(256),
 
 		logBuffer:    logBuffer,
 		delayCache:   make(map[string]delayCacheEntry),
@@ -278,9 +281,9 @@ func NewServer(dir string, listenAddr string) (*Server, error) {
 
 			Transport: &http.Transport{
 
-				MaxIdleConns: 20,
+				MaxIdleConns: 12,
 
-				MaxIdleConnsPerHost: 10,
+				MaxIdleConnsPerHost: 6,
 
 				IdleConnTimeout: 30 * time.Second,
 			},
@@ -651,132 +654,82 @@ type LogEntry struct {
 
 
 type RingLogBuffer struct {
-	mu sync.RWMutex
-
+	mu      sync.RWMutex
 	entries []LogEntry
-
 	maxSize int
-
+	head    int
+	count   int
 	counter int64
 }
 
-
-
 func NewRingLogBuffer(maxSize int) *RingLogBuffer {
-
 	if maxSize <= 0 {
-
-		maxSize = 500
-
+		maxSize = 350
 	}
-
 	buf := &RingLogBuffer{
-
-		entries: make([]LogEntry, 0, maxSize),
-
+		entries: make([]LogEntry, maxSize),
 		maxSize: maxSize,
 	}
-
 	buf.Add("INFO", "CORE", "CubeX 宿主共生零感网络系统守护进程已成功启动")
-
 	buf.Add("INFO", "ENGINE", "双核引擎 (Mihomo × sing-box v1.14+) 驱动架构就绪")
-
 	buf.Add("INFO", "ROUTING", "策略路由 table cubex 巡检正常，TProxy / TUN 流量劫持就绪")
-
 	buf.Add("INFO", "SECURITY", "217heidai 权威规则与 MetaCubeX 防隐私追踪拦截库已装载 (233,481 条)")
-
 	buf.Add("INFO", "SECURITY", "防 DNS 泄露 0 明文回退熔断测试通过 (综合评分: 100/100 暮光晶盾级)")
-
 	buf.Add("INFO", "DNSREWRITE", "DNS 重写中枢就绪 (CNAME 域名别名重定向与 A 记录静态映射已生效)")
-
 	buf.Add("INFO", "HOST", "宿主特征探测完成，REST API / SSH 自动协同接口待命")
-
 	return buf
-
 }
-
-
 
 func (b *RingLogBuffer) Add(level, module, msg string) {
-
 	b.mu.Lock()
-
 	defer b.mu.Unlock()
-
 	b.counter++
-
 	entry := LogEntry{
-
-		ID: b.counter,
-
+		ID:        b.counter,
 		Timestamp: time.Now().Format("15:04:05"),
-
-		Level: level,
-
-		Module: module,
-
-		Message: msg,
+		Level:     level,
+		Module:    module,
+		Message:   msg,
 	}
-
-	if len(b.entries) >= b.maxSize {
-
-		b.entries = b.entries[1:]
-
+	b.entries[b.head] = entry
+	b.head = (b.head + 1) % b.maxSize
+	if b.count < b.maxSize {
+		b.count++
 	}
-
-	b.entries = append(b.entries, entry)
-
 }
-
-
 
 func (b *RingLogBuffer) GetLogs(limit int) []LogEntry {
-
 	b.mu.RLock()
-
 	defer b.mu.RUnlock()
-
-	if limit <= 0 || limit > len(b.entries) {
-
-		limit = len(b.entries)
-
+	if limit <= 0 || limit > b.count {
+		limit = b.count
 	}
-
 	result := make([]LogEntry, limit)
-
-	copy(result, b.entries[len(b.entries)-limit:])
-
+	start := (b.head - limit + b.maxSize) % b.maxSize
+	for i := 0; i < limit; i++ {
+		result[i] = b.entries[(start+i)%b.maxSize]
+	}
 	return result
-
 }
 
-
-
 func (b *RingLogBuffer) Clear() {
-
 	b.mu.Lock()
-
 	defer b.mu.Unlock()
-
-	b.entries = make([]LogEntry, 0, b.maxSize)
-
-	b.counter = 0
-
-	b.counter++
-
-	b.entries = append(b.entries, LogEntry{
-
-		ID: b.counter,
-
+	for i := range b.entries {
+		b.entries[i] = LogEntry{}
+	}
+	b.head = 0
+	b.count = 0
+	b.counter = 1
+	b.entries[0] = LogEntry{
+		ID:        b.counter,
 		Timestamp: time.Now().Format("15:04:05"),
-
-		Level: "INFO",
-
-		Module: "SYS",
-
-		Message: "环形实时日志缓冲区已手动清空",
-	})
-
+		Level:     "INFO",
+		Module:    "SYS",
+		Message:   "环形实时日志缓冲区已手动清空",
+	}
+	b.head = 1 % b.maxSize
+	b.count = 1
 }
 
 // LogBufferWriter captures standard log output and streams it into the ring log buffer.
@@ -1301,14 +1254,48 @@ func (s *Server) loadPersistentDelayCache() {
 	s.delayCacheMu.Lock()
 	defer s.delayCacheMu.Unlock()
 	for k, v := range saved {
-		if time.Since(v.TestedAt) < 24*time.Hour {
-			s.delayCache[k] = delayCacheEntry{
+		if time.Since(v.TestedAt) < delayCacheTTL {
+			s.setDelayCacheEntryLocked(k, delayCacheEntry{
 				result:   v.Result,
 				testedAt: v.TestedAt,
-			}
+			})
 		}
 	}
 	log.Printf("[Diagnostics] Loaded %d persistent node diagnostics records from cache", len(s.delayCache))
+}
+
+const (
+	maxDelayCacheEntries = 512
+	delayCacheTTL        = 30 * time.Minute
+)
+
+func (s *Server) setDelayCacheEntryLocked(key string, entry delayCacheEntry) {
+	if s.delayCache == nil {
+		s.delayCache = make(map[string]delayCacheEntry)
+	}
+	now := time.Now()
+	if len(s.delayCache) >= maxDelayCacheEntries {
+		for k, v := range s.delayCache {
+			if now.Sub(v.testedAt) > delayCacheTTL {
+				delete(s.delayCache, k)
+			}
+		}
+	}
+	for len(s.delayCache) >= maxDelayCacheEntries {
+		oldestKey := ""
+		var oldestTime time.Time
+		for k, v := range s.delayCache {
+			if oldestKey == "" || v.testedAt.Before(oldestTime) {
+				oldestKey = k
+				oldestTime = v.testedAt
+			}
+		}
+		if oldestKey == "" {
+			break
+		}
+		delete(s.delayCache, oldestKey)
+	}
+	s.delayCache[key] = entry
 }
 
 
