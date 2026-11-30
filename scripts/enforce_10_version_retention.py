@@ -9,6 +9,7 @@ CubeX 全平台最新 10 版本强制存留门禁守护脚本 (Strict 10-Version
 4. 全自主闭环执行，杜绝陈旧遗留资产与历史冗余。
 """
 
+import argparse
 import os
 import sys
 import json
@@ -18,6 +19,9 @@ import subprocess
 
 MAX_VERSIONS = 10
 REPO = "zyeyefyass/CubeX"
+
+# 里程碑常驻白名单：除非用户明确下达删除指令，任何自动清理流程严禁删除下列版本的 Release、资产与 Tag
+PINNED_RELEASES = frozenset({"v10.0"})
 
 _TAG_RE = re.compile(r"^(?:test[-_.]?)?v?(\d+)\.(\d+)(?:\.(\d+))?(?:[-_.](.+))?$", re.IGNORECASE)
 
@@ -74,6 +78,85 @@ def get_protected_current_tag():
     except Exception:
         return ""
 
+def get_pinned_tags():
+    """合并代码固化里程碑白名单、可选环境变量 CUBEX_PINNED_RELEASES 与当前 meta.json 版本。"""
+    pinned = set(PINNED_RELEASES)
+    extra = os.environ.get("CUBEX_PINNED_RELEASES", "")
+    for item in extra.split(","):
+        s = item.strip()
+        if s:
+            pinned.add(s if s.startswith("v") else f"v{s}")
+    cur = get_protected_current_tag()
+    if cur:
+        pinned.add(cur)
+    return pinned
+
+
+def plan_release_retention(all_releases, max_versions=MAX_VERSIONS, pinned_tags=None):
+    """
+    纯规划函数：计算 GitHub Releases 保留集、拟清理集与被白名单跳过保护的里程碑集。
+    - 自动过滤 draft=True 与 untagged-* 草稿；
+    - 保留最新 max_versions 个已发布版本；
+    - 白名单内版本即使跌出最新 max_versions 名，也自动跳过保护，绝不进入 to_prune。
+    """
+    pinned = set(pinned_tags) if pinned_tags is not None else get_pinned_tags()
+    published = [
+        r for r in (all_releases or [])
+        if not r.get('draft') and not (r.get('tag_name') or '').startswith('untagged-')
+    ]
+    published.sort(
+        key=lambda x: (parse_cubex_tag_key(x.get('tag_name', '')), x.get('published_at') or x.get('created_at') or ''),
+        reverse=True,
+    )
+    if len(published) <= max_versions:
+        return list(published), [], []
+
+    keep = list(published[:max_versions])
+    candidates = list(published[max_versions:])
+    to_prune = []
+    skipped_pinned = []
+    for r in candidates:
+        tag = r.get('tag_name', '')
+        if tag in pinned:
+            keep.append(r)
+            skipped_pinned.append(r)
+        else:
+            to_prune.append(r)
+    return keep, to_prune, skipped_pinned
+
+
+def plan_git_tags_to_delete(all_tags, keep_tags, pinned_tags=None):
+    """计算待删除的 Git Tag 列表，永久排除里程碑白名单版本。"""
+    pinned = set(pinned_tags) if pinned_tags is not None else get_pinned_tags()
+    keep_set = set(keep_tags or []) | pinned
+    return [t for t in (all_tags or []) if t not in keep_set], keep_set
+
+
+def plan_local_dist_to_delete(files, keep_tags, pinned_tags=None):
+    """计算 dist/release 中待清理的历史包，永久排除里程碑白名单版本。"""
+    pinned = set(pinned_tags) if pinned_tags is not None else get_pinned_tags()
+    effective_keep = set(keep_tags or []) | pinned
+    essential_scripts = {
+        'install.sh', 'setup-routeros-v7.rsc',
+        'cubexd-linux-amd64', 'cubexd-linux-arm64'
+    }
+    to_delete = []
+    for f in (files or []):
+        if f in essential_scripts:
+            continue
+        matched = any(tag in f for tag in effective_keep)
+        if not matched and ('CubeX-' in f or 'cubex_' in f):
+            to_delete.append(f)
+    return to_delete
+
+
+def plan_dockerhub_tags_to_delete(all_tags, keep_tags, pinned_tags=None):
+    """计算 Docker Hub 待清理标签，永久排除 latest 与里程碑白名单版本。"""
+    pinned = set(pinned_tags) if pinned_tags is not None else get_pinned_tags()
+    allowed_tags = set(keep_tags or []) | pinned | {"latest"}
+    return [t for t in (all_tags or []) if t not in allowed_tags]
+
+
 HEADERS = {
     'Accept': 'application/vnd.github.v3+json',
     'User-Agent': 'CubeX-Retention-Manager'
@@ -81,9 +164,9 @@ HEADERS = {
 if TOKEN:
     HEADERS['Authorization'] = f'token {TOKEN}'
 
-def prune_github_releases():
-    print(f"🔍 [1/3] Checking GitHub Releases for {REPO} (Retention Limit: {MAX_VERSIONS})...")
-    protected_tag = get_protected_current_tag()
+def prune_github_releases(dry_run=False):
+    pinned = get_pinned_tags()
+    print(f"🔍 [1/3] Checking GitHub Releases for {REPO} (Retention Limit: {MAX_VERSIONS}, Pinned: {sorted(pinned)})...")
     url = f"https://api.github.com/repos/{REPO}/releases?per_page=100"
     req = urllib.request.Request(url, headers=HEADERS)
     try:
@@ -91,37 +174,28 @@ def prune_github_releases():
             all_releases = json.loads(resp.read().decode('utf-8'))
     except Exception as e:
         print(f"⚠️ Failed to query GitHub releases: {e}")
-        return [protected_tag] if protected_tag else []
+        return sorted(pinned)
 
-    # 跳过 Draft 与未绑定正式 Tag 的草稿（如 untagged-*），绝不误删
-    releases = [
-        r for r in all_releases
-        if not r.get('draft') and not (r.get('tag_name') or '').startswith('untagged-')
-    ]
-    print(f"   Found {len(releases)} published releases (total={len(all_releases)}).")
-    if len(releases) <= MAX_VERSIONS:
-        print(f"   ✓ Releases count ({len(releases)}) satisfies the 10-version rule.")
-        kept = [r['tag_name'] for r in releases]
-        if protected_tag and protected_tag not in kept:
-            kept.append(protected_tag)
-        return kept
+    keep, to_prune, skipped_pinned = plan_release_retention(all_releases, MAX_VERSIONS, pinned)
+    published_count = len(keep) + len(to_prune) - len(skipped_pinned) + len(skipped_pinned)
+    print(f"   Found {published_count} published releases (total={len(all_releases)}).")
+    for r in skipped_pinned:
+        print(f"   📌 [PINNED] Skipping milestone release ID {r['id']} ({r['tag_name']})")
 
-    # 优先按语义版本从新到旧严格排序，发布时间作为辅排序
-    releases.sort(key=lambda x: (parse_cubex_tag_key(x.get('tag_name', '')), x.get('published_at') or x.get('created_at') or ''), reverse=True)
-    keep = releases[:MAX_VERSIONS]
-    to_prune = releases[MAX_VERSIONS:]
+    if not to_prune:
+        print(f"   ✓ Releases count satisfies the {MAX_VERSIONS}-version + milestone retention rule.")
+        kept_tags = [r['tag_name'] for r in keep]
+        for p in pinned:
+            if p not in kept_tags:
+                kept_tags.append(p)
+        return kept_tags
 
-    if protected_tag and all(r.get('tag_name') != protected_tag for r in keep):
-        prot_rel = next((r for r in to_prune if r.get('tag_name') == protected_tag), None)
-        if prot_rel:
-            to_prune.remove(prot_rel)
-            if keep:
-                to_prune.insert(0, keep.pop())
-            keep.insert(0, prot_rel)
-
-    print(f"   🚨 Pruning {len(to_prune)} older GitHub releases beyond latest {MAX_VERSIONS}:")
+    print(f"   🚨 Pruning {len(to_prune)} older GitHub releases beyond latest {MAX_VERSIONS} (excluding pinned):")
     for r in to_prune:
-        if protected_tag and r.get('tag_name') == protected_tag:
+        if r.get('tag_name') in pinned:
+            continue
+        if dry_run:
+            print(f"   [DRY-RUN] Would delete release ID {r['id']} ({r['tag_name']})")
             continue
         del_url = f"https://api.github.com/repos/{REPO}/releases/{r['id']}"
         del_req = urllib.request.Request(del_url, headers=HEADERS, method='DELETE')
@@ -133,14 +207,15 @@ def prune_github_releases():
             print(f"   ❌ Failed to delete release {r['tag_name']}: {e}")
 
     kept_tags = [r['tag_name'] for r in keep]
-    if protected_tag and protected_tag not in kept_tags:
-        kept_tags.append(protected_tag)
-    print(f"   ✓ GitHub releases successfully consolidated to latest {len(keep)} versions: {kept_tags}")
+    for p in pinned:
+        if p not in kept_tags:
+            kept_tags.append(p)
+    print(f"   ✓ GitHub releases successfully consolidated to {len(keep)} kept versions (incl. pinned): {kept_tags}")
     return kept_tags
 
-def prune_git_tags(keep_tags):
-    print(f"\n🏷️ [2/3] Aligning Git Tags with Active Releases...")
-    protected_tag = get_protected_current_tag()
+def prune_git_tags(keep_tags, dry_run=False):
+    print(f"\n🏷️ [2/3] Aligning Git Tags with Active & Pinned Releases...")
+    pinned = get_pinned_tags()
     if not keep_tags:
         print("   ⚠️ No active keep_tags provided. Skipping tag pruning.")
         return
@@ -155,14 +230,15 @@ def prune_git_tags(keep_tags):
         if len(parts) == 2 and parts[1].startswith('refs/tags/') and not parts[1].endswith('^{}'):
             remote_tags.add(parts[1][len('refs/tags/'):])
     all_tags = sorted(local_tags | remote_tags)
-    
-    keep_set = set(keep_tags)
-    if protected_tag:
-        keep_set.add(protected_tag)
-    tags_to_delete = [t for t in all_tags if t not in keep_set]
-    
+
+    tags_to_delete, keep_set = plan_git_tags_to_delete(all_tags, keep_tags, pinned)
+
     if not tags_to_delete:
-        print(f"   ✓ All local tags already match the latest {len(keep_set)} versions.")
+        print(f"   ✓ All local & remote tags already match kept + pinned versions ({len(keep_set)}).")
+        return
+
+    if dry_run:
+        print(f"   [DRY-RUN] Would prune {len(tags_to_delete)} older git tags: {tags_to_delete}")
         return
 
     print(f"   Pruning {len(tags_to_delete)} older git tags from remote and local...")
@@ -175,12 +251,12 @@ def prune_git_tags(keep_tags):
     for t in tags_to_delete:
         subprocess.run(['git', 'tag', '-d', t], capture_output=True, timeout=60)
 
-    print(f"   ✓ Git tags cleanly pruned. Active tags: {sorted(list(keep_set))}")
+    print(f"   ✓ Git tags cleanly pruned. Active + pinned tags: {sorted(list(keep_set))}")
 
-def prune_local_dist(keep_tags):
+def prune_local_dist(keep_tags, dry_run=False):
     print(f"\n📁 [3/3] Auditing Local Release Dist Directory (dist/release)...")
-    # 始终确保本地当前正在开发或构建的最新版本被保留
-    tags_set = set(keep_tags) if keep_tags else set()
+    pinned = get_pinned_tags()
+    tags_set = (set(keep_tags) if keep_tags else set()) | pinned
     try:
         with open("meta.json", "r", encoding="utf-8") as mf:
             curr_ver = json.load(mf).get("version", "")
@@ -192,7 +268,6 @@ def prune_local_dist(keep_tags):
                 tags_set.add("v6.2")
     except Exception as e:
         print("   Notice:", e)
-    keep_tags = tags_set
     dist_dir = "dist/release"
     if not os.path.exists(dist_dir):
         print("   ✓ dist/release does not exist, nothing to prune.")
@@ -200,25 +275,18 @@ def prune_local_dist(keep_tags):
 
     files = os.listdir(dist_dir)
     print(f"   Found {len(files)} files in {dist_dir}.")
-    # Keep only files belonging to latest versions or general installation scripts
-    essential_scripts = {
-        'install.sh', 'setup-routeros-v7.rsc',
-        'cubexd-linux-amd64', 'cubexd-linux-arm64'
-    }
-    
-    for f in files:
-        if f in essential_scripts:
+    to_delete = plan_local_dist_to_delete(files, tags_set, pinned)
+    for f in to_delete:
+        if dry_run:
+            print(f"   [DRY-RUN] Would remove legacy package: {f}")
             continue
-        # Check if file has any kept version tag
-        matched = any(tag in f for tag in keep_tags)
-        if not matched and ('CubeX-' in f):
-            fpath = os.path.join(dist_dir, f)
-            print(f"   Removing legacy package: {f}")
-            try:
-                os.remove(fpath)
-            except Exception as e:
-                print(f"   ⚠️ Could not remove {f}: {e}")
-                
+        fpath = os.path.join(dist_dir, f)
+        print(f"   Removing legacy package: {f}")
+        try:
+            os.remove(fpath)
+        except Exception as e:
+            print(f"   ⚠️ Could not remove {f}: {e}")
+
     print("   ✓ Local dist directory retention audit completed.")
 
 def get_dockerhub_token():
@@ -234,8 +302,9 @@ def get_dockerhub_token():
             pass
     return ""
 
-def prune_dockerhub_tags(keep_tags):
+def prune_dockerhub_tags(keep_tags, dry_run=False):
     print("\n🐳 [4/4] Auditing Docker Hub Tags (fyasshole/cubex)...")
+    pinned = get_pinned_tags()
     d_user = os.environ.get("DOCKERHUB_USERNAME") or "fyasshole"
     d_tok = get_dockerhub_token()
     if not d_tok:
@@ -269,11 +338,14 @@ def prune_dockerhub_tags(keep_tags):
         except Exception:
             break
 
-    allowed_tags = set(keep_tags) | {"latest"}
-    to_delete = [t for t in all_tags if t not in allowed_tags]
+    to_delete = plan_dockerhub_tags_to_delete(all_tags, keep_tags, pinned)
 
     if not to_delete:
-        print(f"   ✓ Docker Hub tags ({len(all_tags)}) are strictly aligned with latest {MAX_VERSIONS} versions.")
+        print(f"   ✓ Docker Hub tags ({len(all_tags)}) are strictly aligned with latest {MAX_VERSIONS} + pinned versions.")
+        return
+
+    if dry_run:
+        print(f"   [DRY-RUN] Would prune {len(to_delete)} Docker Hub tags: {to_delete}")
         return
 
     print(f"   🚨 Pruning {len(to_delete)} legacy / redundant Docker Hub tags...")
@@ -291,15 +363,21 @@ def prune_dockerhub_tags(keep_tags):
     print(f"   ✓ Docker Hub tags successfully pruned! Remaining tags: {len(all_tags) - pruned}")
 
 def main():
+    parser = argparse.ArgumentParser(description="CubeX 10-Version + Milestone Retention Guard")
+    parser.add_argument("--dry-run", action="store_true", help="只读预演：打印保留、白名单跳过与拟删除列表，不执行任何删除操作")
+    args = parser.parse_args()
+
     print("="*70)
-    print("🛡️ CubeX 全平台最新 10 版本强制存留门禁守护 (Strict 10-Version Policy)")
+    print("🛡️ CubeX 全平台最新 10 版本 + 里程碑白名单存留门禁守护")
+    if args.dry_run:
+        print("   [MODE: DRY-RUN 只读预演，绝不执行任何删除]")
     print("="*70)
-    kept_tags = prune_github_releases()
-    prune_git_tags(kept_tags)
-    prune_local_dist(kept_tags)
-    prune_dockerhub_tags(kept_tags)
+    kept_tags = prune_github_releases(dry_run=args.dry_run)
+    prune_git_tags(kept_tags, dry_run=args.dry_run)
+    prune_local_dist(kept_tags, dry_run=args.dry_run)
+    prune_dockerhub_tags(kept_tags, dry_run=args.dry_run)
     print("="*70)
-    print("🎉 全平台最新 10 版本存留门禁核验 100% 达标！")
+    print("🎉 全平台存留门禁核验完成（已永久保护里程碑白名单）！")
     print("="*70)
 
 if __name__ == '__main__':

@@ -90,3 +90,4 @@ RouterOS 探针每 3 秒检测旁路由存活。一旦 CubeX 容器宕机，看�
 3. **双核绝对同步**：任何网络优化、规则改动或功能新增，必须同时同步覆盖 `Mihomo` 与 `sing-box v1.14+`。
 4. **无明确指令绝不发布 Windows 产物**：常规编译打包严格限定为 Linux 与 RouterOS 多架构底座。
 5. **对外文案说人话永久铁律（自 v10.0 起）**：GitHub About、主 `README.md`、各平台 `README` / `docs/`、发版说明必须口语化、小白友好，禁用晦涩英文缩写与底层开发黑话；严守 **三大主路由（ROS / 爱快 / OpenWrt）一键共生自愈** 与 **三大轻量沙盒（PVE / 飞牛 fnOS / 通用 Linux）** 两层架构表述；禁用 `14.9MB`、`寄生`、`3秒断网保底直通` 与多余彩色 Emoji，统一使用实测数据（主程序约 `12MB`、PVE 容器约 `80MB` 内存、256MB 内存零崩溃）。
+6. **里程碑版本永久保留红线（`v10.0`）**：`v10.0` 为里程碑版本，已加入 `scripts/enforce_10_version_retention.py` 的 `PINNED_RELEASES` 常驻白名单，默认永久保留其 GitHub Release、资产与 Git Tag；无用户明确指令，禁止任何自动化脚本或发版收尾步骤删除白名单内的里程碑版本。
