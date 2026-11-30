@@ -4,6 +4,18 @@
 
 ---
 
+## [v10.0] - 2026-12-01
+
+### Web Deployer `/deploy` · Single-Volume 单卷架构 · 双核状态机 LKG 自愈 · Doctor 深度体检
+
+1. **Web Deployer `/deploy` 可视化编排与全链路脱敏**：统一覆盖 **Linux / PVE / RouterOS / OpenWrt (iStoreOS) / 爱快 iKuai / 飞牛 fnOS** 六大平台；免密模式下高危写入与回滚接口返回 `HTTP 403` 拦截；`TargetSpec.Redacted()`、`EventHub` SSE 流、诊断日志与作业快照全链路擦除明文凭据。
+2. **Single-Volume 单卷存储与平滑迁移回滚**：统一收敛 `/opt/cubex/store`（Docker 为 `/app/store`）并保持向下兼容；`v9.999 → v10.0` 升级自动打快照 `pre-v10-*`、收敛软链、清理旧 `cubexd` 单元，首启失败自动回滚还原旧版目录、配置与口令。
+3. **六大底座统一交付与纯国内直连体验**：`install.sh` 接入 `cubex_preflight_check_deps` 依赖预检、`--connect-timeout 8` 超时快切、HTML 错误页拒收与 SHA256 强校验；独立 `uninstall.sh [--purge]` 完整清理 `table 2022`/`pref 9000..9020` 策略路由、`cubex_symbiotic` nftables 表与孤立回环 `/etc/resolv.conf`，卸载后直连不断网。
+4. **双核状态机 LKG 自愈与低内存压测验证**：规范化 `sing-box`/`singbox` 引擎别名，双核连续热切 0 僵尸进程、无端口残留；语法预检拦截、运行期端口冲突回退、损坏磁盘隔离与 `kill -9` Supervisor 自愈；256MB / 0 Swap PVE LXC 压测 0 OOM（Linux 单文件主控 `~12MB`，LXC 整机实测 `~80MB`，`RulePruner` 49→33 活跃规则）。
+5. **Doctor 深度体检、国内 DNS `#DIRECT` 与 Calm Precision v2.0**：实现国内/海外 DoH TCP 443 对比探针、`:53` 占坑通用进程定位与 `kill -TERM` 修复建议；补全国内常用 DNS `#DIRECT` 防绕路规则及 Calm Precision v2.0 视觉收口。
+
+---
+
 ## [v9.999] - 2026-12-01
 
 ### 👑 Issue #16 DNS/DoH/PT 闭环修复 · Mihomo 内存直降 45.5% · SLA 守恒与双核生命周期加固
@@ -395,7 +407,7 @@
 - **零布局抖动 (Zero CLS)**：列表容器全面实装 CSS Containment 与 `content-visibility: auto`，高频网络刷新 0 抖动，交互响应 INP $< 50\text{ms}$；
 - **Go 运行时深度削峰**：落地 `GOMEMLIMIT=18MiB`、`GOGC=15` 与 `madvdontneed=1`，改分流与双核热切换全程物理内存严格保持在 20.0 MB。
 
-#### 6. 软路由三巨头单机寄生自闭环
+#### 6. 软路由三巨头单机共生自闭环
 - **一键自闭环脚本**：新增 RouterOS v7 容器脚本 (`install_ros_container.rsc`) 与 OpenWrt Docker 单机脚本 (`install_openwrt_docker.sh`)；
 - **微子网与看门狗**：全自动创建 `172.17.0.0/30` 点对点隔离微网，自动注入 `198.18.0.0/15` 回指路由与毫秒级 Netwatch 逃生看门狗，宿主 0 侵权。
 

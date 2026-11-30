@@ -31,7 +31,7 @@ def resolve_meta_version() -> str:
 VERSION = resolve_meta_version()
 APP_NAME = "cubex"
 DISPLAY_NAME = "CubeX 网络与影音中枢"
-DESC = "15MB 极轻量全屋网络拓扑管理、NAS 影视刮削加速与 DNS 防抖自愈网关"
+DESC = "~12MB 单文件主控 · 全自动双核自愈网关 · 影音/NAS 刮削与 PT 专属分流 · 断网秒级直通保底"
 MAINTAINER = "CubeX Lab"
 DISTRIBUTOR = "CubeX Lab"
 WEBSITE = "https://github.com/zyeyefyass/CubeX"

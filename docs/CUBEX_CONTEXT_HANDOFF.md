@@ -7,13 +7,13 @@
 ## 一、项目身份与设计哲学
 
 - **项目名称**：CubeX（宿主共生零感双引擎网关）
-- **当前版本**：`v9.9.0` 纯净稳定版
+- **当前版本**：`v10.0` 正式版
 - **核心定位**：专为智能家庭、高可用极客网络及软路由 NAS 设计的**宿主共生双引擎智能透明网关**。
 - **设计哲学**：
-  1. **零断网逃生（Zero Downtime）**：全家终端 DHCP 网关与首选 DNS 100% 保持在主路由原生 IP（10.0.0.1），拔掉旁路由电源全家国内网络 0 掉线、0 影响。
+  1. **零断网逃生（Zero Downtime）**：全家终端 DHCP 网关与首选 DNS 100% 保持在主路由原生 IP（`<主路由IP>`），拔掉旁路由电源全家国内网络 0 掉线、0 影响。
   2. **双引擎混动（Dual-Engine）**：融合 `Mihomo` 极速转发与 `sing-box v1.14+` 微秒级路由，统一基于 Universal IR 中间表示层解析，支持秒级热重载与崩溃无感自动切换。
-  3. **极致轻量（Zero Overhead）**：纯 Go 单二进制控制面，千兆线速跑满时稳态内存锁定在极限低区间（~14MB-35MB）。
-  4. **宿主共生（Host Symbiotic）**：原生适配 MikroTik RouterOS v7.x、爱快 iKuai、OpenWrt (firewall4)、飞牛 fnOS 与 Proxmox VE (LXC)。
+  3. **极致轻量（Zero Overhead）**：Linux 单文件主控二进制 `~12MB`，PVE LXC 容器整机实测内存占用 `~80MB`（256MB/0 Swap 压测 0 OOM）。
+  4. **六大平台宿主共生（Host Symbiotic）**：原生适配 **Linux / PVE / RouterOS / OpenWrt (iStoreOS) / 爱快 iKuai / 飞牛 fnOS**，统一由 `/deploy` 与 `store_layout` 单卷存储承载。
 
 ---
 
@@ -61,9 +61,9 @@ CubeX/
 ## 三、网络底层与路由核心算法
 
 ### 1. 同网段自由共存与 Fake-IP 精准回指
-- **RFC 2544 标准网段**：CubeX 使用 `198.18.0.0/15` 作为出海 Fake-IP 池。
+- **RFC 2544 标准网段**：CubeX 使用 `198.18.0.0/15` 作为国际协同流量 Fake-IP 池。
 - **主路由静态回指**：RouterOS 注入一条静态路由：
-  `dst-address=198.18.0.0/15 gateway=10.0.0.7 check-gateway=ping distance=1`
+  `dst-address=198.18.0.0/15 gateway=<CubeX-IP> check-gateway=ping distance=1`
 - **黑洞防外泄兜底**：同时注入 `dst-address=198.18.0.0/15 blackhole distance=200`，杜绝旁路由离线时 Fake-IP 泄漏至外网运营商光猫导致证书报错。
 
 ### 2. 加速终端独立分流与 DNS 防污染重定向（最新突破）

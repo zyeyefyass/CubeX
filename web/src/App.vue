@@ -4111,7 +4111,7 @@ const mainRouterPlatform = computed(() => {
   }
 })
 
-// ── v9.8.0 全自动省心模式 (AutoPilot) 与大白话状态中枢 ──
+// ── v10.0 全自动双核自愈模式 (AutoPilot) 与大白话状态中枢 ──
 const autoPilotEnabled = ref(true)
 const autopilotStatus = ref(null)
 const isFailOpenActive = computed(() => !!autopilotStatus.value?.fail_open?.active)

@@ -37,22 +37,22 @@ CubeX 构建了三重坚不可摧的底层防线：
    主路由内置应用级心跳探针，每隔 2~3 秒探测一次旁路由。一旦检测到容器离线，在 50ms~800ms 内瞬间自动关闭重定向规则，DNS 解析瞬间回退到主路由本地备用上游，国内网页打开不受一丝影响！
 2. [b]198.18.0.0/15 本地黑洞路由兜底（Blackhole Route）[/b]：
    自动在主路由注入一条低优先级的本地黑洞路由。在旁路由热重启或维护的微秒间隙，残余报文在主路由被黑洞静默吸收并触发快速回退，[b]坚决杜绝泄露到光猫引发光猫伪证书 [color=#0066cc][b]NET::ERR_CERT_COMMON_NAME_INVALID[/b][/color] 和浏览器红屏报错！[/b]
-3. [b]单机点对点寄生（172.17.0.0/30）[/b]：
+3. [b]单机点对点共生（172.17.0.0/30）[/b]：
    RouterOS 容器模式下通过专属 VETH 微子网点对点通信，零 ARP 欺骗风险，零广播风暴，容器意外重启绝不伤及物理网桥。
 [hr]
 [size=3][b]三、 三大主流软路由底座一键部署命令[/b][/size]
 
 #### 🥇 方式 1：Proxmox VE (PVE CT 容器 · 推荐)
-实测仅占用 [b]14.9MB[/b] 物理常驻内存（RSS），万兆线速转发：
-[code]bash -c "$(curl -fsSL https://raw.githubusercontent.com/zyeyefyass/CubeX/main/install_pve_lxc.sh)"[/code]
+Linux 单文件主控仅 [b]~12MB[/b]，PVE LXC 整机实测内存仅 [b]~80MB[/b]：
+[code]curl -4 -fsSL https://gh-proxy.com/https://raw.githubusercontent.com/zyeyefyass/CubeX/main/install.sh | sh[/code]
 
 #### 📶 方式 2：MikroTik RouterOS v7 原生容器
 RouterOS 终端执行一键拉取（内置看门狗与 VETH 隔离）：
 ``[color=#0066cc][b]rsc
-/tool fetch url="https://raw.githubusercontent.com/zyeyefyass/CubeX/main/install_ros_container.rsc" mode=https dst-path=install.rsc; /import install.rsc
+/tool fetch url="https://gh-proxy.com/https://raw.githubusercontent.com/zyeyefyass/CubeX/main/setup-routeros-v7.rsc" mode=https dst-path=setup-routeros-v7.rsc; /import setup-routeros-v7.rsc
 [code]#### 🐳 方式 3：OpenWrt / iStoreOS Docker 单机共生
 固件随便刷，核心配置在 Docker 持久化卷中永不丢失：[/code]bash
-sh -c "$(curl -fsSL https://raw.githubusercontent.com/zyeyefyass/CubeX/main/install_openwrt_docker.sh)"
+curl -4 -fsSL https://gh-proxy.com/https://raw.githubusercontent.com/zyeyefyass/CubeX/main/install.sh | sh
 [/b][/color]``
 [hr]
 欢迎各位软路由老炮到 GitHub 源码仓库查阅完整架构文档与 105 套全量高精分流规则：  

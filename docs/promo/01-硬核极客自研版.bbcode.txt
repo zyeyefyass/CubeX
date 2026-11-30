@@ -1,10 +1,10 @@
-# TITLE: 【硬核极客自研】跑满千兆仅占 14.9MB 内存！纯 Go 单二进制双核网关架构深度剖析
+# TITLE: 【硬核极客自研】~12MB 主控 · PVE LXC 整机 ~80MB！纯 Go 单二进制双核网关架构深度剖析
 
 [align=center][img]https://raw.githubusercontent.com/zyeyefyass/CubeX/main/assets/cubex-v99-cockpit-hero.png[/img][/align]
 
 [quote][b]标签[/b]：[color=#0066cc][b]#软路由[/b][/color] [color=#0066cc][b]#Go语言[/b][/color] [color=#0066cc][b]#sing-box[/b][/color] [color=#0066cc][b]#Mihomo[/b][/color] [color=#0066cc][b]#性能调优[/b][/color] [color=#0066cc][b]#开源项目[/b][/color]
 [b]项目地址[/b]：https://github.com/zyeyefyass/CubeX
-[b]实测底座[/b]：PVE LXC CT 107 (Alpine 3.21 极简容器)[/quote]
+[b]实测底座[/b]：PVE LXC (Alpine 极简容器)[/quote]
 [hr]
 [size=3][b]一、 为什么我们要亲手重写一个旁路由系统？[/b][/size]
 
@@ -14,9 +14,9 @@
 
 于是我们决定彻底抛弃历史旧包袱，从零构建了 [b]CubeX[/b] —— 一个纯 Go 单二进制、双核心动态编排、主打宿主共生的高性能局域网网关。
 [hr]
-[size=3][b]二、 实测 14.9MB 极限物理常驻内存（RSS）是怎么炼成的？[/b][/size]
+[size=3][b]二、 ~12MB 主控与 PVE LXC 整机 ~80MB 常驻内存（RSS）是怎么炼成的？[/b][/size]
 
-在我们的生产级测试环境（PVE CT 107）上，承载 190+ 全量规则节点与 5 大订阅池，[color=#0066cc][b]cubexd[/b][/color] 控制面常驻物理内存稳定在 [b]11.4MB ~ 14.9MB[/b]，核心引擎常驻内存仅 [b]28MB ~ 29MB[/b]。
+在我们的隔离压测环境（PVE LXC，256MB / 0 Swap 硬限额）上，承载全量规则集与双核热备，[color=#0066cc][b]cubexd[/b][/color] 单文件主控约 [b]~12MB[/b]（常驻物理内存约 [b]~20.98 MiB[/b]），PVE LXC 容器整机实测内存占用稳定在 [b]~80MB[/b]（0 OOM）。
 
 我们用了四项关键调优技术：
 1. [b]环形缓冲区零分配（Zero-Alloc RingBuffer）[/b]：遥测采样与流量统计使用固定长度的 RingBuffer，杜绝切片动态扩容带来的内存抖动；

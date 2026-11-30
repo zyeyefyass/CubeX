@@ -2,19 +2,19 @@
 
 <img src="assets/logo.png" width="130" height="130" alt="CubeX 3D Twilight Crystal Logo" />
 
-# 🌌 CubeX · 全自动省心双核网关
+# CubeX · 全自动双核自愈网关
 
-### *极简双核旁路网关 · 国内真 IP 直出零损耗 · 3 秒断网保底直通*
+### *~12MB Binary · ~80MB LXC RAM | 全自动双核自愈网关 (sing-box/Mihomo) · 影音/NAS 刮削与 PT 专属分流 · 断网秒级直通保底 · ROS/PVE/OpenWrt/iKuai/fnOS 一键共生*
 
-> 🌟 **纯 Go 单二进制宿主共生双核旁路网关（Mihomo × sing-box v1.14+）：终端网关与 DNS 永远指向主路由、国内流量芯片直出零损耗、看门狗秒级断流逃生。完整版本演进请查阅 [CHANGELOG.md](CHANGELOG.md) 与 [GitHub Releases](https://github.com/zyeyefyass/CubeX/releases/latest)；如果 CubeX 帮你实现了“装好不用管”，欢迎点亮右上角 Star 支持持续维护！**
+> 🌟 **纯 Go 单二进制宿主共生双核旁路网关（Mihomo × sing-box v1.14+）：覆盖 Linux / PVE / RouterOS / OpenWrt (iStoreOS) / 爱快 iKuai / 飞牛 fnOS 六大平台。终端网关与 DNS 永远指向主路由、国内流量芯片直出零损耗、断网秒级直通保底。完整版本演进请查阅 [CHANGELOG.md](CHANGELOG.md) 与 [GitHub Releases](https://github.com/zyeyefyass/CubeX/releases/latest)；如果 CubeX 帮你实现了“装好不用管”，欢迎点亮右上角 Star 支持持续维护！**
 
 <p align="center">
 
-<a href="#"><img src="https://img.shields.io/badge/Theme-Liquid_Glass_%C3%97_Titanium-38BDF8?style=for-the-badge" alt="Dual Theme" /></a>
-<a href="#"><img src="https://img.shields.io/badge/Memory-15MB~40MB_透明口径-00F5D4?style=for-the-badge&logo=ram" alt="Memory" /></a>
-<a href="#"><img src="https://img.shields.io/badge/Fail--Open-3s_内核逃生-7B2CBF?style=for-the-badge&logo=shield" alt="Fail-Open" /></a>
+<a href="#"><img src="https://img.shields.io/badge/Theme-Calm_Precision_v2.0-38BDF8?style=for-the-badge" alt="Dual Theme" /></a>
+<a href="#"><img src="https://img.shields.io/badge/Footprint-~12MB_Binary_%C2%B7_~80MB_LXC_RAM-00F5D4?style=for-the-badge&logo=ram" alt="Memory" /></a>
+<a href="#"><img src="https://img.shields.io/badge/Fail--Open-断网秒级直通保底-7B2CBF?style=for-the-badge&logo=shield" alt="Fail-Open" /></a>
 <a href="#"><img src="https://img.shields.io/badge/Dual--Core-Mihomo_%C3%97_sing--box-0077B6?style=for-the-badge&logo=go" alt="Dual-Core" /></a>
-<a href="#"><img src="https://img.shields.io/badge/Doctor-15%2F15_满分通过-10B981?style=for-the-badge&logo=checkmarx" alt="Doctor" /></a>
+<a href="#"><img src="https://img.shields.io/badge/Doctor-深度体检与自愈-10B981?style=for-the-badge&logo=checkmarx" alt="Doctor" /></a>
 <a href="https://github.com/zyeyefyass/CubeX/releases/latest"><img src="https://img.shields.io/badge/Version-v9.999-007AFF?style=for-the-badge&logo=github" alt="Version" /></a>
 
 </p>
@@ -25,17 +25,18 @@
 
 <div align="center">
 
-### ⚡ 30 秒极速体验 · 全平台一键开箱
+### 30 秒极速体验 · 六大平台一键开箱
 
-| 宿主底座平台 | 一键部署 / 安装命令 (纯净零依赖 · 离线/直连友好) |
+| 宿主底座平台 | 一键部署 / 安装命令 (纯国内直连 · 离线/无代理友好) |
 | :--- | :--- |
-| **🥇 Proxmox VE (PVE CT)** | `curl -fsSL https://gh-proxy.com/https://raw.githubusercontent.com/zyeyefyass/CubeX/main/install.sh | sh` |
-| **🧩 iStoreOS / OpenWrt** | **原生直装首选** Releases 离线 `.run`（网页端上传或 `sh cubex_istoreos_*_amd64.run`）；**已装 Docker** 亦可在 SSH 运行 `install.sh`（自动识别 `openwrt-docker`，支持 Macvlan 与本地 `docker-*.tar.gz` 离线加载） |
-| **🐳 飞牛 fnOS / 通用 Docker** | 飞牛首选应用中心手动安装 `.fpk`（命令行亦可在飞牛 SSH 运行 `install.sh` 部署 Docker 版）；通用 Docker：`docker run -d --name cubex --restart unless-stopped --network host --privileged --cap-add=NET_ADMIN --device /dev/net/tun:/dev/net/tun -v /etc/cubex/data:/app/data -v /etc/cubex/etc:/app/etc fyasshole/cubex:latest` |
-| **📶 RouterOS v7 (单机容器)** | `/tool fetch url="https://gh-proxy.com/https://raw.githubusercontent.com/zyeyefyass/CubeX/main/setup-routeros-v7.rsc" mode=https dst-path=setup-routeros-v7.rsc; /import setup-routeros-v7.rsc` |
-| **🧭 爱快 iKuai (原生容器 / KVM)** | **原生容器（推荐）**：无代理环境下载 `CubeX-v9.999-docker-amd64.tar.gz` 在爱快 Web 后台「高级应用 → 容器 → 镜像管理」离线导入（或配置加速源拉取 `fyasshole/cubex:latest`）；**KVM 虚拟机**：新建 Debian/Alpine 虚拟机后在 SSH 内运行 `install.sh`（⚠️ 爱快官方系统无 Root SSH，不支持宿主机直接运行 `install.sh`） |
+| **🥇 Proxmox VE (PVE CT)** | `curl -fsSL https://gh-proxy.com/https://raw.githubusercontent.com/zyeyefyass/CubeX/main/install.sh | sh`（默认单卷 `/opt/cubex/store`，整机实测内存 `~80MB`） |
+| **🐧 通用 Linux (Debian/Alpine/Ubuntu)** | `curl -fsSL https://gh-proxy.com/https://raw.githubusercontent.com/zyeyefyass/CubeX/main/install.sh | sh`（依赖预检 + `--connect-timeout 8` + SHA256 强校验；单文件主控 `~12MB`） |
+| **🧩 OpenWrt / iStoreOS** | **原生直装首选** Releases 离线 `.run`（网页端上传或 `sh cubex_istoreos_*_amd64.run`，独立 `uninstall.sh` 完整还原策略路由与 `/etc/resolv.conf`）；**已装 Docker** 在 SSH 运行 `install.sh` |
+| **🐳 飞牛 fnOS (.fpk / Docker)** | 应用中心手动安装 `.fpk`（单卷挂载 `/app/store`）；Docker：`docker run -d --name cubex --restart unless-stopped --network host --privileged --cap-add=NET_ADMIN --device /dev/net/tun:/dev/net/tun -v /vol1/1000/docker/cubex:/app/store fyasshole/cubex:latest` |
+| **📶 RouterOS v7 (单机容器)** | `/tool fetch url="https://gh-proxy.com/https://raw.githubusercontent.com/zyeyefyass/CubeX/main/setup-routeros-v7.rsc" mode=https dst-path=setup-routeros-v7.rsc; /import setup-routeros-v7.rsc`（支持 `/deploy` 向导推送，须先设置控制台口令） |
+| **🧭 爱快 iKuai (原生容器 / KVM)** | **原生容器（推荐）**：无代理环境下载 `CubeX-v10.0-docker-amd64.tar.gz` 在爱快 Web 后台离线导入，单卷挂载 `-v /docker/cubex:/app/store`；**KVM 虚拟机**：新建 Debian/Alpine 虚拟机后在 SSH 内运行 `install.sh`（爱快物理宿主机无 Root SSH） |
 
-> 💡 **国内极速通道**：以上在线命令已内嵌 `gh-proxy.com` 镜像节点；**iStoreOS 离线 `.run`、飞牛 `.fpk`、Docker/ROS 离线镜像均支持 100% 离线无代理部署**。（若宿主机系统时间异常或缺失根证书导致 SSL 报错，在线脚本可追加 `-k` 重试）
+> 💡 **纯国内直连与离线交付**：在线脚本内嵌国内加速源、`--connect-timeout 8` 超时快切、HTML 错误页拒收与 SHA256 强校验；**iStoreOS 离线 `.run`、飞牛 `.fpk`、Docker/ROS 离线镜像与 Linux `.zip` 均支持 100% 纯国内无代理离线部署**；控制台还内置统一可视化部署向导 `/deploy`。
 
 </div>
 
@@ -59,7 +60,7 @@
 
 | 对比维度 | 传统全包旁路由 (OpenWrt / 传统虚机) | 👑 CubeX 宿主共生零感网关 |
 | :--- | :--- | :--- |
-| **物理内存常驻** | 动辄 512MB ~ 2GB，小内存主机频繁 OOM | **透明多态内存占用**：静默底座 **~15MB** / 单核稳态 **~30MB** / 双核热备全量 105 套规则 **~40MB**（千兆满载稳控 **~35MB**） |
+| **物理内存常驻** | 动辄 512MB ~ 2GB，小内存主机频繁 OOM | **极轻量化口径**：Linux 单文件主控二进制 **~12MB**；**PVE LXC 容器整机实测内存占用 ~80MB**（`256MB` / `0 Swap` 极限压测 0 OOM，`cubexd ~21 MiB` + `Mihomo RssAnon ~29 MiB`） |
 | **国内流量零损耗** | 全部流量在单网口折返进入代理进程，带宽腰斩 | **国内真实 IP 直出主路由芯片，完全不进代理进程**：千兆/万兆跑满物理线速，旁路由 **CPU 零额外开销** |
 | **Fake-IP 兼容性** | 银行 App、智能家居、NAS 与 BT/PT 常误入假 IP | **内置 116+ 项 Fake-IP 兼容真实 IP 放行清单**（覆盖网银、家居、NTP/STUN、NAS、BT/PT），支持面板快捷加白及 `geosite:` / `rule-set:` |
 | **断网与单点故障** | 旁路由卡死/重启/升级，**全家立刻断网报障** | **网关 + DNS 全指主路由，Watchdog/Netwatch 毫秒逃生，家里永不断网** |
@@ -111,7 +112,7 @@
 
 - [🛡️ 架构选型建议：为什么首推 PVE CT 容器？](#sandbox-vs-all-in-one)
 
-- [⚡ 权威实测：CubeX vs 传统方案全维度对决](#benchmark)
+- [权威实测：CubeX vs 传统方案全维度对决](#benchmark)
 
 - [📸 控制台真实界面一览 (60FPS 顺滑体验)](#screenshots)
 
@@ -143,7 +144,7 @@
 
   - [第 3 步：在【应用分流】配置订阅和节点，享受地区与策略智能分流](#guide-step3-subs)
 
-- [⚡ 控制台里的【⚡ 立即自愈】到底是干嘛的？](#auto-healing)
+- [控制台里的【立即自愈】到底是干嘛的？](#auto-healing)
 
 - [💬 常见疑问与极客交流](#community-feedback)
 
@@ -321,7 +322,7 @@
 
 <a id="benchmark"></a>
 
-## ⚡ 权威实测：CubeX vs 传统方案全维度对决
+## 权威实测：CubeX vs 传统方案全维度对决
 
 > 实测环境：MikroTik CCR2004 / x86 软路由，搭载 2.5G 物理宽带，同一节点同一时间压测。
 
@@ -368,7 +369,18 @@
 ## 📢 核心演进与最新亮点 (完整记录见 [CHANGELOG.md](CHANGELOG.md) 与 [Releases 最新发布页](https://github.com/zyeyefyass/CubeX/releases/latest))
 
 > [!IMPORTANT]
-> ### 👑【v9.999 · Issue #16 DNS/DoH/PT 闭环 · Mihomo 内存直降 45.5% · SLA 守恒与双核加固】
+> ### 👑【v10.0 · Web Deployer `/deploy` · Single-Volume 单卷架构 · 双核状态机 LKG 自愈 · Doctor 深度体检】
+>
+> | 核心能力模块 | v10.0 六大核心升级与实测验证 |
+> | :--- | :--- |
+> | **Web Deployer `/deploy` 可视化编排** | 覆盖 **Linux / PVE / RouterOS / OpenWrt (iStoreOS) / 爱快 iKuai / 飞牛 fnOS** 六大平台；免密模式高危写入返回 `HTTP 403` 拦截；`EventHub` SSE 流、诊断日志与作业快照全链路凭证脱敏 0 泄露 |
+> | **Single-Volume 单卷存储与平滑迁移** | 统一采用 `/opt/cubex/store`（Docker 为 `/app/store`）；`v9.999 → v10.0` 升级自动打快照 `pre-v10-*`、软链收敛与路径冲突消除，首启失败自动回滚还原旧版目录与二进制 |
+> | **六大底座统一交付与彻底卸载** | `install.sh` 具备前置依赖检查、`--connect-timeout 8`、HTML 错误页拒收与 SHA256 强校验；独立 `uninstall.sh [--purge]` 完整清理策略路由、`nftables` 与 `/etc/resolv.conf`，卸载后直连不断网 |
+> | **双核状态机 LKG 自愈与低内存压测** | Mihomo ⇄ sing-box 连续热切 0 僵尸进程/无端口残留；语法预检拦截、运行期冲突回退、损坏文件隔离与 `kill -9` Supervisor 自愈；`RulePruner` 256MB / 0 Swap 压测 0 OOM（PVE LXC 整机 ~80MB） |
+> | **Doctor 深度体检与国内 DNS 防绕路** | 实测海外/国内 DoH TCP 443 对比探针、`:53` 占坑进程通用识别与 `kill -TERM` 指引、`ip_forward`/CA/磁盘检测；国内常用 DNS 死锁 `#DIRECT` 不绕路 |
+> | **Calm Precision v2.0 视觉收口** | 哑光石墨深色与温润陶瓷浅色双主题统一收口，全局单色图标与响应式布局打磨，去除冗余装饰噪声 |
+>
+> **前序亮点回顾 (v9.999)**：Issue #16 DNS/DoH/PT 闭环修复、Mihomo 对称 MRS `RulePruner` 瘦身及订阅源 SLA 守恒。
 >
 > | 核心能力模块 | v9.999 升级亮点与工程价值 |
 > | :--- | :--- |
@@ -432,17 +444,13 @@ sh install.sh --uninstall --purge      # 彻底卸载并清空服务、规则与
 
 > 💡 *全平台统一入口为 `install.sh`（在线自动识别 PVE 底座，也可显式指定 `--platform=pve`；如需保留配置或彻底卸载可运行 `sh install.sh --platform=pve --uninstall` / `sh install.sh --platform=pve --uninstall --purge`）。*
 
-> **这行命令会自动帮你做完所有事情**：
-
-> 1. 下载极简 Alpine 系统模板并自动更新；
-
-> 2. 自动透传 TUN 虚拟网卡；
-
-> 3. 自动建立强隔离 CT 容器，内存软上限自动限制在安全范围内；
-
-> 4. 自动装上守护进程并开机自启；
-
-> 5. 屏幕上直接打印出你的 CubeX 控制台网址（例如 `http://<host-ip>:2026`）！
+> **这行命令会自动帮你做完所有事情（纯国内直连友好）**：
+>
+> 1. 触发 `cubex_preflight_check_deps` 预检并自动安装轻量 Alpine/Debian 依赖，拉取镜像时严格执行 `--connect-timeout 8`、HTML 错误页拒收与 SHA256 强校验；
+> 2. 自动透传 TUN 虚拟网卡，建立强隔离 CT 容器（PVE LXC 整机实测内存占用 `~80MB`，256MB / 0 Swap 压测 0 OOM）；
+> 3. 初始化单卷持久化目录 `/opt/cubex/store/{data,etc,install.manifest.json}`（兼容软链 `data` / `etc`），有界诊断日志落盘于 `/opt/cubex/store/data/logs/core-diag.log`；
+> 4. 从 `v9.999` 原地升级至 `v10.0` 时自动生成迁移快照 `/opt/cubex/store/migrations/pre-v10-*`，若首启异常则自动触发快照回滚还原；
+> 5. 屏幕上直接打印出你的 CubeX 控制台与部署向导网址（`http://<host-ip>:2026` 与 `http://<host-ip>:2026/deploy`）。
 
 #### 2. 主路由配一下（30 秒搞定）
 
@@ -466,7 +474,10 @@ sh install.sh --uninstall --purge      # 彻底卸载并清空服务、规则与
 
 2. **传进路由器**：打开 WinBox，把 `.tar` 文件直接拖进【Files】列表（推荐放在 U 盘或 SSD 磁盘如 `disk1/`）；
 
-3. **一键运行脚本**：打开 WinBox 的【Terminal】终端，直接执行 `/tool fetch url="https://gh-proxy.com/https://raw.githubusercontent.com/zyeyefyass/CubeX/main/setup-routeros-v7.rsc" mode=https dst-path=setup-routeros-v7.rsc; /import setup-routeros-v7.rsc`（或把 `setup-routeros-v7.rsc` 内容复制粘贴回车）；
+3. **一键运行脚本或使用 `/deploy` 向导推送**：打开 WinBox 的【Terminal】终端，执行 `/tool fetch url="https://gh-proxy.com/https://raw.githubusercontent.com/zyeyefyass/CubeX/main/setup-routeros-v7.rsc" mode=https dst-path=setup-routeros-v7.rsc; /import setup-routeros-v7.rsc`；也可在另一台 CubeX 节点的 **`/deploy` 部署向导** 中选择 `RouterOS` 进行远程编排推送。
+
+> [!NOTE]
+> **控制台免密安全拦截提示**：通过 `/deploy` 执行 RouterOS 远程编排或回滚属于高危写入操作。若当前控制台处于**免密模式**（未设置登录口令），相关写入接口将触发 **`HTTP 403` 安全拦截**；请在控制台设置访问口令后再行操作。
 
 4. 30 秒内脚本会自动建好容器、配置好 VETH 网卡和 Netwatch 0 秒逃生看门狗，控制台立刻可用！
 
@@ -485,9 +496,9 @@ sh install.sh --uninstall --purge      # 彻底卸载并清空服务、规则与
 
 ##### 步骤 1：导入镜像（无代理离线导入 / 在线拉取二选一）
 
-1. **无代理离线导入（推荐）**：在上方清单或 Releases 手动下载 `CubeX-v9.999-docker-amd64.tar.gz`（其他版本请对应替换版本号）；
+1. **无代理离线导入（推荐）**：在上方清单或 Releases 手动下载 `CubeX-v10.0-docker-amd64.tar.gz`（其他版本请对应替换版本号）；
 2. 登录爱快 Web 后台，进入 **【高级应用】➔【容器】➔【镜像管理】**（部分固件路径为【高级应用】➔【插件营销】➔【Docker】➔【镜像管理】）；
-3. 上传刚刚下载的 `CubeX-v9.999-docker-amd64.tar.gz` 完成离线导入（若爱快容器已配置国内加速源，也可直接在线拉取 `fyasshole/cubex:latest`；导入后标签为 `fyasshole/cubex:latest` / `cubex:latest`）。
+3. 上传刚刚下载的 `CubeX-v10.0-docker-amd64.tar.gz` 完成离线导入（若爱快容器已配置国内加速源，也可直接在线拉取 `fyasshole/cubex:latest`；导入后标签为 `fyasshole/cubex:latest` / `cubex:latest`）。
 
 ##### 步骤 2：创建并启动容器
 
@@ -503,11 +514,10 @@ sh install.sh --uninstall --purge      # 彻底卸载并清空服务、规则与
 
    - **务必勾选【开机自启】和【特权模式】**；
 
-   - **挂载目录**：
+   - **单卷挂载目录（v10.0 推荐）**：
 
-     * `/docker/cubex/data` 挂载到 `/app/data`；
-
-     * `/docker/cubex/etc` 挂载到 `/app/etc`；
+     * `/docker/cubex` 挂载到 `/app/store`（环境变量 `CUBEX_STORAGE_MODE=single_store`）；
+     * **老用户多卷迁移提醒：若此前使用 `-v /docker/cubex/data:/app/data` 与 `-v /docker/cubex/etc:/app/etc` 双卷挂载，升级 v10.0 后 `entrypoint.sh` 仍保持 100% 兼容，建议在维护窗口将原有 `data/`、`etc/` 合并迁入 `/docker/cubex/` 后统一切为单卷 `/app/store` 挂载。**
 
 3. 点击保存并启动！打开浏览器访问 `http://<host-ip>:2026` 即可看到控制台。
 
@@ -523,7 +533,7 @@ sh install.sh --uninstall --purge      # 彻底卸载并清空服务、规则与
 
 3. **爱快自身的 DHCP 设置里的网关和首选 DNS 绝对保持爱快自身真实 LAN IP 不变！**
 
-   *(偷懒捷径)*：或者直接进入 CubeX 控制台左侧【宿主共生凭据】，选爱快填入管理密码，点击**【⚡ 立即自愈】**，系统通过 RPC 自动帮你把路由和 DNS 全配好！
+   *(偷懒捷径)*：或者直接进入 CubeX 控制台左侧【宿主共生凭据】，选爱快填入管理密码，点击**【立即自愈】**，系统通过 RPC 自动帮你把路由和 DNS 全配好！
 
 #### 路径 ②：爱快 KVM 虚拟机部署（适合使用 `install.sh` 一键脚本）
 
@@ -534,7 +544,7 @@ sh install.sh --uninstall --purge      # 彻底卸载并清空服务、规则与
 curl -4 -fsSL https://gh-proxy.com/https://raw.githubusercontent.com/zyeyefyass/CubeX/main/install.sh | sh
 ```
 
-部署完成后同样在 CubeX 控制台【宿主共生凭据】填入爱快 IP 与管理密码点击 **【⚡ 立即自愈】** 即可。
+部署完成后同样在 CubeX 控制台【宿主共生凭据】填入爱快 IP 与管理密码点击 **【立即自愈】** 即可。
 
 ---
 
@@ -556,7 +566,7 @@ curl -4 -fsSL https://gh-proxy.com/https://raw.githubusercontent.com/zyeyefyass/
   # 2. 执行原生安装（默认部署至 /opt/cubex）
   sh cubex_istoreos_*_amd64.run
 
-  # 3. 干净卸载（自动清理 procd 服务、LuCI 菜单、UCI 防火墙/网络规则、nftables 与 sysupgrade 条目）
+  # 3. 干净卸载（完整清理 procd 服务、LuCI 菜单、UCI/nftables cubex_symbiotic 表、策略路由 table 2022/198.18.0.0/15 与 /etc/resolv.conf，卸载后直连外网不断网）
   sh /opt/cubex/uninstall.sh          # 保留配置备份
   sh /opt/cubex/uninstall.sh --purge  # 彻底清空配置与持久化数据
   ```
@@ -574,8 +584,8 @@ curl -4 -fsSL https://gh-proxy.com/https://raw.githubusercontent.com/zyeyefyass/
 2. **无代理离线安装与卸载维护**：从 Releases 下载最新版 `CubeX-*-docker-amd64.tar.gz`（或 `arm64.tar.gz`）和统一安装主脚本 `install.sh`，上传至 OpenWrt 的 `/tmp` 目录后在终端执行：
 
    ```sh
-   cd /tmp && sh install.sh --platform=openwrt-docker --pkg=/tmp/CubeX-v9.999-docker-amd64.tar.gz --offline
-   # 如需保留配置卸载或彻底清零，可执行：
+   cd /tmp && sh install.sh --platform=openwrt-docker --pkg=/tmp/CubeX-v10.0-docker-amd64.tar.gz --offline
+   # 如需保留配置卸载或彻底清零（同步还原策略路由与 nftables 规则，卸载不断网），可执行：
    # sh /tmp/install.sh --platform=openwrt-docker --uninstall --purge
    ```
 
@@ -614,7 +624,7 @@ curl -4 -fsSL https://gh-proxy.com/https://raw.githubusercontent.com/zyeyefyass/
   - **海报墙极速刮削**：TMDB、TVDB、Fanart 封面与 Docker 镜像秒级拉取；
   - **大文件满血直连**：PT/BT 下载与局域网播放串流 100% 走本地直连直出，跑满万兆物理线速，绝不占用外部代理带宽！
 - **平滑升级与纯净卸载**：
-  - **持久化路径隔离**：飞牛应用中心 `.fpk` 套件的宿主机持久化目录为 **`/vol1/@appdata/cubex/etc` 与 `/vol1/@appdata/cubex/data`**（与下方 Docker / Compose / SSH `install.sh` 的 `/vol1/1000/docker/cubex` 相互独立）；
+  - **单卷持久化路径（v10.0）**：飞牛应用中心 `.fpk` 套件统一单卷挂载 **`${TRIM_PKGVAR:-/vol1/@appdata/cubex}:/app/store`**（Docker / Compose / SSH `install.sh` 默认挂载 `/vol1/1000/docker/cubex:/app/store`）。**老用户迁移提醒：若此前手动挂载双卷 `/app/etc` + `/app/data`，可继续兼容运行或于停机维护时合并目录改挂 `/app/store`。**
   - **在线升级**：新版本发布后，直接在应用中心再次手动安装新版 `.fpk`，原有规则与配置 100% 原生继承；
   - **彻底卸载**：应用中心点击【卸载】，全自动停止并清空容器沙盒，0 孤儿进程，0 宿主系统残留。
 
@@ -628,7 +638,7 @@ curl -4 -fsSL https://gh-proxy.com/https://raw.githubusercontent.com/zyeyefyass/
 # 在线一键部署（自动识别 fnos）：
 curl -4 -fsSL https://gh-proxy.com/https://raw.githubusercontent.com/zyeyefyass/CubeX/main/install.sh | sh
 # 无代理离线安装（传入下载的 docker-*.tar.gz）：
-# sh install.sh --platform=fnos --pkg=/tmp/CubeX-v9.999-docker-amd64.tar.gz --offline
+# sh install.sh --platform=fnos --pkg=/tmp/CubeX-v10.0-docker-amd64.tar.gz --offline
 # 保留配置卸载 / 彻底清空数据：
 # sh install.sh --platform=fnos --uninstall [--purge]
 ```
@@ -685,11 +695,9 @@ services:
 
     volumes:
 
-      # 持久化存储目录 (Docker / Compose 新装默认 /vol1/1000/docker/cubex/{etc,data}，兼容存量 /vol1/1000/cubex；注意 .fpk 套件独立使用 /vol1/@appdata/cubex)
+      # v10.0 单目录持久化卷 (自动承载 etc 与 data；老用户若沿用双卷 /app/etc + /app/data 仍可兼容，建议迁移至 /app/store)
 
-      - /vol1/1000/docker/cubex/etc:/app/etc
-
-      - /vol1/1000/docker/cubex/data:/app/data
+      - /vol1/1000/docker/cubex:/app/store
 
       - /etc/localtime:/etc/localtime:ro
 
@@ -698,6 +706,8 @@ services:
       - TZ=Asia/Shanghai
 
       - CUBEX_ENV=production
+
+      - CUBEX_STORAGE_MODE=single_store
 
       - GOMEMLIMIT=128MiB
 
@@ -737,13 +747,13 @@ docker run -d \
 
   --device /dev/net/tun:/dev/net/tun \
 
-  -v /vol1/1000/docker/cubex/etc:/app/etc \
-
-  -v /vol1/1000/docker/cubex/data:/app/data \
+  -v /vol1/1000/docker/cubex:/app/store \
 
   -v /etc/localtime:/etc/localtime:ro \
 
   -e TZ=Asia/Shanghai \
+
+  -e CUBEX_STORAGE_MODE=single_store \
 
   -e GOMEMLIMIT=128MiB \
 
@@ -771,7 +781,7 @@ sh install.sh --uninstall              # 卸载服务（保留配置目录备份
 sh install.sh --uninstall --purge      # 彻底卸载并清空服务、规则与数据目录
 ```
 
-脚本会自动识别系统架构，默认安装至 `/opt/cubex`（区别于手工 `docker run` 示例的 `/etc/cubex`），配好 systemd/OpenRC 守护进程并启动后台服务。
+脚本会自动识别系统架构，检查基础依赖（`cubex_preflight_check_deps`），默认单卷部署至 `/opt/cubex/store`（`data`/`etc` 自动软链收敛，有界日志落盘于 `/opt/cubex/store/data/logs/core-diag.log`）；`v9.999 → v10.0` 原地升级自动生成回滚快照 `/opt/cubex/store/migrations/pre-v10-*`；`sh /opt/cubex/uninstall.sh --purge` 会完整清理服务、策略路由、`nftables` 与 `/etc/resolv.conf`，卸载不断网。
 
 #### `install.sh` 统一入口适用宿主矩阵与常用参数
 
@@ -831,7 +841,7 @@ CubeX 最大的特点就是**高度自动化与全链路自愈**。你不需要�
 
 ### 📍 第 2 步：点击【立即自愈】，全链路巡检与健康加固
 
-保存凭据后，直接点击页面中央醒目的核心主控按钮 —— **【⚡ 立即自愈】**！
+保存凭据后，直接点击页面中央醒目的核心主控按钮 —— **【立即自愈】**！
 
 CubeX 会全自动通过 API / SSH 驱动双核热重载与底层全链路自愈：
 - **双核规则热重载**：重新理顺 Mihomo 和 sing-box 双引擎规则树，自动清理失效连接与僵尸套接字；
@@ -848,21 +858,21 @@ CubeX 会全自动通过 API / SSH 驱动双核热重载与底层全链路自愈
 主路由配对自愈完成后，为 CubeX 注入加速节点：
 
 1. **导入订阅源或自建节点**：
-   - 点击顶栏或页面中央的 **【⚡ 导入中枢】**；
+   - 点击顶栏或页面中央的 **【导入中枢】**；
    - **服务商订阅（最推荐）**：在【批量导入订阅】粘贴订阅链接（以 `https://` 开头），点击【立即一键导入】，秒级自动拉取所有节点；
    - **自建节点**：在【批量导入自建节点】粘贴完整节点协议链接（格式为 `协议://...`，必须包含协议头，不能只填裸 IP 地址），系统自动识别并归入集群；
 2. **智能地区策略组自动生效**：
    - 系统内置多区域智能调度策略组，毫秒级自动测速优选与故障平滑回退，**日常完全不需要手动来回切换节点**；
 3. **【一句话网站分流】随心调控**：
-   - 在【规则与分流】页面，输入任意网址（如 `github.com`），点击 **【⚡ 强制走加速】**、**【🏠 强制走直连】** 或 **【🛑 屏蔽该网站】**，300ms 双核零感热重载生效！
+   - 在【规则与分流】页面，输入任意网址（如 `github.com`），点击 **【强制走加速】**、**【🏠 强制走直连】** 或 **【🛑 屏蔽该网站】**，300ms 双核零感热重载生效！
 
 ---
 
 <a id="auto-healing"></a>
 
-## ⚡ 控制台里的【⚡ 立即自愈】到底是干嘛的？
+## 控制台里的【立即自愈】到底是干嘛的？
 
-打开 CubeX Web 控制台，在左侧【宿主共生】里，你会看到一个醒目的主控按钮 —— **【⚡ 立即自愈】**。
+打开 CubeX Web 控制台，在左侧【宿主共生】里，你会看到一个醒目的主控按钮 —— **【立即自愈】**。
 
 很多朋友问：“这个按钮是干什么的？什么时候该点它？”
 
@@ -878,7 +888,7 @@ CubeX 会全自动通过 API / SSH 驱动双核热重载与底层全链路自愈
 
 * 不小心改乱了主路由设置。
 
-**你只需要点一下这个【⚡ 立即自愈】按钮！**
+**你只需要点一下这个【立即自愈】按钮！**
 
 系统底层会在几秒钟内自动串行完成四重加固：
 
@@ -931,6 +941,11 @@ CubeX 会全自动通过 API / SSH 驱动双核热重载与底层全链路自愈
 3. **主路由内核受物理沙盒保护**：CubeX 运行在独立的 Linux Namespace / Docker 沙盒中，或者独立运行在 PVE 虚机里，根本无法侵入更无法修改 RouterOS 或爱快的主系统内核；
 
 4. **国内大流量完全不经过 CubeX**：在“双指主路由”模式下，全家 90% 以上的国内流量（微信、网银、淘宝）直接由主路由芯片直通光猫，CubeX 连看都看不见，比那些强迫全家流量走旁路由的传统插件安全得多！
+
+### Q6：Doctor 体检提示「海外 DoH TCP 443 不可达」或「:53 端口被占用」如何快速排障？
+
+1. **海外 DoH 443 不可达但国内 DoH 正常 (`doh_tcp443_comparison`)**：说明本地网络无法直连 `1.1.1.1:443` / `8.8.8.8:443`，CubeX 已自动通过 `#DIRECT` 规则锁死国内 DoH（`223.5.5.5` / `119.29.29.29`）直连不绕路，海外 DoH 请保持经代理出站策略组转发即可避免 `SERVFAIL`；
+2. **`:53` 端口占坑冲突 (`port_53_listener`)**：Doctor 会精准列出占用 `:53` 的进程名与 PID（如 `systemd-resolved`、`dnsmasq` 等），直接按体检卡提示执行 `ss -lntup 'sport = :53' && kill -TERM <PID>` 释放后点击重启/切核即可即时恢复。
 
 ---
 

@@ -58,7 +58,32 @@ def get_tag():
 
 TAG = get_tag()
 
-RELEASE_TITLE = f"CubeX {TAG} · Issue #16 DNS/DoH/PT 闭环 · Mihomo 内存直降 45.5% · SLA 守恒与双核加固"
+RELEASE_TITLE = f"CubeX {TAG} · Web Deployer /deploy · 单卷存储与快照回滚 · 双核 LKG 自愈与 Doctor 深度体检"
+
+RELEASE_BODY = f"""~12MB Binary · ~80MB LXC RAM | 全自动双核自愈网关 (sing-box/Mihomo) · 影音/NAS 刮削与 PT 专属分流 · 断网秒级直通保底 · ROS/PVE/OpenWrt/iKuai/fnOS 一键共生
+
+### 我该下载哪个文件？
+
+| 你的宿主平台 | 推荐下载 / 部署方式 | 说明与用途 |
+| :--- | :--- | :--- |
+| **飞牛 fnOS** | `cubex_fnos_{TAG}_{{amd64,arm64}}.fpk` | 飞牛应用中心「手动安装」直接上传首选（单卷挂载 `${{TRIM_PKGVAR:-/vol1/@appdata/cubex}}:/app/store`）；命令行亦可在飞牛 SSH 运行 `install.sh` 部署 Docker 版（默认 `/vol1/1000/docker/cubex:/app/store`） |
+| **OpenWrt / iStoreOS** | `cubex_istoreos_{TAG}_{{amd64,arm64}}.run` | 纯原生直装首选离线 `.run`（独立 `uninstall.sh` 完整还原策略路由、`nftables` 与 `/etc/resolv.conf`，卸载不断网）；已装 Docker 可在 SSH 运行 `install.sh` |
+| **MikroTik RouterOS v7** | `CubeX-{TAG}-ros-{{amd64,arm64}}.tar` + `setup-routeros-v7.rsc` | `.tar` 拖入 WinBox `Files`，终端 `/import setup-routeros-v7.rsc`；亦支持通过 `/deploy` 向导编排推送（免密模式下高危写入接口触发 `HTTP 403` 拦截） |
+| **爱快 iKuai（Web 后台容器 / KVM）** | `CubeX-{TAG}-docker-amd64.tar.gz` | 爱快官方无 Root SSH（不可直接跑 `install.sh`）；无代理环境在 Web 后台「容器 → 镜像管理」离线导入并单卷挂载 `-v /docker/cubex:/app/store`（**老用户多卷 `/app/etc` + `/app/data` 请合并迁入 `/app/store`**）；KVM 虚拟机内可直接运行 `install.sh` |
+| **Linux / PVE LXC** | 优先运行 `install.sh` 一键脚本 | 含依赖预检、`--connect-timeout 8`、HTML 错页拒收与 SHA256 校验；默认单卷 `/opt/cubex/store`，`v9.999 -> v10.0` 自动打快照 `pre-v10-*` 并在首启失败时自动回滚 |
+
+> **产物用途说明**：`cubexd-linux-*`（单文件主控 `~12MB`）与 `CubeX-{TAG}-linux-*.zip` 为面板自更新及 `install.sh` 自动拉取/离线兜底专用；`CubeX-{TAG}-docker-*.tar.gz` 同时供爱快/通用 Docker 后台手动离线导入及 `install.sh` 无代理兜底使用。
+
+---
+
+1. **Web Deployer `/deploy` 与全链路凭证脱敏**：覆盖 Linux / PVE / RouterOS / OpenWrt (iStoreOS) / 爱快 iKuai / 飞牛 fnOS 六大平台；免密模式高危写入触发 `HTTP 403` 安全拦截；`EventHub` SSE 流、作业快照与诊断日志全链路擦除明文凭据。
+2. **Single-Volume 单卷存储与平滑回滚**：统一收敛至 `/opt/cubex/store` 与 Docker `/app/store`（向下兼容历史双卷），`v9.999 -> v10.0` 原地升级自动创建迁移快照并支持首启失败干净回滚；独立卸载器完整还原策略路由、`nftables` 与 `/etc/resolv.conf` 不断网。
+3. **双核状态机 LKG 自愈与低内存压测**：Mihomo ⇄ sing-box 连续热切 0 僵尸进程、无端口残留；语法预检拦截、运行期冲突回退、损坏文件隔离与 `kill -9` Supervisor 自愈；`RulePruner` 在 256MB / 0 Swap PVE LXC 下实现 0 OOM（整机实测内存 `~80MB`）。
+4. **Doctor 深度体检、国内 DNS `#DIRECT` 与 Calm Precision v2.0**：支持海外/国内 DoH TCP 443 对比探针与 `:53` 占坑进程通用定位；国内 DNS 死锁 `#DIRECT` 不绕路，界面视觉与响应式体验持续收口。
+
+---
+
+### 📦 资产下载与校验清单 (Release Assets · 共 15 项产物)
 
 RELEASE_BODY = f"""### 🧭 我该下载哪个文件？
 
@@ -522,7 +547,7 @@ def build_dockerhub_description(tag: str, highlights: str = "") -> tuple[str, st
     hl = (highlights or _extract_changelog_highlights(ver)).strip()
     # Docker Hub Overview 不展示已移除的向导/重置历史描述，避免引导偏差
     hl = hl.replace("彻底移除高危冗余「系统出厂初始化向导」及出厂重置前后端链路，重排系统页为等高双栏 Bento；", "系统设置重构为等高双栏 Bento 并精简冗余交互；")
-    short_raw = "CubeX · 双核共生旁路网关 · 网关DNS永指主路由 · 断流逃生 · 多架构兼容"
+    short_raw = "~12MB Binary · ~80MB LXC RAM | 全自动双核自愈网关 · 六大平台一键共生"
     # Docker Hub repository short description 严格限制 <= 100 UTF-8 字节
     short_bytes = short_raw.encode("utf-8")
     short_desc = short_bytes[:96].decode("utf-8", errors="ignore").rstrip() if len(short_bytes) > 96 else short_raw
@@ -550,7 +575,7 @@ def build_dockerhub_description(tag: str, highlights: str = "") -> tuple[str, st
 | **终端接入设置** | 需逐台改动手机、电脑默认网关或 DHCP | **原生联动底座 100% 零修改**：ROS / 爱快 / OpenWrt 终端网关与 DNS 永远指主路由（普通家用硬路由仅需改 DHCP 首选 DNS） |
 | **故障与重启影响** | 旁路关机、升级或核心异常即全家断网 | **看门狗秒级逃生**：异常自动切回主路由直连，恢复自动回切 |
 | **国内流量路径** | 全部绕行旁路由内核，白白损耗转发带宽 | **国内直出主路由芯片**，仅 `198.18.0.0/15` 虚拟映射走分流通道 |
-| **物理内存开销** | 常驻 512MB ~ 2GB，小内存主机易 OOM | 纯 Go 单二进制控制面，静置 ~15MB、双核稳态 ~30MB~40MB |
+| **物理内存开销** | 常驻 512MB ~ 2GB，小内存主机易 OOM | Linux 单文件主控 ~12MB · PVE LXC 整机实测 ~80MB（256MB 限额 0 OOM） |
 | **核心防泄露调度** | 单核故障无热备，常见 DNS 回环或泄露 | `sing-box` ⇄ `mihomo` 毫秒级热切，严格拦截明文解析泄露 |
 
 ---
@@ -563,8 +588,8 @@ def build_dockerhub_description(tag: str, highlights: str = "") -> tuple[str, st
 2. **老旧内核自动适配**：
    - 针对群晖 DSM 7.x（Linux `4.4` 内核）等老内核环境自动切换兼容协议栈；启动前自动预检 `/dev/net/tun` 与宿主 DNS 自环状态。
 3. **容器核心路径规范（必读）**：
-   - 配置文件与规则集目录：容器内 **`/app/etc`**
-   - 持久化状态与历史账本目录：容器内 **`/app/data`**
+   - 统一单卷持久化目录（v10.0 推荐）：容器内 **`/app/store`**（自动承载 `data`、`etc` 与 `install.manifest.json`，`CUBEX_STORAGE_MODE=single_store`）
+   - 老用户双卷兼容：既有 `-v .../data:/app/data` + `-v .../etc:/app/etc` 仍由 `entrypoint.sh` 向下兼容，建议停机合并后切换 `/app/store`
    - 必须使用 `--network host`、`--cap-add=NET_ADMIN` 并映射 `--device /dev/net/tun:/dev/net/tun`。
 
 ---
@@ -629,8 +654,8 @@ docker run -d \\
   --cap-add=NET_ADMIN \\
   --cap-add=NET_RAW \\
   --device /dev/net/tun:/dev/net/tun \\
-  -v /volume1/docker/cubex/etc:/app/etc \\
-  -v /volume1/docker/cubex/data:/app/data \\
+  -v /volume1/docker/cubex:/app/store \\
+  -e CUBEX_STORAGE_MODE=single_store \\
   -v /etc/localtime:/etc/localtime:ro \\
   -e TZ=Asia/Shanghai \\
   -e GOMEMLIMIT=128MiB \\
@@ -653,12 +678,12 @@ services:
     devices:
       - /dev/net/tun:/dev/net/tun
     volumes:
-      - ./etc:/app/etc
-      - ./data:/app/data
+      - ./store:/app/store
       - /etc/localtime:/etc/localtime:ro
     environment:
       - TZ=Asia/Shanghai
       - CUBEX_ENV=production
+      - CUBEX_STORAGE_MODE=single_store
       - GOMEMLIMIT=128MiB
     logging:
       driver: "json-file"
