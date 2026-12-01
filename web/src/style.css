@@ -61,7 +61,7 @@
 
 .macos-topbar {
   background: var(--cbx-surface-topbar);
-  border-bottom: 1px solid var(--cbx-border-strong);
+  border-bottom: 1.5px solid var(--cbx-topbar-border);
   box-shadow: var(--cbx-shadow-topbar);
   color: var(--cbx-text-primary);
 }
@@ -77,104 +77,6 @@
   background: var(--cbx-surface-sub-hover);
   border-color: var(--cbx-border-control);
 }
-
-/* 语义文字与按钮辅助类 */
-.cbx-text-main { color: var(--cbx-text-primary); }
-.cbx-text-sub { color: var(--cbx-text-secondary); }
-.cbx-text-muted { color: var(--cbx-text-muted); }
-
-.cbx-btn-primary {
-  background: var(--cubex-primary);
-  border: 1px solid transparent;
-  color: var(--cbx-on-primary);
-  transition: background-color 0.15s ease, opacity 0.15s ease;
-}
-.cbx-btn-primary:hover:not(:disabled) {
-  background: var(--cubex-primary-hover);
-}
-
-.cbx-btn-ghost {
-  background: var(--cbx-surface-sub);
-  border: 1px solid var(--cbx-border);
-  color: var(--cbx-text-primary);
-  transition: background-color 0.15s ease, border-color 0.15s ease;
-}
-.cbx-btn-ghost:hover:not(:disabled) {
-  background: var(--cbx-surface-sub-hover);
-  border-color: var(--cbx-border-strong);
-}
-
-.cbx-btn-disabled-neutral {
-  background: var(--cbx-surface-sub);
-  border: 1px solid var(--cbx-border);
-  color: var(--cbx-text-muted);
-  cursor: not-allowed;
-}
-
-/* Calm Precision 中性底 + 6px 语义圆点徽章 */
-.cbx-dot-badge {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 3px 10px;
-  border-radius: 6px;
-  background: var(--cbx-surface-sub);
-  border: 1px solid var(--cbx-border);
-  color: var(--cbx-text-primary);
-  font-size: 11px;
-  font-weight: 500;
-  line-height: 1.4;
-}
-.cbx-dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 9999px;
-  flex-shrink: 0;
-}
-
-.cbx-badge-info {
-  background: var(--cbx-accent-bg);
-  color: var(--cbx-accent-fg);
-  border: 1px solid var(--cbx-accent-border);
-}
-.cbx-badge-ok {
-  background: var(--cbx-ok-bg);
-  color: var(--cbx-ok-fg);
-  border: 1px solid var(--cbx-ok-border);
-}
-.cbx-badge-warn {
-  background: var(--cbx-warn-bg);
-  color: var(--cbx-warn-fg);
-  border: 1px solid var(--cbx-warn-border);
-}
-.cbx-badge-danger {
-  background: var(--cbx-danger-bg);
-  color: var(--cbx-danger-fg);
-  border: 1px solid var(--cbx-danger-border);
-}
-.cbx-badge-purple {
-  background: var(--cbx-purple-bg);
-  color: var(--cbx-purple-fg);
-  border: 1px solid var(--cbx-purple-border);
-}
-
-/* 独立深色终端窗口（仅用于全屏日志模态框） */
-.cbx-terminal-box,
-.bg-\[\#000d1a\] {
-  color-scheme: dark;
-  accent-color: #60A5FA;
-  background: var(--cbx-surface-terminal);
-  border: 1px solid var(--cbx-border);
-  border-radius: 10px;
-  color: #E4E8F0;
-}
-.cbx-term-text { color: #E4E8F0; }
-.cbx-term-muted { color: #9BA7BC; }
-.cbx-term-ok { color: #4ADE80; }
-.cbx-term-info { color: #60A5FA; }
-.cbx-term-warn { color: #FBBF24; }
-.cbx-term-danger { color: #F87171; }
-.cbx-term-purple { color: #A78BFA; }
 
 /* 系统更新与维保卡片底部状态栏（跟随双色语义 Token，零纯白/旧黑残留） */
 .cbx-status-bar {
@@ -220,32 +122,6 @@
   border-color: var(--cbx-active-indicator);
 }
 
-/* 输入控件规范（边界对比度 ≥3.0:1，满足 WCAG 1.4.11） */
-input, select, textarea {
-  background: var(--cbx-surface-input);
-  border: 1px solid var(--cbx-border-control);
-  color: var(--cbx-text-primary);
-  border-radius: 8px;
-  transition: border-color 0.15s ease, box-shadow 0.15s ease, background-color 0.15s ease;
-}
-
-input::placeholder,
-textarea::placeholder {
-  color: var(--cbx-text-muted);
-}
-
-input:focus, select:focus, textarea:focus {
-  border-color: var(--cbx-active-indicator);
-  box-shadow: 0 0 0 3px var(--cubex-primary-glow);
-  outline: none;
-}
-
-select option {
-  background-color: var(--cbx-surface-elevated);
-  color: var(--cbx-text-primary);
-  padding: 6px 10px;
-}
-
 /* 标题光学衬底 */
 .macos-title-shield {
   display: inline-block;
@@ -276,25 +152,60 @@ select option {
   color: #E4E8F0;
 }
 
-/* 顶部双核热切药丸 */
+/* 顶部双核热切下凹轨道与主次梯度药丸（Active 放大提亮 · Standby 收敛退后） */
+#cubex-topbar-engine-switch.cbx-engine-track {
+  background: var(--cbx-engine-track-bg);
+  border: 1px solid var(--cbx-engine-track-border);
+  box-shadow: var(--cbx-engine-track-shadow);
+}
+
 #cubex-topbar-engine-switch button.active-engine {
-  background: var(--cbx-surface-elevated);
-  color: var(--cbx-text-primary);
-  border: 1px solid var(--cbx-border-control);
-  box-shadow: 0 1px 3px rgba(6, 10, 18, 0.14);
+  background: var(--cbx-engine-active-bg);
+  color: var(--cbx-engine-active-text);
+  border: 1.5px solid var(--cbx-engine-active-border);
+  box-shadow: var(--cbx-engine-active-shadow);
+  opacity: 1;
 }
-[data-theme="dark"] #cubex-topbar-engine-switch button.active-engine {
-  background: var(--cbx-surface-sub-hover);
-  box-shadow: 0 1px 4px rgba(6, 10, 18, 0.30);
+
+#cubex-topbar-engine-switch .cbx-engine-ver-pill {
+  background: var(--cbx-engine-ver-bg);
+  border: 1px solid var(--cbx-engine-ver-border);
+  color: var(--cbx-engine-ver-text);
 }
+
+#cubex-topbar-engine-switch .cbx-engine-live-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 9999px;
+  background: var(--cbx-engine-live-dot);
+  box-shadow: 0 0 0 3px var(--cbx-engine-live-ring);
+}
+
 #cubex-topbar-engine-switch button:not(.active-engine) {
   background: transparent;
   border: 1px solid transparent;
-  color: var(--cbx-text-secondary);
+  color: var(--cbx-engine-standby-text);
+  opacity: 0.64;
 }
-#cubex-topbar-engine-switch button:not(.active-engine):hover {
+
+#cubex-topbar-engine-switch button:not(.active-engine) .cbx-standby-logo {
+  filter: grayscale(22%);
+  transition: filter 0.15s ease;
+}
+
+#cubex-topbar-engine-switch button:not(.active-engine):hover:not(:disabled) {
   background: var(--cbx-surface-hover);
+  border-color: var(--cbx-border-strong);
   color: var(--cbx-text-primary);
+  opacity: 1;
+}
+
+#cubex-topbar-engine-switch button:not(.active-engine):hover:not(:disabled) .cbx-standby-logo {
+  filter: none;
+}
+
+#cubex-topbar-engine-switch button:disabled {
+  cursor: wait;
 }
 
 /* Command Palette */
@@ -338,6 +249,7 @@ select option {
   .macos-card,
   .macos-sub-card,
   .macos-capsule,
+  #cubex-topbar-engine-switch.cbx-engine-track,
   .cbx-status-bar,
   .cubex-cmd-modal {
     border: 1px solid CanvasText;
@@ -348,7 +260,7 @@ select option {
   }
 
   .macos-topbar {
-    border-bottom: 1px solid CanvasText;
+    border-bottom: 1.5px solid CanvasText;
   }
 
   .cbx-nav-active,
@@ -357,6 +269,16 @@ select option {
     border: 2px solid Highlight !important;
     outline: 2px solid Highlight;
     outline-offset: -2px;
+  }
+
+  #cubex-topbar-engine-switch .cbx-engine-live-dot {
+    background-color: Highlight !important;
+    border: 1px solid CanvasText;
+    box-shadow: none;
+  }
+
+  #cubex-topbar-engine-switch button:not(.active-engine) {
+    opacity: 1;
   }
 
   .cbx-status-bar-action {

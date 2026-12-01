@@ -504,7 +504,7 @@
             <div class="min-h-[86px] text-xs sm:text-[13px] font-mono cbx-sub-card p-3.5 flex flex-col justify-center gap-2.5">
               <div class="flex justify-between items-center gap-2 flex-wrap">
                 <span class="cbx-text-sub">离线基础库: <span class="cbx-text-main font-bold">geoip.metadb + geosite.dat</span></span>
-                <span class="cbx-text-main font-bold tabular-nums">离线就绪 ({{ app.geodataStatus.geoip_size_str && app.geodataStatus.geosite_size_str ? (app.geodataStatus.geoip_size_str + ' + ' + app.geodataStatus.geosite_size_str) : '38.4 MB' }})</span>
+                <span class="cbx-text-main font-bold tabular-nums">离线就绪 ({{ app.geodataStatus.geoip_size_str && app.geodataStatus.geosite_size_str ? (app.geodataStatus.geoip_size_str + ' + ' + app.geodataStatus.geosite_size_str) : '--' }})</span>
               </div>
               <div class="flex justify-between items-center gap-2 flex-wrap">
                 <span class="cbx-text-sub">权威分流包: <span class="cbx-text-main"><strong class="cbx-text-main font-black text-sm tabular-nums">{{ app.geodataStatus.rules_count || 105 }} 套</strong> MRS / SRS 规则集</span></span>

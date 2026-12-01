@@ -74,7 +74,24 @@
 
   --cbx-shadow-card: var(--cbx-shadow);
   --cbx-shadow-card-hover: 0 2px 8px rgba(24, 33, 48, 0.08);
-  --cbx-shadow-topbar: 0 1px 4px rgba(24, 33, 48, 0.07);
+  --cbx-shadow-topbar: 0 2px 8px rgba(20, 28, 42, 0.08);
+  --cbx-topbar-border: #9AA6B8;
+
+  /* 顶部双核热切主次聚焦 Token（Light 陶瓷高对比抬升态） */
+  --cbx-engine-track-bg: #E2E8F0;
+  --cbx-engine-track-border: var(--cbx-border-control);
+  --cbx-engine-track-shadow: inset 0 1.5px 3px rgba(18, 26, 40, 0.10);
+  --cbx-engine-active-bg: linear-gradient(180deg, #FFFFFF 0%, #EFF6FF 100%);
+  --cbx-engine-active-border: var(--cbx-active-indicator);
+  --cbx-engine-active-text: #0F172A;
+  --cbx-engine-active-shadow: 0 2px 8px rgba(11, 87, 224, 0.18), 0 1px 2px rgba(15, 23, 42, 0.10);
+  --cbx-engine-ver-bg: rgba(11, 87, 224, 0.10);
+  --cbx-engine-ver-border: rgba(11, 87, 224, 0.28);
+  --cbx-engine-ver-text: #0842B0;
+  --cbx-engine-standby-text: #0F172A;
+  --cbx-engine-live-dot: #15803D;
+  --cbx-engine-live-ring: rgba(21, 128, 61, 0.22);
+
   --cbx-scrollbar-thumb: #7A8699;
   --cbx-scrollbar-track: transparent;
   scrollbar-width: thin;
@@ -147,7 +164,24 @@
 
   --cbx-shadow-card: var(--cbx-shadow);
   --cbx-shadow-card-hover: 0 4px 14px rgba(6, 10, 18, 0.34);
-  --cbx-shadow-topbar: 0 2px 10px rgba(6, 10, 18, 0.30);
+  --cbx-shadow-topbar: 0 3px 12px rgba(6, 10, 18, 0.38);
+  --cbx-topbar-border: #4D5B75;
+
+  /* 顶部双核热切主次聚焦 Token（Dark 青蓝微渐变高对比抬升态） */
+  --cbx-engine-track-bg: #121720;
+  --cbx-engine-track-border: var(--cbx-border-control);
+  --cbx-engine-track-shadow: inset 0 2px 4px rgba(4, 7, 14, 0.60);
+  --cbx-engine-active-bg: linear-gradient(180deg, #1E4278 0%, #152F59 100%);
+  --cbx-engine-active-border: var(--cbx-active-indicator);
+  --cbx-engine-active-text: #F8FAFC;
+  --cbx-engine-active-shadow: inset 0 1px 0 rgba(186, 230, 253, 0.26), 0 2px 10px rgba(37, 99, 235, 0.34), 0 1px 3px rgba(4, 7, 14, 0.55);
+  --cbx-engine-ver-bg: rgba(9, 20, 40, 0.56);
+  --cbx-engine-ver-border: rgba(125, 211, 252, 0.38);
+  --cbx-engine-ver-text: #BAE6FD;
+  --cbx-engine-standby-text: #E4E8F0;
+  --cbx-engine-live-dot: #4ADE80;
+  --cbx-engine-live-ring: rgba(74, 222, 128, 0.26);
+
   --cbx-scrollbar-thumb: #6B7992;
   --cbx-scrollbar-track: transparent;
 }
@@ -261,16 +295,23 @@ body::before {
   border-color: var(--cbx-border-strong);
 }
 
+.cbx-btn-disabled-neutral {
+  background: var(--cbx-surface-sub);
+  border: 1px solid var(--cbx-border);
+  color: var(--cbx-text-muted);
+  cursor: not-allowed;
+}
+
 /* Calm Precision 中性底 + 6px 语义圆点徽章 */
 .cbx-dot-badge {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 2px 8px;
+  padding: 3px 10px;
   border-radius: 6px;
   background: var(--cbx-surface-sub);
   border: 1px solid var(--cbx-border);
-  color: var(--cbx-text-secondary);
+  color: var(--cbx-text-primary);
   font-size: 11px;
   font-weight: 500;
   line-height: 1.4;
@@ -525,6 +566,11 @@ dialog.modern-dialog::backdrop {
   .cbx-btn-ghost {
     border: 1px solid ButtonText;
     color: ButtonText;
+  }
+
+  .cbx-btn-disabled-neutral {
+    border: 1px solid GrayText;
+    color: GrayText;
   }
 
   .cbx-choice-active,

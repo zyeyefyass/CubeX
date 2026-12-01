@@ -175,7 +175,7 @@
         :router-version="mainRouterPlatform.version"
         :router-logo="mainRouterPlatform.logo"
         :app-version="computedAppVersion"
-        :core-versions="systemStatus.core_versions || {}"
+        :core-versions="computedCoreVersions"
         :active-engine="activeEngine"
         :is-switching-engine="switchingEngine"
         :color-mode="colorMode"
@@ -260,184 +260,6 @@
         style="-webkit-overflow-scrolling: touch; contain: content;"
         @scroll="onMainContentScroll"
       >
-
-      <!-- Top Holographic Bar (自适应手机/桌面双屏美学：手机端严丝合缝绝不溢出、桌面端全息大气) -->
-
-      <header v-if="false" class="w-full px-2.5 sm:px-6 lg:px-8 py-2 sm:py-3.5 min-h-[52px] sm:min-h-[70px] flex items-center justify-between gap-1.5 sm:gap-4 sticky top-0 z-20 transition-[transform,opacity] duration-200 ease-out"
-
-        :class="[
-
-          headerBgClass,
-
-          isHeaderHidden ? '-translate-y-full opacity-0 pointer-events-none' : 'translate-y-0 opacity-100',
-
-          isScrolledDown ? 'bg-[#E5EAF1]/95 border-b border-slate-300/60 shadow-md' : ''
-
-        ]">
-
-        <!-- Left: Unified Control Plane Capsule (手机端精简适配，电脑端饱满呈现，完全取消冗余抽屉) -->
-
-        <div class="flex items-center gap-1.5 sm:gap-2 shrink-0">
-
-          <div class="h-[36px] sm:h-[46px] inline-flex items-center gap-1.5 sm:gap-3 px-2 sm:px-4 rounded-xl sm:rounded-2xl select-none transition-all duration-300 macos-capsule">
-
-            <!-- CubeX 3D Logo -->
-
-            <CubeXLogo :status="systemRunningStatus" :size="24" class="hover:scale-105 transition-transform sm:w-[32px] sm:h-[32px]" />
-
-            <!-- CubeX 品牌与版本号 -->
-
-            <div class="inline-flex items-center gap-1 font-mono text-xs sm:text-[13px] leading-none whitespace-nowrap">
-
-              <span class="font-black tracking-wide text-white drop-shadow-[0_1px_3px_rgba(0,0,0,0.6)]">
-
-                CubeX
-
-              </span>
-
-              <span class="font-black tracking-tight text-sky-200 drop-shadow-[0_1px_3px_rgba(0,0,0,0.6)] hidden xs:inline">
-
-                {{ systemStatus.version || 'vcheck' }}
-
-              </span>
-
-              <span class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/20 text-amber-300 border border-amber-400/30 hidden sm:inline-flex" title="Docker Hub 突破 10,000+ 下载量里程碑认证">
-
-                <span class="animate-pulse">★</span> 10.0K+
-
-              </span>
-
-            </div>
-
-          </div>
-
-        </div>
-
-        <!-- Center: Dual-Engine Switch Capsule or Store Safe Mode Capsule -->
-
-        <div class="flex items-center justify-center shrink-0 mx-auto">
-
-          <!-- Store Safe Mode (应用商店纯净合规态) -->
-          <div v-if="isStoreSafeMode"
-            @click="promptUnlockStoreMode"
-            title="当前处于应用商店纯净合规模式 · 导入外部订阅后自动满血解锁"
-            class="flex items-center px-2.5 sm:px-4 py-1 sm:py-2 rounded-xl sm:rounded-2xl transition-all duration-300 relative gap-1.5 sm:gap-2.5 macos-capsule select-none shrink-0 shadow-lg border border-cyan-400/30 bg-gradient-to-r from-sky-950/70 via-slate-900/80 to-cyan-950/70 cursor-pointer hover:border-cyan-400/60 group">
-            <CbxIcon name="bolt" :size="14" class="text-cyan-400 group-hover:scale-110 transition-transform" />
-            <div class="text-left leading-tight">
-              <span class="text-[11px] sm:text-[13px] font-bold text-slate-900 tracking-wide">双栈智能路由与 DNS 优选引擎</span>
-              <span class="hidden md:inline-block ml-2 text-[10px] px-1.5 py-0.5 rounded bg-cyan-500/20 text-cyan-300 border border-cyan-400/30 font-mono">官方合规态</span>
-            </div>
-          </div>
-
-          <!-- 满血双核切换胶囊 -->
-          <div v-else class="flex items-center p-0.5 sm:p-1.5 rounded-xl sm:rounded-2xl transition-all duration-300 relative gap-0.5 sm:gap-2 macos-capsule select-none shrink-0 shadow-lg border border-white/15">
-
-            <!-- sing-box Button -->
-
-            <button @click="switchEngine('singbox')" :disabled="switchingEngine"
-
-              title="切换至 sing-box 极速轻量引擎"
-
-              :class="[
-
-                'h-[30px] sm:h-[40px] px-2 sm:px-3.5 rounded-lg sm:rounded-xl transition-all flex items-center gap-1.5 sm:gap-2.5 active:scale-95 border select-none shrink-0 group cursor-pointer',
-
-                activeEngine === 'singbox'
-
-                  ? 'cbx-btn-primary text-white border-white/20 font-bold shadow-sm'
-
-                  : 'text-[rgba(255,240,230,0.65)] hover:text-white border-white/10 bg-black/25 hover:bg-white/10'
-
-              ]">
-
-              <img src="/logo-singbox.svg" class="w-4 h-4 sm:w-6 sm:h-6 object-contain shrink-0 " alt="sing-box" />
-
-              <div class="text-left leading-none">
-
-                <span class="text-[11px] sm:text-[13px] font-black whitespace-nowrap" :class="activeEngine === 'singbox' ? 'text-white' : 'text-slate-100'">
-
-                  <span class="inline sm:hidden">sing</span><span class="hidden sm:inline">sing-box</span>
-
-                </span>
-
-                <span class="hidden md:block text-[10px] font-sans text-slate-400 mt-0.5">极速轻量</span>
-
-              </div>
-
-            </button>
-
-            <!-- Mihomo Button -->
-
-            <button @click="switchEngine('mihomo')" :disabled="switchingEngine"
-
-              title="切换至 Mihomo 规则完备引擎"
-
-              :class="[
-
-                'h-[30px] sm:h-[40px] px-2 sm:px-3.5 rounded-lg sm:rounded-xl transition-all flex items-center gap-1.5 sm:gap-2.5 active:scale-95 border select-none shrink-0 group cursor-pointer',
-
-                activeEngine === 'mihomo'
-
-                  ? 'cbx-btn-primary text-white border-white/20 font-bold shadow-sm'
-
-                  : 'text-[rgba(255,240,230,0.65)] hover:text-white border-white/10 bg-black/25 hover:bg-white/10'
-
-              ]">
-
-              <img src="/logo-mihomo.svg" class="w-4 h-4 sm:w-6 sm:h-6 object-contain shrink-0 " alt="Mihomo" />
-
-              <div class="text-left leading-none">
-
-                <span class="text-[11px] sm:text-[13px] font-black whitespace-nowrap" :class="activeEngine === 'mihomo' ? 'text-white' : 'text-slate-100'">
-
-                  <span class="inline sm:hidden">mihomo</span><span class="hidden sm:inline">Mihomo</span>
-
-                </span>
-
-                <span class="hidden md:block text-[10px] font-sans text-slate-400 mt-0.5">规则完备</span>
-
-              </div>
-
-            </button>
-
-            <div v-if="switchingEngine" class="absolute inset-0 bg-white/10 border border-white/20 text-white/95 rounded-xl flex items-center justify-center gap-1.5 text-[10px] sm:text-xs text-emerald-300 font-mono animate-pulse z-10">
-
-              <CbxIcon name="refresh" :size="12" class="animate-spin" />
-              <span>热切中...</span>
-
-            </div>
-
-          </div>
-
-        </div>
-
-        <!-- Right: 宿主机平台胶囊 -->
-
-        <div class="flex items-center gap-1.5 sm:gap-2 shrink-0">
-
-          <button @click="activeMasterTab = 'system'"
-
-            :title="'当前联动宿主: ' + hostBadge.name + ' (点击进入「宿主共生」控制台)'"
-
-            class="h-[30px] sm:h-[42px] md:h-[46px] inline-flex items-center gap-1 sm:gap-2.5 px-1.5 sm:px-3.5 rounded-lg sm:rounded-2xl macos-capsule hover:border-sky-400/50 group select-none transition-all duration-300 cursor-pointer shrink-0">
-
-            <img :src="hostBadge.svg" class="w-4 h-4 sm:w-6 sm:h-6 object-contain shrink-0  group-hover:scale-110 transition-transform" :alt="hostBadge.shortName" />
-
-            <span class="hidden md:inline text-xs sm:text-[13px] font-bold font-mono text-emerald-200 group-hover:text-sky-300 whitespace-nowrap truncate max-w-[140px] leading-none transition-colors">
-
-              {{ hostBadge.name }}
-
-            </span>
-
-            <span :class="['w-1.5 sm:w-2 h-1.5 sm:h-2 rounded-full shrink-0', hostBadge.online ? 'bg-sky-400' : 'bg-rose-400']"></span>
-
-          </button>
-
-
-
-        </div>
-
-      </header>
 
     <transition-group name="speedtest-toast" tag="div"
 
@@ -2594,7 +2416,7 @@
 
                       <span class="text-[10px] px-2 py-0.5 rounded-full cbx-badge-info border font-mono font-bold">
 
-                        {{ systemOverview.panel_latest_version || 'vcheck' }}
+                        {{ systemOverview.panel_latest_version || '--' }}
 
                       </span>
 
@@ -2602,7 +2424,7 @@
 
                     <p class="text-xs cbx-text-sub mt-0.5 font-mono">
 
-                      当前运行: <span class="cbx-text-main font-semibold">{{ systemOverview.cubex_version || 'vcheck' }}</span> ➔ 目标新版: <span class="text-emerald-700 dark:text-emerald-300 font-semibold">{{ systemOverview.panel_latest_version || 'vcheck' }}</span>
+                      当前运行: <span class="cbx-text-main font-semibold">{{ systemOverview.cubex_version || '--' }}</span> ➔ 目标新版: <span class="text-emerald-700 dark:text-emerald-300 font-semibold">{{ systemOverview.panel_latest_version || '--' }}</span>
 
                     </p>
 
@@ -4013,20 +3835,26 @@ watch(() => ir.value?.proxies, (newProxies) => {
 }, { immediate: true })
 
 const computedAppVersion = computed(() => {
-  return systemOverview.value?.panel_curr_version || systemStatus.value?.version || '--'
+  const pv = systemOverview.value?.panel_curr_version
+  if (pv && pv !== '--' && pv !== 'vcheck') return pv
+  const sv = systemStatus.value?.version
+  if (sv && sv !== '--' && sv !== 'vcheck') return sv
+  return typeof __CUBEX_PKG_VERSION__ !== 'undefined' ? __CUBEX_PKG_VERSION__ : '--'
 })
 
-const activeHostBadge = computed(() => {
-  const p = hostConfig.value?.platform || systemStatus.value?.platform
-  if (p) {
-    if (p.includes('ros') || p.includes('routeros')) return 'RouterOS v7'
-    if (p.includes('fnos')) return '飞牛 fnOS'
-    if (p.includes('pve')) return 'PVE LXC'
-    if (p.includes('ikuai')) return '爱快 iKuai'
-    if (p.includes('openwrt')) return 'OpenWrt'
-    return p
-  }
-  return '原生共生底座'
+const computedCoreVersions = computed(() => {
+  const cv = systemStatus.value?.core_versions || {}
+  const sb = (cv.sing_box && cv.sing_box !== '--' && cv.sing_box !== 'vcheck')
+    ? cv.sing_box
+    : ((systemOverview.value?.singbox_curr_version && systemOverview.value.singbox_curr_version !== '--' && systemOverview.value.singbox_curr_version !== 'vcheck')
+        ? systemOverview.value.singbox_curr_version
+        : '')
+  const mh = (cv.mihomo && cv.mihomo !== '--' && cv.mihomo !== 'vcheck')
+    ? cv.mihomo
+    : ((systemOverview.value?.mihomo_curr_version && systemOverview.value.mihomo_curr_version !== '--' && systemOverview.value.mihomo_curr_version !== 'vcheck')
+        ? systemOverview.value.mihomo_curr_version
+        : '')
+  return { sing_box: sb, mihomo: mh }
 })
 
 const mainRouterPlatform = computed(() => {
@@ -6780,7 +6608,7 @@ const runMemoryReclaim = async () => {
     if (res.ok) {
       const data = await res.json()
       if (data.memory_conntrack) memoryConntrackStatus.value = data.memory_conntrack
-      showToast(`Go 物理内存强制退还完成！已退还 ${data.freed_mb?.toFixed(1) || 'vcheck'} MB 内存给宿主系统`)
+      showToast(`Go 物理内存强制退还完成！已退还 ${data.freed_mb?.toFixed(1) || '0.0'} MB 内存给宿主系统`)
     }
   } catch (e) {
     showToast('内存回收执行失败: ' + e.message, true)
@@ -6814,12 +6642,6 @@ const rootBgClass = computed(() => {
 const sidebarBgClass = computed(() => {
 
   return 'macos-sidebar border-r border-white/10'
-
-})
-
-const headerBgClass = computed(() => {
-
-  return 'macos-topbar'
 
 })
 
@@ -7505,68 +7327,16 @@ const toggleIoTGuard = async () => {
   }
 }
 
-// 🌅 两全其美智能吸顶与自动避让系统 (Smart Scroll Auto-Hide & Instant Reveal)
-
-// 向下滚动时自动收起页眉，为下方卡片留出 100% 视野；轻微向上滚动或鼠标移至顶端时瞬间滑下呈现
-
-const isHeaderHidden = ref(false)
-
-const isScrolledDown = ref(false)
-
-const headerAutoMode = ref(true) // 默认开启「两全其美」智能避让
-
-let lastScrollY = 0
-
-let scrollRafId = null
-
+// 主视口滚动节流状态（滚动期间静默遥测轮询，保障 60FPS 顺滑滚动）
 let isUserScrolling = false
-
 let scrollStopTimer = null
 
-function onMainContentScroll(e) {
-
-  if (scrollRafId) return
-
-  const currentScrollY = e.target.scrollTop || 0
-
+function onMainContentScroll() {
   isUserScrolling = true
-
   if (scrollStopTimer) clearTimeout(scrollStopTimer)
-
   scrollStopTimer = setTimeout(() => {
-
     isUserScrolling = false
-
   }, 400)
-
-  scrollRafId = requestAnimationFrame(() => {
-
-    scrollRafId = null
-
-    const scrolled = currentScrollY > 15
-
-    if (isScrolledDown.value !== scrolled) {
-
-      isScrolledDown.value = scrolled
-
-    }
-
-    // 手机端保持顶栏平稳锚定（杜绝滑动手势中上下晃荡掉帧）；电脑端保持平滑避让
-
-    const isMobile = typeof window !== 'undefined' && window.innerWidth < 768
-
-    const shouldHide = !isMobile && headerAutoMode.value && currentScrollY > 80 && currentScrollY > lastScrollY
-
-    if (isHeaderHidden.value !== shouldHide) {
-
-      isHeaderHidden.value = shouldHide
-
-    }
-
-    lastScrollY = currentScrollY
-
-  })
-
 }
 
 const activeEngine = ref('singbox')
@@ -9944,19 +9714,19 @@ const hostConfig = ref({
 
 const systemOverview = ref({
 
-  cubex_version: 'vcheck',
+  cubex_version: '--',
 
-  panel_curr_version: 'vcheck',
+  panel_curr_version: '--',
 
-  panel_latest_version: 'vcheck',
+  panel_latest_version: '--',
 
-  mihomo_curr_version: 'vcheck',
+  mihomo_curr_version: '--',
 
-  mihomo_latest_version: 'vcheck',
+  mihomo_latest_version: '--',
 
-  singbox_curr_version: 'vcheck',
+  singbox_curr_version: '--',
 
-  singbox_latest_version: 'vcheck',
+  singbox_latest_version: '--',
 
   panel_update_avail: false,
 
@@ -10085,9 +9855,9 @@ const geodataSearchQuery = ref('')
 
 const geodataStatus = ref({
 
-  total_rules: 240005,
+  total_rules: 0,
 
-  version: '20261022213920',
+  version: '--',
 
   latest_version: '',
 
@@ -10097,13 +9867,13 @@ const geodataStatus = ref({
 
   last_updated: '',
 
-  geoip_size_str: '8.03 MB',
+  geoip_size_str: '',
 
-  geosite_size_str: '4.10 MB',
+  geosite_size_str: '',
 
-  rules_count: 105,
+  rules_count: 0,
 
-  files_count: 105,
+  files_count: 0,
 
   files: [],
 
@@ -10601,7 +10371,7 @@ function buildDiagnosticMarkdown(data) {
 
   return `### 🌌 CubeX 运行环境诊断报告 (已脱敏)
 
-- **系统版本**: CubeX ${meta.version || 'vcheck'} (${meta.os || 'linux'}/${meta.arch || 'amd64'})
+- **系统版本**: CubeX ${meta.version || '--'} (${meta.os || 'linux'}/${meta.arch || 'amd64'})
 
 - **双核状态**: 活动内核 \`${eng.active_engine || 'mihomo'}\` (运行正常: ${eng.running ? '是' : '否'})
 
@@ -11054,14 +10824,6 @@ watch(isStoreSafeMode, (val) => {
     }
   }
 }, { immediate: true })
-
-function promptUnlockStoreMode() {
-  if (typeof showToast === 'function') {
-    showToast('💡 当前处于应用商店纯净合规模式。导入外部订阅或在设置中关闭合规锁，即可自动恢复满血双核混动驾驶舱！')
-  } else {
-    alert('💡 当前处于应用商店纯净合规模式。导入外部订阅或在设置中关闭合规锁，即可自动恢复满血双核混动驾驶舱！')
-  }
-}
 
 const customNodes = computed(() => {
 
@@ -12015,11 +11777,11 @@ const openSourcePreview = (src) => {
 
 const adblockStats = ref({
 
-  total_rules: 233481,
+  total_rules: 0,
 
-  blocked_today: 1428,
+  blocked_today: 0,
 
-  blocked_total: 12890,
+  blocked_total: 0,
 
   recent_list: []
 
@@ -13933,13 +13695,13 @@ function openGitHubIssuePrompt() {
 
   if (systemOverview.value?.mihomo_update_avail) {
 
-    parts.push(`Mihomo ${systemOverview.value.mihomo_latest_version} (当前: ${systemOverview.value.mihomo_curr_version || 'vcheck'})`)
+    parts.push(`Mihomo ${systemOverview.value.mihomo_latest_version} (当前: ${systemOverview.value.mihomo_curr_version || '--'})`)
 
   }
 
   if (systemOverview.value?.singbox_update_avail) {
 
-    parts.push(`sing-box ${systemOverview.value.singbox_latest_version} (当前: ${systemOverview.value.singbox_curr_version || 'vcheck'})`)
+    parts.push(`sing-box ${systemOverview.value.singbox_latest_version} (当前: ${systemOverview.value.singbox_curr_version || '--'})`)
 
   }
 
@@ -13959,7 +13721,7 @@ function openGitHubIssuePrompt() {
 
 - 系统架构：${systemOverview.value?.arch || 'amd64'}
 
-- CubeX 版本：${systemOverview.value?.cubex_version || 'vcheck'}
+- CubeX 版本：${systemOverview.value?.cubex_version || '--'}
 
 - 底座平台：${hostInfo.value?.os_name || 'MikroTik RouterOS'}
 
@@ -14124,6 +13886,8 @@ async function updateGeoData() {
 
     if (data.success !== false) {
 
+      const syncedRules = data.total_rules ?? geodataStatus.value.total_rules ?? 0
+
       geodataStatus.value = {
 
         ...geodataStatus.value,
@@ -14132,7 +13896,7 @@ async function updateGeoData() {
 
         has_update: false,
 
-        total_rules: data.total_rules || 240005,
+        total_rules: syncedRules,
 
         last_updated: data.updated_at || timeStr
 
@@ -14140,13 +13904,13 @@ async function updateGeoData() {
 
       if (adblockStats.value) {
 
-        adblockStats.value.total_rules = data.total_rules || 240005
+        adblockStats.value.total_rules = syncedRules
 
       }
 
       geodataLastUpdateText.value = `${timeStr} 规则库已同步`
 
-      const ruleCountStr = (data.total_rules || 240005).toLocaleString()
+      const ruleCountStr = syncedRules ? syncedRules.toLocaleString() : '--'
 
       geoUpdateLog.value = `🎉 [${timeStr}] 规则库更新完毕！已成功同步 ${data.files_updated || geodataStatus.value.rules_count || 105} 套规则库，全网生效规则达 ${ruleCountStr} 条，内存路由引擎已热重载生效。`
 
@@ -21976,6 +21740,7 @@ onUnmounted(() => {
   }
   if (backendHeartbeatTimer) clearInterval(backendHeartbeatTimer)
   if (pollingResumeTimer) clearTimeout(pollingResumeTimer)
+  if (scrollStopTimer) clearTimeout(scrollStopTimer)
   if (toastTimer) clearTimeout(toastTimer)
   appLifecycleTimers.forEach(id => clearInterval(id))
   appLifecycleTimers.length = 0

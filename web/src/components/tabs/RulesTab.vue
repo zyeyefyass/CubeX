@@ -245,7 +245,7 @@
 
         <div class="flex items-center gap-2 flex-wrap font-mono">
           <span class="text-xs cbx-badge-ok px-3 py-1 rounded-full border font-bold shadow-sm tabular-nums">
-            规则库: {{ app.adblockStats.total_rules || 233481 }} 条
+            规则库: {{ app.adblockStats.total_rules ? app.adblockStats.total_rules.toLocaleString() : '--' }} 条
           </span>
           <span class="text-xs cbx-badge-info px-3 py-1 rounded-full border font-bold shadow-sm tabular-nums">
             拦截率: {{ app.dnsFilterStats.blockedPercentage }}%
