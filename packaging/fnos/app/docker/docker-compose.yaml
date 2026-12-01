@@ -23,4 +23,3 @@ services:
       - CUBEX_DEPLOY_METHOD=fpk
       - CUBEX_PORT=2026
       - CUBEX_LISTEN=:2026
-      - GOMEMLIMIT=128MiB
