@@ -1,18 +1,26 @@
 <template>
-  <header class="deployer-topbar shrink-0 h-14 sm:h-16 px-3 sm:px-6 flex items-center justify-between gap-2 select-none z-30">
-    <!-- 左侧：品牌标识 -->
-    <div class="flex items-center gap-2.5 shrink-0 min-w-0">
-      <img src="/logo-cubex.svg" class="w-7 h-7 sm:w-8 sm:h-8 shrink-0" alt="CubeX Logo" />
-      <div class="flex items-center gap-2 min-w-0">
-        <span class="text-sm sm:text-base font-semibold tracking-wide cbx-text-main font-mono whitespace-nowrap">CubeX 部署向导</span>
-        <span class="cbx-dot-badge font-mono tabular-nums hidden sm:inline-flex">
+  <header
+    class="deployer-topbar shrink-0 h-14 sm:h-16 md:h-[68px] px-3 sm:px-5 lg:px-7 flex items-center justify-between gap-2 sm:gap-3 lg:gap-4 select-none z-30 transition-colors duration-200"
+    style="contain: layout style paint;"
+  >
+    <!-- 左侧：品牌标识与状态版本 -->
+    <div class="flex items-center gap-2 sm:gap-3 shrink-0 min-w-0">
+      <img src="/logo-cubex.svg" class="w-8 h-8 sm:w-9 sm:h-9 md:w-[38px] md:h-[38px] shrink-0 object-contain" alt="CubeX Logo" />
+      <div class="flex items-center gap-2 sm:gap-2.5 min-w-0">
+        <span class="text-base sm:text-lg md:text-xl font-bold tracking-tight cbx-text-main font-mono leading-none whitespace-nowrap">
+          CubeX
+        </span>
+        <span class="text-sm sm:text-[15px] md:text-base font-semibold cbx-text-sub leading-none whitespace-nowrap hidden min-[400px]:inline">
+          部署向导
+        </span>
+        <span class="cbx-dot-badge font-mono tabular-nums text-xs px-2.5 py-1 hidden md:inline-flex items-center gap-1.5 whitespace-nowrap shrink-0">
           <span class="cbx-dot" :style="{ background: online ? 'var(--cbx-ok-fg)' : 'var(--cbx-danger-fg)' }" aria-hidden="true"></span>
           <span>{{ version }}</span>
         </span>
       </div>
     </div>
 
-    <!-- 中间：5 步线性进度指示（768px 平板与桌面零挤压自适应） -->
+    <!-- 中间：线性步骤指示（1280px+ 桌面展示，零挤压自适应） -->
     <nav aria-label="部署步骤" class="hidden xl:flex items-center gap-1.5 min-w-0">
       <template v-for="(step, idx) in visibleSteps" :key="step.num">
         <button
@@ -20,46 +28,46 @@
           :disabled="step.disabled"
           :aria-current="step.active ? 'step' : undefined"
           @click="$emit('select-step', step.num)"
-          class="px-2.5 py-1 rounded-md text-xs font-medium flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed whitespace-nowrap shrink-0"
+          class="h-9 px-3 rounded-lg text-[13px] font-medium flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed whitespace-nowrap shrink-0"
           :class="step.active ? 'cbx-badge-info font-semibold' : 'cbx-text-sub hover:bg-[var(--cbx-surface-hover)]'"
         >
-          <span class="font-mono tabular-nums text-[11px]">{{ step.num }}.</span>
+          <span class="font-mono tabular-nums text-xs">{{ step.num }}.</span>
           <span>{{ step.label }}</span>
         </button>
         <span v-if="idx < visibleSteps.length - 1" class="cbx-text-muted text-xs font-mono" aria-hidden="true">/</span>
       </template>
     </nav>
 
-    <!-- 右侧：一键体检 + 返回控制台 + 深浅主题切换 -->
-    <div class="flex items-center gap-2 shrink-0">
+    <!-- 右侧：一键体检 + 返回控制台 + 深浅主题切换（统一 36px-40px 高度） -->
+    <div class="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
       <button
         type="button"
         @click="$emit('open-doctor')"
-        class="px-2.5 sm:px-3 py-1.5 rounded-lg cbx-btn-ghost text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
+        class="h-9 sm:h-10 px-2.5 sm:px-3.5 rounded-full deployer-capsule text-xs sm:text-[13px] md:text-sm font-semibold inline-flex items-center gap-1.5 sm:gap-2 cursor-pointer whitespace-nowrap shrink-0 cbx-touch-extend"
         title="运行一键网络与环境体检"
       >
-        <CbxIcon name="radar" :size="14" style="color: var(--cbx-accent-fg);" class="shrink-0" />
+        <CbxIcon name="radar" :size="18" style="color: var(--cbx-accent-fg);" class="shrink-0" />
         <span>一键体检</span>
       </button>
 
       <a
         v-if="mode === 'integrated'"
         href="/"
-        class="px-2.5 sm:px-3 py-1.5 rounded-lg cbx-btn-ghost text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
+        class="h-9 w-9 sm:w-auto sm:h-10 sm:px-3.5 rounded-full deployer-capsule text-[13px] md:text-sm font-semibold inline-flex items-center justify-center gap-2 cursor-pointer whitespace-nowrap shrink-0 cbx-touch-extend"
         title="返回 CubeX 主后台"
       >
-        <CbxIcon name="overview" :size="14" class="shrink-0" />
+        <CbxIcon name="overview" :size="18" class="shrink-0" />
         <span class="hidden sm:inline">返回主控台</span>
       </a>
 
       <button
         type="button"
         @click="$emit('toggle-theme')"
-        class="w-8 h-8 sm:w-9 sm:h-9 rounded-full deployer-capsule flex items-center justify-center cursor-pointer shrink-0 cbx-touch-extend"
+        class="w-9 h-9 sm:w-10 sm:h-10 rounded-full deployer-capsule flex items-center justify-center cursor-pointer shrink-0 cbx-touch-extend"
         :aria-label="colorMode === 'dark' ? '切换为温润浅色模式' : '切换为哑光深色模式'"
         :title="colorMode === 'dark' ? '切换为浅色主题' : '切换为深色主题'"
       >
-        <CbxIcon :name="colorMode === 'dark' ? 'sun' : 'moon'" :size="16" />
+        <CbxIcon :name="colorMode === 'dark' ? 'sun' : 'moon'" :size="19" />
       </button>
     </div>
   </header>

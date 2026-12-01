@@ -6,20 +6,21 @@
 
 .deployer-topbar {
   background: var(--cbx-surface-topbar);
-  border-bottom: 1px solid var(--cbx-border);
+  border-bottom: 1px solid var(--cbx-border-strong);
+  box-shadow: var(--cbx-shadow-topbar);
   color: var(--cbx-text-primary);
 }
 
 .deployer-capsule {
   background: var(--cbx-surface-capsule);
-  border: 1px solid var(--cbx-border);
+  border: 1px solid var(--cbx-border-strong);
   color: var(--cbx-text-primary);
   transition: background-color 0.15s ease, border-color 0.15s ease;
 }
 
 .deployer-capsule:hover:not(:disabled) {
   background: var(--cbx-surface-sub-hover);
-  border-color: var(--cbx-border-strong);
+  border-color: var(--cbx-border-control);
 }
 
 /* 非侵入式交互后校验反馈（遵循 modern-web-guidance forms 规范，禁止裸 :invalid） */

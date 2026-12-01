@@ -27,8 +27,8 @@
   --cbx-surface-sub-hover: #E2E7EE;
   --cbx-surface-elevated: #F8F9FB;
   --cbx-surface-sidebar: #EFF1F4;
-  --cbx-surface-topbar: rgba(242, 244, 247, 0.94);
-  --cbx-surface-capsule: #ECEFF3;
+  --cbx-surface-topbar: #F4F6F9;
+  --cbx-surface-capsule: #E8ECF2;
   --cbx-surface-input: #FBFBFD;
   --cbx-surface-terminal: #161B22;
   --cbx-surface-hover: rgba(11, 87, 224, 0.07);
@@ -74,6 +74,7 @@
 
   --cbx-shadow-card: var(--cbx-shadow);
   --cbx-shadow-card-hover: 0 2px 8px rgba(24, 33, 48, 0.08);
+  --cbx-shadow-topbar: 0 1px 4px rgba(24, 33, 48, 0.07);
   --cbx-scrollbar-thumb: #7A8699;
   --cbx-scrollbar-track: transparent;
   scrollbar-width: thin;
@@ -99,8 +100,8 @@
   --cbx-surface-sub-hover: #313B4D;
   --cbx-surface-elevated: #28303F;
   --cbx-surface-sidebar: #1C212B;
-  --cbx-surface-topbar: rgba(28, 33, 43, 0.94);
-  --cbx-surface-capsule: #252C3A;
+  --cbx-surface-topbar: #1E2430;
+  --cbx-surface-capsule: #272F3E;
   --cbx-surface-input: #1D232E;
   --cbx-surface-terminal: #11151C;
   --cbx-surface-hover: rgba(148, 163, 184, 0.10);
@@ -146,6 +147,7 @@
 
   --cbx-shadow-card: var(--cbx-shadow);
   --cbx-shadow-card-hover: 0 4px 14px rgba(6, 10, 18, 0.34);
+  --cbx-shadow-topbar: 0 2px 10px rgba(6, 10, 18, 0.30);
   --cbx-scrollbar-thumb: #6B7992;
   --cbx-scrollbar-track: transparent;
 }
@@ -527,7 +529,9 @@ dialog.modern-dialog::backdrop {
 
   .cbx-choice-active,
   [aria-selected="true"],
-  [aria-current="page"] {
+  [aria-current="page"],
+  [aria-current="step"],
+  [aria-pressed="true"] {
     border: 2px solid Highlight !important;
     outline: 2px solid Highlight;
     outline-offset: -2px;
