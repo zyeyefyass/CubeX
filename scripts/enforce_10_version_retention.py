@@ -17,11 +17,11 @@ import re
 import urllib.request
 import subprocess
 
-MAX_VERSIONS = 10
+MAX_VERSIONS = 5
 REPO = "zyeyefyass/CubeX"
 
-# 里程碑常驻白名单：除非用户明确下达删除指令，任何自动清理流程严禁删除下列版本的 Release、资产与 Tag
-PINNED_RELEASES = frozenset({"v10.0"})
+# 可选里程碑常驻白名单（按用户指令已解除 v10.0 豁免，全平台统一仅保留最新 5 个版本）
+PINNED_RELEASES = frozenset()
 
 _TAG_RE = re.compile(r"^(?:test[-_.]?)?v?(\d+)\.(\d+)(?:\.(\d+))?(?:[-_.](.+))?$", re.IGNORECASE)
 
