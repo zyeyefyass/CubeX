@@ -66,19 +66,15 @@ TAG = get_tag()
 
 RELEASE_TITLE = f"CubeX {TAG}"
 
-RELEASE_BODY = f"""## CubeX {TAG} 精修更新
+RELEASE_BODY = f"""## CubeX {TAG} 稳定与体验修复
 
-这是一次专注体验打磨与细节修复的小版本，不改动数据目录和部署方式，老用户可直接原地升级。
+这是一次专注登录体验和状态展示准确性的小更新，不改动数据目录和配置结构，老用户可直接原地在线升级。
 
 ### 修复了什么？
-* **修好了日志弹窗按钮挤成竖排的问题**：系统日志顶部栏的「清屏」「复制报告」等按钮不再折行撑破边框，最右侧关闭按钮完整可见；日志里的英文单词也不再被拦腰截断。
-* **日志警告更准了**：Mihomo 正常启动监听的信息不再误报成黄色警告，打开「警告」列表看到的都是真正需要留意的问题。
-* **修好了自动切换误判**：自动防断网巡检现在只盯着真实节点，不会再误把「国外流量」这类策略分组当成坏节点切走，规则模式下也不会乱动全局分组。
-
-### 优化了什么？
-* **后台直接点进「部署向导」**：不用再手动在浏览器地址栏拼 `/deploy` 了，主控制台顶栏和侧边栏都补上了直达入口。
-* **界面提示全员“说人话”**：清理了弹窗、体检卡片和报错提示里的晦涩缩写和英文报错，遇到问题直接告诉你是怎么回事、下一步怎么处理。
-* **全站界面更整齐稳重**：统一优化了各弹窗按钮防裁切，给流量、延迟和内存等跳动数字补齐了等宽对齐，刷新时画面不再左右晃动，同时清理了界面与日志里多余的彩色小图标。
+* **在线升级后不用再反复重输密码**：以前热更重启完成后，后台会自动退出并弹出控制台口令框；现在有效登录状态会安全保存到本地，升级重启完可以直接无缝继续使用（只有在你修改密码、主动退出或登录到期时才会失效）。同时，点击升级前就会提前核验登录状态，不会再跑完流程才弹窗。
+* **修好点击升级按钮时的误判**：修复了在系统页点击「校验并在线热更」时会误触发强制覆盖的问题，常规热更过程更稳妥。
+* **「运行底座」不再串台显示主路由型号**：当 CubeX 运行在 PVE 容器、飞牛 fnOS 或普通 Linux 沙盒并联动 RouterOS 主路由时，「CubeX 系统守护进程」卡片现在会如实显示当前设备自身的运行环境（例如 `PVE LXC (amd64)`），不再把主路由的系统版本套到本机头上。
+* **主路由固件检查超时不再误亮绿灯**：当 RouterOS 主路由连接官方更新服务器超时或解析失败时，界面会如实显示「检查失败」并给出通俗的排查提示，不再误报成绿色的「已是最新稳定版」。
 
 ---
 
@@ -252,16 +248,15 @@ def upload_asset(token, release_id, upload_url_tpl, file_path):
     cmd = [
         curl_bin,
         "--http1.1",
-        "--retry", "6",
-        "--retry-delay", "5",
-        "--retry-all-errors",
+        "--tcp-nodelay",
+        "--keepalive-time", "15",
         "-s", "-S",
         "-w", "\n%{http_code}",
         "-L",
         "--connect-timeout", "20",
-        "--speed-limit", "10240",
+        "--speed-limit", "5120",
         "--speed-time", "60",
-        "--max-time", "600",
+        "--max-time", "900",
         "-X", "POST",
         "-H", f"Authorization: token {token}",
         "-H", f"Content-Type: {content_type}",
@@ -272,7 +267,8 @@ def upload_asset(token, release_id, upload_url_tpl, file_path):
         cmd.extend(["-x", PROXY])
     cmd.append(upload_url)
 
-    for attempt in range(1, 5):
+    max_attempts = 12 if size >= 20 * 1024 * 1024 else 4
+    for attempt in range(1, max_attempts + 1):
         # Ensure no dirty starter exists before attempting upload
         assets = get_assets_map(token, release_id)
         if name in assets:
@@ -282,21 +278,27 @@ def upload_asset(token, release_id, upload_url_tpl, file_path):
                 return True
             print(f"   - 清理未就绪残片 {name} (ID: {cur_a['id']})...", flush=True)
             gh_api(token, "DELETE", f"/releases/assets/{cur_a['id']}")
-            time.sleep(3)
+            time.sleep(2)
 
-        use_openssl = (attempt >= 3)
+        # For large assets (>=20MB) in direct mode, prefer Python OpenSSL streaming on odd attempts (faster & avoids Windows Schannel resets)
+        use_openssl = (attempt % 2 == 1) if size >= 20 * 1024 * 1024 else (attempt >= 3)
         if use_openssl:
-            print(f"   - 第 {attempt}/4 次传输 (OpenSSL 流式)...", flush=True)
+            print(f"   - 第 {attempt}/{max_attempts} 次传输 (OpenSSL 流式)...", flush=True)
             status_code, _, err_msg = _upload_via_openssl(token, upload_url, file_path, content_type)
             ret_code = 0 if status_code in (200, 201) else 1
             http_code = str(status_code) if status_code else "000"
         else:
-            print(f"   - 第 {attempt}/4 次传输 (curl)...", flush=True)
-            res = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=960)
-            lines = res.stdout.strip().splitlines()
-            http_code = lines[-1].strip() if lines else ""
-            ret_code = res.returncode
-            err_msg = res.stderr[:150]
+            print(f"   - 第 {attempt}/{max_attempts} 次传输 (curl)...", flush=True)
+            try:
+                res = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=930)
+                lines = res.stdout.strip().splitlines()
+                http_code = lines[-1].strip() if lines else ""
+                ret_code = res.returncode
+                err_msg = res.stderr[:150]
+            except subprocess.TimeoutExpired:
+                ret_code = 124
+                http_code = "000"
+                err_msg = "curl timeout after 930s"
 
         # Wait for GitHub background storage finalization
         print("   - 等待 GitHub 云端入库终审校验...", flush=True)
