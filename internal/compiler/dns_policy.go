@@ -8,6 +8,30 @@ import (
 	"github.com/zyeyefyass/CubeX/internal/schema"
 )
 
+const (
+	// DefaultFakeIPSupernet is the /15 route-address supernet routed by host gateways (198.18.0.0/15).
+	DefaultFakeIPSupernet = "198.18.0.0/15"
+	// MihomoDefaultFakeIPRange allocates Mihomo Fake-IPs strictly from the lower /16 half.
+	MihomoDefaultFakeIPRange = "198.18.0.0/16"
+	// SingboxDefaultFakeIPRange allocates sing-box Fake-IPs strictly from the upper /16 half.
+	SingboxDefaultFakeIPRange = "198.19.0.0/16"
+)
+
+// ResolveCoreFakeIPRange splits the default 198.18.0.0/15 supernet into two non-overlapping /16 pools
+// (Mihomo: 198.18.0.0/16, sing-box: 198.19.0.0/16) so hot-swapping cores can never collide on stale
+// client Fake-IP mappings (e.g. github.com mapping to an Apple cert after switching cores).
+// Explicit custom non-default CIDRs configured in IR are preserved verbatim.
+func ResolveCoreFakeIPRange(configured string, engine schema.EngineType) string {
+	trimmed := strings.TrimSpace(configured)
+	if trimmed == "" || trimmed == DefaultFakeIPSupernet {
+		if schema.NormalizeEngineType(engine) == schema.EngineSingbox {
+			return SingboxDefaultFakeIPRange
+		}
+		return MihomoDefaultFakeIPRange
+	}
+	return trimmed
+}
+
 // BuiltinPTDirectDomains lists built-in PT tracker domains that must resolve via domestic direct DNS
 // and populate Mihomo nameserver-policy unless explicitly overridden by ForceProxyDomains.
 var BuiltinPTDirectDomains = []string{
@@ -30,6 +54,7 @@ type DomainDNSPolicy struct {
 	ForceProxyDomains          []string
 	ForceDirectDomains         []string
 	MihomoFakeIPFilter         []string
+	MihomoFakeIPFilterRules    []string
 	MihomoDirectNSPolicyDomains []string
 	MihomoProxyNSPolicyDomains  []string
 	SingboxDirectSuffixes      []string
@@ -241,6 +266,48 @@ func isParentOfAnyInDomainSet(candidate string, set map[string]struct{}) bool {
 	return false
 }
 
+// formatMihomoFakeIPRealIPRule converts a legacy fake-ip-filter pattern into a Mihomo
+// `fake-ip-filter-mode: rule` real-ip rule so ForceProxyDomains can strictly precede RULE-SET,cn_domain.
+func formatMihomoFakeIPRealIPRule(raw string) string {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return ""
+	}
+	lower := strings.ToLower(trimmed)
+	if strings.HasPrefix(lower, "rule-set:") {
+		tag := strings.TrimSpace(trimmed[len("rule-set:"):])
+		if tag == "" {
+			return ""
+		}
+		return "RULE-SET," + tag + ",real-ip"
+	}
+	if strings.HasPrefix(lower, "geosite:") {
+		tag := strings.TrimSpace(trimmed[len("geosite:"):])
+		if tag == "" {
+			return ""
+		}
+		return "GEOSITE," + tag + ",real-ip"
+	}
+	if strings.Contains(trimmed, "*") {
+		return "DOMAIN-WILDCARD," + trimmed + ",real-ip"
+	}
+	if strings.HasPrefix(trimmed, "+.") {
+		rest := strings.TrimPrefix(trimmed, "+.")
+		if rest == "" {
+			return ""
+		}
+		return "DOMAIN-SUFFIX," + rest + ",real-ip"
+	}
+	if strings.HasPrefix(trimmed, ".") {
+		rest := strings.TrimPrefix(trimmed, ".")
+		if rest == "" {
+			return ""
+		}
+		return "DOMAIN-SUFFIX," + rest + ",real-ip"
+	}
+	return "DOMAIN," + trimmed + ",real-ip"
+}
+
 // ResolveDomainDNSPolicy computes the unified DNS & fake-ip-filter policy for both Mihomo and sing-box.
 // Priority: ForceProxyDomains > ForceDirectDomains > Builtin PT / FakeIPFilter.
 func ResolveDomainDNSPolicy(ir *schema.ConfigIR, hasCNDomainMRS bool) DomainDNSPolicy {
@@ -334,6 +401,30 @@ func ResolveDomainDNSPolicy(ir *schema.ConfigIR, hasCNDomainMRS bool) DomainDNSP
 	for _, d := range policy.ForceDirectDomains {
 		appendFakeIP("+." + d)
 	}
+
+	// Build ordered Mihomo `fake-ip-filter-mode: rule` entries:
+	//   1. ForceProxyDomains -> fake-ip (strictly overrides RULE-SET,cn_domain and any parent direct domain)
+	//   2. Bypass / cn_domain / ForceDirectDomains -> real-ip
+	//   3. MATCH,fake-ip
+	seenFilterRule := make(map[string]struct{}, len(policy.ForceProxyDomains)+len(policy.MihomoFakeIPFilter)+2)
+	appendFilterRule := func(rule string) {
+		if rule == "" {
+			return
+		}
+		key := strings.ToLower(rule)
+		if _, dup := seenFilterRule[key]; dup {
+			return
+		}
+		seenFilterRule[key] = struct{}{}
+		policy.MihomoFakeIPFilterRules = append(policy.MihomoFakeIPFilterRules, rule)
+	}
+	for _, d := range policy.ForceProxyDomains {
+		appendFilterRule("DOMAIN-SUFFIX," + d + ",fake-ip")
+	}
+	for _, raw := range policy.MihomoFakeIPFilter {
+		appendFilterRule(formatMihomoFakeIPRealIPRule(raw))
+	}
+	appendFilterRule("MATCH,fake-ip")
 
 	// Mihomo nameserver-policy direct domains: ForceDirectDomains + Builtin PT domains (not overridden by ForceProxyDomains)
 	seenNSDirect := make(map[string]struct{})

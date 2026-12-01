@@ -422,7 +422,7 @@ func BuildSingBoxWithResolvConf(ir *schema.ConfigIR, resolvConfPath string, loca
 		dnsServers = append(dnsServers, map[string]any{
 			"tag":         "dns-fakeip",
 			"type":        "fakeip",
-			"inet4_range": "198.18.0.0/15",
+			"inet4_range": ResolveCoreFakeIPRange(dns.FakeIPRange, schema.EngineSingbox),
 		})
 	}
 

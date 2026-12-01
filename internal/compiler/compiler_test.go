@@ -160,7 +160,7 @@ func TestSingboxDNSLeakPrevention(t *testing.T) {
 		}
 		if tag == "dns-fakeip" && sMap["type"] == "fakeip" {
 			hasFakeIPServer = true
-			if sMap["inet4_range"] != "198.18.0.0/15" && sMap["inet4_range"] != "198.18.0.0/16" {
+			if sMap["inet4_range"] != "198.19.0.0/16" && sMap["inet4_range"] != "198.18.0.0/15" && sMap["inet4_range"] != "198.18.0.0/16" {
 				t.Errorf("Fake-IP inet4_range expected 198.18.0.0/16, got: %v", sMap["inet4_range"])
 			}
 		}
@@ -233,11 +233,14 @@ func TestMihomoDNSLeakPrevention(t *testing.T) {
 		t.Errorf("Mihomo enhanced-mode must be fake-ip, got: %v", dnsSection["enhanced-mode"])
 	}
 
-	// 2. Verify fake-ip-filter exists and contains domestic domains (MRS rule-set or legacy geosite)
+	// 2. Verify fake-ip-filter exists in rule mode and contains domestic domains (MRS rule-set or legacy geosite)
+	if dnsSection["fake-ip-filter-mode"] != "rule" {
+		t.Errorf("Mihomo fake-ip-filter-mode must be rule, got: %v", dnsSection["fake-ip-filter-mode"])
+	}
 	filters, _ := dnsSection["fake-ip-filter"].([]any)
 	hasCN := false
 	for _, f := range filters {
-		if f == "rule-set:cn_domain" || f == "geosite:cn" || f == "+.cn" {
+		if f == "RULE-SET,cn_domain,real-ip" || f == "GEOSITE,cn,real-ip" || f == "DOMAIN-SUFFIX,cn,real-ip" {
 			hasCN = true
 			break
 		}
@@ -905,13 +908,13 @@ func TestFnOSLuckySTUNAndTUNConvergence(t *testing.T) {
 	fakeipFilters := dnsMap["fake-ip-filter"].([]any)
 	foundSTUNFilter := false
 	for _, f := range fakeipFilters {
-		if f == "+.stun.*" || f == "stun.*" {
+		if f == "DOMAIN-WILDCARD,+.stun.*,real-ip" || f == "DOMAIN-WILDCARD,stun.*,real-ip" {
 			foundSTUNFilter = true
 			break
 		}
 	}
 	if !foundSTUNFilter {
-		t.Errorf("Mihomo fake-ip-filter missing STUN bypass rule (+.stun.*)")
+		t.Errorf("Mihomo fake-ip-filter missing STUN bypass rule (DOMAIN-WILDCARD,+.stun.*,real-ip)")
 	}
 
 	// 2. Sing-box convergence verification
@@ -1139,7 +1142,7 @@ func TestRealitySpiderXDualCoreIsolationAndFakeIPCIDR(t *testing.T) {
 		t.Fatalf("sing-box reality config must NOT emit unsupported spider_x field, got %+v", realityObj)
 	}
 
-	// 2. Mihomo YAML must preserve spider-x and align default fake-ip-range to 198.18.0.0/15
+	// 2. Mihomo YAML must preserve spider-x and allocate orthogonal default fake-ip-range 198.18.0.0/16
 	ir.DNS.FakeIPRange = ""
 	mhBytes, err := compiler.BuildMihomo(ir)
 	if err != nil {
@@ -1150,8 +1153,8 @@ func TestRealitySpiderXDualCoreIsolationAndFakeIPCIDR(t *testing.T) {
 		t.Fatalf("unmarshal mihomo yaml failed: %v", err)
 	}
 	mhDNS, _ := mhCfg["dns"].(map[string]any)
-	if mhDNS["fake-ip-range"] != "198.18.0.0/15" {
-		t.Fatalf("expected mihomo default fake-ip-range 198.18.0.0/15, got %v", mhDNS["fake-ip-range"])
+	if mhDNS["fake-ip-range"] != "198.18.0.0/16" {
+		t.Fatalf("expected mihomo default fake-ip-range 198.18.0.0/16, got %v", mhDNS["fake-ip-range"])
 	}
 	mhProxies, _ := mhCfg["proxies"].([]any)
 	var mhReality map[string]any

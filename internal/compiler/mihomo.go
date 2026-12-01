@@ -206,7 +206,7 @@ func BuildMihomo(ir *schema.ConfigIR) ([]byte, error) {
 			"dlg.io.mi.com",
 			"+.mijia.tech",
 			"+.io.mi.com",
-			"+.apple.com",
+			"+.homekit.apple.com",
 			"+.push.apple.com",
 		},
 	}
@@ -325,7 +325,7 @@ func BuildMihomo(ir *schema.ConfigIR) ([]byte, error) {
 	}
 
 	dnsPolicy := ResolveDomainDNSPolicy(ir, hasCNDomainMRS)
-	cleanFakeIPFilter := dnsPolicy.MihomoFakeIPFilter
+	cleanFakeIPFilterRules := dnsPolicy.MihomoFakeIPFilterRules
 
 	dnsMap := map[string]any{
 
@@ -373,8 +373,9 @@ func BuildMihomo(ir *schema.ConfigIR) ([]byte, error) {
 		dnsMap["use-system-hosts"] = false
 	} else {
 		dnsMap["enhanced-mode"] = "fake-ip"
-		dnsMap["fake-ip-range"] = dns.FakeIPRange
-		dnsMap["fake-ip-filter"] = cleanFakeIPFilter
+		dnsMap["fake-ip-range"] = ResolveCoreFakeIPRange(dns.FakeIPRange, schema.EngineMihomo)
+		dnsMap["fake-ip-filter-mode"] = "rule"
+		dnsMap["fake-ip-filter"] = cleanFakeIPFilterRules
 
 		applyDomainNSPolicy := func(nsPolicy map[string]any) {
 			for _, pat := range dnsPolicy.MihomoDirectNSPolicyDomains {
@@ -2326,6 +2327,11 @@ func pruneUnusedMihomoRuleProviders(allProviders map[string]any, dnsMap map[stri
 		}
 	}
 	collectDNSRuleSet := func(raw string) {
+		for _, m := range mihomoRuleSetRefRegex.FindAllStringSubmatch(raw, -1) {
+			if len(m) >= 2 && m[1] != "" {
+				referenced[m[1]] = struct{}{}
+			}
+		}
 		for _, part := range strings.Split(raw, ",") {
 			part = strings.TrimSpace(part)
 			if strings.HasPrefix(part, "rule-set:") {

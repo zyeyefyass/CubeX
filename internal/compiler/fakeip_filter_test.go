@@ -72,14 +72,14 @@ func TestDualCoreFakeIPBuiltinToggleAndCustomMerge(t *testing.T) {
 		for _, f := range mhCfg.DNS.FakeIPFilter {
 			mhSet[f] = true
 		}
-		if !mhSet["custom-nas.home.arpa"] || !mhSet["+.my-pt-site.org"] {
+		if !mhSet["DOMAIN,custom-nas.home.arpa,real-ip"] || !mhSet["DOMAIN-SUFFIX,my-pt-site.org,real-ip"] {
 			t.Fatalf("Mihomo missing custom domains when builtin=%v: %v", builtinEnabled, mhCfg.DNS.FakeIPFilter)
 		}
-		if mhSet["+.icbc.com.cn"] != builtinEnabled {
-			t.Fatalf("Mihomo +.icbc.com.cn presence = %v, want %v", mhSet["+.icbc.com.cn"], builtinEnabled)
+		if mhSet["DOMAIN-SUFFIX,icbc.com.cn,real-ip"] != builtinEnabled {
+			t.Fatalf("Mihomo DOMAIN-SUFFIX,icbc.com.cn,real-ip presence = %v, want %v", mhSet["DOMAIN-SUFFIX,icbc.com.cn,real-ip"], builtinEnabled)
 		}
-		if mhSet["dlg.io.mi.com"] != builtinEnabled {
-			t.Fatalf("Mihomo dlg.io.mi.com presence = %v, want %v", mhSet["dlg.io.mi.com"], builtinEnabled)
+		if mhSet["DOMAIN,dlg.io.mi.com,real-ip"] != builtinEnabled {
+			t.Fatalf("Mihomo DOMAIN,dlg.io.mi.com,real-ip presence = %v, want %v", mhSet["DOMAIN,dlg.io.mi.com,real-ip"], builtinEnabled)
 		}
 
 		sbBytes, err := compiler.BuildSingBox(ir)

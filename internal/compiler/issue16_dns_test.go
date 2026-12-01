@@ -336,43 +336,76 @@ func TestIssue16_SubdomainForceProxyExemptsParentFakeIPFilterBothCores(t *testin
 	}
 	schema.SyncAllStrategyGroups(ir)
 
-	// 1. Mihomo: parent "+.keepfrds.com" MUST be stripped from fake-ip-filter so pt.keepfrds.com receives Fake-IP,
-	//    while "+.tracker.*", "+.audiences.me", and single-label TLD "+.cn" remain intact.
+	// 1. Mihomo: fake-ip-filter-mode MUST be "rule" with ForceProxyDomains -> fake-ip strictly preceding
+	//    RULE-SET,cn_domain,real-ip; parent keepfrds.com stripped; unrelated bypasses preserved;
+	//    Fake-IP range isolated to 198.18.0.0/16 and sniffer.skip-domain must not contain broad +.apple.com.
 	mhBytes, err := compiler.BuildMihomo(ir)
 	if err != nil {
 		t.Fatalf("BuildMihomo failed: %v", err)
 	}
 	var mhCfg struct {
 		DNS struct {
+			FakeIPRange      string              `yaml:"fake-ip-range"`
+			FakeIPFilterMode string              `yaml:"fake-ip-filter-mode"`
 			FakeIPFilter     []string            `yaml:"fake-ip-filter"`
 			NameserverPolicy map[string][]string `yaml:"nameserver-policy"`
 		} `yaml:"dns"`
+		Sniffer struct {
+			SkipDomain []string `yaml:"skip-domain"`
+		} `yaml:"sniffer"`
 		Rules []string `yaml:"rules"`
 	}
 	if err := yaml.Unmarshal(mhBytes, &mhCfg); err != nil {
 		t.Fatalf("unmarshal mihomo yaml failed: %v", err)
 	}
+	if mhCfg.DNS.FakeIPRange != "198.18.0.0/16" {
+		t.Fatalf("expected Mihomo orthogonal fake-ip-range 198.18.0.0/16, got %q", mhCfg.DNS.FakeIPRange)
+	}
+	if mhCfg.DNS.FakeIPFilterMode != "rule" {
+		t.Fatalf("expected Mihomo fake-ip-filter-mode=rule, got %q", mhCfg.DNS.FakeIPFilterMode)
+	}
+	for _, sd := range mhCfg.Sniffer.SkipDomain {
+		if strings.EqualFold(strings.TrimSpace(sd), "+.apple.com") {
+			t.Fatalf("sniffer.skip-domain must not include overly broad +.apple.com")
+		}
+	}
+	proxyRulePos := -1
+	cnRulePos := -1
 	hasParentKeepfrds := false
-	hasSubKeepfrds := false
+	hasSubKeepfrdsRealIP := false
 	hasTrackerWildcard := false
 	hasAudiences := false
 	hasCN := false
-	for _, f := range mhCfg.DNS.FakeIPFilter {
-		switch strings.ToLower(strings.TrimSpace(f)) {
-		case "+.keepfrds.com", "keepfrds.com":
+	for i, f := range mhCfg.DNS.FakeIPFilter {
+		switch strings.TrimSpace(f) {
+		case "DOMAIN-SUFFIX,pt.keepfrds.com,fake-ip":
+			if proxyRulePos == -1 {
+				proxyRulePos = i
+			}
+		case "RULE-SET,cn_domain,real-ip", "GEOSITE,cn,real-ip":
+			if cnRulePos == -1 {
+				cnRulePos = i
+			}
+		case "DOMAIN-SUFFIX,keepfrds.com,real-ip":
 			hasParentKeepfrds = true
-		case "+.pt.keepfrds.com", "pt.keepfrds.com":
-			hasSubKeepfrds = true
-		case "+.tracker.*":
+		case "DOMAIN-SUFFIX,pt.keepfrds.com,real-ip":
+			hasSubKeepfrdsRealIP = true
+		case "DOMAIN-WILDCARD,+.tracker.*,real-ip":
 			hasTrackerWildcard = true
-		case "+.audiences.me":
+		case "DOMAIN-SUFFIX,audiences.me,real-ip":
 			hasAudiences = true
-		case "+.cn":
+		case "DOMAIN-SUFFIX,cn,real-ip":
 			hasCN = true
 		}
 	}
-	if hasParentKeepfrds || hasSubKeepfrds {
-		t.Fatalf("expected neither +.keepfrds.com nor +.pt.keepfrds.com in Mihomo fake-ip-filter, got parent=%v sub=%v", hasParentKeepfrds, hasSubKeepfrds)
+	if proxyRulePos == -1 {
+		t.Fatalf("expected DOMAIN-SUFFIX,pt.keepfrds.com,fake-ip in Mihomo fake-ip-filter")
+	}
+	if cnRulePos != -1 && proxyRulePos >= cnRulePos {
+		t.Fatalf("expected pt.keepfrds.com fake-ip rule (%d) strictly before cn_domain real-ip rule (%d)", proxyRulePos, cnRulePos)
+	}
+	if hasParentKeepfrds || hasSubKeepfrdsRealIP {
+		t.Fatalf("expected neither keepfrds.com nor pt.keepfrds.com real-ip rule, got parent=%v sub=%v", hasParentKeepfrds, hasSubKeepfrdsRealIP)
 	}
 	if !hasTrackerWildcard || !hasAudiences || !hasCN {
 		t.Fatalf("expected unrelated bypass entries preserved: tracker=%v audiences=%v cn=%v", hasTrackerWildcard, hasAudiences, hasCN)
@@ -381,14 +414,15 @@ func TestIssue16_SubdomainForceProxyExemptsParentFakeIPFilterBothCores(t *testin
 		t.Fatalf("expected +.pt.keepfrds.com in Mihomo nameserver-policy")
 	}
 
-	// 2. sing-box: dns-fakeip rule for pt.keepfrds.com MUST appear before dns-direct rule containing keepfrds.com.
+	// 2. sing-box: orthogonal Fake-IP pool 198.19.0.0/16 & dns-fakeip rule for pt.keepfrds.com before dns-direct.
 	sbBytes, err := compiler.BuildSingBox(ir)
 	if err != nil {
 		t.Fatalf("BuildSingBox failed: %v", err)
 	}
 	var sbCfg struct {
 		DNS struct {
-			Rules []struct {
+			Servers []map[string]any `json:"servers"`
+			Rules   []struct {
 				DomainSuffix []string `json:"domain_suffix"`
 				Server       string   `json:"server"`
 			} `json:"rules"`
@@ -396,6 +430,15 @@ func TestIssue16_SubdomainForceProxyExemptsParentFakeIPFilterBothCores(t *testin
 	}
 	if err := json.Unmarshal(sbBytes, &sbCfg); err != nil {
 		t.Fatalf("unmarshal sing-box json failed: %v", err)
+	}
+	sbFakeIPRange := ""
+	for _, s := range sbCfg.DNS.Servers {
+		if s["tag"] == "dns-fakeip" {
+			sbFakeIPRange, _ = s["inet4_range"].(string)
+		}
+	}
+	if sbFakeIPRange != "198.19.0.0/16" {
+		t.Fatalf("expected sing-box orthogonal inet4_range 198.19.0.0/16, got %q", sbFakeIPRange)
 	}
 	proxyRuleIdx, directParentIdx := -1, -1
 	for i, r := range sbCfg.DNS.Rules {
