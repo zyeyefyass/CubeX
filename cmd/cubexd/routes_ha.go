@@ -11,11 +11,9 @@ import (
 	"github.com/zyeyefyass/CubeX/internal/netenv"
 	"github.com/zyeyefyass/CubeX/internal/netstack"
 	"github.com/zyeyefyass/CubeX/internal/openwrt"
-	"github.com/zyeyefyass/CubeX/internal/qos"
 	"github.com/zyeyefyass/CubeX/internal/ros"
 	"github.com/zyeyefyass/CubeX/internal/schema"
 	"github.com/zyeyefyass/CubeX/internal/security"
-	"github.com/zyeyefyass/CubeX/internal/webrtc"
 	"log"
 	"net"
 	"net/http"
@@ -28,16 +26,6 @@ import (
 	"time"
 )
 
-func (s *Server) handleNetstackStatus(w http.ResponseWriter, r *http.Request) {
-
-	sendJSON(w, s.netCtrl.GetStatus())
-
-}
-
-
-
-
-
 func (s *Server) handleNetstackBypass(w http.ResponseWriter, r *http.Request) {
 
 	_ = s.netCtrl.EmergencyBypass()
@@ -45,97 +33,6 @@ func (s *Server) handleNetstackBypass(w http.ResponseWriter, r *http.Request) {
 	sendJSON(w, map[string]any{"status": "bypassed", "message": "已成功切换至纯直连逃生模式"})
 
 }
-
-
-
-
-
-func (s *Server) handleNetstackApply(w http.ResponseWriter, r *http.Request) {
-
-	_ = s.netCtrl.ApplyNFTables()
-
-	sendJSON(w, map[string]any{"status": "applied", "message": "nftables 规则已重新装载"})
-
-}
-
-
-
-
-
-func (s *Server) handleWebRTCAudit(w http.ResponseWriter, r *http.Request) {
-
-	ir := s.engMgr.GetIR()
-
-	report := webrtc.RunWebRTCAudit(ir)
-
-	sendJSON(w, report)
-
-}
-
-
-
-
-
-func (s *Server) handleQUICStatus(w http.ResponseWriter, r *http.Request) {
-	ir := s.engMgr.GetIR()
-	policy := "smart"
-	if ir != nil && ir.Network.QUICPolicy != "" {
-		policy = ir.Network.QUICPolicy
-	}
-
-	sendJSON(w, map[string]any{
-		"status":      "ok",
-		"quic_policy": policy,
-		"policies_available": []map[string]string{
-			{"id": "smart", "name": "智能流媒体降级", "desc": "智能拦截 YouTube/Google 境外 UDP 443 消除运营商 QoS 5000Kbps 限速，保留低延迟游戏与企业音视频 UDP"},
-			{"id": "block", "name": "全面阻断降级", "desc": "强制拦截全部境外 UDP 443/8443，100% 走 TCP TLS-Reality / BBR 满血快路径"},
-			{"id": "direct", "name": "原生直通放行", "desc": "全面放行所有境外 UDP 443，适合纯净无 QoS 的专线网络"},
-		},
-		"smart_domains":       []string{"youtube", "google"},
-		"domestic_udp_direct": true,
-	})
-}
-
-
-
-
-
-func (s *Server) handleQUICMode(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPost {
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
-		return
-	}
-	var req struct {
-		Policy string `json:"policy"`
-	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		sendJSON(w, map[string]any{"error": "invalid json"})
-		return
-	}
-	if req.Policy != "smart" && req.Policy != "block" && req.Policy != "direct" {
-		req.Policy = "direct"
-	}
-
-	ir := s.engMgr.GetIR()
-	if ir != nil {
-		ir.Network.QUICPolicy = req.Policy
-		s.engMgr.UpdateIR(ir)
-	}
-
-	// Trigger dual-core hot reload with updated QUIC policy
-	SafeGo("QUICPolicyHotReload", func() {
-		_, _ = s.engMgr.SwitchEngine(s.engMgr.GetActiveEngine())
-	})
-
-	sendJSON(w, map[string]any{
-		"status":      "updated",
-		"quic_policy": req.Policy,
-		"message":     fmt.Sprintf("QUIC 智能流控策略已切换为: %s (已触发双核配置热重载)", req.Policy),
-	})
-}
-
-
-
 
 
 func (s *Server) handleChaosStatus(w http.ResponseWriter, r *http.Request) {
@@ -162,9 +59,6 @@ func (s *Server) handleChaosStatus(w http.ResponseWriter, r *http.Request) {
 		"last_drill_time":  time.Now().Format("2006-01-02 15:04:05"),
 	})
 }
-
-
-
 
 
 func (s *Server) handleChaosDrill(w http.ResponseWriter, r *http.Request) {
@@ -257,9 +151,6 @@ func (s *Server) handleChaosDrill(w http.ResponseWriter, r *http.Request) {
 // --- 维度一：QoS 智能流控与动态调度器 ---
 
 
-
-
-
 func (s *Server) handleQoSStatus(w http.ResponseWriter, r *http.Request) {
 	if s.qosScheduler == nil {
 		sendJSON(w, map[string]any{"status": "error", "message": "qos scheduler not initialized"})
@@ -275,52 +166,7 @@ func (s *Server) handleQoSStatus(w http.ResponseWriter, r *http.Request) {
 }
 
 
-
-
-
-func (s *Server) handleQoSConfig(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPost {
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
-		return
-	}
-	var req struct {
-		Mode    string `json:"mode"`
-		Enabled bool   `json:"enabled"`
-	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		http.Error(w, err.Error(), http.StatusBadRequest)
-		return
-	}
-	if s.qosScheduler != nil {
-		s.qosScheduler.SetMode(req.Mode, req.Enabled)
-	}
-	sendJSON(w, map[string]any{"status": "ok", "mode": req.Mode, "enabled": req.Enabled})
-}
-
-
-
-
-
-func (s *Server) handleQoSDevice(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPost {
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
-		return
-	}
-	var p qos.DevicePolicy
-	if err := json.NewDecoder(r.Body).Decode(&p); err != nil {
-		http.Error(w, err.Error(), http.StatusBadRequest)
-		return
-	}
-	if s.qosScheduler != nil {
-		s.qosScheduler.SetDevicePolicy(p)
-	}
-	sendJSON(w, map[string]any{"status": "ok", "policy": p})
-}
-
 // --- 维度二：双核规则增量热补丁与冷启动零等待 ---
-
-
-
 
 
 func (s *Server) handleMultiWANStatus(w http.ResponseWriter, r *http.Request) {
@@ -353,41 +199,15 @@ func (s *Server) handleMultiWANStatus(w http.ResponseWriter, r *http.Request) {
 }
 
 
-
-
-
-func (s *Server) handleMultiWANConfig(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPost {
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
-		return
-	}
-	var req struct {
-		Mode string `json:"mode"`
-	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		http.Error(w, err.Error(), http.StatusBadRequest)
-		return
-	}
-	if s.multiWANMgr != nil {
-		s.multiWANMgr.SetMode(req.Mode)
-	}
-	sendJSON(w, map[string]any{"status": "ok", "mode": req.Mode})
-}
-
 // --- 维度四：全链路一秒体检自省与极简故障自愈 ---
 
 // resolveGatewayIP resolves the configured primary router IP or dynamically probes the host default gateway.
-
-
 
 
 func (s *Server) handleBBRStatus(w http.ResponseWriter, r *http.Request) {
 	status := s.bbrMgr.Detect()
 	sendJSON(w, map[string]any{"status": "ok", "bbr": status})
 }
-
-
-
 
 
 func (s *Server) handleBBROptimize(w http.ResponseWriter, r *http.Request) {
@@ -405,9 +225,6 @@ func (s *Server) handleBBROptimize(w http.ResponseWriter, r *http.Request) {
 }
 
 
-
-
-
 func (s *Server) handleHappyEyeballsStatus(w http.ResponseWriter, r *http.Request) {
 	telem := s.heDialer.GetTelemetry()
 	sendJSON(w, map[string]any{"status": "ok", "telemetry": telem})
@@ -416,15 +233,10 @@ func (s *Server) handleHappyEyeballsStatus(w http.ResponseWriter, r *http.Reques
 // 维度二：全网拓扑动态绘制与多宿主邻居透视
 
 
-
-
 func (s *Server) handleNetworkTopology(w http.ResponseWriter, r *http.Request) {
 	graph := s.topoMgr.GetGraph()
 	sendJSON(w, map[string]any{"status": "ok", "topology": graph})
 }
-
-
-
 
 
 func (s *Server) handleNetworkTopologyRefresh(w http.ResponseWriter, r *http.Request) {
@@ -440,8 +252,6 @@ func (s *Server) handleNetworkTopologyRefresh(w http.ResponseWriter, r *http.Req
 // 维度三：全家终端精细化带宽画像与单设备 VIP 抢占流控
 
 
-
-
 func (s *Server) handleDevicesTelemetry(w http.ResponseWriter, r *http.Request) {
 	var devList []device.Device
 	if s.devMgr != nil {
@@ -455,9 +265,6 @@ func (s *Server) handleDevicesTelemetry(w http.ResponseWriter, r *http.Request) 
 	}
 	sendJSON(w, map[string]any{"status": "ok", "flows": flows, "count": len(flows)})
 }
-
-
-
 
 
 func (s *Server) handleDevicesPriority(w http.ResponseWriter, r *http.Request) {
@@ -487,24 +294,10 @@ func (s *Server) handleDevicesPriority(w http.ResponseWriter, r *http.Request) {
 // 维度四：7x24h 智能哨兵巡检与异常自愈黑匣子
 
 
-
-
 func (s *Server) handleSentinelStatus(w http.ResponseWriter, r *http.Request) {
 	status := s.sentinel.GetStatus()
 	sendJSON(w, map[string]any{"status": "ok", "sentinel": status})
 }
-
-
-
-
-
-func (s *Server) handleSentinelBlackbox(w http.ResponseWriter, r *http.Request) {
-	status := s.sentinel.GetStatus()
-	sendJSON(w, map[string]any{"status": "ok", "events": status.RecentEvents})
-}
-
-
-
 
 
 func (s *Server) handleSentinelTrigger(w http.ResponseWriter, r *http.Request) {
@@ -522,75 +315,18 @@ func (s *Server) handleSentinelTrigger(w http.ResponseWriter, r *http.Request) {
 // 维度一：QUIC 0-RTT 极速连接迁移
 
 
-
-
 func (s *Server) handleQUICMigrationStatus(w http.ResponseWriter, r *http.Request) {
 	status := s.quicMgr.GetStatus()
 	sendJSON(w, map[string]any{"status": "ok", "quic": status})
 }
 
 
-
-
-
-func (s *Server) handleQUICMigrationToggle(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPost {
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
-		return
-	}
-	var req struct {
-		Enabled bool `json:"enabled"`
-		ZeroRTT bool `json:"zero_rtt"`
-	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		http.Error(w, "bad request", http.StatusBadRequest)
-		return
-	}
-	s.quicMgr.Toggle(req.Enabled, req.ZeroRTT)
-	s.logBuffer.Add("INFO", "NETSTACK", fmt.Sprintf("QUIC连接迁移状态调整: 开启=%v, 0-RTT=%v", req.Enabled, req.ZeroRTT))
-	sendJSON(w, map[string]any{"status": "ok", "quic": s.quicMgr.GetStatus()})
-}
-
 // 维度二：三大极客场景模式一键切换
 
-
-
-
-func (s *Server) handleDevicesSandbox(w http.ResponseWriter, r *http.Request) {
-	rep := s.dnsRadarMgr.GetReport()
-	sendJSON(w, map[string]any{"status": "ok", "devices": rep.SandboxedDevices, "count": rep.SandboxedDevicesCount})
-}
-
-
-
-
-
-func (s *Server) handleDevicesSandboxApprove(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPost {
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
-		return
-	}
-	var req struct {
-		MAC string `json:"mac"`
-	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.MAC == "" {
-		http.Error(w, "bad request", http.StatusBadRequest)
-		return
-	}
-	ok := s.dnsRadarMgr.ApproveDevice(req.MAC)
-	if !ok {
-		sendJSON(w, map[string]any{"status": "error", "message": "设备不存在或放行失败"})
-		return
-	}
-	s.logBuffer.Add("INFO", "SECURITY", fmt.Sprintf("设备沙盒手动放行设备: %s", req.MAC))
-	sendJSON(w, map[string]any{"status": "ok", "message": "设备已放行至主网络"})
-}
 
 // ── Test v7.2 三大进阶演进接口 ──
 
 // 维度一：双宽带多路径智能分流与毫秒容灾
-
-
 
 
 func (s *Server) handleMultiWANBinding(w http.ResponseWriter, r *http.Request) {
@@ -621,15 +357,10 @@ func (s *Server) handleMultiWANBinding(w http.ResponseWriter, r *http.Request) {
 // 维度二：全链路微突发抖动探测雷达
 
 
-
-
 func (s *Server) handleActiveHealingStatus(w http.ResponseWriter, r *http.Request) {
 	st := s.activeHealerMgr.GetStatus()
 	sendJSON(w, map[string]any{"status": "ok", "healing": st})
 }
-
-
-
 
 
 func (s *Server) handleActiveHealingToggle(w http.ResponseWriter, r *http.Request) {
@@ -651,9 +382,6 @@ func (s *Server) handleActiveHealingToggle(w http.ResponseWriter, r *http.Reques
 	s.logBuffer.Add("INFO", "HEALER", fmt.Sprintf("AI 主动自愈模式调整为: %s", req.Mode))
 	sendJSON(w, map[string]any{"status": "ok", "healing": s.activeHealerMgr.GetStatus()})
 }
-
-
-
 
 
 func (s *Server) handleActiveHealingTrigger(w http.ResponseWriter, r *http.Request) {
@@ -682,15 +410,10 @@ func (s *Server) handleActiveHealingTrigger(w http.ResponseWriter, r *http.Reque
 // 维度二：Linux / PVE 网卡级 XDP / eBPF 零拷贝快转
 
 
-
-
 func (s *Server) handleXDPStatus(w http.ResponseWriter, r *http.Request) {
 	st := s.xdpBypassMgr.GetStatus()
 	sendJSON(w, map[string]any{"status": "ok", "xdp": st})
 }
-
-
-
 
 
 func (s *Server) handleXDPToggle(w http.ResponseWriter, r *http.Request) {
@@ -717,39 +440,10 @@ func (s *Server) handleXDPToggle(w http.ResponseWriter, r *http.Request) {
 // 维度三：局域网边缘弱网智能识别与动态微流控
 
 
-
-
 func (s *Server) handleWiFiQoSStatus(w http.ResponseWriter, r *http.Request) {
 	st := s.wifiQoSMgr.GetStatus()
 	sendJSON(w, map[string]any{"status": "ok", "wifi_qos": st})
 }
-
-
-
-
-
-func (s *Server) handleWiFiQoSToggle(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPost {
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
-		return
-	}
-	var req struct {
-		Enabled bool `json:"enabled"`
-	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		http.Error(w, "bad request", http.StatusBadRequest)
-		return
-	}
-	if err := s.wifiQoSMgr.SetEnabled(req.Enabled); err != nil {
-		sendJSON(w, map[string]any{"status": "error", "message": err.Error()})
-		return
-	}
-	s.logBuffer.Add("INFO", "NETSTACK", fmt.Sprintf("Wi-Fi 信道空口流控调整: enabled=%v", req.Enabled))
-	sendJSON(w, map[string]any{"status": "ok", "wifi_qos": s.wifiQoSMgr.GetStatus()})
-}
-
-
-
 
 
 func (s *Server) handleWiFiQoSTune(w http.ResponseWriter, r *http.Request) {
@@ -775,9 +469,6 @@ func (s *Server) handleWiFiQoSTune(w http.ResponseWriter, r *http.Request) {
 }
 
 
-
-
-
 func (s *Server) handleWiFiQoSInspect(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
@@ -793,15 +484,10 @@ func (s *Server) handleWiFiQoSInspect(w http.ResponseWriter, r *http.Request) {
 // 维度一：软路由硬件 NAT 流表加速深度协同
 
 
-
-
 func (s *Server) handleFlowOffloadStatus(w http.ResponseWriter, r *http.Request) {
 	st := s.flowOffloadMgr.GetStatus()
 	sendJSON(w, map[string]any{"status": "ok", "flow_offload": st})
 }
-
-
-
 
 
 func (s *Server) handleFlowOffloadToggle(w http.ResponseWriter, r *http.Request) {
@@ -826,9 +512,6 @@ func (s *Server) handleFlowOffloadToggle(w http.ResponseWriter, r *http.Request)
 }
 
 
-
-
-
 func (s *Server) handleFlowOffloadOptimize(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
@@ -842,15 +525,10 @@ func (s *Server) handleFlowOffloadOptimize(w http.ResponseWriter, r *http.Reques
 // 维度二：全链路智能 MTU / MSS 动态自协商与分片消除雷达
 
 
-
-
 func (s *Server) handlePMTUStatus(w http.ResponseWriter, r *http.Request) {
 	st := s.pmtuRadarMgr.GetStatus()
 	sendJSON(w, map[string]any{"status": "ok", "pmtu": st})
 }
-
-
-
 
 
 func (s *Server) handlePMTUProbe(w http.ResponseWriter, r *http.Request) {
@@ -864,42 +542,13 @@ func (s *Server) handlePMTUProbe(w http.ResponseWriter, r *http.Request) {
 }
 
 
-
-
-
-func (s *Server) handlePMTUClamp(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPost {
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
-		return
-	}
-	var req struct {
-		Enabled bool `json:"enabled"`
-		MSS     int  `json:"mss"`
-	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		http.Error(w, "bad request", http.StatusBadRequest)
-		return
-	}
-	if err := s.pmtuRadarMgr.SetAutoClamping(req.Enabled, req.MSS); err != nil {
-		sendJSON(w, map[string]any{"status": "error", "message": err.Error()})
-		return
-	}
-	s.logBuffer.Add("INFO", "NETSTACK", fmt.Sprintf("TCP MSS 钳制策略更新: auto=%v, mss=%d", req.Enabled, req.MSS))
-	sendJSON(w, map[string]any{"status": "ok", "pmtu": s.pmtuRadarMgr.GetStatus()})
-}
-
 // 维度三：局域网全拓扑 ARP 动态防欺骗与非法 DHCP 探针
-
-
 
 
 func (s *Server) handleLANGuardianStatus(w http.ResponseWriter, r *http.Request) {
 	st := s.lanGuardianMgr.GetStatus()
 	sendJSON(w, map[string]any{"status": "ok", "guardian": st})
 }
-
-
-
 
 
 func (s *Server) handleLANGuardianScan(w http.ResponseWriter, r *http.Request) {
@@ -913,31 +562,13 @@ func (s *Server) handleLANGuardianScan(w http.ResponseWriter, r *http.Request) {
 }
 
 
-
-
-
-func (s *Server) handleLANGuardianIsolate(w http.ResponseWriter, r *http.Request) {
-	// Negative optimization disabled: never isolate local LAN devices to prevent false-positives
-	sendJSON(w, map[string]any{
-		"status": "ok",
-		"message": "局域网设备物理隔离已停用，保障全屋电视投屏与智能家居零断网",
-		"guardian": s.lanGuardianMgr.GetStatus(),
-	})
-}
-
 // ── DNS 负缓存免疫与常访域名预取引擎 API ──
-
-
-
 
 
 func (s *Server) handleShadowAuditorStatus(w http.ResponseWriter, r *http.Request) {
 	st := s.shadowAuditorMgr.GetStatus()
 	sendJSON(w, map[string]any{"status": "ok", "shadow": st})
 }
-
-
-
 
 
 func (s *Server) handleShadowAuditorRun(w http.ResponseWriter, r *http.Request) {
@@ -949,9 +580,6 @@ func (s *Server) handleShadowAuditorRun(w http.ResponseWriter, r *http.Request) 
 	s.logBuffer.Add("INFO", "HOST", fmt.Sprintf("宿主策略路由影子巡检完成，已完成 %d 项规则校验与自愈闭环", len(st.Items)))
 	sendJSON(w, map[string]any{"status": "ok", "shadow": st})
 }
-
-
-
 
 
 func (s *Server) handleShadowAuditorToggle(w http.ResponseWriter, r *http.Request) {
@@ -980,15 +608,10 @@ func (s *Server) handleShadowAuditorToggle(w http.ResponseWriter, r *http.Reques
 // 维度一：高防风控自适应会话粘滞一致性哈希调度
 
 
-
-
 func (s *Server) handleSessionAffinityStatus(w http.ResponseWriter, r *http.Request) {
 	st := s.sessionAffinityMgr.GetStatus()
 	sendJSON(w, map[string]any{"status": "ok", "session_affinity": st})
 }
-
-
-
 
 
 func (s *Server) handleSessionAffinityToggle(w http.ResponseWriter, r *http.Request) {
@@ -1013,9 +636,6 @@ func (s *Server) handleSessionAffinityToggle(w http.ResponseWriter, r *http.Requ
 }
 
 
-
-
-
 func (s *Server) handleSessionAffinityReset(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
@@ -1029,15 +649,10 @@ func (s *Server) handleSessionAffinityReset(w http.ResponseWriter, r *http.Reque
 // 维度二：双引擎内存极简回收与连接池热清洗
 
 
-
-
 func (s *Server) handleMemoryConntrackStatus(w http.ResponseWriter, r *http.Request) {
 	st := s.memoryConntrackMgr.GetStatus()
 	sendJSON(w, map[string]any{"status": "ok", "memory_conntrack": st})
 }
-
-
-
 
 
 func (s *Server) handleMemoryReclaim(w http.ResponseWriter, r *http.Request) {
@@ -1049,9 +664,6 @@ func (s *Server) handleMemoryReclaim(w http.ResponseWriter, r *http.Request) {
 	s.logBuffer.Add("INFO", "SYSTEM", fmt.Sprintf("主动执行 Go 运行时内存回收: 已退还 %.2f MB 物理内存至宿主系统, 当前堆内存: %.2f MB", freedMB, currentHeapMB))
 	sendJSON(w, map[string]any{"status": "ok", "freed_mb": freedMB, "current_heap_mb": currentHeapMB, "memory_conntrack": s.memoryConntrackMgr.GetStatus()})
 }
-
-
-
 
 
 func (s *Server) handleConntrackFlush(w http.ResponseWriter, r *http.Request) {
@@ -1067,31 +679,6 @@ func (s *Server) handleConntrackFlush(w http.ResponseWriter, r *http.Request) {
 	s.logBuffer.Add("INFO", "SYSTEM", fmt.Sprintf("已执行内核连接池热清洗: 快速清算 %d 个僵尸/超时半开连接", flushed))
 	sendJSON(w, map[string]any{"status": "ok", "flushed_count": flushed, "memory_conntrack": s.memoryConntrackMgr.GetStatus()})
 }
-
-
-
-
-
-func (s *Server) handleMemoryConntrackToggle(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPost {
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
-		return
-	}
-	var req struct {
-		Enabled bool `json:"enabled"`
-	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		http.Error(w, "bad request", http.StatusBadRequest)
-		return
-	}
-	s.memoryConntrackMgr.SetAutoReclaim(req.Enabled)
-	s.logBuffer.Add("INFO", "SYSTEM", fmt.Sprintf("双引擎内存主动回收守护调整: enabled=%v", req.Enabled))
-	sendJSON(w, map[string]any{"status": "ok", "memory_conntrack": s.memoryConntrackMgr.GetStatus()})
-}
-
-
-
-
 
 
 func (s *Server) handleSecurityRadar(w http.ResponseWriter, r *http.Request) {
@@ -1177,9 +764,6 @@ func (s *Server) handleSecurityRadar(w http.ResponseWriter, r *http.Request) {
 }
 
 
-
-
-
 func (s *Server) handleSecurityRemediate(w http.ResponseWriter, r *http.Request) {
 
 	ir := s.engMgr.GetIR()
@@ -1250,9 +834,6 @@ func (s *Server) handleSecurityRemediate(w http.ResponseWriter, r *http.Request)
 }
 
 
-
-
-
 func (s *Server) handleRosScript(w http.ResponseWriter, r *http.Request) {
 	targetIP := ""
 	if s.rosMgr != nil {
@@ -1284,9 +865,6 @@ func (s *Server) handleRosScript(w http.ResponseWriter, r *http.Request) {
 		"clean_script": clean,
 	})
 }
-
-
-
 
 
 func (s *Server) handleRosConntrackClean(w http.ResponseWriter, r *http.Request) {
@@ -1325,9 +903,6 @@ func (s *Server) handleRosConntrackClean(w http.ResponseWriter, r *http.Request)
 }
 
 
-
-
-
 func (s *Server) handleHostInfo(w http.ResponseWriter, r *http.Request) {
 
 	info, err := s.hostMgr.ProbeHost()
@@ -1351,9 +926,6 @@ func (s *Server) handleHostInfo(w http.ResponseWriter, r *http.Request) {
 	sendJSON(w, info)
 
 }
-
-
-
 
 
 func (s *Server) handleHostConfig(w http.ResponseWriter, r *http.Request) {
@@ -1427,9 +999,6 @@ func (s *Server) handleHostConfig(w http.ResponseWriter, r *http.Request) {
 }
 
 
-
-
-
 func (s *Server) handleHostTest(w http.ResponseWriter, r *http.Request) {
 
 	if r.Method != http.MethodPost {
@@ -1472,9 +1041,6 @@ func (s *Server) handleHostTest(w http.ResponseWriter, r *http.Request) {
 	sendJSON(w, res)
 
 }
-
-
-
 
 
 func (s *Server) handleHostFirewallApply(w http.ResponseWriter, r *http.Request) {
@@ -1569,42 +1135,11 @@ func (s *Server) handleHostFirewallApply(w http.ResponseWriter, r *http.Request)
 }
 
 
-
-
-
-func (s *Server) handleHostFirewallScript(w http.ResponseWriter, r *http.Request) {
-
-	mode := r.URL.Query().Get("mode")
-
-	if mode == "" {
-
-		mode = "permissive"
-
-	}
-
-	enablePenetration := r.URL.Query().Get("penetration") != "false"
-
-	script := s.hostMgr.GenerateFirewallScript(mode, enablePenetration)
-
-	sendJSON(w, map[string]any{
-
-		"mode": mode,
-
-		"enable_penetration": enablePenetration,
-
-		"script": script,
-	})
-
-}
-
 // ──────────────────────────────────────────────
 
 // RouterOS v7 REST API Handlers
 
 // ──────────────────────────────────────────────
-
-
-
 
 
 func (s *Server) handleROSInspect(w http.ResponseWriter, r *http.Request) {
@@ -1622,9 +1157,6 @@ func (s *Server) handleROSInspect(w http.ResponseWriter, r *http.Request) {
 	sendJSON(w, report)
 
 }
-
-
-
 
 
 func (s *Server) handleROSApply(w http.ResponseWriter, r *http.Request) {
@@ -1656,9 +1188,6 @@ func (s *Server) handleROSApply(w http.ResponseWriter, r *http.Request) {
 	sendJSON(w, res)
 
 }
-
-
-
 
 
 func (s *Server) resolveActiveHostPlatform() (string, host.HostConfig, *host.HostInfo) {
@@ -1832,9 +1361,6 @@ func (s *Server) handleROSCleanAndReapply(w http.ResponseWriter, r *http.Request
 }
 
 
-
-
-
 func (s *Server) handleROSIpv6Setup(w http.ResponseWriter, r *http.Request) {
 
 	if r.Method != http.MethodPost {
@@ -1909,9 +1435,6 @@ func (s *Server) handleROSIpv6Setup(w http.ResponseWriter, r *http.Request) {
 	sendJSON(w, res)
 
 }
-
-
-
 
 
 func (s *Server) handleROSConfig(w http.ResponseWriter, r *http.Request) {
@@ -2003,9 +1526,6 @@ func (s *Server) handleROSConfig(w http.ResponseWriter, r *http.Request) {
 // 4-Tier Version Overview & Upgrades
 
 // ──────────────────────────────────────────────
-
-
-
 
 
 func (s *Server) handleHostUpgradeCheck(w http.ResponseWriter, r *http.Request) {
@@ -2166,9 +1686,6 @@ func (s *Server) handleHostUpgradeCheck(w http.ResponseWriter, r *http.Request) 
 }
 
 
-
-
-
 func (s *Server) handleHostUpgradeExecute(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
@@ -2242,9 +1759,6 @@ func (s *Server) handleHostUpgradeExecute(w http.ResponseWriter, r *http.Request
 // ──────────────────────────────────────────────
 
 
-
-
-
 func (s *Server) handleDevices(w http.ResponseWriter, r *http.Request) {
 
 	devices := s.devMgr.GetDevices()
@@ -2257,9 +1771,6 @@ func (s *Server) handleDevices(w http.ResponseWriter, r *http.Request) {
 	})
 
 }
-
-
-
 
 
 func (s *Server) handleDeviceAlias(w http.ResponseWriter, r *http.Request) {
@@ -2299,9 +1810,6 @@ func (s *Server) handleDeviceAlias(w http.ResponseWriter, r *http.Request) {
 	sendJSON(w, map[string]any{"status": "saved", "ip": req.IP, "name": req.Name})
 
 }
-
-
-
 
 
 func (s *Server) handleDevicePolicy(w http.ResponseWriter, r *http.Request) {
@@ -2369,9 +1877,6 @@ func (s *Server) handleDevicePolicy(w http.ResponseWriter, r *http.Request) {
 }
 
 
-
-
-
 func (s *Server) handleRouterHardware(w http.ResponseWriter, r *http.Request) {
 	if s.rosMgr == nil {
 		sendJSON(w, map[string]any{"status": "ok", "hardware": map[string]any{"connected": false}})
@@ -2393,9 +1898,6 @@ func (s *Server) handleRouterHardware(w http.ResponseWriter, r *http.Request) {
 }
 
 
-
-
-
 func (s *Server) handleRouterClients(w http.ResponseWriter, r *http.Request) {
 	if s.devMgr == nil {
 		sendJSON(w, map[string]any{"status": "ok", "clients": []any{}, "total": 0})
@@ -2408,9 +1910,6 @@ func (s *Server) handleRouterClients(w http.ResponseWriter, r *http.Request) {
 		"total":   len(devices),
 	})
 }
-
-
-
 
 
 func (s *Server) syncDevicePoliciesToIR(ir *schema.ConfigIR) {
@@ -2525,9 +2024,6 @@ func (s *Server) handleDeviceToggle(w http.ResponseWriter, r *http.Request) {
 }
 
 
-
-
-
 func (s *Server) handleDeviceBatch(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
@@ -2563,9 +2059,6 @@ func (s *Server) handleDeviceBatch(w http.ResponseWriter, r *http.Request) {
 		"message": fmt.Sprintf("已成功完成：%s", actionName),
 	})
 }
-
-
-
 
 
 func (s *Server) handleHostAutoSetup(w http.ResponseWriter, r *http.Request) {
@@ -2688,9 +2181,6 @@ func (s *Server) handleHostAutoSetup(w http.ResponseWriter, r *http.Request) {
 }
 
 
-
-
-
 func (s *Server) handleIkuaiSync(w http.ResponseWriter, r *http.Request) {
 	if s.hostMgr == nil {
 		sendJSON(w, map[string]any{"ok": false, "error": "宿主管理器未就绪"})
@@ -2770,9 +2260,6 @@ func (s *Server) handleHostBypassRemove(w http.ResponseWriter, r *http.Request) 
 	}
 	sendJSON(w, map[string]any{"ok": true, "message": "宿主旁路策略与路由规则已完整撤回，零残留", "logs": logs})
 }
-
-
-
 
 
 func (s *Server) handleIkuaiDockerParams(w http.ResponseWriter, r *http.Request) {
@@ -2919,8 +2406,6 @@ services:
 // detectOutboundIP discovers the local host's active IP used for outbound routing
 
 
-
-
 func (s *Server) handleOpenWrtInspect(w http.ResponseWriter, r *http.Request) {
 	hostIP := ""
 	port := 80
@@ -2994,9 +2479,6 @@ func (s *Server) handleOpenWrtInspect(w http.ResponseWriter, r *http.Request) {
 }
 
 
-
-
-
 func (s *Server) handleOpenWrtApply(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
@@ -3065,9 +2547,6 @@ func (s *Server) handleOpenWrtApply(w http.ResponseWriter, r *http.Request) {
 		"cubex_ip": cubexIP,
 	})
 }
-
-
-
 
 
 func (s *Server) handleHostTriadMatrix(w http.ResponseWriter, r *http.Request) {
@@ -3208,9 +2687,6 @@ func (s *Server) handleHostTriadMatrix(w http.ResponseWriter, r *http.Request) {
 }
 
 
-
-
-
 func (s *Server) handleHostTriadHeal(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
@@ -3261,37 +2737,10 @@ func (s *Server) handleHostTriadHeal(w http.ResponseWriter, r *http.Request) {
 }
 
 
-
-
-
 func (s *Server) handleSpliceStatus(w http.ResponseWriter, r *http.Request) {
 	st := s.spliceMgr.GetStatus()
 	sendJSON(w, map[string]any{"status": "ok", "splice": st})
 }
-
-
-
-
-
-func (s *Server) handleSpliceToggle(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPost {
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
-		return
-	}
-	var req struct {
-		Enabled bool `json:"enabled"`
-	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		http.Error(w, err.Error(), http.StatusBadRequest)
-		return
-	}
-	st := s.spliceMgr.Toggle(req.Enabled)
-	s.logBuffer.Add("INFO", "SYSTEM", fmt.Sprintf("Splice 零拷贝直通状态切换: enabled=%v", req.Enabled))
-	sendJSON(w, map[string]any{"status": "ok", "splice": st})
-}
-
-
-
 
 
 func (s *Server) handleSpliceFlush(w http.ResponseWriter, r *http.Request) {
@@ -3307,8 +2756,6 @@ func (s *Server) handleSpliceFlush(w http.ResponseWriter, r *http.Request) {
 // ── Test v7.6 维度三：RouterOS / 爱快 20ms 双向心跳与热修补影子总线 ──
 
 
-
-
 func (s *Server) handleUDPRacingStatus(w http.ResponseWriter, r *http.Request) {
 	if s.udpRacingMgr == nil {
 		sendJSON(w, map[string]any{"status": "error", "message": "udp racing manager not initialized"})
@@ -3317,9 +2764,6 @@ func (s *Server) handleUDPRacingStatus(w http.ResponseWriter, r *http.Request) {
 	st := s.udpRacingMgr.GetStatus()
 	sendJSON(w, map[string]any{"status": "ok", "udp_racing": st})
 }
-
-
-
 
 
 func (s *Server) handleUDPRacingProbe(w http.ResponseWriter, r *http.Request) {
@@ -3343,9 +2787,6 @@ func (s *Server) handleUDPRacingProbe(w http.ResponseWriter, r *http.Request) {
 }
 
 
-
-
-
 func (s *Server) handleUDPRacingToggle(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
@@ -3360,27 +2801,7 @@ func (s *Server) handleUDPRacingToggle(w http.ResponseWriter, r *http.Request) {
 }
 
 
-
-
-
-func (s *Server) handleUDPRacingMSS(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPost {
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
-		return
-	}
-	var req struct {
-		MSS int `json:"mss"`
-	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.MSS <= 0 {
-		req.MSS = 1420
-	}
-	clamped := s.udpRacingMgr.SetClampedMSS(req.MSS)
-	sendJSON(w, map[string]any{"status": "ok", "clamped_mss": clamped})
-}
-
 // 维度二：软路由硬件加速快路径与内核旁路协同
-
-
 
 
 func (s *Server) handleFastTrackStatus(w http.ResponseWriter, r *http.Request) {
@@ -3391,9 +2812,6 @@ func (s *Server) handleFastTrackStatus(w http.ResponseWriter, r *http.Request) {
 	st := s.fastTrackMgr.GetStatus()
 	sendJSON(w, map[string]any{"status": "ok", "fasttrack": st})
 }
-
-
-
 
 
 func (s *Server) handleFastTrackOptimize(w http.ResponseWriter, r *http.Request) {
@@ -3415,9 +2833,6 @@ func (s *Server) handleFastTrackOptimize(w http.ResponseWriter, r *http.Request)
 }
 
 
-
-
-
 func (s *Server) handleFastTrackToggle(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
@@ -3434,8 +2849,6 @@ func (s *Server) handleFastTrackToggle(w http.ResponseWriter, r *http.Request) {
 // 维度三：全屋智能设备行为沙盒与异常上传拦截
 
 
-
-
 func (s *Server) handleIoTGuardStatus(w http.ResponseWriter, r *http.Request) {
 	if s.iotGuardMgr == nil {
 		sendJSON(w, map[string]any{"status": "error", "message": "iot guard manager not initialized"})
@@ -3444,9 +2857,6 @@ func (s *Server) handleIoTGuardStatus(w http.ResponseWriter, r *http.Request) {
 	st := s.iotGuardMgr.GetStatus()
 	sendJSON(w, map[string]any{"status": "ok", "iot_guard": st})
 }
-
-
-
 
 
 func (s *Server) handleIoTGuardTune(w http.ResponseWriter, r *http.Request) {
@@ -3473,9 +2883,6 @@ func (s *Server) handleIoTGuardTune(w http.ResponseWriter, r *http.Request) {
 }
 
 
-
-
-
 func (s *Server) handleIoTGuardToggle(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
@@ -3492,8 +2899,6 @@ func (s *Server) handleIoTGuardToggle(w http.ResponseWriter, r *http.Request) {
 // 维度四：AI 伴生管家三秒全网根因拓扑雷达与一键自愈
 
 
-
-
 func (s *Server) handleAdaptiveSlicingStatus(w http.ResponseWriter, r *http.Request) {
 	if s.adaptiveSlicingMgr == nil {
 		sendJSON(w, map[string]any{"status": "error", "message": "adaptive slicing manager not initialized"})
@@ -3502,9 +2907,6 @@ func (s *Server) handleAdaptiveSlicingStatus(w http.ResponseWriter, r *http.Requ
 	st := s.adaptiveSlicingMgr.GetStatus()
 	sendJSON(w, map[string]any{"status": "ok", "slicing": st})
 }
-
-
-
 
 
 func (s *Server) handleAdaptiveSlicingTune(w http.ResponseWriter, r *http.Request) {
@@ -3526,25 +2928,7 @@ func (s *Server) handleAdaptiveSlicingTune(w http.ResponseWriter, r *http.Reques
 }
 
 
-
-
-
-func (s *Server) handleAdaptiveSlicingSample(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPost {
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
-		return
-	}
-	if s.adaptiveSlicingMgr == nil {
-		sendJSON(w, map[string]any{"status": "error", "message": "adaptive slicing manager not initialized"})
-		return
-	}
-	st := s.adaptiveSlicingMgr.SampleAndEvaluate()
-	sendJSON(w, map[string]any{"status": "ok", "slicing": st})
-}
-
 // 维度三：基于 BPF/XDP 的极速网络数据流旁路短路直通
-
-
 
 
 func (s *Server) handleBpfBypassStatus(w http.ResponseWriter, r *http.Request) {
@@ -3555,9 +2939,6 @@ func (s *Server) handleBpfBypassStatus(w http.ResponseWriter, r *http.Request) {
 	st := s.bpfBypassMgr.GetStatus()
 	sendJSON(w, map[string]any{"status": "ok", "bpf_bypass": st})
 }
-
-
-
 
 
 func (s *Server) handleBpfBypassToggle(w http.ResponseWriter, r *http.Request) {
@@ -3578,9 +2959,6 @@ func (s *Server) handleBpfBypassToggle(w http.ResponseWriter, r *http.Request) {
 }
 
 
-
-
-
 func (s *Server) handleBpfBypassOptimize(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
@@ -3598,8 +2976,6 @@ func (s *Server) handleBpfBypassOptimize(w http.ResponseWriter, r *http.Request)
 // 维度四：全协议 DNS 泄漏深度阻断与客户端网格防污染
 
 
-
-
 func (s *Server) handlePrivacyMeshStatus(w http.ResponseWriter, r *http.Request) {
 	if s.privacyMeshMgr == nil {
 		sendJSON(w, map[string]any{"status": "error", "message": "privacy mesh manager not initialized"})
@@ -3608,30 +2984,6 @@ func (s *Server) handlePrivacyMeshStatus(w http.ResponseWriter, r *http.Request)
 	st := s.privacyMeshMgr.GetStatus()
 	sendJSON(w, map[string]any{"status": "ok", "privacy_mesh": st})
 }
-
-
-
-
-
-func (s *Server) handlePrivacyMeshTune(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPost {
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
-		return
-	}
-	if s.privacyMeshMgr == nil {
-		sendJSON(w, map[string]any{"status": "error", "message": "privacy mesh manager not initialized"})
-		return
-	}
-	var req struct {
-		Enabled bool `json:"enabled"`
-	}
-	_ = json.NewDecoder(r.Body).Decode(&req)
-	_ = s.privacyMeshMgr.Tune(req.Enabled)
-	sendJSON(w, map[string]any{"status": "ok", "privacy_mesh": s.privacyMeshMgr.GetStatus()})
-}
-
-
-
 
 
 func (s *Server) handlePrivacyMeshOptimize(w http.ResponseWriter, r *http.Request) {
@@ -3654,8 +3006,6 @@ func (s *Server) handlePrivacyMeshOptimize(w http.ResponseWriter, r *http.Reques
 // 维度一：多通道多路径智能微流并发聚合
 
 
-
-
 func (s *Server) handleMultiPathBondingStatus(w http.ResponseWriter, r *http.Request) {
 	if s.multiPathMgr == nil {
 		sendJSON(w, map[string]any{"status": "error", "message": "multipath manager not initialized"})
@@ -3664,30 +3014,6 @@ func (s *Server) handleMultiPathBondingStatus(w http.ResponseWriter, r *http.Req
 	st := s.multiPathMgr.GetStatus()
 	sendJSON(w, map[string]any{"status": "ok", "multipath_bonding": st})
 }
-
-
-
-
-
-func (s *Server) handleMultiPathBondingToggle(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPost {
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
-		return
-	}
-	if s.multiPathMgr == nil {
-		sendJSON(w, map[string]any{"status": "error", "message": "multipath manager not initialized"})
-		return
-	}
-	var req struct {
-		Enabled bool `json:"enabled"`
-	}
-	_ = json.NewDecoder(r.Body).Decode(&req)
-	st := s.multiPathMgr.ToggleEnabled(req.Enabled)
-	sendJSON(w, map[string]any{"status": "ok", "multipath_bonding": st})
-}
-
-
-
 
 
 func (s *Server) handleMultiPathChannelToggle(w http.ResponseWriter, r *http.Request) {
@@ -3713,9 +3039,6 @@ func (s *Server) handleMultiPathChannelToggle(w http.ResponseWriter, r *http.Req
 }
 
 
-
-
-
 func (s *Server) handleMultiPathBondingOptimize(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
@@ -3733,8 +3056,6 @@ func (s *Server) handleMultiPathBondingOptimize(w http.ResponseWriter, r *http.R
 // 维度二：微秒级流量特征感知与智能 QoS 抢占调度
 
 
-
-
 func (s *Server) handleMicroQoSStatus(w http.ResponseWriter, r *http.Request) {
 	if s.microQoSMgr == nil {
 		sendJSON(w, map[string]any{"status": "error", "message": "micro qos manager not initialized"})
@@ -3743,51 +3064,6 @@ func (s *Server) handleMicroQoSStatus(w http.ResponseWriter, r *http.Request) {
 	st := s.microQoSMgr.GetStatus()
 	sendJSON(w, map[string]any{"status": "ok", "micro_qos": st})
 }
-
-
-
-
-
-func (s *Server) handleMicroQoSToggle(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPost {
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
-		return
-	}
-	if s.microQoSMgr == nil {
-		sendJSON(w, map[string]any{"status": "error", "message": "micro qos manager not initialized"})
-		return
-	}
-	var req struct {
-		Enabled bool `json:"enabled"`
-	}
-	_ = json.NewDecoder(r.Body).Decode(&req)
-	st := s.microQoSMgr.ToggleEnabled(req.Enabled)
-	sendJSON(w, map[string]any{"status": "ok", "micro_qos": st})
-}
-
-
-
-
-
-func (s *Server) handleMicroQoSGamingToggle(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPost {
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
-		return
-	}
-	if s.microQoSMgr == nil {
-		sendJSON(w, map[string]any{"status": "error", "message": "micro qos manager not initialized"})
-		return
-	}
-	var req struct {
-		GamingPreemption bool `json:"gaming_preemption"`
-	}
-	_ = json.NewDecoder(r.Body).Decode(&req)
-	st := s.microQoSMgr.SetGamingPreemption(req.GamingPreemption)
-	sendJSON(w, map[string]any{"status": "ok", "micro_qos": st})
-}
-
-
-
 
 
 func (s *Server) handleMicroQoSFlush(w http.ResponseWriter, r *http.Request) {
@@ -3807,8 +3083,6 @@ func (s *Server) handleMicroQoSFlush(w http.ResponseWriter, r *http.Request) {
 // 维度三：运营商级智能 ECS 保真与 Anycast 就近调度总线
 
 
-
-
 func (s *Server) handleECSDispatcherStatus(w http.ResponseWriter, r *http.Request) {
 	if s.ecsDispatcherMgr == nil {
 		sendJSON(w, map[string]any{"status": "error", "message": "ecs dispatcher manager not initialized"})
@@ -3817,55 +3091,6 @@ func (s *Server) handleECSDispatcherStatus(w http.ResponseWriter, r *http.Reques
 	st := s.ecsDispatcherMgr.GetStatus()
 	sendJSON(w, map[string]any{"status": "ok", "ecs_dispatcher": st})
 }
-
-
-
-
-
-func (s *Server) handleECSDispatcherToggle(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPost {
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
-		return
-	}
-	if s.ecsDispatcherMgr == nil {
-		sendJSON(w, map[string]any{"status": "error", "message": "ecs dispatcher manager not initialized"})
-		return
-	}
-	var req struct {
-		Enabled bool `json:"enabled"`
-	}
-	_ = json.NewDecoder(r.Body).Decode(&req)
-	st := s.ecsDispatcherMgr.ToggleEnabled(req.Enabled)
-	sendJSON(w, map[string]any{"status": "ok", "ecs_dispatcher": st})
-}
-
-
-
-
-
-func (s *Server) handleECSDispatcherMode(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPost {
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
-		return
-	}
-	if s.ecsDispatcherMgr == nil {
-		sendJSON(w, map[string]any{"status": "error", "message": "ecs dispatcher manager not initialized"})
-		return
-	}
-	var req struct {
-		Mode string `json:"mode"`
-	}
-	_ = json.NewDecoder(r.Body).Decode(&req)
-	st, err := s.ecsDispatcherMgr.SetPreservationMode(req.Mode)
-	if err != nil {
-		sendJSON(w, map[string]any{"status": "error", "message": err.Error()})
-		return
-	}
-	sendJSON(w, map[string]any{"status": "ok", "ecs_dispatcher": st})
-}
-
-
-
 
 
 func (s *Server) handleECSDispatcherOptimize(w http.ResponseWriter, r *http.Request) {
@@ -3885,8 +3110,6 @@ func (s *Server) handleECSDispatcherOptimize(w http.ResponseWriter, r *http.Requ
 // 维度四：局域网全协议零信任微隔离与设备沙盒
 
 
-
-
 func (s *Server) handleZeroTrustStatus(w http.ResponseWriter, r *http.Request) {
 	if s.zeroTrustMgr == nil {
 		sendJSON(w, map[string]any{"status": "error", "message": "zero trust manager not initialized"})
@@ -3895,30 +3118,6 @@ func (s *Server) handleZeroTrustStatus(w http.ResponseWriter, r *http.Request) {
 	st := s.zeroTrustMgr.GetStatus()
 	sendJSON(w, map[string]any{"status": "ok", "zerotrust": st})
 }
-
-
-
-
-
-func (s *Server) handleZeroTrustToggle(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPost {
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
-		return
-	}
-	if s.zeroTrustMgr == nil {
-		sendJSON(w, map[string]any{"status": "error", "message": "zero trust manager not initialized"})
-		return
-	}
-	var req struct {
-		Enabled bool `json:"enabled"`
-	}
-	_ = json.NewDecoder(r.Body).Decode(&req)
-	st := s.zeroTrustMgr.ToggleEnabled(req.Enabled)
-	sendJSON(w, map[string]any{"status": "ok", "zerotrust": st})
-}
-
-
-
 
 
 func (s *Server) handleZeroTrustDevicePolicy(w http.ResponseWriter, r *http.Request) {
@@ -3944,22 +3143,6 @@ func (s *Server) handleZeroTrustDevicePolicy(w http.ResponseWriter, r *http.Requ
 }
 
 
-
-
-
-func (s *Server) handleZeroTrustDeviceQuarantine(w http.ResponseWriter, r *http.Request) {
-	// Negative optimization disabled: never quarantine local LAN devices to maintain home harmony
-	sendJSON(w, map[string]any{
-		"status": "ok",
-		"message": "零信任气隙隔离已停用，保障全屋智能终端正常互联与投屏",
-		"zerotrust": s.zeroTrustMgr.GetStatus(),
-	})
-}
-
-
-
-
-
 func (s *Server) handleZeroTrustScan(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
@@ -3978,9 +3161,6 @@ func (s *Server) handleZeroTrustScan(w http.ResponseWriter, r *http.Request) {
 // ── Test v8.0 三大核心演进架构 Handler 实现 ──
 
 
-
-
-
 func (s *Server) handleQUICPassthroughStatus(w http.ResponseWriter, r *http.Request) {
 	if s.quicPassthroughMgr == nil {
 		sendJSON(w, map[string]any{"status": "error", "message": "quic passthrough manager not initialized"})
@@ -3988,39 +3168,6 @@ func (s *Server) handleQUICPassthroughStatus(w http.ResponseWriter, r *http.Requ
 	}
 	sendJSON(w, map[string]any{"status": "ok", "quic_passthrough": s.quicPassthroughMgr.GetMetrics()})
 }
-
-
-
-
-
-func (s *Server) handleQUICPassthroughToggle(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPost {
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
-		return
-	}
-	if s.quicPassthroughMgr == nil {
-		sendJSON(w, map[string]any{"status": "error", "message": "quic passthrough manager not initialized"})
-		return
-	}
-	var req struct {
-		Enabled bool `json:"enabled"`
-	}
-	_ = json.NewDecoder(r.Body).Decode(&req)
-	cfg := s.quicPassthroughMgr.GetMetrics()
-	s.quicPassthroughMgr.SetConfig(netstack.QUICPassthroughConfig{
-		Enabled:            req.Enabled,
-		Mode:               cfg.Mode,
-		MaxLossThreshold:   0.045,
-		MaxJitterThreshold: 18.0,
-		AutoFallback:       true,
-		Preserve0RTT:       true,
-	})
-	s.logBuffer.Add("INFO", "NETSTACK", fmt.Sprintf("RFC 9000 QUIC/HTTP3 智能透传状态变更为: %v", req.Enabled))
-	sendJSON(w, map[string]any{"status": "ok", "quic_passthrough": s.quicPassthroughMgr.GetMetrics()})
-}
-
-
-
 
 
 func (s *Server) handleQUICPassthroughMode(w http.ResponseWriter, r *http.Request) {
@@ -4042,9 +3189,6 @@ func (s *Server) handleQUICPassthroughMode(w http.ResponseWriter, r *http.Reques
 }
 
 
-
-
-
 func (s *Server) handleQUICPassthroughFallback(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
@@ -4060,9 +3204,6 @@ func (s *Server) handleQUICPassthroughFallback(w http.ResponseWriter, r *http.Re
 }
 
 
-
-
-
 func (s *Server) handleMultiWANRacingStatus(w http.ResponseWriter, r *http.Request) {
 	if s.multiWANRacingMgr == nil {
 		sendJSON(w, map[string]any{"status": "error", "message": "multiwan racing manager not initialized"})
@@ -4070,31 +3211,6 @@ func (s *Server) handleMultiWANRacingStatus(w http.ResponseWriter, r *http.Reque
 	}
 	sendJSON(w, map[string]any{"status": "ok", "multiwan_racing": s.multiWANRacingMgr.GetMetrics()})
 }
-
-
-
-
-
-func (s *Server) handleMultiWANRacingToggle(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPost {
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
-		return
-	}
-	if s.multiWANRacingMgr == nil {
-		sendJSON(w, map[string]any{"status": "error", "message": "multiwan racing manager not initialized"})
-		return
-	}
-	var req struct {
-		Enabled bool `json:"enabled"`
-	}
-	_ = json.NewDecoder(r.Body).Decode(&req)
-	s.multiWANRacingMgr.SetPolicy("loss_avoidance")
-	s.logBuffer.Add("INFO", "NETSTACK", fmt.Sprintf("多宽带出口智能避障与选路状态变更为: %v", req.Enabled))
-	sendJSON(w, map[string]any{"status": "ok", "multiwan_racing": s.multiWANRacingMgr.GetMetrics()})
-}
-
-
-
 
 
 func (s *Server) handleMultiWANRacingPolicy(w http.ResponseWriter, r *http.Request) {
@@ -4116,9 +3232,6 @@ func (s *Server) handleMultiWANRacingPolicy(w http.ResponseWriter, r *http.Reque
 }
 
 
-
-
-
 func (s *Server) handleMultiWANRacingProbe(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
@@ -4132,6 +3245,5 @@ func (s *Server) handleMultiWANRacingProbe(w http.ResponseWriter, r *http.Reques
 	s.logBuffer.Add("INFO", "NETSTACK", "已完成多宽带链路实测探查")
 	sendJSON(w, map[string]any{"status": "ok", "multiwan_racing": s.multiWANRacingMgr.GetMetrics()})
 }
-
 
 

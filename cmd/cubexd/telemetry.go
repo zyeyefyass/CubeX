@@ -51,7 +51,6 @@ func (s *Server) getLiveMemoryMetrics() (appRSS float64, coreRSS float64, totalO
 }
 
 
-
 func (s *Server) resolveClashAPIBaseAndSecret() (string, string) {
 	clashPort := 0
 	clashSecret := ""
@@ -84,26 +83,6 @@ func (s *Server) resolveMixedProxyURL() string {
 	return config.ResolveMixedProxyURL(mixedPort)
 }
 
-func (s *Server) handleDiagnosticsReport(w http.ResponseWriter, r *http.Request) {
-	if s.diagEngine == nil {
-		sendJSON(w, map[string]any{"status": "error", "message": "diagnostic engine not initialized"})
-		return
-	}
-	rep := s.diagEngine.GetCachedReport()
-	if rep == nil {
-		gatewayIP := s.resolveGatewayIP()
-		activeEng := "mihomo"
-		if s.engMgr != nil {
-			activeEng = string(s.engMgr.GetActiveEngine())
-		}
-		fresh := s.diagEngine.RunFullDiagnostic(gatewayIP, s.resolveMixedProxyAddr(), activeEng)
-		rep = &fresh
-	}
-	sendJSON(w, map[string]any{"status": "ok", "report": rep})
-}
-
-
-
 func (s *Server) handleDiagnosticsRun(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
@@ -117,7 +96,6 @@ func (s *Server) handleDiagnosticsRun(w http.ResponseWriter, r *http.Request) {
 	rep := s.diagEngine.RunFullDiagnostic(gatewayIP, s.resolveMixedProxyAddr(), activeEng)
 	sendJSON(w, map[string]any{"status": "ok", "report": rep})
 }
-
 
 
 func (s *Server) handleDiagnosticsHeal(w http.ResponseWriter, r *http.Request) {
@@ -146,7 +124,6 @@ func (s *Server) handleDNSRadar(w http.ResponseWriter, r *http.Request) {
 }
 
 
-
 func (s *Server) handleDNSRadarProbe(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
@@ -158,12 +135,10 @@ func (s *Server) handleDNSRadarProbe(w http.ResponseWriter, r *http.Request) {
 }
 
 
-
 func (s *Server) handleJitterRadarStatus(w http.ResponseWriter, r *http.Request) {
 	rep := s.jitterRadarMgr.GetReport()
 	sendJSON(w, map[string]any{"status": "ok", "jitter": rep})
 }
-
 
 
 func (s *Server) handleJitterRadarProbe(w http.ResponseWriter, r *http.Request) {
@@ -218,7 +193,6 @@ func getProcessRSS() float64 {
 }
 
 
-
 type TrafficMonthState struct {
 	YearMonth        string    `json:"year_month"`
 	OutboundBytes    int64     `json:"outbound_bytes"`
@@ -227,7 +201,6 @@ type TrafficMonthState struct {
 	LastCoreInbound  int64     `json:"last_core_inbound"`
 	UpdatedAt        time.Time `json:"updated_at"`
 }
-
 
 
 func (s *Server) initTrafficState() {
@@ -264,7 +237,6 @@ func (s *Server) initTrafficState() {
 }
 
 
-
 func (s *Server) saveTrafficStateLocked(force bool) {
 	if s.trafficMonth == "" {
 		s.trafficMonth = time.Now().Format("2006-01")
@@ -296,7 +268,6 @@ func (s *Server) saveTrafficStateLocked(force bool) {
 		}
 	}
 }
-
 
 
 func (s *Server) recordTrafficSample(coreOutbound, coreInbound int64) (int64, int64) {
@@ -357,7 +328,6 @@ func (s *Server) recordTrafficSample(coreOutbound, coreInbound int64) (int64, in
 
 	return s.monthOutboundBytes, s.monthInboundBytes
 }
-
 
 
 func (s *Server) handleTelemetryTraffic(w http.ResponseWriter, r *http.Request) {
@@ -436,22 +406,31 @@ func (s *Server) handleTelemetryTraffic(w http.ResponseWriter, r *http.Request) 
 // continuously streaming real-time inbound and outbound bandwidth into atomic counters.
 
 
-
 func (s *Server) startTrafficCollector() {
 	var samplerOnce sync.Once
-	streamClient := &http.Client{
-		Transport: &http.Transport{
-			DisableKeepAlives: true,
-		},
+	streamTransport := &http.Transport{
+		DisableKeepAlives: true,
 	}
+	streamClient := &http.Client{
+		Transport: streamTransport,
+	}
+	collectorCtx, collectorCancel := context.WithCancel(context.Background())
+	SafeGo("TrafficCollectorStopWatch", func() {
+		<-s.stopCh
+		collectorCancel()
+		streamTransport.CloseIdleConnections()
+	})
 	SafeGo("TrafficCollector", func() {
+		defer collectorCancel()
 		backoff := 1 * time.Second
 		const maxBackoff = 10 * time.Second
 		sleepOrStop := func(d time.Duration) bool {
+			timer := time.NewTimer(d)
+			defer timer.Stop()
 			select {
 			case <-s.stopCh:
 				return false
-			case <-time.After(d):
+			case <-timer.C:
 				return true
 			}
 		}
@@ -479,7 +458,7 @@ func (s *Server) startTrafficCollector() {
 
 			reqURL := clashBase + "/traffic"
 
-			req, reqErr := http.NewRequest(http.MethodGet, reqURL, nil)
+			req, reqErr := http.NewRequestWithContext(collectorCtx, http.MethodGet, reqURL, nil)
 			if reqErr != nil {
 				if !sleepOrStop(backoff) {
 					return
@@ -523,11 +502,13 @@ func (s *Server) startTrafficCollector() {
 			// Background periodic physical connections sampler (guaranteed single instance via sync.Once)
 			samplerOnce.Do(func() {
 				SafeGo("PhysicalConnectionsSampler", func() {
+					sampleTicker := time.NewTicker(3 * time.Second)
+					defer sampleTicker.Stop()
 					for {
 						select {
 						case <-s.stopCh:
 							return
-						case <-time.After(3 * time.Second):
+						case <-sampleTicker.C:
 						}
 						if s.draining.Load() {
 							return
@@ -536,7 +517,7 @@ func (s *Server) startTrafficCollector() {
 							continue
 						}
 						cb, cs := s.resolveClashAPIBaseAndSecret()
-						if cReq, reqErr := http.NewRequest(http.MethodGet, cb+"/connections", nil); reqErr == nil {
+						if cReq, reqErr := http.NewRequestWithContext(collectorCtx, http.MethodGet, cb+"/connections", nil); reqErr == nil {
 							if cs != "" {
 								cReq.Header.Set("Authorization", "Bearer "+cs)
 							}
@@ -650,7 +631,6 @@ func (s *Server) HandlePassiveStallCheck(ctx context.Context, activeConns int, u
 // startConntrackSweeper periodically purges lingering Fake-IP (198.18.0.0/15) connections
 
 // from the RouterOS connection tracking table to keep the kernel network stack clean.
-
 
 
 func (s *Server) startConntrackSweeper() {
@@ -779,7 +759,6 @@ func (s *Server) startConntrackSweeper() {
 	})
 
 }
-
 
 
 func (s *Server) handleDualCoreDiagnose(w http.ResponseWriter, r *http.Request) {
@@ -993,7 +972,6 @@ func (s *Server) handleDualCoreDiagnose(w http.ResponseWriter, r *http.Request) 
 }
 
 
-
 func isSafePublicProbeURL(raw string) (*url.URL, bool) {
 	u, err := url.Parse(strings.TrimSpace(raw))
 	if err != nil || u == nil {
@@ -1135,7 +1113,6 @@ func (s *Server) handleSystemLatency(w http.ResponseWriter, r *http.Request) {
 		"timestamp":     time.Now().Format(time.RFC3339),
 	})
 }
-
 
 
 func (s *Server) handleHealthRadar(w http.ResponseWriter, r *http.Request) {
@@ -1348,7 +1325,6 @@ func (s *Server) handleHealthRadar(w http.ResponseWriter, r *http.Request) {
 }
 
 
-
 func (s *Server) GetTelemetry() (map[string]any, error) {
 	memMB, coreMem, _ := s.getLiveMemoryMetrics()
 	clashBase, _ := s.resolveClashAPIBaseAndSecret()
@@ -1383,7 +1359,6 @@ func (s *Server) GetTelemetry() (map[string]any, error) {
 }
 
 
-
 func (s *Server) ListDevices() ([]map[string]any, error) {
 	if s.devMgr == nil {
 		return nil, fmt.Errorf("设备管理器尚未初始化")
@@ -1403,7 +1378,6 @@ func (s *Server) ListDevices() ([]map[string]any, error) {
 }
 
 
-
 func (s *Server) SetDeviceMode(ip, mode string) error {
 	if s.devMgr == nil {
 		return fmt.Errorf("设备管理器尚未初始化")
@@ -1418,7 +1392,6 @@ func (s *Server) SetDeviceMode(ip, mode string) error {
 	}
 	return s.devMgr.SetPolicy(ip, mac, mode, "")
 }
-
 
 
 func (s *Server) TriggerSelfHeal() (string, error) {
@@ -1447,7 +1420,6 @@ func (s *Server) TriggerSelfHeal() (string, error) {
 	}
 	return out, nil
 }
-
 
 
 // buildQualityLatencyMap merges positive delayCache entries with ewmaMgr failure/RTT
@@ -1503,52 +1475,6 @@ func (s *Server) handleSubQualityMatrix(w http.ResponseWriter, r *http.Request) 
 		"data": reports,
 	})
 }
-
-
-
-func (s *Server) handleProxyIPQuality(w http.ResponseWriter, r *http.Request) {
-	prober := probe.NewIPQualityProber()
-	proxyURL := s.resolveMixedProxyURL()
-	ctx, cancel := context.WithTimeout(r.Context(), 6*time.Second)
-	defer cancel()
-
-	result, err := prober.Inspect(ctx, proxyURL)
-	if err != nil {
-		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(map[string]any{
-			"code": 1,
-			"msg":  err.Error(),
-		})
-		return
-	}
-
-	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(map[string]any{
-		"code": 0,
-		"data": result,
-	})
-}
-
-
-
-func (s *Server) handleProxyBandwidthProbe(w http.ResponseWriter, r *http.Request) {
-	// Negative optimization disabled: auto bandwidth probing permanently halted to prevent proxy traffic exhaustion
-	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(map[string]any{
-		"code": 0,
-		"data": map[string]any{
-			"status":   "disabled",
-			"bandwidth": 0,
-			"latency":   0,
-			"message":   "自动带宽压测已停用，保障节点流量纯净与连接池零虚高",
-		},
-		"quota": map[string]any{
-			"daily_used_bytes":  0,
-			"daily_limit_bytes": 0,
-		},
-	})
-}
-
 
 
 func (s *Server) handleProxyNodeScores(w http.ResponseWriter, r *http.Request) {
@@ -1607,21 +1533,6 @@ func (s *Server) handleProxyNodeScores(w http.ResponseWriter, r *http.Request) {
 		"data": results,
 	})
 }
-
-
-
-func (s *Server) handleProxyNodeEWMAScores(w http.ResponseWriter, r *http.Request) {
-	if s.ewmaMgr == nil {
-		sendJSON(w, map[string]any{"code": 0, "ok": true, "data": map[string]any{}})
-		return
-	}
-	sendJSON(w, map[string]any{
-		"code":   0,
-		"ok":     true,
-		"data":   s.ewmaMgr.GetAllScores(),
-	})
-}
-
 
 
 func (s *Server) handleFullHealthAudit(w http.ResponseWriter, r *http.Request) {
@@ -1694,26 +1605,6 @@ func (s *Server) handleRFC8305HappyEyeballsStatus(w http.ResponseWriter, r *http
 }
 
 
-
-func (s *Server) handleRFC8305HappyEyeballsToggle(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPost {
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
-		return
-	}
-	var req struct {
-		Enabled bool `json:"enabled"`
-	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		http.Error(w, err.Error(), http.StatusBadRequest)
-		return
-	}
-	st := s.happyEyeballsMgr.Toggle(req.Enabled)
-	s.logBuffer.Add("INFO", "NETWORK", fmt.Sprintf("Happy Eyeballs v2 双栈竞速状态切换: enabled=%v", req.Enabled))
-	sendJSON(w, map[string]any{"status": "ok", "happy_eyeballs": st})
-}
-
-
-
 func (s *Server) handleRFC8305HappyEyeballsProbe(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
@@ -1737,7 +1628,6 @@ func (s *Server) handleBidirHeartbeatStatus(w http.ResponseWriter, r *http.Reque
 }
 
 
-
 func (s *Server) handleBidirHeartbeatProbe(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
@@ -1747,7 +1637,6 @@ func (s *Server) handleBidirHeartbeatProbe(w http.ResponseWriter, r *http.Reques
 	s.logBuffer.Add("INFO", "ROS", fmt.Sprintf("20ms 宿主双向心跳巡检完成: latency=%.1fms, verified=%d/%d", res.LatencyMs, res.RulesVerified, res.RulesTotal))
 	sendJSON(w, map[string]any{"status": "ok", "probe_result": res})
 }
-
 
 
 func (s *Server) handleBidirHeartbeatPatch(w http.ResponseWriter, r *http.Request) {
@@ -1783,7 +1672,6 @@ func (s *Server) handleRootCauseReport(w http.ResponseWriter, r *http.Request) {
 }
 
 
-
 func (s *Server) handleRootCauseHeal(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
@@ -1815,7 +1703,6 @@ func (s *Server) handleStreamingReport(w http.ResponseWriter, r *http.Request) {
 }
 
 
-
 func (s *Server) handleStreamingRun(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
@@ -1833,7 +1720,6 @@ func (s *Server) handleStreamingRun(w http.ResponseWriter, r *http.Request) {
 	s.logBuffer.Add("INFO", "AI", "完成流媒体 4K 秒开专项深度穿透诊断")
 	sendJSON(w, map[string]any{"status": "ok", "report": rep})
 }
-
 
 
 func (s *Server) handleStreamingHeal(w http.ResponseWriter, r *http.Request) {
@@ -1856,57 +1742,6 @@ func (s *Server) handleStreamingHeal(w http.ResponseWriter, r *http.Request) {
 
 // 维度二：微流吞吐采样与多出口拥塞自适应智能切流
 
-
-func (s *Server) handleTelemetryClients(w http.ResponseWriter, r *http.Request) {
-	if s.clientInspector == nil {
-		sendJSON(w, map[string]any{"ok": false, "error": "client inspector not initialized"})
-		return
-	}
-	report, err := s.clientInspector.InspectTopLANActivity(r.Context())
-	if err != nil {
-		sendJSON(w, map[string]any{
-			"ok":    true,
-			"data":  telemetry.LANInspectorReport{},
-			"error": err.Error(),
-		})
-		return
-	}
-	sendJSON(w, map[string]any{
-		"ok":   true,
-		"data": report,
-	})
-}
-
-
-
-func (s *Server) handleTelemetryKickClient(w http.ResponseWriter, r *http.Request) {
-	if s.clientInspector == nil {
-		sendJSON(w, map[string]any{"ok": false, "error": "client inspector not initialized"})
-		return
-	}
-	if r.Method != http.MethodPost {
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
-		return
-	}
-	var req struct {
-		ClientIP string `json:"client_ip"`
-	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		http.Error(w, err.Error(), http.StatusBadRequest)
-		return
-	}
-	kicked, err := s.clientInspector.KickClientConnections(r.Context(), req.ClientIP)
-	if err != nil {
-		sendJSON(w, map[string]any{"ok": false, "error": err.Error()})
-		return
-	}
-	s.logBuffer.Add("WARN", "CLIENT_INSPECTOR", fmt.Sprintf("单设备主动断流: 已强制切断终端 %s 的全部活动连接 (共冲刷 %d 条)", req.ClientIP, kicked))
-	sendJSON(w, map[string]any{
-		"ok":        true,
-		"client_ip": req.ClientIP,
-		"kicked":    kicked,
-	})
-}
 
 var (
 	blockedConnSeenMu sync.Mutex

@@ -529,10 +529,9 @@ else:
     results["passed"] += 1
 
 # -------------------------------------------------------------
-# CHECK 11: Frontend-Backend /api/v1 Contract & Allowlist Gate
+# CHECK 11: Frontend / CLI / Ops-Script <-> Backend /api Route Contract Gate
 # -------------------------------------------------------------
-log_header("CHECK 11: Frontend-Backend /api/v1 Route Contract Gate")
-allowlist_path = os.path.join(ROOT, "scripts", "modules", "api_route_allowlist.json")
+log_header("CHECK 11: Full-Stack /api Route Contract & Zero-Orphan Gate")
 be_routes = set()
 be_route_scan_dirs = [
     os.path.join(ROOT, "cmd", "cubexd"),
@@ -546,7 +545,7 @@ for bdir in be_route_scan_dirs:
             if not fn.endswith(".go") or fn.endswith("_test.go"):
                 continue
             txt = open(os.path.join(walk_root, fn), "r", encoding="utf-8", errors="ignore").read()
-            for m in re.finditer(r'mux\.HandleFunc\(\s*"(/api/v1/[^"]+)"', txt):
+            for m in re.finditer(r'mux\.(?:HandleFunc|Handle)\(\s*"(/api/[^"]+)"', txt):
                 be_routes.add(m.group(1))
 
 fe_routes = set()
@@ -559,7 +558,7 @@ for fe_root in fe_scan_roots:
             if not fn.endswith((".js", ".vue")) or fn == "mock.js":
                 continue
             txt = open(os.path.join(root_dir, fn), "r", encoding="utf-8", errors="ignore").read()
-            for m in re.finditer(r'[\'"`](/api/v1/[a-zA-Z0-9_\-\${}\./]+)', txt):
+            for m in re.finditer(r'[\'"`](/api/[a-zA-Z0-9_\-\${}\./]+)', txt):
                 start = m.start()
                 prefix_ctx = txt[max(0, start - 12):start]
                 if "http" in prefix_ctx:
@@ -570,46 +569,122 @@ for fe_root in fe_scan_roots:
                 fe_routes.add(r)
                 fe_refs.setdefault(r, []).append(fn)
 
-dead_fe_routes = []
-for r in sorted(fe_routes):
-    matched = (
-        (r in be_routes)
-        or any(r.startswith(b) for b in be_routes if b.endswith("/"))
-        or any(b.startswith(r) for b in be_routes if r.endswith("/"))
+cli_routes = set()
+cli_dir = os.path.join(ROOT, "cmd", "cubex")
+if os.path.isdir(cli_dir):
+    for fn in sorted(os.listdir(cli_dir)):
+        if fn.endswith(".go") and not fn.endswith("_test.go"):
+            txt = open(os.path.join(cli_dir, fn), "r", encoding="utf-8", errors="ignore").read()
+            for m in re.finditer(r'doJSON(?:Get|Post)\(\s*"(/[^"?]+)', txt):
+                sub_p = m.group(1).strip()
+                cli_routes.add(sub_p if sub_p.startswith("/api/") else f"/api/v1{sub_p}")
+
+script_routes = set()
+for s_rel in ("scripts/install.sh", "scripts/modules/common.sh", "scripts/modules/platform_linux.sh", "scripts/modules/platform_istoreos_run.sh", "scripts/modules/platform_openwrt_docker.sh"):
+    s_abs = os.path.join(ROOT, s_rel)
+    if os.path.isfile(s_abs):
+        txt = open(s_abs, "r", encoding="utf-8", errors="ignore").read()
+        for m in re.finditer(r'(/api/[a-zA-Z0-9_\-/]+)', txt):
+            script_routes.add(m.group(1))
+
+def _route_matches_be(caller_route, backend_set):
+    return (
+        (caller_route in backend_set)
+        or any(caller_route.startswith(b) for b in backend_set if b.endswith("/"))
+        or any(b.startswith(caller_route) for b in backend_set if caller_route.endswith("/"))
     )
-    if not matched:
-        dead_fe_routes.append(f"{r} ({', '.join(sorted(set(fe_refs.get(r, []))))})")
 
-allowlisted_routes = {}
-if os.path.exists(allowlist_path):
-    allowlisted_routes = json.load(open(allowlist_path, "r", encoding="utf-8")).get("routes", {})
+dead_fe_routes = [
+    f"{r} ({', '.join(sorted(set(fe_refs.get(r, []))))})"
+    for r in sorted(fe_routes)
+    if not _route_matches_be(r, be_routes)
+]
+dead_cli_routes = [r for r in sorted(cli_routes) if not _route_matches_be(r, be_routes)]
+dead_script_routes = [r for r in sorted(script_routes) if not _route_matches_be(r, be_routes)]
 
-unallowlisted_be_routes = []
+active_caller_routes = fe_routes | cli_routes | script_routes
+
+CORE_OPS_EXACT = {
+    "/api/health",
+    "/api/status",
+    "/api/v1/status",
+    "/api/v1/mcp",
+    "/api/v1/telemetry/stream",
+    "/api/v1/dns/fake-ip-filter",
+}
+CORE_OPS_PREFIXES = (
+    "/api/v1/ros/",
+    "/api/v1/host/triad/",
+    "/api/v1/host/ikuai/",
+    "/api/v1/host/openwrt/",
+    "/api/v1/backup/",
+    "/api/v1/upstream/",
+    "/api/v1/deployer/",
+)
+
+direct_wired_be = []
+ops_retained_be = []
+orphan_be_routes = []
+
 for b in sorted(be_routes):
-    used_fe = (
-        (b in fe_routes)
-        or any(f.startswith(b) for f in fe_routes if b.endswith("/"))
-        or any(b.startswith(f) and f.endswith("/") for f in fe_routes)
+    used_by_caller = (
+        (b in active_caller_routes)
+        or any(c.startswith(b) for c in active_caller_routes if b.endswith("/"))
+        or any(b.startswith(c) and c.endswith("/") for c in active_caller_routes)
     )
-    if not used_fe and b not in allowlisted_routes:
-        unallowlisted_be_routes.append(b)
+    if used_by_caller:
+        direct_wired_be.append(b)
+    elif b in CORE_OPS_EXACT or b.startswith(CORE_OPS_PREFIXES):
+        ops_retained_be.append(b)
+    else:
+        orphan_be_routes.append(b)
 
-if dead_fe_routes or unallowlisted_be_routes or not os.path.exists(allowlist_path):
-    if not os.path.exists(allowlist_path):
-        print(f"  ✗ Missing allowlist file: {allowlist_path}")
+fe_match_pct = 100.0 if not fe_routes else round((len(fe_routes) - len(dead_fe_routes)) * 100.0 / len(fe_routes), 2)
+direct_cov_pct = 100.0 if not be_routes else round(len(direct_wired_be) * 100.0 / len(be_routes), 2)
+contract_align_pct = 100.0 if not be_routes else round((len(direct_wired_be) + len(ops_retained_be)) * 100.0 / len(be_routes), 2)
+
+if dead_fe_routes or dead_cli_routes or dead_script_routes or orphan_be_routes:
     for d in dead_fe_routes:
         print(f"  ✗ Dead Frontend API reference (no backend handler): {d}")
-    for u in unallowlisted_be_routes:
-        print(f"  ✗ Unreferenced Backend route not in allowlist: {u}")
+    for d in dead_cli_routes:
+        print(f"  ✗ Dead CLI API reference (no backend handler): {d}")
+    for d in dead_script_routes:
+        print(f"  ✗ Dead Script API reference (no backend handler): {d}")
+    for u in orphan_be_routes:
+        print(f"  ✗ Orphan Backend API route (0 references in FE/CLI/Scripts & not core ops): {u}")
     results["checks"]["api_route_contract"] = {
         "status": "FAIL",
+        "be_count": len(be_routes),
+        "fe_count": len(fe_routes),
+        "cli_count": len(cli_routes),
+        "script_count": len(script_routes),
         "dead_fe": dead_fe_routes,
-        "unallowlisted_be": unallowlisted_be_routes,
+        "dead_cli": dead_cli_routes,
+        "dead_scripts": dead_script_routes,
+        "orphan_be": orphan_be_routes,
+        "fe_match_rate_pct": fe_match_pct,
+        "direct_coverage_pct": direct_cov_pct,
+        "contract_alignment_pct": contract_align_pct,
     }
     results["failures"] += 1
 else:
-    print(f"  ✓ /api/v1 Route Contract PASS: {len(be_routes)} BE routes, {len(fe_routes)} FE endpoints, 0 dead FE calls, {len(allowlisted_routes)} allowlisted BE-only routes.")
-    results["checks"]["api_route_contract"] = {"status": "PASS", "be_count": len(be_routes), "fe_count": len(fe_routes)}
+    print(
+        f"  ✓ /api Route Contract PASS: {len(be_routes)} BE routes "
+        f"({len(direct_wired_be)} direct FE/CLI/Script wired [{direct_cov_pct}%] + {len(ops_retained_be)} core ops/compat retained), "
+        f"{len(fe_routes)} FE endpoints ({fe_match_pct}% matched), {len(cli_routes)} CLI endpoints, 0 orphan routes ({contract_align_pct}% aligned)."
+    )
+    results["checks"]["api_route_contract"] = {
+        "status": "PASS",
+        "be_count": len(be_routes),
+        "fe_count": len(fe_routes),
+        "cli_count": len(cli_routes),
+        "script_count": len(script_routes),
+        "direct_wired_count": len(direct_wired_be),
+        "ops_retained_count": len(ops_retained_be),
+        "fe_match_rate_pct": fe_match_pct,
+        "direct_coverage_pct": direct_cov_pct,
+        "contract_alignment_pct": contract_align_pct,
+    }
     results["passed"] += 1
 
 

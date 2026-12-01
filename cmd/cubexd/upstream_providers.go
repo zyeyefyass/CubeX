@@ -201,6 +201,7 @@ func (s *Server) handleUpstreamUpgrade(w http.ResponseWriter, r *http.Request) {
 			sendJSON(w, map[string]any{"ok": false, "rolled_back": false, "error": err.Error()})
 			return
 		}
+		s.invalidateCoreVersionCache()
 		sendJSON(w, map[string]any{"ok": true, "rolled_back": false, "message": msg})
 	case "core.singbox", "core.sing-box":
 		msg, err := s.rosMgr.UpgradeSingboxCore(func() error {
@@ -211,6 +212,7 @@ func (s *Server) handleUpstreamUpgrade(w http.ResponseWriter, r *http.Request) {
 			sendJSON(w, map[string]any{"ok": false, "rolled_back": false, "error": err.Error()})
 			return
 		}
+		s.invalidateCoreVersionCache()
 		sendJSON(w, map[string]any{"ok": true, "rolled_back": false, "message": msg})
 	case "host.ros", "host.routeros":
 		err := s.rosMgr.TriggerROSFirmwareUpgrade()
@@ -371,13 +373,4 @@ func (s *Server) registerDefaultUpstreamProviders() {
 	})
 }
 
-// handleFlightLog 提供 64KB 内存环形黑匣子记录快照（零磁盘 I/O）
-func (s *Server) handleFlightLog(w http.ResponseWriter, r *http.Request) {
-	events := telemetry.GetGlobalFlightRecorder().Snapshot(100)
-	sendJSON(w, map[string]any{
-		"ok":     true,
-		"events": events,
-		"count":  len(events),
-	})
-}
 

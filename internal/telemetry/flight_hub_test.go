@@ -1,9 +1,14 @@
 package telemetry
 
 import (
+	"context"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
+	"time"
 )
 
 func TestFlightRecorderRingBuffer(t *testing.T) {
@@ -80,4 +85,49 @@ func TestLKGConfigGuard(t *testing.T) {
 	if snaps[0].Level != "CRIT" || snaps[0].Category != CatConfigLKG {
 		t.Errorf("expected CRIT CONFIG_LKG event, got %+v", snaps[0])
 	}
+}
+
+func TestSSEBroadcasterDisconnectZeroLeak(t *testing.T) {
+	b := NewSSEBroadcaster()
+	ctx, cancel := context.WithCancel(context.Background())
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/telemetry/stream", nil).WithContext(ctx)
+	rec := httptest.NewRecorder()
+
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		b.ServeHTTP(rec, req)
+	}()
+
+	deadline := time.Now().Add(2 * time.Second)
+	for b.ClientCount() == 0 && time.Now().Before(deadline) {
+		time.Sleep(5 * time.Millisecond)
+	}
+	if got := b.ClientCount(); got != 1 {
+		cancel()
+		t.Fatalf("expected 1 active SSE subscriber, got %d", got)
+	}
+
+	b.BroadcastPayload("metrics", map[string]any{"up": 128})
+	time.Sleep(15 * time.Millisecond)
+
+	// Simulate client disconnect: ServeHTTP must exit promptly and clean up subscriber + channel
+	cancel()
+	select {
+	case <-done:
+	case <-time.After(1 * time.Second):
+		t.Fatal("SSE ServeHTTP leaked goroutine after client context cancellation")
+	}
+
+	if got := b.ClientCount(); got != 0 {
+		t.Fatalf("expected 0 SSE subscribers after disconnect, got %d", got)
+	}
+	body := rec.Body.String()
+	if !strings.Contains(body, "event: connected") || !strings.Contains(body, "event: metrics") {
+		t.Fatalf("unexpected SSE stream body: %q", body)
+	}
+
+	// Verify CloseAll is idempotent and safe after client cleanup
+	b.CloseAll()
+	b.CloseAll()
 }

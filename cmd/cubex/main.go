@@ -245,7 +245,14 @@ func handleStatus() {
 	}
 	fmt.Println("🌌 CubeX 运行概览:")
 	fmt.Printf("  系统版本: \033[1;36m%v\033[0m\n", st["version"])
-	fmt.Printf("  激活内核: \033[1;32m%v\033[0m\n", st["active_engine"])
+	activeEng := fmt.Sprintf("%v", st["active_engine"])
+	if cvs, ok := st["core_versions"].(map[string]any); ok {
+		sbVer, _ := cvs["sing_box"].(string)
+		mhVer, _ := cvs["mihomo"].(string)
+		fmt.Printf("  激活内核: \033[1;32m%s\033[0m (sing-box %s | mihomo %s)\n", activeEng, sbVer, mhVer)
+	} else {
+		fmt.Printf("  激活内核: \033[1;32m%s\033[0m\n", activeEng)
+	}
 	fmt.Printf("  路由模式: \033[1;36m%v\033[0m\n", st["proxy_mode"])
 	coreMem, _ := st["core_memory_mb"].(float64)
 	appMem, _ := st["app_memory_mb"].(float64)
