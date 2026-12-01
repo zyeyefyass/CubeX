@@ -60,6 +60,14 @@ func SetLocalPanelVersion(v string) {
 
 // CubeX web panel upgrades, and firmware upgrade triggers.
 
+type binaryVersionCacheEntry struct {
+	path        string
+	modTimeNano int64
+	size        int64
+	version     string
+	valid       bool
+}
+
 type Manager struct {
 	isUpdatingGeo bool
 
@@ -120,6 +128,13 @@ type Manager struct {
 	httpClientMu sync.Mutex
 	stopCh       chan struct{}
 	stopOnce     sync.Once
+
+	verCacheMu         sync.RWMutex
+	singboxVerCache    binaryVersionCacheEntry
+	mihomoVerCache     binaryVersionCacheEntry
+	localVerExecHook   func(binPath string, args ...string) ([]byte, error)
+	latestMihomoVerFn  func() (string, error)
+	latestSingboxVerFn func() (string, error)
 }
 
 func (m *Manager) getHTTPClient() *http.Client {
@@ -384,7 +399,7 @@ func (m *Manager) refreshVersionsAsync() {
 
 	}
 
-	if latestGeoVer != "" {
+	if latestGeoVer != "" && latestGeoVer != "--" {
 
 		m.cachedLatestGeoVer = latestGeoVer
 
@@ -451,25 +466,14 @@ func (m *Manager) GetOverview() map[string]any {
 
 	singboxUpdateAvail := IsVersionNewer(latestSingbox, singboxVer)
 
-	// Geo rules update detection
-
-	geoVer := "20261021"
-
-	etcDir := filepath.Join(m.rootDir, "etc")
-
-	if metaBytes, err := os.ReadFile(filepath.Join(etcDir, "rules_meta.json")); err == nil {
-
-		var meta RulesMeta
-
-		if json.Unmarshal(metaBytes, &meta) == nil && meta.Version != "" {
-
-			geoVer = meta.Version
-
-		}
-
+	// Geo rules update detection (dynamically read from local metadata & real files, zero hardcoded dates/counts)
+	snap := m.readLocalGeoSnapshot()
+	geoVer := snap.Version
+	geoUpdateAvail := latestGeo != "" && latestGeo != "--" && geoVer != "" && geoVer != "--" && latestGeo > geoVer
+	effectiveLatestGeo := latestGeo
+	if effectiveLatestGeo == "" {
+		effectiveLatestGeo = geoVer
 	}
-
-	geoUpdateAvail := latestGeo != "" && geoVer != "" && latestGeo > geoVer
 
 	result := map[string]any{
 
@@ -503,7 +507,7 @@ func (m *Manager) GetOverview() map[string]any {
 
 		"geodata_update_avail": geoUpdateAvail,
 
-		"geodata_latest_version": latestGeo,
+		"geodata_latest_version": effectiveLatestGeo,
 
 		"update_available": mihomoUpdateAvail || singboxUpdateAvail || panelUpdateAvail || geoUpdateAvail,
 
@@ -511,11 +515,11 @@ func (m *Manager) GetOverview() map[string]any {
 
 		"geodata": map[string]any{
 
-			"geoip_date": "2026-10-15",
+			"geoip_date": snap.GeoIPDate,
 
-			"geosite_date": "2026-10-15",
+			"geosite_date": snap.GeoSiteDate,
 
-			"adblock_rules": 233481,
+			"adblock_rules": snap.RuleCount,
 		},
 	}
 
@@ -706,229 +710,278 @@ func (m *Manager) UpgradePanel(force bool, restartFn func() error) (string, erro
 
 // ──────────────────────────────────────────────
 
-// UpgradeMihomoCore downloads the latest mihomo binary and restarts the core.
+func (m *Manager) resolveEtcDir() string {
+	if strings.TrimSpace(m.rootDir) != "" {
+		layout := config.ResolveStorageLayout(m.rootDir)
+		if layout.EtcDir != "" {
+			if st, err := os.Stat(layout.EtcDir); err == nil && st.IsDir() {
+				return layout.EtcDir
+			}
+		}
+		return filepath.Join(m.rootDir, "etc")
+	}
+	return config.ResolveStorageLayout("").EtcDir
+}
+
+func (m *Manager) coreUpgradePaths(baseName string) (destPath, tmpPath, backupPath string) {
+	_ = os.MkdirAll(m.binDir, 0755)
+	if runtime.GOOS == "windows" {
+		plain := filepath.Join(m.binDir, baseName)
+		withExe := plain + ".exe"
+		if st, err := os.Stat(plain); err == nil && !st.IsDir() {
+			if _, exeErr := os.Stat(withExe); exeErr != nil {
+				return plain, plain + ".new.exe", plain + ".bak"
+			}
+		}
+		return withExe, withExe + ".new.exe", filepath.Join(m.binDir, baseName+".bak")
+	}
+	destPath = filepath.Join(m.binDir, baseName)
+	return destPath, destPath + ".new", destPath + ".bak"
+}
+
+func (m *Manager) precheckCoreConfig(coreKind, tmpBinPath string) error {
+	etcDir := m.resolveEtcDir()
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+
+	switch coreKind {
+	case "singbox":
+		cfgPath := filepath.Join(etcDir, "config.json")
+		fi, err := os.Stat(cfgPath)
+		if err != nil || fi.IsDir() || fi.Size() == 0 {
+			return nil
+		}
+		cmd := exec.CommandContext(ctx, tmpBinPath, "check", "-c", cfgPath, "-D", etcDir)
+		cmd.Dir = etcDir
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			return fmt.Errorf("sing-box config precheck failed (%s): %w (%s)", cfgPath, err, strings.TrimSpace(string(out)))
+		}
+	case "mihomo":
+		cfgPath := filepath.Join(etcDir, "config.yaml")
+		fi, err := os.Stat(cfgPath)
+		if err != nil || fi.IsDir() || fi.Size() == 0 {
+			return nil
+		}
+		cmd := exec.CommandContext(ctx, tmpBinPath, "-t", "-d", etcDir, "-f", cfgPath)
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			return fmt.Errorf("mihomo config precheck failed (%s): %w (%s)", cfgPath, err, strings.TrimSpace(string(out)))
+		}
+	}
+	return nil
+}
+
+func restoreCoreBackup(destPath, backupPath string, hadExisting bool) error {
+	if !hadExisting {
+		_ = os.Remove(destPath)
+		_ = os.Remove(backupPath)
+		return nil
+	}
+	if err := os.Rename(backupPath, destPath); err != nil {
+		_ = os.Remove(destPath)
+		if err2 := os.Rename(backupPath, destPath); err2 != nil {
+			return err2
+		}
+	}
+	_ = os.Chmod(destPath, 0755)
+	return nil
+}
+
+// UpgradeMihomoCore downloads the latest mihomo binary, prechecks existing config, and restarts the core with atomic rollback.
 
 func (m *Manager) UpgradeMihomoCore(restartFn func() error) (string, error) {
-
 	m.upgradeMu.Lock()
-
 	defer m.upgradeMu.Unlock()
 
 	latestTag, err := m.fetchLatestMihomoVersion()
-
 	if err != nil {
-
 		return "", fmt.Errorf("cannot fetch latest version: %w", err)
-
 	}
 
 	currentVer := m.getLocalMihomoVersion()
-
 	if latestTag == currentVer {
-
 		return currentVer, fmt.Errorf("already at latest version %s", currentVer)
-
 	}
 
 	log.Printf("[ROS] Upgrading mihomo from %s to %s", currentVer, latestTag)
 
 	arch := runtime.GOARCH
-
 	var assetName string
-
 	switch arch {
-
 	case "amd64":
-
 		assetName = fmt.Sprintf("mihomo-linux-amd64-compatible-%s.gz", latestTag)
-
 	case "arm64":
-
 		assetName = fmt.Sprintf("mihomo-linux-arm64-%s.gz", latestTag)
-
 	default:
-
 		return "", fmt.Errorf("unsupported architecture: %s", arch)
-
 	}
 
 	downloadURL := m.optimizeURL(fmt.Sprintf(
-
 		"https://github.com/MetaCubeX/mihomo/releases/download/%s/%s",
-
 		latestTag, assetName,
 	))
 
-	tmpPath := filepath.Join(m.binDir, "mihomo.new")
-
+	mihomoPath, tmpPath, backupPath := m.coreUpgradePaths("mihomo")
 	if err := m.downloadAndDecompress(downloadURL, tmpPath); err != nil {
-
 		return "", fmt.Errorf("download failed: %w", err)
-
 	}
-
 	_ = os.Chmod(tmpPath, 0755)
 
-	out, err := exec.Command(tmpPath, "-v").CombinedOutput()
-
+	verCtx, verCancel := context.WithTimeout(context.Background(), 10*time.Second)
+	out, err := exec.CommandContext(verCtx, tmpPath, "-v").CombinedOutput()
+	verCancel()
 	if err != nil {
-
 		_ = os.Remove(tmpPath)
-
-		return "", fmt.Errorf("downloaded binary verification failed: %w (%s)", err, string(out))
-
+		return "", fmt.Errorf("downloaded binary verification failed: %w (%s)", err, strings.TrimSpace(string(out)))
 	}
 
-	mihomoPath := filepath.Join(m.binDir, "mihomo")
+	if err := m.precheckCoreConfig("mihomo", tmpPath); err != nil {
+		_ = os.Remove(tmpPath)
+		return "", err
+	}
 
-	backupPath := filepath.Join(m.binDir, "mihomo.bak")
-
-	_ = os.Rename(mihomoPath, backupPath)
+	hadExisting := false
+	if st, statErr := os.Stat(mihomoPath); statErr == nil && !st.IsDir() {
+		hadExisting = true
+	}
+	_ = os.Remove(backupPath)
+	if hadExisting {
+		if err := os.Rename(mihomoPath, backupPath); err != nil {
+			_ = os.Remove(tmpPath)
+			return "", fmt.Errorf("backup existing mihomo binary failed: %w", err)
+		}
+	}
 
 	if err := os.Rename(tmpPath, mihomoPath); err != nil {
-
-		_ = os.Rename(backupPath, mihomoPath)
-
+		_ = os.Remove(tmpPath)
+		_ = restoreCoreBackup(mihomoPath, backupPath, hadExisting)
 		return "", fmt.Errorf("replace binary failed: %w", err)
-
 	}
-
 	_ = os.Chmod(mihomoPath, 0755)
+	m.invalidateLocalCoreVersionCache()
 
 	if restartFn != nil {
-
 		if err := restartFn(); err != nil {
-
-			log.Printf("[ROS] Warning: restart after upgrade failed: %v", err)
-
+			log.Printf("[ROS] Error: mihomo restart after upgrade to %s failed (%v); restoring backup %s", latestTag, err, backupPath)
+			rbErr := restoreCoreBackup(mihomoPath, backupPath, hadExisting)
+			m.invalidateLocalCoreVersionCache()
+			if rbErr != nil {
+				return "", fmt.Errorf("mihomo restart after upgrade failed (%w) and rollback restore failed: %v", err, rbErr)
+			}
+			if hadExisting {
+				if recErr := restartFn(); recErr != nil {
+					return "", fmt.Errorf("mihomo restart after upgrade failed (%w); rolled back binary to %s but recovery restart failed: %v", err, currentVer, recErr)
+				}
+			}
+			return "", fmt.Errorf("mihomo restart after upgrade failed; rolled back binary to %s: %w", currentVer, err)
 		}
-
 	}
 
 	_ = os.Remove(backupPath)
-
 	log.Printf("[ROS] Mihomo upgraded to %s successfully", latestTag)
-
 	return latestTag, nil
-
 }
 
-// UpgradeSingboxCore downloads the latest sing-box binary and restarts the core.
+// UpgradeSingboxCore downloads the latest sing-box binary, prechecks existing config, and restarts the core with atomic rollback.
 
 func (m *Manager) UpgradeSingboxCore(restartFn func() error) (string, error) {
-
 	m.upgradeMu.Lock()
-
 	defer m.upgradeMu.Unlock()
 
 	latestTag, err := m.fetchLatestSingboxVersion()
-
 	if err != nil {
-
 		return "", fmt.Errorf("cannot fetch latest sing-box version: %w", err)
-
 	}
 
 	currentVer := m.getLocalSingboxVersion()
-
 	if latestTag == currentVer {
-
 		return currentVer, fmt.Errorf("already at latest version %s", currentVer)
-
 	}
 
 	log.Printf("[ROS] Upgrading sing-box from %s to %s", currentVer, latestTag)
 
 	arch := runtime.GOARCH
-
 	var targetArch string
-
 	switch arch {
-
 	case "amd64":
-
 		targetArch = "amd64"
-
 	case "arm64":
-
 		targetArch = "arm64"
-
 	default:
-
 		return "", fmt.Errorf("unsupported architecture: %s", arch)
-
 	}
 
 	verNum := strings.TrimPrefix(latestTag, "v")
 
 	// Try musl first (mandatory for Alpine Linux in RouterOS container)
-
 	assetMusl := fmt.Sprintf("sing-box-%s-linux-%s-musl.tar.gz", verNum, targetArch)
-
 	downloadURL := m.optimizeURL(fmt.Sprintf("https://github.com/SagerNet/sing-box/releases/download/%s/%s", latestTag, assetMusl))
 
-	tmpPath := filepath.Join(m.binDir, "sing-box.new")
-
+	singboxPath, tmpPath, backupPath := m.coreUpgradePaths("sing-box")
 	if err := m.downloadAndExtractTarGz(downloadURL, "sing-box", tmpPath); err != nil {
-
 		// Fallback to standard build
-
 		assetStd := fmt.Sprintf("sing-box-%s-linux-%s.tar.gz", verNum, targetArch)
-
 		downloadURL2 := m.optimizeURL(fmt.Sprintf("https://github.com/SagerNet/sing-box/releases/download/%s/%s", latestTag, assetStd))
-
 		if err2 := m.downloadAndExtractTarGz(downloadURL2, "sing-box", tmpPath); err2 != nil {
-
 			return "", fmt.Errorf("download sing-box failed: %w (fallback: %v)", err, err2)
-
 		}
-
 	}
-
 	_ = os.Chmod(tmpPath, 0755)
 
-	out, err := exec.Command(tmpPath, "version").CombinedOutput()
-
+	verCtx, verCancel := context.WithTimeout(context.Background(), 10*time.Second)
+	out, err := exec.CommandContext(verCtx, tmpPath, "version").CombinedOutput()
+	verCancel()
 	if err != nil {
-
 		_ = os.Remove(tmpPath)
-
-		return "", fmt.Errorf("downloaded binary verification failed: %w (%s)", err, string(out))
-
+		return "", fmt.Errorf("downloaded binary verification failed: %w (%s)", err, strings.TrimSpace(string(out)))
 	}
 
-	singboxPath := filepath.Join(m.binDir, "sing-box")
+	if err := m.precheckCoreConfig("singbox", tmpPath); err != nil {
+		_ = os.Remove(tmpPath)
+		return "", err
+	}
 
-	backupPath := filepath.Join(m.binDir, "sing-box.bak")
-
-	_ = os.Rename(singboxPath, backupPath)
+	hadExisting := false
+	if st, statErr := os.Stat(singboxPath); statErr == nil && !st.IsDir() {
+		hadExisting = true
+	}
+	_ = os.Remove(backupPath)
+	if hadExisting {
+		if err := os.Rename(singboxPath, backupPath); err != nil {
+			_ = os.Remove(tmpPath)
+			return "", fmt.Errorf("backup existing sing-box binary failed: %w", err)
+		}
+	}
 
 	if err := os.Rename(tmpPath, singboxPath); err != nil {
-
-		_ = os.Rename(backupPath, singboxPath)
-
+		_ = os.Remove(tmpPath)
+		_ = restoreCoreBackup(singboxPath, backupPath, hadExisting)
 		return "", fmt.Errorf("replace binary failed: %w", err)
-
 	}
-
 	_ = os.Chmod(singboxPath, 0755)
+	m.invalidateLocalCoreVersionCache()
 
 	if restartFn != nil {
-
 		if err := restartFn(); err != nil {
-
-			log.Printf("[ROS] Warning: restart after upgrade failed: %v", err)
-
+			log.Printf("[ROS] Error: sing-box restart after upgrade to %s failed (%v); restoring backup %s", latestTag, err, backupPath)
+			rbErr := restoreCoreBackup(singboxPath, backupPath, hadExisting)
+			m.invalidateLocalCoreVersionCache()
+			if rbErr != nil {
+				return "", fmt.Errorf("sing-box restart after upgrade failed (%w) and rollback restore failed: %v", err, rbErr)
+			}
+			if hadExisting {
+				if recErr := restartFn(); recErr != nil {
+					return "", fmt.Errorf("sing-box restart after upgrade failed (%w); rolled back binary to %s but recovery restart failed: %v", err, currentVer, recErr)
+				}
+			}
+			return "", fmt.Errorf("sing-box restart after upgrade failed; rolled back binary to %s: %w", currentVer, err)
 		}
-
 	}
 
 	_ = os.Remove(backupPath)
-
 	log.Printf("[ROS] sing-box upgraded to %s successfully", latestTag)
-
 	return latestTag, nil
-
 }
 
 // ──────────────────────────────────────────────
@@ -1896,126 +1949,190 @@ func (m *Manager) fetchLatestPanelVersion() (string, error) {
 
 }
 
-func (m *Manager) getLocalMihomoVersion() string {
+func (m *Manager) invalidateLocalCoreVersionCache() {
+	m.verCacheMu.Lock()
+	m.singboxVerCache = binaryVersionCacheEntry{}
+	m.mihomoVerCache = binaryVersionCacheEntry{}
+	m.verCacheMu.Unlock()
+}
 
+func (m *Manager) resolveLocalCoreBinary(baseName string) (string, os.FileInfo, error) {
+	var candidates []string
+	if runtime.GOOS == "windows" {
+		candidates = []string{
+			filepath.Join(m.binDir, baseName+".exe"),
+			filepath.Join(m.binDir, baseName),
+			filepath.Join(m.binDir, "windows", baseName+".exe"),
+		}
+	} else {
+		candidates = []string{
+			filepath.Join(m.binDir, baseName),
+			filepath.Join(m.binDir, runtime.GOARCH, baseName),
+		}
+	}
+	var lastErr error = os.ErrNotExist
+	for _, p := range candidates {
+		fi, err := os.Stat(p)
+		if err == nil && !fi.IsDir() {
+			return p, fi, nil
+		}
+		if err != nil {
+			lastErr = err
+		}
+	}
+	return "", nil, lastErr
+}
+
+func (m *Manager) execLocalVersionCmd(binPath string, args ...string) ([]byte, error) {
+	if m.localVerExecHook != nil {
+		return m.localVerExecHook(binPath, args...)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	return exec.CommandContext(ctx, binPath, args...).CombinedOutput()
+}
+
+// GetLocalMihomoVersion returns the local Mihomo version cached by binary (ModTime, Size).
+func (m *Manager) GetLocalMihomoVersion() string {
+	return m.getLocalMihomoVersion()
+}
+
+func (m *Manager) getLocalMihomoVersion() string {
 	_, defMihomoVer := config.MetaCoreVersions(m.metaFile)
 
-	mihomoPath := filepath.Join(m.binDir, "mihomo")
-
-	out, err := exec.Command(mihomoPath, "-v").CombinedOutput()
-
+	mihomoPath, fi, err := m.resolveLocalCoreBinary("mihomo")
 	if err != nil {
-
 		return defMihomoVer
-
 	}
 
-	s := string(out)
+	modNano := fi.ModTime().UnixNano()
+	fSize := fi.Size()
 
-	for _, field := range strings.Fields(s) {
+	m.verCacheMu.RLock()
+	cached := m.mihomoVerCache
+	m.verCacheMu.RUnlock()
+	if cached.valid && cached.path == mihomoPath && cached.modTimeNano == modNano && cached.size == fSize && cached.version != "" {
+		return cached.version
+	}
 
+	out, err := m.execLocalVersionCmd(mihomoPath, "-v")
+	if err != nil {
+		return defMihomoVer
+	}
+
+	parsed := ""
+	for _, field := range strings.Fields(string(out)) {
 		if strings.HasPrefix(field, "v") && strings.Contains(field, ".") {
-
-			return field
-
+			parsed = field
+			break
 		}
-
+	}
+	if parsed == "" {
+		return defMihomoVer
 	}
 
-	return defMihomoVer
-
+	m.verCacheMu.Lock()
+	m.mihomoVerCache = binaryVersionCacheEntry{
+		path:        mihomoPath,
+		modTimeNano: modNano,
+		size:        fSize,
+		version:     parsed,
+		valid:       true,
+	}
+	m.verCacheMu.Unlock()
+	return parsed
 }
 
 func (m *Manager) fetchLatestMihomoVersion() (string, error) {
+	if m.latestMihomoVerFn != nil {
+		return m.latestMihomoVerFn()
+	}
 
 	tag, _ := fetchGitHubLatestTagWithProxy("MetaCubeX/mihomo", m.resolveMixedProxyURL())
-
 	if tag != "" {
-
 		return tag, nil
-
 	}
 
 	_, defMihomoVer := config.MetaCoreVersions(m.metaFile)
 	return defMihomoVer, nil
+}
 
+// GetLocalSingboxVersion returns the local sing-box version cached by binary (ModTime, Size).
+func (m *Manager) GetLocalSingboxVersion() string {
+	return m.getLocalSingboxVersion()
 }
 
 func (m *Manager) getLocalSingboxVersion() string {
-
-	singboxPath := filepath.Join(m.binDir, "sing-box")
-
-	if runtime.GOOS == "windows" {
-
-		if _, err := os.Stat(singboxPath); err != nil {
-
-			singboxPath += ".exe"
-
-		}
-
-	}
-
-	out, err := exec.Command(singboxPath, "version").CombinedOutput()
-
 	defSingboxVer, _ := config.MetaCoreVersions(m.metaFile)
 
+	singboxPath, fi, err := m.resolveLocalCoreBinary("sing-box")
 	if err != nil {
-
 		return defSingboxVer
-
 	}
 
-	s := string(out)
+	modNano := fi.ModTime().UnixNano()
+	fSize := fi.Size()
 
-	fields := strings.Fields(s)
+	m.verCacheMu.RLock()
+	cached := m.singboxVerCache
+	m.verCacheMu.RUnlock()
+	if cached.valid && cached.path == singboxPath && cached.modTimeNano == modNano && cached.size == fSize && cached.version != "" {
+		return cached.version
+	}
 
+	out, err := m.execLocalVersionCmd(singboxPath, "version")
+	if err != nil {
+		return defSingboxVer
+	}
+
+	parsed := ""
+	fields := strings.Fields(string(out))
 	for i, field := range fields {
-
 		if (field == "version" || field == "v") && i+1 < len(fields) {
-
 			ver := fields[i+1]
-
 			if !strings.HasPrefix(ver, "v") {
-
 				ver = "v" + ver
-
 			}
-
-			return ver
-
+			parsed = ver
+			break
 		}
-
 		if (strings.HasPrefix(field, "v") || strings.HasPrefix(field, "1.")) && strings.Contains(field, ".") {
-
 			if !strings.HasPrefix(field, "v") {
-
-				return "v" + field
-
+				parsed = "v" + field
+			} else {
+				parsed = field
 			}
-
-			return field
-
+			break
 		}
-
+	}
+	if parsed == "" {
+		return defSingboxVer
 	}
 
-	return defSingboxVer
-
+	m.verCacheMu.Lock()
+	m.singboxVerCache = binaryVersionCacheEntry{
+		path:        singboxPath,
+		modTimeNano: modNano,
+		size:        fSize,
+		version:     parsed,
+		valid:       true,
+	}
+	m.verCacheMu.Unlock()
+	return parsed
 }
 
 func (m *Manager) fetchLatestSingboxVersion() (string, error) {
+	if m.latestSingboxVerFn != nil {
+		return m.latestSingboxVerFn()
+	}
 
 	tag, _ := fetchGitHubLatestTagWithProxy("SagerNet/sing-box", m.resolveMixedProxyURL())
-
 	if tag != "" {
-
 		return tag, nil
-
 	}
 
 	defSingboxVer, _ := config.MetaCoreVersions(m.metaFile)
 	return defSingboxVer, nil
-
 }
 
 func (m *Manager) checkROSConnection() (connected bool, version string) {
@@ -2455,6 +2572,25 @@ func (m *Manager) downloadFile(rawURL, destPath string) error {
 
 }
 
+func classifyArchiveDownloadTarget(rawURL string) (cleanGitHubURL string, isGitHubHost, isLoopbackOrPrivate bool) {
+	cleanGitHubURL = rawURL
+	if idx := strings.Index(rawURL, "https://github.com/"); idx >= 0 {
+		cleanGitHubURL = rawURL[idx:]
+	} else if idx := strings.Index(rawURL, "http://github.com/"); idx >= 0 {
+		cleanGitHubURL = "https://" + rawURL[idx+7:]
+	}
+	if parsed, err := url.Parse(cleanGitHubURL); err == nil {
+		host := strings.ToLower(parsed.Hostname())
+		isGitHubHost = host == "github.com" || strings.HasSuffix(host, ".github.com") || strings.HasSuffix(host, ".githubusercontent.com")
+		if host == "localhost" || host == "::1" {
+			isLoopbackOrPrivate = true
+		} else if ip := net.ParseIP(host); ip != nil && (ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast()) {
+			isLoopbackOrPrivate = true
+		}
+	}
+	return cleanGitHubURL, isGitHubHost, isLoopbackOrPrivate
+}
+
 func (m *Manager) downloadAndDecompress(rawURL, destPath string) error {
 
 	if runtime.GOOS == "linux" {
@@ -2463,101 +2599,96 @@ func (m *Manager) downloadAndDecompress(rawURL, destPath string) error {
 
 	}
 
-	cleanGitHubURL := rawURL
-
-	if idx := strings.Index(rawURL, "https://github.com/"); idx >= 0 {
-
-		cleanGitHubURL = rawURL[idx:]
-
-	} else if idx := strings.Index(rawURL, "http://github.com/"); idx >= 0 {
-
-		cleanGitHubURL = "https://" + rawURL[idx+7:]
-
+	cleanGitHubURL, isGitHubHost, isLoopbackOrPrivate := classifyArchiveDownloadTarget(rawURL)
+	minBytes := int64(5000000)
+	if isLoopbackOrPrivate {
+		minBytes = 256
 	}
 
 	// 1. Try high-speed download through local mixed proxy if active (0-downtime hot download)
 
-	if proxyURL, pErr := url.Parse(m.resolveMixedProxyURL()); pErr == nil {
+	if !isLoopbackOrPrivate {
+		if proxyURL, pErr := url.Parse(m.resolveMixedProxyURL()); pErr == nil {
 
-		tr := &http.Transport{
-			Proxy:             http.ProxyURL(proxyURL),
-			TLSClientConfig:   &tls.Config{InsecureSkipVerify: true},
-			DisableKeepAlives: true,
-		}
-		defer tr.CloseIdleConnections()
-		pClient := &http.Client{
-			Transport: tr,
-			Timeout:   300 * time.Second,
-		}
+			tr := &http.Transport{
+				Proxy:             http.ProxyURL(proxyURL),
+				TLSClientConfig:   &tls.Config{InsecureSkipVerify: true},
+				DisableKeepAlives: true,
+			}
+			defer tr.CloseIdleConnections()
+			pClient := &http.Client{
+				Transport: tr,
+				Timeout:   300 * time.Second,
+			}
 
-		pReq, err := http.NewRequest(http.MethodGet, cleanGitHubURL, nil)
+			pReq, err := http.NewRequest(http.MethodGet, cleanGitHubURL, nil)
 
-		if err == nil {
+			if err == nil {
 
-			pReq.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64)")
+				pReq.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64)")
 
-			if pResp, err := pClient.Do(pReq); err == nil {
-				if pResp.StatusCode != http.StatusOK {
-					_ = pResp.Body.Close()
-				} else if gzReader, err := gzip.NewReader(pResp.Body); err == nil {
+				if pResp, err := pClient.Do(pReq); err == nil {
+					if pResp.StatusCode != http.StatusOK {
+						_ = pResp.Body.Close()
+					} else if gzReader, err := gzip.NewReader(pResp.Body); err == nil {
 
-					outFile, err := os.OpenFile(destPath, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0755)
+						outFile, err := os.OpenFile(destPath, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0755)
 
-					if err == nil {
+						if err == nil {
 
-						written, copyErr := io.Copy(outFile, gzReader)
+							written, copyErr := io.Copy(outFile, gzReader)
 
-						outFile.Close()
+							outFile.Close()
 
-						gzReader.Close()
+							gzReader.Close()
 
-						pResp.Body.Close()
+							pResp.Body.Close()
 
-						if copyErr == nil && written >= 5000000 {
+							if copyErr == nil && written >= minBytes {
 
-							log.Printf("[ROS] Successfully downloaded Mihomo core via local proxy (%d bytes)", written)
+								log.Printf("[ROS] Successfully downloaded Mihomo core via local proxy (%d bytes)", written)
 
-							return nil
+								return nil
+
+							}
+
+						} else {
+
+							gzReader.Close()
+
+							pResp.Body.Close()
 
 						}
 
 					} else {
 
-						gzReader.Close()
-
 						pResp.Body.Close()
 
 					}
 
-				} else {
+				} else if pResp != nil {
 
 					pResp.Body.Close()
 
 				}
 
-			} else if pResp != nil {
-
-				pResp.Body.Close()
-
 			}
 
 		}
-
 	}
 
-	candidates := []string{
-
-		"https://ghproxy.net/" + cleanGitHubURL,
-
-		"https://gh-proxy.com/" + cleanGitHubURL,
-
-		"https://gh.ddlc.top/" + cleanGitHubURL,
-
-		"https://ghfast.top/" + cleanGitHubURL,
-
-		"https://mirror.ghproxy.com/" + cleanGitHubURL,
-
-		cleanGitHubURL,
+	var candidates []string
+	if isGitHubHost {
+		candidates = []string{
+			"https://ghproxy.net/" + cleanGitHubURL,
+			"https://gh-proxy.com/" + cleanGitHubURL,
+			"https://gh.ddlc.top/" + cleanGitHubURL,
+			"https://ghfast.top/" + cleanGitHubURL,
+			"https://mirror.ghproxy.com/" + cleanGitHubURL,
+			cleanGitHubURL,
+		}
+	} else {
+		candidates = []string{rawURL}
 	}
 
 	client := &http.Client{Timeout: 300 * time.Second}
@@ -2650,7 +2781,7 @@ func (m *Manager) downloadAndDecompress(rawURL, destPath string) error {
 
 		}
 
-		if written < 5000000 { // Mihomo core is >10MB
+		if written < minBytes { // Mihomo core is >10MB in production
 
 			_ = os.Remove(destPath)
 
@@ -2674,127 +2805,118 @@ func (m *Manager) downloadAndDecompress(rawURL, destPath string) error {
 
 func (m *Manager) downloadAndExtractTarGz(rawURL, targetBinaryName, destPath string) error {
 
-	cleanGitHubURL := rawURL
-
-	if idx := strings.Index(rawURL, "https://github.com/"); idx >= 0 {
-
-		cleanGitHubURL = rawURL[idx:]
-
-	} else if idx := strings.Index(rawURL, "http://github.com/"); idx >= 0 {
-
-		cleanGitHubURL = "https://" + rawURL[idx+7:]
-
-	}
+	cleanGitHubURL, isGitHubHost, isLoopbackOrPrivate := classifyArchiveDownloadTarget(rawURL)
 
 	// 1. Try high-speed download through local mixed proxy if active (0-downtime hot download)
 
-	if proxyURL, pErr := url.Parse(m.resolveMixedProxyURL()); pErr == nil {
+	if !isLoopbackOrPrivate {
+		if proxyURL, pErr := url.Parse(m.resolveMixedProxyURL()); pErr == nil {
 
-		tr := &http.Transport{
-			Proxy:             http.ProxyURL(proxyURL),
-			TLSClientConfig:   &tls.Config{InsecureSkipVerify: true},
-			DisableKeepAlives: true,
-		}
-		defer tr.CloseIdleConnections()
-		pClient := &http.Client{
-			Transport: tr,
-			Timeout:   300 * time.Second,
-		}
+			tr := &http.Transport{
+				Proxy:             http.ProxyURL(proxyURL),
+				TLSClientConfig:   &tls.Config{InsecureSkipVerify: true},
+				DisableKeepAlives: true,
+			}
+			defer tr.CloseIdleConnections()
+			pClient := &http.Client{
+				Transport: tr,
+				Timeout:   300 * time.Second,
+			}
 
-		pReq, err := http.NewRequest(http.MethodGet, cleanGitHubURL, nil)
+			pReq, err := http.NewRequest(http.MethodGet, cleanGitHubURL, nil)
 
-		if err == nil {
+			if err == nil {
 
-			pReq.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64)")
+				pReq.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64)")
 
-			if pResp, err := pClient.Do(pReq); err == nil {
-				if pResp.StatusCode != http.StatusOK {
-					_ = pResp.Body.Close()
-				} else if gzReader, err := gzip.NewReader(pResp.Body); err == nil {
+				if pResp, err := pClient.Do(pReq); err == nil {
+					if pResp.StatusCode != http.StatusOK {
+						_ = pResp.Body.Close()
+					} else if gzReader, err := gzip.NewReader(pResp.Body); err == nil {
 
-					tarReader := tar.NewReader(gzReader)
+						tarReader := tar.NewReader(gzReader)
 
-					found := false
+						found := false
 
-					for {
+						for {
 
-						header, err := tarReader.Next()
+							header, err := tarReader.Next()
 
-						if err == io.EOF {
+							if err == io.EOF {
 
-							break
-
-						}
-
-						if err != nil {
-
-							break
-
-						}
-
-						cleanName := filepath.Base(header.Name)
-
-						if cleanName == targetBinaryName && header.Typeflag == tar.TypeReg {
-
-							out, err := os.OpenFile(destPath, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0755)
-
-							if err == nil {
-
-								_, err = io.Copy(out, tarReader)
-
-								out.Close()
-
-								if err == nil {
-
-									found = true
-
-								}
+								break
 
 							}
 
-							break
+							if err != nil {
+
+								break
+
+							}
+
+							cleanName := path.Base(strings.ReplaceAll(header.Name, "\\", "/"))
+
+							if (cleanName == targetBinaryName || cleanName == targetBinaryName+".exe") && (header.Typeflag == tar.TypeReg || header.Typeflag == tar.TypeRegA) {
+
+								out, err := os.OpenFile(destPath, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0755)
+
+								if err == nil {
+
+									_, err = io.Copy(out, tarReader)
+
+									out.Close()
+
+									if err == nil {
+
+										found = true
+
+									}
+
+								}
+
+								break
+
+							}
 
 						}
 
+						gzReader.Close()
+
+						pResp.Body.Close()
+
+						if found {
+
+							log.Printf("[ROS] Core %s successfully downloaded via active proxy!", targetBinaryName)
+
+							return nil
+
+						}
+
+					} else {
+
+						pResp.Body.Close()
+
 					}
-
-					gzReader.Close()
-
-					pResp.Body.Close()
-
-					if found {
-
-						log.Printf("[ROS] Core %s successfully downloaded via active proxy!", targetBinaryName)
-
-						return nil
-
-					}
-
-				} else {
-
-					pResp.Body.Close()
 
 				}
 
 			}
 
 		}
-
 	}
 
-	candidates := []string{
-
-		"https://ghproxy.net/" + cleanGitHubURL,
-
-		"https://gh-proxy.com/" + cleanGitHubURL,
-
-		"https://gh.ddlc.top/" + cleanGitHubURL,
-
-		"https://ghfast.top/" + cleanGitHubURL,
-
-		"https://mirror.ghproxy.com/" + cleanGitHubURL,
-
-		cleanGitHubURL,
+	var candidates []string
+	if isGitHubHost {
+		candidates = []string{
+			"https://ghproxy.net/" + cleanGitHubURL,
+			"https://gh-proxy.com/" + cleanGitHubURL,
+			"https://gh.ddlc.top/" + cleanGitHubURL,
+			"https://ghfast.top/" + cleanGitHubURL,
+			"https://mirror.ghproxy.com/" + cleanGitHubURL,
+			cleanGitHubURL,
+		}
+	} else {
+		candidates = []string{rawURL}
 	}
 
 	client := &http.Client{Timeout: 300 * time.Second}
@@ -2871,9 +2993,9 @@ func (m *Manager) downloadAndExtractTarGz(rawURL, targetBinaryName, destPath str
 
 			}
 
-			base := filepath.Base(header.Name)
+			base := path.Base(strings.ReplaceAll(header.Name, "\\", "/"))
 
-			if base == targetBinaryName && (header.Typeflag == tar.TypeReg || header.Typeflag == tar.TypeRegA) {
+			if (base == targetBinaryName || base == targetBinaryName+".exe") && (header.Typeflag == tar.TypeReg || header.Typeflag == tar.TypeRegA) {
 
 				outFile, err := os.OpenFile(destPath, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0755)
 
@@ -5545,323 +5667,317 @@ func formatBytes(b int64) string {
 
 }
 
+type localGeoSnapshot struct {
+	EtcDir         string
+	Version        string
+	GeoIPDate      string
+	GeoIPUpdated   string
+	GeoIPSize      int64
+	GeoSiteDate    string
+	GeoSiteUpdated string
+	GeoSiteSize    int64
+	LastUpdated    string
+	RuleCount      int
+	RecentLogs     []string
+}
+
+func countPlainRuleEntries(path string) int {
+	data, err := os.ReadFile(path)
+	if err != nil || len(data) == 0 {
+		return 0
+	}
+	count := 0
+	for _, rawLine := range strings.Split(string(data), "\n") {
+		line := strings.TrimSpace(rawLine)
+		if line == "" {
+			continue
+		}
+		if strings.HasPrefix(line, "# Blocked domains:") {
+			val := strings.TrimSpace(strings.TrimPrefix(line, "# Blocked domains:"))
+			if n, nErr := strconv.Atoi(val); nErr == nil && n > 0 {
+				return n
+			}
+			continue
+		}
+		if strings.HasPrefix(line, "#") || line == "payload:" || strings.HasPrefix(line, "rules:") {
+			continue
+		}
+		count++
+	}
+	return count
+}
+
+func (m *Manager) readLocalGeoSnapshot() localGeoSnapshot {
+	etcDir := m.resolveEtcDir()
+	snap := localGeoSnapshot{
+		EtcDir:         etcDir,
+		Version:        "--",
+		GeoIPDate:      "--",
+		GeoIPUpdated:   "--",
+		GeoSiteDate:    "--",
+		GeoSiteUpdated: "--",
+		LastUpdated:    "--",
+		RuleCount:      0,
+		RecentLogs:     make([]string, 0),
+	}
+
+	var newestMod time.Time
+	trackNewest := func(t time.Time) {
+		if t.After(newestMod) {
+			newestMod = t
+		}
+	}
+
+	// 1. Inspect GeoIP files (GeoIP.dat / geoip.metadb / Country.mmdb)
+	var newestGeoIP time.Time
+	for _, name := range []string{"GeoIP.dat", "geoip.metadb", "Country.mmdb"} {
+		if fi, err := os.Stat(filepath.Join(etcDir, name)); err == nil && !fi.IsDir() && fi.Size() > 0 {
+			trackNewest(fi.ModTime())
+			if newestGeoIP.IsZero() || fi.ModTime().After(newestGeoIP) {
+				newestGeoIP = fi.ModTime()
+				snap.GeoIPSize = fi.Size()
+			}
+		}
+	}
+	if !newestGeoIP.IsZero() {
+		snap.GeoIPDate = newestGeoIP.Format("2006-01-02")
+		snap.GeoIPUpdated = newestGeoIP.Format("2006-01-02 15:04:05")
+	}
+
+	// 2. Inspect GeoSite files (geosite.dat / GeoSite.dat)
+	var newestGeoSite time.Time
+	for _, name := range []string{"geosite.dat", "GeoSite.dat"} {
+		if fi, err := os.Stat(filepath.Join(etcDir, name)); err == nil && !fi.IsDir() && fi.Size() > 0 {
+			trackNewest(fi.ModTime())
+			if newestGeoSite.IsZero() || fi.ModTime().After(newestGeoSite) {
+				newestGeoSite = fi.ModTime()
+				snap.GeoSiteSize = fi.Size()
+			}
+		}
+	}
+	if !newestGeoSite.IsZero() {
+		snap.GeoSiteDate = newestGeoSite.Format("2006-01-02")
+		snap.GeoSiteUpdated = newestGeoSite.Format("2006-01-02 15:04:05")
+	}
+
+	// 3. Inspect etc/rules/ directory for actual rule-set files and entries
+	rulesDir := filepath.Join(etcDir, "rules")
+	plainEntries := 0
+	binaryRuleSets := 0
+	if entries, err := os.ReadDir(rulesDir); err == nil {
+		for _, entry := range entries {
+			if entry.IsDir() {
+				continue
+			}
+			fullPath := filepath.Join(rulesDir, entry.Name())
+			fi, sErr := entry.Info()
+			if sErr != nil || fi.Size() == 0 {
+				continue
+			}
+			trackNewest(fi.ModTime())
+			lower := strings.ToLower(entry.Name())
+			switch {
+			case strings.HasSuffix(lower, ".mrs") || strings.HasSuffix(lower, ".srs"):
+				binaryRuleSets++
+			case strings.HasSuffix(lower, ".yaml") || strings.HasSuffix(lower, ".yml") || strings.HasSuffix(lower, ".txt") || strings.HasSuffix(lower, ".list"):
+				plainEntries += countPlainRuleEntries(fullPath)
+			}
+		}
+	}
+
+	// 4. Read etc/rules_meta.json if present (authoritative synced count & version)
+	if data, err := os.ReadFile(filepath.Join(etcDir, "rules_meta.json")); err == nil {
+		var meta RulesMeta
+		if json.Unmarshal(data, &meta) == nil {
+			if meta.TotalRules > 0 {
+				snap.RuleCount = meta.TotalRules
+			}
+			if v := strings.TrimSpace(meta.Version); v != "" && v != "--" {
+				snap.Version = v
+			}
+			if u := strings.TrimSpace(meta.UpdatedAt); u != "" {
+				snap.LastUpdated = u
+			}
+			if len(meta.RecentLogs) > 0 {
+				snap.RecentLogs = meta.RecentLogs
+			}
+		}
+	}
+
+	// 5. Fallback to actual local file counts / modification dates when rules_meta.json is absent
+	if snap.RuleCount == 0 {
+		if plainEntries > 0 {
+			snap.RuleCount = plainEntries
+		} else if binaryRuleSets > 0 {
+			snap.RuleCount = binaryRuleSets
+		}
+	}
+	if snap.Version == "--" && !newestMod.IsZero() {
+		snap.Version = newestMod.Format("20060102")
+	}
+	if snap.LastUpdated == "--" && !newestMod.IsZero() {
+		snap.LastUpdated = newestMod.Format("2006-01-02 15:04:05")
+	}
+
+	return snap
+}
+
 // GetGeoDataStatus returns the file sizes, modification timestamps, total rules, and full file list.
 
 func (m *Manager) GetGeoDataStatus() *GeoDataStatus {
-
 	m.mu.Lock()
-
 	isUp := m.isUpdatingGeo
-
 	m.mu.Unlock()
 
+	snap := m.readLocalGeoSnapshot()
+	etcDir := snap.EtcDir
+
 	st := &GeoDataStatus{
-
-		TotalRules: 236255,
-
-		Version: "最新稳定版",
-
-		IsUpdating: isUp,
-
-		Files: make([]GeoRuleFile, 0, len(allGeoRuleDefs)),
-
-		RecentLogs: make([]string, 0),
+		TotalRules:     snap.RuleCount,
+		Version:        snap.Version,
+		LastUpdated:    snap.LastUpdated,
+		GeoIPSize:      snap.GeoIPSize,
+		GeoIPUpdated:   snap.GeoIPUpdated,
+		GeoSiteSize:    snap.GeoSiteSize,
+		GeoSiteUpdated: snap.GeoSiteUpdated,
+		IsUpdating:     isUp,
+		Files:          make([]GeoRuleFile, 0, len(allGeoRuleDefs)),
+		RecentLogs:     snap.RecentLogs,
+	}
+	if st.GeoIPSize > 0 {
+		st.GeoIPSizeStr = formatBytes(st.GeoIPSize)
+	}
+	if st.GeoSiteSize > 0 {
+		st.GeoSiteSizeStr = formatBytes(st.GeoSiteSize)
 	}
 
-	etcDir := filepath.Join(m.rootDir, "etc")
-
-	metaPath := filepath.Join(etcDir, "rules_meta.json")
-
-	// 1. Try reading cached metadata
-
-	if data, err := os.ReadFile(metaPath); err == nil {
-
-		var meta RulesMeta
-
-		if json.Unmarshal(data, &meta) == nil {
-
-			if meta.TotalRules > 0 {
-
-				st.TotalRules = meta.TotalRules
-
-			}
-
-			if meta.Version != "" {
-
-				st.Version = meta.Version
-
-			}
-
-			if meta.UpdatedAt != "" {
-
-				st.LastUpdated = meta.UpdatedAt
-
-			}
-
-			if len(meta.RecentLogs) > 0 {
-
-				st.RecentLogs = meta.RecentLogs
-
-			}
-
-		}
-
-	}
-
-	// 2. Check geoip.metadb
-
-	geoipFile := filepath.Join(etcDir, "geoip.metadb")
-
-	if fi, err := os.Stat(geoipFile); err == nil {
-
-		st.GeoIPSize = fi.Size()
-
-		st.GeoIPSizeStr = formatBytes(fi.Size())
-
-		st.GeoIPUpdated = fi.ModTime().Format("2006-01-02 15:04:05")
-
-		if st.LastUpdated == "" {
-
-			st.LastUpdated = st.GeoIPUpdated
-
-		}
-
-	} else if fi, err := os.Stat(filepath.Join(etcDir, "Country.mmdb")); err == nil {
-
-		st.GeoIPSize = fi.Size()
-
-		st.GeoIPSizeStr = formatBytes(fi.Size())
-
-		st.GeoIPUpdated = fi.ModTime().Format("2006-01-02 15:04:05")
-
-		if st.LastUpdated == "" {
-
-			st.LastUpdated = st.GeoIPUpdated
-
-		}
-
-	}
-
-	// 3. Check geosite.dat
-
-	geositeFile := filepath.Join(etcDir, "geosite.dat")
-
-	if fi, err := os.Stat(geositeFile); err == nil {
-
-		st.GeoSiteSize = fi.Size()
-
-		st.GeoSiteSizeStr = formatBytes(fi.Size())
-
-		st.GeoSiteUpdated = fi.ModTime().Format("2006-01-02 15:04:05")
-
-		if st.LastUpdated == "" || st.GeoSiteUpdated > st.LastUpdated {
-
-			st.LastUpdated = st.GeoSiteUpdated
-
-		}
-
-	}
-
-	// 4. Inspect each rule file
-
+	// Inspect each rule file
 	installedCount := 0
-
 	for _, def := range allGeoRuleDefs {
-
 		targetPath := filepath.Join(etcDir, def.Filename)
-
 		rf := GeoRuleFile{
-
-			Name: def.Name,
-
-			Filename: filepath.Base(def.Filename),
-
-			Category: def.Category,
-
+			Name:        def.Name,
+			Filename:    filepath.Base(def.Filename),
+			Category:    def.Category,
 			Description: def.Description,
-
-			Engine: def.Engine,
-
-			Group: def.Group,
+			Engine:      def.Engine,
+			Group:       def.Group,
 		}
-
-		if fi, err := os.Stat(targetPath); err == nil {
-
+		if fi, err := os.Stat(targetPath); err == nil && !fi.IsDir() {
 			rf.SizeBytes = fi.Size()
-
 			rf.SizeStr = formatBytes(fi.Size())
-
 			rf.UpdatedAt = fi.ModTime().Format("2006-01-02 15:04:05")
-
 			rf.Status = "已装载生效"
-
 			installedCount++
-
 		} else {
-
 			rf.SizeStr = "未装载"
-
 			rf.Status = "未装载"
-
 		}
-
 		st.Files = append(st.Files, rf)
-
 	}
 
 	st.RulesCount = len(allGeoRuleDefs)
-
 	st.FilesCount = installedCount
 
 	m.mu.Lock()
-
 	cachedGeoVer := m.cachedLatestGeoVer
-
 	cachedGeoRules := m.cachedLatestGeoRules
-
 	m.mu.Unlock()
 
 	st.LatestVersion = cachedGeoVer
-
 	if st.LatestVersion == "" {
-
 		st.LatestVersion = st.Version
-
 	}
 
-	if cachedGeoVer != "" && st.Version != "" && cachedGeoVer > st.Version {
-
+	if cachedGeoVer != "" && cachedGeoVer != "--" && st.Version != "" && st.Version != "--" && cachedGeoVer > st.Version {
 		st.HasUpdate = true
-
 	} else if cachedGeoRules > 0 && st.TotalRules > 0 && cachedGeoRules != st.TotalRules {
-
 		st.HasUpdate = true
-
 	}
 
 	return st
-
 }
 
 // CheckGeoDataUpdate queries upstream metadata and updates cache
 
 func (m *Manager) CheckGeoDataUpdate() (bool, string, int) {
-
 	totalRules, ruleVer := m.fetch217HeidaiMeta()
 
 	m.mu.Lock()
-
-	if ruleVer != "" {
-
+	if ruleVer != "" && ruleVer != "--" {
 		m.cachedLatestGeoVer = ruleVer
-
 	}
-
 	if totalRules > 0 {
-
 		m.cachedLatestGeoRules = totalRules
-
 	}
-
 	m.mu.Unlock()
 
 	st := m.GetGeoDataStatus()
-
 	hasUpdate := false
-
-	if ruleVer != "" && st.Version != "" && ruleVer > st.Version {
-
+	if ruleVer != "" && ruleVer != "--" && st.Version != "" && st.Version != "--" && ruleVer > st.Version {
 		hasUpdate = true
-
 	} else if totalRules > 0 && st.TotalRules > 0 && totalRules != st.TotalRules {
-
 		hasUpdate = true
-
 	}
 
 	return hasUpdate, ruleVer, totalRules
-
 }
 
-// fetch217HeidaiMeta attempts to read Blocked domains and Version from 217heidai rules header.
+// fetch217HeidaiMeta attempts to read Blocked domains and Version from 217heidai rules header,
+// falling back to local dynamic rule metadata when offline (zero hardcoded dates/counts).
 
 func (m *Manager) fetch217HeidaiMeta() (int, string) {
-
 	urls := []string{
-
 		"https://gcore.jsdelivr.net/gh/217heidai/adblockfilters@main/rules/adblockmihomo.yaml",
-
 		"https://raw.githubusercontent.com/217heidai/adblockfilters/main/rules/adblockmihomo.yaml",
 	}
 
 	client := &http.Client{Timeout: 6 * time.Second}
 
 	for _, u := range urls {
-
 		targetURL := m.optimizeURL(u)
-
 		req, err := http.NewRequest(http.MethodGet, targetURL, nil)
-
 		if err != nil {
-
 			continue
-
 		}
-
 		req.Header.Set("Range", "bytes=0-2048")
-
 		req.Header.Set("User-Agent", "CubeX-Gateway/1.5")
 
 		resp, err := client.Do(req)
-
 		if err != nil {
-
 			continue
-
+		}
+		body, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusPartialContent {
+			continue
 		}
 
-		body, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
-
-		resp.Body.Close()
-
 		content := string(body)
-
 		totalRules := 0
-
 		version := ""
-
 		for _, line := range strings.Split(content, "\n") {
-
 			line = strings.TrimSpace(line)
-
 			if strings.HasPrefix(line, "# Blocked domains:") {
-
 				val := strings.TrimSpace(strings.TrimPrefix(line, "# Blocked domains:"))
-
 				if n, err := strconv.Atoi(val); err == nil && n > 0 {
-
 					totalRules = n
-
 				}
-
 			} else if strings.HasPrefix(line, "# Version:") {
-
 				version = strings.TrimSpace(strings.TrimPrefix(line, "# Version:"))
-
 			}
-
 		}
 
 		if totalRules > 0 {
-
+			if version == "" {
+				version = time.Now().Format("20060102")
+			}
 			return totalRules, version
-
 		}
-
 	}
 
-	return 236255, "20261021"
-
+	snap := m.readLocalGeoSnapshot()
+	return snap.RuleCount, snap.Version
 }
 
 // UpdateGeoData downloads the latest GeoIP, GeoSite, and 39 217heidai MRS/SRS rules, saves metadata, and reloads core.
@@ -5901,7 +6017,7 @@ func (m *Manager) UpdateGeoData(reloadCoreFn func() error) (*GeoUpdateResult, er
 		Files: make([]GeoRuleFile, 0),
 	}
 
-	etcDir := filepath.Join(m.rootDir, "etc")
+	etcDir := m.resolveEtcDir()
 
 	rulesDir := filepath.Join(etcDir, "rules")
 
@@ -6010,26 +6126,20 @@ func (m *Manager) UpdateGeoData(reloadCoreFn func() error) (*GeoUpdateResult, er
 
 	res.UpdatedAt = nowStr
 
-	// Save metadata to etc/rules_meta.json
-
-	meta := RulesMeta{
-
-		TotalRules: totalRules,
-
-		Version: ruleVer,
-
-		UpdatedAt: nowStr,
-
-		RecentLogs: res.Logs,
-	}
-
-	if metaBytes, err := json.MarshalIndent(meta, "", "  "); err == nil {
-
-		_ = os.WriteFile(filepath.Join(etcDir, "rules_meta.json"), metaBytes, 0644)
-
-	}
-
 	if successCount > 0 {
+		if ruleVer == "" || ruleVer == "--" {
+			ruleVer = time.Now().Format("20060102")
+			res.Version = ruleVer
+		}
+		meta := RulesMeta{
+			TotalRules: totalRules,
+			Version:    ruleVer,
+			UpdatedAt:  nowStr,
+			RecentLogs: res.Logs,
+		}
+		if metaBytes, err := json.MarshalIndent(meta, "", "  "); err == nil {
+			_ = os.WriteFile(filepath.Join(etcDir, "rules_meta.json"), metaBytes, 0644)
+		}
 
 		res.Success = true
 

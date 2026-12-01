@@ -271,7 +271,7 @@ func containsLifecycleState(states []CoreLifecycleState, want CoreLifecycleState
 	return false
 }
 
-// TestPhase5_RealDualCoreFourRoundtripHotSwapAndLKGRollback drives real sing-box v1.14.6 and Mihomo v1.19.34
+// TestPhase5_RealDualCoreFourRoundtripHotSwapAndLKGRollback drives real sing-box v1.14.7 and Mihomo v1.19.34
 // binaries inside an isolated no-proxy single_store sandbox to verify DoD #2 & #5 end-to-end.
 func TestPhase5_RealDualCoreFourRoundtripHotSwapAndLKGRollback(t *testing.T) {
 	t.Setenv("HTTP_PROXY", "")
@@ -398,6 +398,12 @@ func TestPhase5_RealDualCoreFourRoundtripHotSwapAndLKGRollback(t *testing.T) {
 		prevPID = curPID
 	}
 	t.Logf("Verified real dual-core 2-roundtrip hot-swap: Mihomo=%s, sing-box=%s", mhVer, sbVer)
+	if config.DefaultSingBoxVersion != "v1.14.7" {
+		t.Fatalf("DefaultSingBoxVersion = %q, want v1.14.7", config.DefaultSingBoxVersion)
+	}
+	if !strings.Contains(sbVer, "1.14.7") {
+		t.Fatalf("expected real sing-box Clash API version to contain 1.14.7, got %q", sbVer)
+	}
 
 	// 3A. Fault Injection #1 (Pre-flight dry-run on real mihomo.exe -t catches corrupt config & restores LKG IR without dropping active core)
 	badIR := mgr.GetIR()

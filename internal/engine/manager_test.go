@@ -871,4 +871,96 @@ func TestWaitEngineProcess_DoesNotHangOnInheritedPipes(t *testing.T) {
 	}
 }
 
+func TestConcurrentSwitchEngineAndReload_SerializedWithoutRaceOrPostStopLeak(t *testing.T) {
+	origProbe := tunProbeFunc
+	defer func() { tunProbeFunc = origProbe }()
+	tunProbeFunc = func() (bool, string) { return true, "mock tun ok" }
+
+	workDir := t.TempDir()
+	setupFakeCoreBinaries(t, workDir)
+	clashAddr, clashPort := reserveFreeTCPAddr(t)
+
+	t.Setenv("CUBEX_ENGINE_TEST_HELPER", "1")
+	t.Setenv("CUBEX_FAKE_CLASH_ADDR", clashAddr)
+
+	ir := schema.NewDefaultIR()
+	ir.Meta.ActiveEngine = schema.EngineMihomo
+	ir.Network.ClashAPIPort = clashPort
+	ir.Network.MixedPort = 0
+
+	mgr := &Manager{
+		ir:                ir,
+		lastKnownGoodIR:   ir.Clone(),
+		workDir:           workDir,
+		activeEngine:      schema.EngineMihomo,
+		clashAPI:          "http://" + clashAddr,
+		httpClient:        &http.Client{Timeout: time.Second},
+		statusCh:          make(chan schema.EngineType, 16),
+		precompiledConfig: make(map[schema.EngineType][]byte),
+		stopCh:            make(chan struct{}),
+	}
+	defer mgr.Stop()
+
+	if res, err := mgr.SwitchEngine(schema.EngineMihomo); err != nil || !res.Success {
+		t.Fatalf("initial boot failed: err=%v res=%+v", err, res)
+	}
+
+	// Collide user topbar SwitchEngine calls with background ReloadActiveEngine + UpdateIR + LKG/CircuitBreaker patrols
+	var wg sync.WaitGroup
+	targets := []schema.EngineType{schema.EngineSingbox, schema.EngineMihomo, schema.EngineSingbox, ""}
+	for idx, target := range targets {
+		wg.Add(1)
+		go func(i int, tgt schema.EngineType) {
+			defer wg.Done()
+			if i%2 == 0 {
+				cloned := mgr.GetIR()
+				cloned.Meta.ActiveProfile = "concurrent-" + strconv.Itoa(i)
+				mgr.UpdateIR(cloned)
+			}
+			if tgt == "" {
+				_, _ = mgr.ReloadActiveEngine()
+			} else {
+				_, _ = mgr.SwitchEngine(tgt)
+			}
+			mgr.saveLastKnownGoodConfig()
+			_ = mgr.PatrolCircuitBreaker()
+		}(idx, target)
+	}
+	wg.Wait()
+
+	if !mgr.IsCoreReady() || mgr.GetCurrentProcPID() <= 0 {
+		t.Fatalf("expected healthy active core after serialized concurrent switches, ready=%v pid=%d", mgr.IsCoreReady(), mgr.GetCurrentProcPID())
+	}
+	etcDir := filepath.Join(workDir, "etc")
+	if rawJSON, err := os.ReadFile(filepath.Join(etcDir, "config.json")); err == nil {
+		var parsed map[string]any
+		if uErr := json.Unmarshal(rawJSON, &parsed); uErr != nil {
+			t.Fatalf("corrupted etc/config.json after concurrent switches: %v", uErr)
+		}
+	}
+
+	// Verify unapplied UpdateIR does NOT overwrite lastKnownGoodIR during periodic saveLastKnownGoodConfig
+	lkgBefore := mgr.lastKnownGoodIR.Clone()
+	unvalidated := mgr.GetIR()
+	unvalidated.Meta.ActiveProfile = "unvalidated-pending-reload"
+	if err := mgr.UpdateIRWithErr(unvalidated); err != nil {
+		t.Fatal(err)
+	}
+	mgr.saveLastKnownGoodConfig()
+	if mgr.lastKnownGoodIR.Meta.ActiveProfile != lkgBefore.Meta.ActiveProfile {
+		t.Fatalf("saveLastKnownGoodConfig poisoned LKG with unapplied UpdateIR: got %q, want %q",
+			mgr.lastKnownGoodIR.Meta.ActiveProfile, lkgBefore.Meta.ActiveProfile)
+	}
+
+	// Verify Stop() blocks any subsequent SwitchEngine from spawning orphan processes
+	mgr.Stop()
+	if res, err := mgr.SwitchEngine(schema.EngineSingbox); err == nil || (res != nil && res.Success) {
+		t.Fatalf("expected SwitchEngine after Stop() to fail cleanly, got res=%+v err=%v", res, err)
+	}
+	if mgr.GetCurrentProcPID() != 0 {
+		t.Fatalf("expected 0 PID after Stop() + rejected SwitchEngine, got %d", mgr.GetCurrentProcPID())
+	}
+}
+
+
 
