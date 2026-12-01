@@ -6,7 +6,7 @@
 
 .deployer-topbar {
   background: var(--cbx-surface-topbar);
-  border-bottom: 1px solid var(--cbx-border-strong);
+  border-bottom: 1.5px solid var(--cbx-topbar-border);
   box-shadow: var(--cbx-shadow-topbar);
   color: var(--cbx-text-primary);
 }

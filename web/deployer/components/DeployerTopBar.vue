@@ -3,17 +3,20 @@
     class="deployer-topbar shrink-0 h-14 sm:h-16 md:h-[68px] px-3 sm:px-5 lg:px-7 flex items-center justify-between gap-2 sm:gap-3 lg:gap-4 select-none z-30 transition-colors duration-200"
     style="contain: layout style paint;"
   >
-    <!-- 左侧：品牌标识与状态版本 -->
+    <!-- 左侧：品牌标识与常驻状态版本 -->
     <div class="flex items-center gap-2 sm:gap-3 shrink-0 min-w-0">
-      <img src="/logo-cubex.svg" class="w-8 h-8 sm:w-9 sm:h-9 md:w-[38px] md:h-[38px] shrink-0 object-contain" alt="CubeX Logo" />
+      <img src="/logo-cubex.svg" class="w-8 h-8 sm:w-9 sm:h-9 md:w-10 md:h-10 shrink-0 object-contain" alt="CubeX Logo" />
       <div class="flex items-center gap-2 sm:gap-2.5 min-w-0">
-        <span class="text-base sm:text-lg md:text-xl font-bold tracking-tight cbx-text-main font-mono leading-none whitespace-nowrap">
+        <span class="text-lg sm:text-xl md:text-[21px] font-extrabold tracking-tight cbx-text-main font-mono leading-none whitespace-nowrap">
           CubeX
         </span>
         <span class="text-sm sm:text-[15px] md:text-base font-semibold cbx-text-sub leading-none whitespace-nowrap hidden min-[400px]:inline">
           部署向导
         </span>
-        <span class="cbx-dot-badge font-mono tabular-nums text-xs px-2.5 py-1 hidden md:inline-flex items-center gap-1.5 whitespace-nowrap shrink-0">
+        <span
+          v-if="version && version !== '--'"
+          class="cbx-dot-badge font-mono tabular-nums text-xs font-semibold px-2.5 py-1 hidden sm:inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
+        >
           <span class="cbx-dot" :style="{ background: online ? 'var(--cbx-ok-fg)' : 'var(--cbx-danger-fg)' }" aria-hidden="true"></span>
           <span>{{ version }}</span>
         </span>

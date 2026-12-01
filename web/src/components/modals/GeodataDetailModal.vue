@@ -49,7 +49,7 @@
 
                   <div class="text-[10px] cbx-text-muted">拦截规则总规模</div>
 
-                  <div class="font-bold text-sm mt-0.5 font-tabular" style="color: var(--cbx-ok-fg);">{{ (app.geodataStatus.total_rules || 240005).toLocaleString() }} 条</div>
+                  <div class="font-bold text-sm mt-0.5 font-tabular" style="color: var(--cbx-ok-fg);">{{ app.geodataStatus.total_rules ? app.geodataStatus.total_rules.toLocaleString() : '--' }} 条</div>
 
                 </div>
 
@@ -57,7 +57,7 @@
 
                   <div class="text-[10px] cbx-text-muted">规则库版本</div>
 
-                  <div class="font-bold text-sm mt-0.5" style="color: var(--cbx-ok-fg);">{{ app.geodataStatus.version || '最新稳定版' }}</div>
+                  <div class="font-bold text-sm mt-0.5" style="color: var(--cbx-ok-fg);">{{ (app.geodataStatus.version && app.geodataStatus.version !== '--') ? app.geodataStatus.version : '--' }}</div>
 
                 </div>
 
