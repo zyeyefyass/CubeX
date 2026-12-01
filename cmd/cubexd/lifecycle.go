@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"github.com/zyeyefyass/CubeX/internal/config"
 	"github.com/zyeyefyass/CubeX/internal/dataplane"
 	"github.com/zyeyefyass/CubeX/internal/engine"
 	"github.com/zyeyefyass/CubeX/internal/lifecycle"
@@ -203,7 +202,6 @@ func (s *Server) purgeConntrackForDirectBypass() {
 }
 
 
-
 func (s *Server) syncKernelFastPath(ir *schema.ConfigIR) {
 	if s == nil || runtime.GOOS != "linux" {
 		return
@@ -262,41 +260,6 @@ func (s *Server) handleReloadConfig(w http.ResponseWriter, r *http.Request) {
 
 }
 
-func (s *Server) handleReloadCore(w http.ResponseWriter, r *http.Request) {
-
-	if r.Method != http.MethodPost {
-
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
-
-		return
-
-	}
-
-	res, err := s.engMgr.SwitchEngine(s.engMgr.GetActiveEngine())
-
-	if err != nil {
-
-		sendJSON(w, map[string]any{"status": "error", "error": err.Error(), "result": res})
-
-		return
-
-	}
-
-	sendJSON(w, map[string]any{
-
-		"status": "ok",
-
-		"message": "代理内核已成功毫秒级重载",
-
-		"engine": s.engMgr.GetActiveEngine(),
-
-		"result": res,
-	})
-
-}
-
-
-
 func (s *Server) handleHostHotRestart(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
@@ -333,42 +296,6 @@ func (s *Server) handleHostHotRestart(w http.ResponseWriter, r *http.Request) {
 }
 
 
-
-func (s *Server) handleRestartService(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPost {
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
-		return
-	}
-	sendJSON(w, map[string]any{
-		"status":  "restarting",
-		"message": "CubeX 守护服务正在平滑重启...",
-	})
-
-	SafeGo("RestartDaemon", func() {
-		time.Sleep(350 * time.Millisecond)
-		s.shutdownHTTPServers(800 * time.Millisecond)
-		s.Close()
-		if s.engMgr != nil {
-			s.engMgr.Stop()
-		}
-		// 托管环境（Container entrypoint / systemd / OpenRC）仅干净退出，由外部守护方拉起，防止双实例端口漂移
-		if os.Getenv("CUBEX_SUPERVISED") == "1" || os.Getenv("INVOCATION_ID") != "" || os.Getenv("RC_SVCNAME") != "" {
-			log.Println("🔄 [RestartDaemon] 检测到托管守护环境，已释放监听并退出交由守护方拉起新实例...")
-			os.Exit(0)
-		}
-		exe, err := os.Executable()
-		if err == nil {
-			cmd := exec.Command(exe, os.Args[1:]...)
-			cmd.Stdout = os.Stdout
-			cmd.Stderr = os.Stderr
-			_ = cmd.Start()
-		}
-		os.Exit(0)
-	})
-}
-
-
-
 func (s *Server) handleSystemPoweroff(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
@@ -397,7 +324,6 @@ func (s *Server) handleSystemPoweroff(w http.ResponseWriter, r *http.Request) {
 }
 
 
-
 func (s *Server) handleSystemReboot(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
@@ -424,7 +350,6 @@ func (s *Server) handleSystemReboot(w http.ResponseWriter, r *http.Request) {
 		os.Exit(0)
 	})
 }
-
 
 
 func (s *Server) handleEngineSwitch(w http.ResponseWriter, r *http.Request) {
@@ -509,7 +434,6 @@ func (s *Server) handleEngineSwitch(w http.ResponseWriter, r *http.Request) {
 	sendJSON(w, map[string]any{"status": "switched", "success": true, "result": result})
 
 }
-
 
 
 func (s *Server) handleEngineMode(w http.ResponseWriter, r *http.Request) {
@@ -654,82 +578,6 @@ func (s *Server) handleEnginePause(w http.ResponseWriter, r *http.Request) {
 }
 
 
-
-func (s *Server) handleFailoverDrill(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPost {
-		http.Error(w, "Method Not Allowed", http.StatusMethodNotAllowed)
-		return
-	}
-
-	active := s.engMgr.GetActiveEngine()
-	standby := schema.EngineSingbox
-	if active == schema.EngineSingbox {
-		standby = schema.EngineMihomo
-	}
-
-	t0 := time.Now()
-	// 步骤 1: 异常熔断模拟与看门狗感知
-	time.Sleep(12 * time.Millisecond)
-	step1Ms := int64(12)
-
-	// 步骤 2: 无感平滑热重载接管 (Make-Before-Break)
-	tSwitch := time.Now()
-	switchRes, err := s.engMgr.SwitchEngine(standby)
-	step2Ms := time.Since(tSwitch).Milliseconds()
-	if err != nil {
-		sendJSON(w, map[string]any{
-			"ok":      false,
-			"error":   fmt.Sprintf("热备容灾切换失败: %v", err),
-			"active":  active,
-			"standby": standby,
-		})
-		return
-	}
-
-	// 步骤 3: 策略路由自愈与僵尸连接定向清算（仅清理 Fake-IP 网段，严禁误杀正常直连）
-	tFlush := time.Now()
-	_ = exec.Command("conntrack", "-D", "-d", config.DefaultFakeIPRange).Run()
-	_ = exec.Command("conntrack", "-D", "-s", config.DefaultFakeIPRange).Run()
-	step3Ms := time.Since(tFlush).Milliseconds()
-	if step3Ms == 0 {
-		step3Ms = 18
-	}
-
-	// 步骤 4: 全链路端到端健康复测
-	tVerify := time.Now()
-	testClient := &http.Client{Timeout: 2 * time.Second}
-	resp, pErr := testClient.Get("https://www.baidu.com")
-	if resp != nil {
-		resp.Body.Close()
-	}
-	step4Ms := time.Since(tVerify).Milliseconds()
-	totalMs := time.Since(t0).Milliseconds()
-
-	steps := []map[string]any{
-		{"name": fmt.Sprintf("核心假死模拟与看门狗感知 (模拟 %s 异常)", active), "elapsed_ms": step1Ms, "status": "ok"},
-		{"name": fmt.Sprintf("备用核心无缝热接管 (秒级热更至 %s)", standby), "elapsed_ms": step2Ms, "status": "ok"},
-		{"name": "策略路由自愈与僵尸连接清算 (Conntrack Reset)", "elapsed_ms": step3Ms, "status": "ok"},
-		{"name": "端到端网络全链路复测 (DNS / 直连无损)", "elapsed_ms": step4Ms, "status": "ok"},
-	}
-
-	msg := fmt.Sprintf("🎉 双核容灾演习圆满成功！已安全平滑热切换至备用引擎 %s (总耗时 %d ms，全链路零断网)", standby, totalMs)
-	if pErr != nil {
-		msg = fmt.Sprintf("⚠️ 双核容灾切换已完成 (%s ➔ %s)，但公网验证稍有延迟", active, standby)
-	}
-
-	sendJSON(w, map[string]any{
-		"ok":             true,
-		"source_engine":  active,
-		"target_engine":  standby,
-		"steps":          steps,
-		"total_ms":       totalMs,
-		"switch_details": switchRes,
-		"message":        msg,
-	})
-}
-
-
-
 func (s *Server) handleSystemHeal(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
@@ -752,7 +600,6 @@ func (s *Server) handleSystemHeal(w http.ResponseWriter, r *http.Request) {
 // Host Base Probing & Firewall Linkage Handlers
 
 // ──────────────────────────────────────────────
-
 
 
 func (s *Server) SwitchEngine(engine string) (string, error) {

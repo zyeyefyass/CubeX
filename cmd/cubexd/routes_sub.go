@@ -87,9 +87,6 @@ func resolveProxyFromIR(ir *schema.ConfigIR, name string, depth int) *schema.Pro
 }
 
 
-
-
-
 func (s *Server) handleRulesDeltaStatus(w http.ResponseWriter, r *http.Request) {
 	if s.deltaRulesMgr == nil {
 		sendJSON(w, map[string]any{"status": "error", "message": "delta manager not initialized"})
@@ -104,16 +101,10 @@ func (s *Server) handleRulesDeltaStatus(w http.ResponseWriter, r *http.Request) 
 // --- 维度三：物理双 WAN 动态感知与对等运营商分流 ---
 
 
-
-
-
 func (s *Server) handleDNSPrefetchStatus(w http.ResponseWriter, r *http.Request) {
 	st := s.dnsPrefetchMgr.GetStatus()
 	sendJSON(w, map[string]any{"status": "ok", "prefetch": st})
 }
-
-
-
 
 
 func (s *Server) handleDNSPrefetchToggle(w http.ResponseWriter, r *http.Request) {
@@ -138,9 +129,6 @@ func (s *Server) handleDNSPrefetchToggle(w http.ResponseWriter, r *http.Request)
 }
 
 
-
-
-
 func (s *Server) handleDNSPrefetchFlush(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
@@ -152,9 +140,6 @@ func (s *Server) handleDNSPrefetchFlush(w http.ResponseWriter, r *http.Request) 
 }
 
 // ── 宿主底座策略路由影子巡检与防篡改自愈器 API ──
-
-
-
 
 
 func (s *Server) handleSubAdd(w http.ResponseWriter, r *http.Request) {
@@ -366,9 +351,6 @@ func (s *Server) handleSubAdd(w http.ResponseWriter, r *http.Request) {
 }
 
 
-
-
-
 func (s *Server) handleSubBatchAdd(w http.ResponseWriter, r *http.Request) {
 
 	if r.Method != http.MethodPost {
@@ -511,28 +493,6 @@ func (s *Server) handleSubBatchAdd(w http.ResponseWriter, r *http.Request) {
 }
 
 
-
-
-
-func (s *Server) handleSubList(w http.ResponseWriter, r *http.Request) {
-
-	ir := s.engMgr.GetIR()
-
-	sendJSON(w, map[string]any{
-
-		"ok": true,
-
-		"subscriptions": ir.Subscriptions,
-
-		"proxies": ir.Proxies,
-	})
-
-}
-
-
-
-
-
 func (s *Server) handleSubDelete(w http.ResponseWriter, r *http.Request) {
 
 	if r.Method != http.MethodPost {
@@ -630,9 +590,6 @@ func (s *Server) handleSubDelete(w http.ResponseWriter, r *http.Request) {
 }
 
 
-
-
-
 func (s *Server) handleSubToggle(w http.ResponseWriter, r *http.Request) {
 
 	if r.Method != http.MethodPost {
@@ -674,95 +631,6 @@ func (s *Server) handleSubToggle(w http.ResponseWriter, r *http.Request) {
 	sendJSON(w, map[string]any{"ok": true})
 
 }
-
-
-
-
-
-func (s *Server) handleSubRename(w http.ResponseWriter, r *http.Request) {
-
-	if r.Method != http.MethodPost {
-
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
-
-		return
-
-	}
-
-	var req struct {
-		ID string `json:"id"`
-
-		Name string `json:"name"`
-	}
-
-	_ = json.NewDecoder(r.Body).Decode(&req)
-
-	req.Name = strings.TrimSpace(req.Name)
-
-	if req.ID == "" || req.Name == "" {
-
-		http.Error(w, "id and name required", http.StatusBadRequest)
-
-		return
-
-	}
-
-	ir := s.engMgr.GetIR()
-
-	var oldName string
-
-	for i := range ir.Subscriptions {
-
-		if ir.Subscriptions[i].ID == req.ID {
-
-			oldName = ir.Subscriptions[i].Name
-
-			ir.Subscriptions[i].Name = req.Name
-
-			break
-
-		}
-
-	}
-
-	if oldName != "" && oldName != req.Name {
-
-		oldPrefix := fmt.Sprintf("[%s]", oldName)
-
-		newPrefix := fmt.Sprintf("[%s]", req.Name)
-
-		for j := range ir.Proxies {
-
-			if ir.Proxies[j].SubID == req.ID {
-
-				if strings.HasPrefix(ir.Proxies[j].Name, oldPrefix) {
-
-					ir.Proxies[j].Name = newPrefix + strings.TrimPrefix(ir.Proxies[j].Name, oldPrefix)
-
-				}
-
-			}
-
-		}
-
-		schema.SyncAllStrategyGroups(ir)
-
-		s.engMgr.UpdateIR(ir)
-
-		_, _ = s.engMgr.SwitchEngine(s.engMgr.GetActiveEngine())
-
-	} else {
-
-		s.engMgr.UpdateIR(ir)
-
-	}
-
-	sendJSON(w, map[string]any{"ok": true, "name": req.Name})
-
-}
-
-
-
 
 
 func (s *Server) handleNodeAdd(w http.ResponseWriter, r *http.Request) {
@@ -891,9 +759,6 @@ func (s *Server) handleNodeAdd(w http.ResponseWriter, r *http.Request) {
 	})
 
 }
-
-
-
 
 
 func (s *Server) handleNodeBatchAdd(w http.ResponseWriter, r *http.Request) {
@@ -1034,9 +899,6 @@ func (s *Server) handleNodeBatchAdd(w http.ResponseWriter, r *http.Request) {
 }
 
 
-
-
-
 func (s *Server) handleNodeDelete(w http.ResponseWriter, r *http.Request) {
 
 	if r.Method != http.MethodPost {
@@ -1106,9 +968,6 @@ func (s *Server) handleNodeDelete(w http.ResponseWriter, r *http.Request) {
 	sendJSON(w, map[string]any{"ok": true, "deleted_name": req.Name})
 
 }
-
-
-
 
 
 func (s *Server) handleGroupSelect(w http.ResponseWriter, r *http.Request) {
@@ -1232,28 +1091,6 @@ func (s *Server) handleGroupSelect(w http.ResponseWriter, r *http.Request) {
 	})
 
 }
-
-
-
-
-
-func (s *Server) handleRoutingRegions(w http.ResponseWriter, r *http.Request) {
-
-	ir := s.engMgr.GetIR()
-
-	stats := schema.ExtractRegionStats(ir)
-
-	sendJSON(w, map[string]any{
-
-		"ok": true,
-
-		"regions": stats,
-	})
-
-}
-
-
-
 
 
 func (s *Server) handleCustomGroupAdd(w http.ResponseWriter, r *http.Request) {
@@ -1416,159 +1253,6 @@ func (s *Server) handleCustomGroupAdd(w http.ResponseWriter, r *http.Request) {
 	sendJSON(w, map[string]any{"ok": true, "group": newGroup})
 
 }
-
-
-
-
-
-func (s *Server) handleCustomGroupUpdate(w http.ResponseWriter, r *http.Request) {
-
-	if r.Method != http.MethodPost {
-
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
-
-		return
-
-	}
-
-	var req struct {
-		Name string `json:"name"`
-
-		NewName string `json:"new_name"`
-
-		Icon string `json:"icon"`
-
-		Type string `json:"type"`
-
-		Proxies []string `json:"proxies"`
-
-		Now string `json:"now"`
-
-		FilterKeywords []string `json:"filter_keywords"`
-
-		FilterLogic string `json:"filter_logic"`
-
-		FilterRegex string `json:"filter_regex"`
-	}
-
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-
-		http.Error(w, err.Error(), http.StatusBadRequest)
-
-		return
-
-	}
-
-	req.Name = strings.TrimSpace(req.Name)
-
-	if req.Name == "" {
-
-		sendJSON(w, map[string]any{"ok": false, "error": "策略组名称不能为空"})
-
-		return
-
-	}
-
-	ir := s.engMgr.GetIR()
-
-	found := false
-
-	for i := range ir.Groups {
-
-		if ir.Groups[i].Name == req.Name {
-
-			found = true
-
-			if req.NewName != "" && req.NewName != req.Name {
-
-				ir.Groups[i].Name = strings.TrimSpace(req.NewName)
-
-				for j := range ir.Rules {
-
-					if ir.Rules[j].Target == req.Name {
-
-						ir.Rules[j].Target = ir.Groups[i].Name
-
-					}
-
-				}
-
-			}
-
-			if req.Icon != "" {
-
-				ir.Groups[i].Icon = req.Icon
-
-			}
-
-			if req.Type != "" {
-
-				ir.Groups[i].Type = req.Type
-
-			}
-
-			ir.Groups[i].FilterKeywords = req.FilterKeywords
-
-			ir.Groups[i].FilterLogic = req.FilterLogic
-
-			ir.Groups[i].FilterRegex = req.FilterRegex
-
-			if len(req.FilterKeywords) > 0 || req.FilterRegex != "" {
-
-				matched := schema.FilterNodesByKeywords(ir.Proxies, req.FilterKeywords, req.FilterLogic, req.FilterRegex)
-
-				if len(matched) > 0 {
-
-					ir.Groups[i].Proxies = matched
-
-				} else {
-
-					ir.Groups[i].Proxies = []string{"DIRECT"}
-
-				}
-
-			} else if len(req.Proxies) > 0 {
-
-				ir.Groups[i].Proxies = req.Proxies
-
-			}
-
-			if req.Now != "" {
-
-				ir.Groups[i].Now = req.Now
-
-			} else if len(ir.Groups[i].Proxies) > 0 {
-
-				ir.Groups[i].Now = ir.Groups[i].Proxies[0]
-
-			}
-
-			break
-
-		}
-
-	}
-
-	if !found {
-
-		sendJSON(w, map[string]any{"ok": false, "error": "未找到指定策略组"})
-
-		return
-
-	}
-
-	schema.SyncAllStrategyGroups(ir)
-
-	s.engMgr.UpdateIR(ir)
-
-	_, _ = s.engMgr.SwitchEngine(s.engMgr.GetActiveEngine())
-
-	sendJSON(w, map[string]any{"ok": true})
-
-}
-
-
-
 
 
 func (s *Server) handleSubEdit(w http.ResponseWriter, r *http.Request) {
@@ -1794,9 +1478,6 @@ func (s *Server) handleSubEdit(w http.ResponseWriter, r *http.Request) {
 }
 
 
-
-
-
 func (s *Server) handleCustomGroupDelete(w http.ResponseWriter, r *http.Request) {
 
 	if r.Method != http.MethodPost {
@@ -1854,73 +1535,6 @@ func (s *Server) handleCustomGroupDelete(w http.ResponseWriter, r *http.Request)
 	sendJSON(w, map[string]any{"ok": true, "deleted_group": req.Name})
 
 }
-
-
-
-
-
-func (s *Server) handleCustomGroupToggle(w http.ResponseWriter, r *http.Request) {
-
-	if r.Method != http.MethodPost {
-
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
-
-		return
-
-	}
-
-	var req struct {
-		Name string `json:"name"`
-	}
-
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-
-		http.Error(w, err.Error(), http.StatusBadRequest)
-
-		return
-
-	}
-
-	ir := s.engMgr.GetIR()
-
-	found := false
-
-	var newState bool
-
-	for i := range ir.Groups {
-
-		if ir.Groups[i].Name == req.Name {
-
-			ir.Groups[i].Disabled = !ir.Groups[i].Disabled
-
-			newState = ir.Groups[i].Disabled
-
-			found = true
-
-			break
-
-		}
-
-	}
-
-	if !found {
-
-		sendJSON(w, map[string]any{"ok": false, "error": "未找到指定策略组"})
-
-		return
-
-	}
-
-	s.engMgr.UpdateIR(ir)
-
-	_, _ = s.engMgr.SwitchEngine(s.engMgr.GetActiveEngine())
-
-	sendJSON(w, map[string]any{"ok": true, "name": req.Name, "disabled": newState})
-
-}
-
-
-
 
 
 func (s *Server) handleSubUpdate(w http.ResponseWriter, r *http.Request) {
@@ -2101,8 +1715,6 @@ func (s *Server) handleSubUpdate(w http.ResponseWriter, r *http.Request) {
 // re-syncs strategy groups, saves the IR to disk, and reloads the active proxy engine with AutoSyncGuard.
 
 
-
-
 func (s *Server) UpdateAllSubscriptions() (int, int, error) {
 	ir := s.engMgr.GetIR()
 	if ir == nil {
@@ -2215,9 +1827,6 @@ func (s *Server) UpdateAllSubscriptions() (int, int, error) {
 // at exactly 00:00 (midnight local time) every day to keep all airport subscriptions fresh.
 
 
-
-
-
 func (s *Server) startDailySubscriptionAutoUpdate() {
 	SafeGo("DailySubCron", func() {
 
@@ -2284,42 +1893,11 @@ func (s *Server) startDailySubscriptionAutoUpdate() {
 }
 
 
-
-
-
-func (s *Server) handleSubCronStatus(w http.ResponseWriter, r *http.Request) {
-
-	now := time.Now()
-
-	nextMidnight := time.Date(now.Year(), now.Month(), now.Day()+1, 0, 0, 5, 0, now.Location())
-
-	sendJSON(w, map[string]any{
-
-		"enabled": true,
-
-		"schedule": "daily_00_00",
-
-		"description": "每天 00:00 自动拉取更新所有已启用的网络订阅",
-
-		"next_run": nextMidnight.Format("2006-01-02 15:04:05"),
-
-		"seconds_to_next": int(nextMidnight.Sub(now).Seconds()),
-	})
-
-}
-
-
-
-
-
 type NodeDelayResult struct {
 	Delay      int    `json:"delay"`
 	Status     string `json:"status"`      // ok, timeout, dns_failed, conn_refused, resource_limit, tls_failed, conn_reset, error
 	StatusText string `json:"status_text"` // 正常, 握手超时, DNS解析失败, 连接被拒, 系统资源受限, TLS握手异常, 连接重置, 连接异常
 }
-
-
-
 
 
 func classifyDelayError(errStr string, httpCode int) (string, string) {
@@ -2350,9 +1928,6 @@ func classifyDelayError(errStr string, httpCode int) (string, string) {
 	}
 	return "timeout", "握手超时"
 }
-
-
-
 
 
 func encodeClashProxyPath(name string) string {
@@ -2567,10 +2142,6 @@ func (s *Server) executeNodeRealDelayProbe(node schema.ProxyNode, clashPort int,
 }
 
 
-
-
-
-
 func (s *Server) handleProxyDelay(w http.ResponseWriter, r *http.Request) {
 
 	name := strings.TrimSpace(r.URL.Query().Get("name"))
@@ -2657,9 +2228,6 @@ func (s *Server) handleProxyDelay(w http.ResponseWriter, r *http.Request) {
 	})
 
 }
-
-
-
 
 
 func (s *Server) handleSubSpeedTest(w http.ResponseWriter, r *http.Request) {
@@ -2760,15 +2328,22 @@ func (s *Server) handleSubSpeedTest(w http.ResponseWriter, r *http.Request) {
 
 	totalDelay := int64(0)
 
+	reqCtx := r.Context()
+subSpeedLoop:
 	for _, it := range items {
-
+		select {
+		case <-reqCtx.Done():
+			break subSpeedLoop
+		case semaphore <- struct{}{}:
+		}
 		wg.Add(1)
-
-		semaphore <- struct{}{}
 		item := it
 		SafeGo("BatchNodeDelay", func() {
 			defer wg.Done()
 			defer func() { <-semaphore }()
+			if reqCtx.Err() != nil {
+				return
+			}
 
 			res := s.testNodeRealDelayFresh(item.node, clashPort, clashSecret)
 
@@ -2819,9 +2394,6 @@ func (s *Server) handleSubSpeedTest(w http.ResponseWriter, r *http.Request) {
 	})
 
 }
-
-
-
 
 
 func (s *Server) handleProxiesSpeedTest(w http.ResponseWriter, r *http.Request) {
@@ -2947,15 +2519,22 @@ func (s *Server) handleProxiesSpeedTest(w http.ResponseWriter, r *http.Request) 
 	results := make(map[string]int)
 	diagnostics := make(map[string]NodeDelayResult)
 
+	reqCtx := r.Context()
+proxiesSpeedLoop:
 	for _, it := range items {
-
+		select {
+		case <-reqCtx.Done():
+			break proxiesSpeedLoop
+		case semaphore <- struct{}{}:
+		}
 		wg.Add(1)
-
-		semaphore <- struct{}{}
 		item := it
 		SafeGo("SingleNodeDelay", func() {
 			defer wg.Done()
 			defer func() { <-semaphore }()
+			if reqCtx.Err() != nil {
+				return
+			}
 
 			res := s.testNodeRealDelayFresh(item.node, clashPort, clashSecret)
 
@@ -3034,9 +2613,6 @@ func (s *Server) handleProxiesSpeedTest(w http.ResponseWriter, r *http.Request) 
 }
 
 
-
-
-
 func (s *Server) handleAdblockStats(w http.ResponseWriter, r *http.Request) {
 
 	stats := s.adblockMgr.GetStats(true, 0)
@@ -3044,9 +2620,6 @@ func (s *Server) handleAdblockStats(w http.ResponseWriter, r *http.Request) {
 	sendJSON(w, stats)
 
 }
-
-
-
 
 
 func (s *Server) handleAdblockConfig(w http.ResponseWriter, r *http.Request) {
@@ -3092,9 +2665,6 @@ func (s *Server) handleAdblockConfig(w http.ResponseWriter, r *http.Request) {
 }
 
 
-
-
-
 func (s *Server) handleAdblockToggle(w http.ResponseWriter, r *http.Request) {
 
 	if r.Method != http.MethodPost {
@@ -3120,9 +2690,6 @@ func (s *Server) handleAdblockToggle(w http.ResponseWriter, r *http.Request) {
 	sendJSON(w, map[string]any{"ok": true, "enabled": req.Enabled})
 
 }
-
-
-
 
 
 func (s *Server) handleAdblockSourceAdd(w http.ResponseWriter, r *http.Request) {
@@ -3160,9 +2727,6 @@ func (s *Server) handleAdblockSourceAdd(w http.ResponseWriter, r *http.Request) 
 }
 
 
-
-
-
 func (s *Server) handleAdblockSourceUpdate(w http.ResponseWriter, r *http.Request) {
 
 	if r.Method != http.MethodPost {
@@ -3196,9 +2760,6 @@ func (s *Server) handleAdblockSourceUpdate(w http.ResponseWriter, r *http.Reques
 }
 
 
-
-
-
 func (s *Server) handleAdblockSourceDelete(w http.ResponseWriter, r *http.Request) {
 
 	if r.Method != http.MethodPost {
@@ -3220,9 +2781,6 @@ func (s *Server) handleAdblockSourceDelete(w http.ResponseWriter, r *http.Reques
 	sendJSON(w, map[string]any{"ok": true, "config": s.adblockMgr.GetFilterConfig()})
 
 }
-
-
-
 
 
 func (s *Server) handleAdblockSourceToggle(w http.ResponseWriter, r *http.Request) {
@@ -3250,9 +2808,6 @@ func (s *Server) handleAdblockSourceToggle(w http.ResponseWriter, r *http.Reques
 	sendJSON(w, map[string]any{"ok": true, "config": s.adblockMgr.GetFilterConfig()})
 
 }
-
-
-
 
 
 func (s *Server) handleAdblockSourceRefresh(w http.ResponseWriter, r *http.Request) {
@@ -3290,9 +2845,6 @@ func (s *Server) handleAdblockSourceRefresh(w http.ResponseWriter, r *http.Reque
 }
 
 
-
-
-
 func (s *Server) handleAdblockWhitelistAdd(w http.ResponseWriter, r *http.Request) {
 
 	if r.Method != http.MethodPost {
@@ -3326,9 +2878,6 @@ func (s *Server) handleAdblockWhitelistAdd(w http.ResponseWriter, r *http.Reques
 }
 
 
-
-
-
 func (s *Server) handleAdblockWhitelistDelete(w http.ResponseWriter, r *http.Request) {
 
 	if r.Method != http.MethodPost {
@@ -3354,9 +2903,6 @@ func (s *Server) handleAdblockWhitelistDelete(w http.ResponseWriter, r *http.Req
 	sendJSON(w, map[string]any{"ok": true, "whitelist": s.adblockMgr.GetWhitelistDomains()})
 
 }
-
-
-
 
 
 func (s *Server) handleDNSRewriteConfig(w http.ResponseWriter, r *http.Request) {
@@ -3402,9 +2948,6 @@ func (s *Server) handleDNSRewriteConfig(w http.ResponseWriter, r *http.Request) 
 }
 
 
-
-
-
 func (s *Server) handleDNSRewriteToggle(w http.ResponseWriter, r *http.Request) {
 
 	if r.Method != http.MethodPost {
@@ -3446,9 +2989,6 @@ func (s *Server) handleDNSRewriteToggle(w http.ResponseWriter, r *http.Request) 
 }
 
 
-
-
-
 func (s *Server) handleDNSRewriteRuleAdd(w http.ResponseWriter, r *http.Request) {
 
 	if r.Method != http.MethodPost {
@@ -3488,9 +3028,6 @@ func (s *Server) handleDNSRewriteRuleAdd(w http.ResponseWriter, r *http.Request)
 }
 
 
-
-
-
 func (s *Server) handleDNSRewriteRuleUpdate(w http.ResponseWriter, r *http.Request) {
 
 	if r.Method != http.MethodPost {
@@ -3526,9 +3063,6 @@ func (s *Server) handleDNSRewriteRuleUpdate(w http.ResponseWriter, r *http.Reque
 	sendJSON(w, map[string]any{"ok": true, "config": s.dnsRewriteMgr.GetConfig()})
 
 }
-
-
-
 
 
 func (s *Server) handleDNSRewriteRuleDelete(w http.ResponseWriter, r *http.Request) {
@@ -3570,9 +3104,6 @@ func (s *Server) handleDNSRewriteRuleDelete(w http.ResponseWriter, r *http.Reque
 }
 
 
-
-
-
 func (s *Server) handleDNSRewriteRuleToggle(w http.ResponseWriter, r *http.Request) {
 
 	if r.Method != http.MethodPost {
@@ -3612,9 +3143,6 @@ func (s *Server) handleDNSRewriteRuleToggle(w http.ResponseWriter, r *http.Reque
 }
 
 
-
-
-
 func (s *Server) handleDNSRewriteReset(w http.ResponseWriter, r *http.Request) {
 
 	if r.Method != http.MethodPost {
@@ -3640,9 +3168,6 @@ func (s *Server) handleDNSRewriteReset(w http.ResponseWriter, r *http.Request) {
 	sendJSON(w, map[string]any{"ok": true, "config": s.dnsRewriteMgr.GetConfig()})
 
 }
-
-
-
 
 
 func (s *Server) handleFakeIPFilter(w http.ResponseWriter, r *http.Request) {
@@ -3731,9 +3256,6 @@ func (s *Server) handleFakeIPFilter(w http.ResponseWriter, r *http.Request) {
 		"defaults": defaults,
 	})
 }
-
-
-
 
 
 func (s *Server) handleRulesTrace(w http.ResponseWriter, r *http.Request) {
@@ -3984,9 +3506,6 @@ func (s *Server) handleRulesTrace(w http.ResponseWriter, r *http.Request) {
 // Ring Log Buffer & Fully Desensitized Diagnostic Export
 
 // ──────────────────────────────────────────────
-
-
-
 
 
 func (s *Server) handleRuleOverrides(w http.ResponseWriter, r *http.Request) {

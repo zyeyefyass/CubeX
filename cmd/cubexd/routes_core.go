@@ -2,6 +2,7 @@ package main
 
 import (
 	"compress/gzip"
+	"context"
 	"encoding/json"
 	"fmt"
 	"github.com/zyeyefyass/CubeX/internal/backup"
@@ -89,17 +90,12 @@ func (s *Server) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/v1/auth/login", s.handleAuthLogin)
 	mux.HandleFunc("/api/v1/auth/logout", s.handleAuthLogout)
 	mux.HandleFunc("/api/v1/auth/password", s.handleAuthPassword)
+	mux.HandleFunc("/api/status", s.handleSystemStatus)
+	mux.HandleFunc("/api/v1/status", s.handleSystemStatus)
 	mux.HandleFunc("/api/v1/system/status", s.handleSystemStatus)
-	mux.HandleFunc("/api/v1/system/capabilities", s.handleSystemCapabilities)
 
-	mux.HandleFunc("/api/v1/system/edition", s.handleSystemEdition)
-	mux.HandleFunc("/api/v1/system/store-mode", s.handleSystemStoreMode)
 
 	// v9.9.5 Theme Engine API routes
-	mux.HandleFunc("/api/themes", s.handleThemesList)
-	mux.HandleFunc("/api/themes/activate", s.handleThemeActivate)
-	mux.HandleFunc("/api/themes/import", s.handleThemeImport)
-	mux.HandleFunc("/api/themes/", s.handleThemesSub)
 	mux.HandleFunc("/api/v1/themes", s.handleThemesList)
 	mux.HandleFunc("/api/v1/themes/activate", s.handleThemeActivate)
 	mux.HandleFunc("/api/v1/themes/import", s.handleThemeImport)
@@ -109,9 +105,7 @@ func (s *Server) RegisterRoutes(mux *http.ServeMux) {
 
 	mux.HandleFunc("/api/v1/system/reload-config", s.handleReloadConfig)
 
-	mux.HandleFunc("/api/v1/system/reload-core", s.handleReloadCore)
 
-	mux.HandleFunc("/api/v1/system/restart", s.handleRestartService)
 	mux.HandleFunc("/api/v1/host/hot-restart", s.handleHostHotRestart)
 	mux.HandleFunc("/api/v1/system/poweroff", s.handleSystemPoweroff)
 	mux.HandleFunc("/api/v1/system/reboot", s.handleSystemReboot)
@@ -127,32 +121,22 @@ func (s *Server) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/v1/engine/benchmark", s.handleBenchmark)
 
 
-	mux.HandleFunc("/api/v1/netstack/status", s.handleNetstackStatus)
-
 	mux.HandleFunc("/api/v1/netstack/bypass", s.handleNetstackBypass)
 
-	mux.HandleFunc("/api/v1/netstack/apply", s.handleNetstackApply)
 
-	mux.HandleFunc("/api/v1/netstack/webrtc-audit", s.handleWebRTCAudit)
-	mux.HandleFunc("/api/v1/network/quic/status", s.handleQUICStatus)
-	mux.HandleFunc("/api/v1/network/quic/mode", s.handleQUICMode)
 	mux.HandleFunc("/api/v1/chaos/status", s.handleChaosStatus)
 	mux.HandleFunc("/api/v1/chaos/drill", s.handleChaosDrill)
 
 	// QoS 智能流控与动态调度器 (维度一)
 	mux.HandleFunc("/api/v1/network/qos/status", s.handleQoSStatus)
-	mux.HandleFunc("/api/v1/network/qos/config", s.handleQoSConfig)
-	mux.HandleFunc("/api/v1/network/qos/device", s.handleQoSDevice)
 
 	// 双核规则增量热补丁与冷启动零等待 (维度二)
 	mux.HandleFunc("/api/v1/rules/delta/status", s.handleRulesDeltaStatus)
 
 	// 物理双 WAN 动态感知与对等运营商分流 (维度三)
 	mux.HandleFunc("/api/v1/host/multiwan/status", s.handleMultiWANStatus)
-	mux.HandleFunc("/api/v1/host/multiwan/config", s.handleMultiWANConfig)
 
 	// 全链路一秒体检自省与极简故障自愈 (维度四)
-	mux.HandleFunc("/api/v1/diagnostics/report", s.handleDiagnosticsReport)
 	mux.HandleFunc("/api/v1/diagnostics/run", s.handleDiagnosticsRun)
 	mux.HandleFunc("/api/v1/diagnostics/heal", s.handleDiagnosticsHeal)
 
@@ -172,13 +156,11 @@ func (s *Server) RegisterRoutes(mux *http.ServeMux) {
 
 	// 维度四：7x24h 智能哨兵巡检与异常自愈黑匣子
 	mux.HandleFunc("/api/v1/sentinel/status", s.handleSentinelStatus)
-	mux.HandleFunc("/api/v1/sentinel/blackbox", s.handleSentinelBlackbox)
 	mux.HandleFunc("/api/v1/sentinel/trigger", s.handleSentinelTrigger)
 
 	// ── Test v7.1 四大核心架构演进路由 ──
 	// 维度一：QUIC 0-RTT 极速连接迁移
 	mux.HandleFunc("/api/v1/network/quic/migration/status", s.handleQUICMigrationStatus)
-	mux.HandleFunc("/api/v1/network/quic/migration/toggle", s.handleQUICMigrationToggle)
 
 	// 维度二：三大极客场景模式一键切换
 	mux.HandleFunc("/api/v1/profile/scene", s.handleProfileScene)
@@ -189,15 +171,12 @@ func (s *Server) RegisterRoutes(mux *http.ServeMux) {
 	// 维度四：DNS 主动防劫持盲测雷达与未登记设备动态隔离沙盒
 	mux.HandleFunc("/api/v1/dns/radar", s.handleDNSRadar)
 	mux.HandleFunc("/api/v1/dns/radar/probe", s.handleDNSRadarProbe)
-	mux.HandleFunc("/api/v1/devices/sandbox", s.handleDevicesSandbox)
-	mux.HandleFunc("/api/v1/devices/sandbox/approve", s.handleDevicesSandboxApprove)
 
 	// ── Test v7.2 三大进阶演进路由 ──
 	// 维度一：双宽带多路径智能分流与毫秒容灾
 	mux.HandleFunc("/api/v1/host/multiwan/binding", s.handleMultiWANBinding)
 
 	// 维度二：全链路微突发抖动探测雷达
-	mux.HandleFunc("/api/v1/network/jitter/status", s.handleJitterRadarStatus)
 	mux.HandleFunc("/api/v1/network/jitter/report", s.handleJitterRadarStatus)
 	mux.HandleFunc("/api/v1/network/jitter/probe", s.handleJitterRadarProbe)
 
@@ -216,7 +195,6 @@ func (s *Server) RegisterRoutes(mux *http.ServeMux) {
 
 	// 维度三：局域网边缘弱网智能识别与动态微流控
 	mux.HandleFunc("/api/v1/netstack/wifi/qos/status", s.handleWiFiQoSStatus)
-	mux.HandleFunc("/api/v1/netstack/wifi/qos/toggle", s.handleWiFiQoSToggle)
 	mux.HandleFunc("/api/v1/netstack/wifi/qos/tune", s.handleWiFiQoSTune)
 	mux.HandleFunc("/api/v1/netstack/wifi/qos/inspect", s.handleWiFiQoSInspect)
 
@@ -229,12 +207,10 @@ func (s *Server) RegisterRoutes(mux *http.ServeMux) {
 	// 维度二：全链路智能 MTU / MSS 动态自协商与分片消除雷达
 	mux.HandleFunc("/api/v1/network/pmtu/status", s.handlePMTUStatus)
 	mux.HandleFunc("/api/v1/network/pmtu/probe", s.handlePMTUProbe)
-	mux.HandleFunc("/api/v1/network/pmtu/clamp", s.handlePMTUClamp)
 
 	// 维度三：局域网全拓扑 ARP 动态防欺骗与非法 DHCP 探针
 	mux.HandleFunc("/api/v1/security/guardian/status", s.handleLANGuardianStatus)
 	mux.HandleFunc("/api/v1/security/guardian/scan", s.handleLANGuardianScan)
-	mux.HandleFunc("/api/v1/security/guardian/isolate", s.handleLANGuardianIsolate)
 
 	// ── DNS 负缓存免疫与常访域名预取引擎 ──
 	mux.HandleFunc("/api/v1/network/dns/prefetch/status", s.handleDNSPrefetchStatus)
@@ -256,17 +232,14 @@ func (s *Server) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/v1/system/memory-conntrack/status", s.handleMemoryConntrackStatus)
 	mux.HandleFunc("/api/v1/system/memory/reclaim", s.handleMemoryReclaim)
 	mux.HandleFunc("/api/v1/system/conntrack/flush", s.handleConntrackFlush)
-	mux.HandleFunc("/api/v1/system/memory-conntrack/toggle", s.handleMemoryConntrackToggle)
 
 	// ── Test v7.6 核心进阶架构路由 ──
 	// 维度一：RFC 8305 Happy Eyeballs v2 双栈竞速与 IPv6 零侧漏阻断引擎
 	mux.HandleFunc("/api/v1/network/happyeyeballs/v2/status", s.handleRFC8305HappyEyeballsStatus)
-	mux.HandleFunc("/api/v1/network/happyeyeballs/v2/toggle", s.handleRFC8305HappyEyeballsToggle)
 	mux.HandleFunc("/api/v1/network/happyeyeballs/v2/probe", s.handleRFC8305HappyEyeballsProbe)
 
 	// 维度二：Linux 原生 Splice 零拷贝与 Socket 直通数据流管道
 	mux.HandleFunc("/api/v1/system/splice/status", s.handleSpliceStatus)
-	mux.HandleFunc("/api/v1/system/splice/toggle", s.handleSpliceToggle)
 	mux.HandleFunc("/api/v1/system/splice/flush", s.handleSpliceFlush)
 
 	// 维度三：RouterOS / 爱快 20ms 双向心跳与热修补影子总线
@@ -279,7 +252,6 @@ func (s *Server) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/v1/network/udp-racing/status", s.handleUDPRacingStatus)
 	mux.HandleFunc("/api/v1/network/udp-racing/probe", s.handleUDPRacingProbe)
 	mux.HandleFunc("/api/v1/network/udp-racing/toggle", s.handleUDPRacingToggle)
-	mux.HandleFunc("/api/v1/network/udp-racing/mss", s.handleUDPRacingMSS)
 
 	// 维度二：软路由硬件加速快路径与内核旁路协同
 	mux.HandleFunc("/api/v1/host/fasttrack/status", s.handleFastTrackStatus)
@@ -304,7 +276,6 @@ func (s *Server) RegisterRoutes(mux *http.ServeMux) {
 	// 维度二：微流吞吐采样与多出口拥塞自适应智能切流
 	mux.HandleFunc("/api/v1/network/adaptive-slicing/status", s.handleAdaptiveSlicingStatus)
 	mux.HandleFunc("/api/v1/network/adaptive-slicing/tune", s.handleAdaptiveSlicingTune)
-	mux.HandleFunc("/api/v1/network/adaptive-slicing/sample", s.handleAdaptiveSlicingSample)
 
 	// 维度三：基于 BPF/XDP 的极速网络数据流旁路短路直通
 	mux.HandleFunc("/api/v1/host/bpf-bypass/status", s.handleBpfBypassStatus)
@@ -313,60 +284,44 @@ func (s *Server) RegisterRoutes(mux *http.ServeMux) {
 
 	// 维度四：全协议 DNS 泄漏深度阻断与客户端网格防污染
 	mux.HandleFunc("/api/v1/dns/privacy-mesh/status", s.handlePrivacyMeshStatus)
-	mux.HandleFunc("/api/v1/dns/privacy-mesh/tune", s.handlePrivacyMeshTune)
 	mux.HandleFunc("/api/v1/dns/privacy-mesh/optimize", s.handlePrivacyMeshOptimize)
 
 	// ── Test v7.9 四大核心演进架构路由 ──
 	// 维度一：多通道多路径智能微流并发聚合
 	mux.HandleFunc("/api/v1/network/multipath-bonding/status", s.handleMultiPathBondingStatus)
-	mux.HandleFunc("/api/v1/network/multipath-bonding/toggle", s.handleMultiPathBondingToggle)
 	mux.HandleFunc("/api/v1/network/multipath-bonding/channel/toggle", s.handleMultiPathChannelToggle)
 	mux.HandleFunc("/api/v1/network/multipath-bonding/optimize", s.handleMultiPathBondingOptimize)
 
 	// 维度二：微秒级流量特征感知与智能 QoS 抢占调度
 	mux.HandleFunc("/api/v1/network/micro-qos/status", s.handleMicroQoSStatus)
-	mux.HandleFunc("/api/v1/network/micro-qos/toggle", s.handleMicroQoSToggle)
-	mux.HandleFunc("/api/v1/network/micro-qos/gaming/toggle", s.handleMicroQoSGamingToggle)
 	mux.HandleFunc("/api/v1/network/micro-qos/flush", s.handleMicroQoSFlush)
 
 	// 维度三：运营商级智能 ECS 保真与 Anycast 就近调度总线
 	mux.HandleFunc("/api/v1/dns/ecs-dispatcher/status", s.handleECSDispatcherStatus)
-	mux.HandleFunc("/api/v1/dns/ecs-dispatcher/toggle", s.handleECSDispatcherToggle)
-	mux.HandleFunc("/api/v1/dns/ecs-dispatcher/mode", s.handleECSDispatcherMode)
 	mux.HandleFunc("/api/v1/dns/ecs-dispatcher/optimize", s.handleECSDispatcherOptimize)
 
 	// 维度四：局域网全协议零信任微隔离与设备沙盒
 	mux.HandleFunc("/api/v1/security/zerotrust/status", s.handleZeroTrustStatus)
-	mux.HandleFunc("/api/v1/security/zerotrust/toggle", s.handleZeroTrustToggle)
 	mux.HandleFunc("/api/v1/security/zerotrust/device/policy", s.handleZeroTrustDevicePolicy)
-	mux.HandleFunc("/api/v1/security/zerotrust/device/quarantine", s.handleZeroTrustDeviceQuarantine)
 	mux.HandleFunc("/api/v1/security/zerotrust/scan", s.handleZeroTrustScan)
 
 	// ── Test v8.0 三大核心演进架构路由 ──
 	// 核心一：RFC 9000 原生 QUIC / HTTP3 智能识别与零拷贝旁路透传
 	mux.HandleFunc("/api/v1/network/quic-passthrough/status", s.handleQUICPassthroughStatus)
-	mux.HandleFunc("/api/v1/network/quic-passthrough/toggle", s.handleQUICPassthroughToggle)
 	mux.HandleFunc("/api/v1/network/quic-passthrough/mode", s.handleQUICPassthroughMode)
 	mux.HandleFunc("/api/v1/network/quic-passthrough/fallback", s.handleQUICPassthroughFallback)
 
 	// 核心二：多宽带出口毫秒级智能避障与动态选路
 	mux.HandleFunc("/api/v1/network/multiwan-racing/status", s.handleMultiWANRacingStatus)
-	mux.HandleFunc("/api/v1/network/multiwan-racing/toggle", s.handleMultiWANRacingToggle)
 	mux.HandleFunc("/api/v1/network/multiwan-racing/policy", s.handleMultiWANRacingPolicy)
 	mux.HandleFunc("/api/v1/network/multiwan-racing/probe", s.handleMultiWANRacingProbe)
 
 	// 核心三：软路由宿主一键全量冷热灾备与秒级还原 (单文件原子快照)
-	mux.HandleFunc("/api/v1/system/snapshot", s.handleSnapshotUnified)
-	mux.HandleFunc("/api/v1/system/snapshot/export", s.handleSnapshotExport)
-	mux.HandleFunc("/api/v1/system/snapshot/restore", s.handleSnapshotRestore)
-	mux.HandleFunc("/api/v1/system/snapshot/status", s.handleSnapshotStatus)
 	mux.HandleFunc("/api/v1/network/wan-heal", s.handleWANHeal)
 
 	mux.HandleFunc("/api/v1/security/radar", s.handleSecurityRadar)
 
 	mux.HandleFunc("/api/v1/security/remediate", s.handleSecurityRemediate)
-
-	mux.HandleFunc("/api/v1/config/subscriptions", s.handleSubList)
 
 	mux.HandleFunc("/api/v1/config/subscriptions/add", s.handleSubAdd)
 
@@ -374,14 +329,10 @@ func (s *Server) RegisterRoutes(mux *http.ServeMux) {
 
 	mux.HandleFunc("/api/v1/config/subscriptions/update", s.handleSubUpdate)
 
-	mux.HandleFunc("/api/v1/config/subscriptions/cron", s.handleSubCronStatus)
 
 	mux.HandleFunc("/api/v1/config/subscriptions/speedtest", s.handleSubSpeedTest)
 	mux.HandleFunc("/api/v1/config/subscriptions/quality", s.handleSubQualityMatrix)
-	mux.HandleFunc("/api/v1/config/proxies/ip-quality", s.handleProxyIPQuality)
-	mux.HandleFunc("/api/v1/config/proxies/bandwidth-probe", s.handleProxyBandwidthProbe)
 	mux.HandleFunc("/api/v1/config/proxies/scores", s.handleProxyNodeScores)
-	mux.HandleFunc("/api/v1/config/proxies/ewma", s.handleProxyNodeEWMAScores)
 	mux.HandleFunc("/api/v1/health/full-audit", s.handleFullHealthAudit)
 
 	mux.HandleFunc("/api/v1/config/proxies/speedtest", s.handleProxiesSpeedTest)
@@ -390,7 +341,6 @@ func (s *Server) RegisterRoutes(mux *http.ServeMux) {
 
 	mux.HandleFunc("/api/v1/config/subscriptions/toggle", s.handleSubToggle)
 
-	mux.HandleFunc("/api/v1/config/subscriptions/rename", s.handleSubRename)
 
 	mux.HandleFunc("/api/v1/config/subscriptions/node/add", s.handleNodeAdd)
 
@@ -407,15 +357,12 @@ func (s *Server) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/v1/smartping/config", s.handleSmartPingConfig)
 	mux.HandleFunc("/api/v1/smartping/trigger", s.handleSmartPingTrigger)
 
-	mux.HandleFunc("/api/v1/routing/regions", s.handleRoutingRegions)
 
 	mux.HandleFunc("/api/v1/config/routing/group/add", s.handleCustomGroupAdd)
 
-	mux.HandleFunc("/api/v1/config/routing/group/update", s.handleCustomGroupUpdate)
 
 	mux.HandleFunc("/api/v1/config/routing/group/delete", s.handleCustomGroupDelete)
 
-	mux.HandleFunc("/api/v1/config/routing/group/toggle", s.handleCustomGroupToggle)
 
 	mux.HandleFunc("/api/v1/config/subscriptions/edit", s.handleSubEdit)
 
@@ -435,7 +382,6 @@ func (s *Server) RegisterRoutes(mux *http.ServeMux) {
 
 	mux.HandleFunc("/api/v1/host/bypass/remove", s.handleHostBypassRemove)
 
-	mux.HandleFunc("/api/v1/host/firewall/script", s.handleHostFirewallScript)
 
 	// 6. RouterOS v7 REST API Inspection & 1-Click Linkage
 
@@ -508,7 +454,6 @@ func (s *Server) RegisterRoutes(mux *http.ServeMux) {
 
 	mux.HandleFunc("/api/v1/ai/chat", s.handleAIChat)
 	mux.HandleFunc("/api/v1/ai/config", s.handleAIConfig)
-	mux.HandleFunc("/api/v1/ai/diagnose", s.handleAIDiagnose)
 	mux.HandleFunc("/api/v1/system/heal", s.handleSystemHeal)
 
 	// 10.2 Realtime Telemetry & Traffic Speed (Overview Module)
@@ -558,7 +503,6 @@ func (s *Server) RegisterRoutes(mux *http.ServeMux) {
 
 	// 12.2 Telemetry SSE Stream & FlightRecorder Blackbox (v9.0 LTS)
 	mux.Handle("/api/v1/telemetry/stream", telemetry.GetGlobalSSEBroadcaster())
-	mux.HandleFunc("/api/v1/diag/flight-log", s.handleFlightLog)
 	mux.HandleFunc("/api/v1/diag/bundle", telemetry.ServeDiagnosticBundle(
 		telemetry.GetGlobalFlightRecorder(),
 		func() string {
@@ -590,8 +534,6 @@ func (s *Server) RegisterRoutes(mux *http.ServeMux) {
 
 	// 12.3 v9.4.0 User Overrides & Top-N Client Inspector
 	mux.HandleFunc("/api/v1/rules/overrides", s.handleRuleOverrides)
-	mux.HandleFunc("/api/v1/telemetry/clients", s.handleTelemetryClients)
-	mux.HandleFunc("/api/v1/telemetry/clients/kick", s.handleTelemetryKickClient)
 
 	// 13. Ring Log Terminal & Desensitized Diagnostic Package Export
 
@@ -602,7 +544,6 @@ func (s *Server) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/v1/system/diagnose/dual-core", s.handleDualCoreDiagnose)
 
 	mux.HandleFunc("/api/v1/health/radar", s.handleHealthRadar)
-	mux.HandleFunc("/api/v1/system/failover/drill", s.handleFailoverDrill)
 
 	// 14. Intelligence & AutoPilot: Triangle Engine, Target Routing, Boolean Grouping, Connections Tree, IP Perspective & AutoPilot
 	s.registerV97Routes(mux)
@@ -639,8 +580,6 @@ func (s *Server) RegisterRoutes(mux *http.ServeMux) {
 }
 
 
-
-
 func recoveryMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		defer func() {
@@ -661,25 +600,16 @@ func recoveryMiddleware(next http.Handler) http.Handler {
 }
 
 
-
-
-
 type gzipResponseWriter struct {
 	http.ResponseWriter
 	writer *gzip.Writer
 }
 
 
-
-
-
 func (w *gzipResponseWriter) WriteHeader(status int) {
 	w.Header().Del("Content-Length")
 	w.ResponseWriter.WriteHeader(status)
 }
-
-
-
 
 
 func (w *gzipResponseWriter) Flush() {
@@ -690,9 +620,6 @@ func (w *gzipResponseWriter) Flush() {
 		f.Flush()
 	}
 }
-
-
-
 
 
 func gzipMiddleware(next http.Handler) http.Handler {
@@ -735,9 +662,6 @@ func gzipMiddleware(next http.Handler) http.Handler {
 }
 
 
-
-
-
 func corsMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		origin := r.Header.Get("Origin")
@@ -768,11 +692,137 @@ func corsMiddleware(next http.Handler) http.Handler {
 // getCgroupMemoryMB reads host cgroup memory usage for the container (standard in Docker, Podman, PVE LXC, fnOS).
 
 
+type cachedCoreBinaryVer struct {
+	modTimeUnixNano int64
+	size            int64
+	version         string
+}
 
+func (s *Server) invalidateCoreVersionCache() {
+	s.coreVerMu.Lock()
+	s.coreVerCache = nil
+	s.coreVerMu.Unlock()
+}
 
+func parseSingboxBinaryVer(raw string) string {
+	fields := strings.Fields(raw)
+	for i, field := range fields {
+		if (field == "version" || field == "v") && i+1 < len(fields) {
+			ver := strings.TrimSpace(fields[i+1])
+			if ver != "" && strings.Contains(ver, ".") {
+				if !strings.HasPrefix(ver, "v") {
+					ver = "v" + ver
+				}
+				return ver
+			}
+		}
+		if (strings.HasPrefix(field, "v") || strings.HasPrefix(field, "1.")) && strings.Contains(field, ".") {
+			if !strings.HasPrefix(field, "v") {
+				return "v" + field
+			}
+			return field
+		}
+	}
+	return ""
+}
+
+func parseMihomoBinaryVer(raw string) string {
+	for _, field := range strings.Fields(raw) {
+		if strings.HasPrefix(field, "v") && strings.Contains(field, ".") {
+			return field
+		}
+		if strings.HasPrefix(field, "1.") && strings.Contains(field, ".") {
+			return "v" + field
+		}
+	}
+	return ""
+}
+
+func (s *Server) probeCachedCoreBinaryVersion(binName string, args []string, parseFn func(string) string) string {
+	if strings.TrimSpace(s.workDir) == "" {
+		return ""
+	}
+	binPath := filepath.Join(s.workDir, "bin", binName)
+	st, err := os.Stat(binPath)
+	if (err != nil || st.IsDir()) && runtime.GOOS == "windows" {
+		exePath := binPath + ".exe"
+		if stExe, errExe := os.Stat(exePath); errExe == nil && !stExe.IsDir() {
+			binPath = exePath
+			st = stExe
+			err = nil
+		}
+	}
+	if err != nil || st == nil || st.IsDir() {
+		return ""
+	}
+
+	modNano := st.ModTime().UnixNano()
+	fSize := st.Size()
+
+	s.coreVerMu.Lock()
+	if s.coreVerCache != nil {
+		if entry, ok := s.coreVerCache[binPath]; ok && entry.modTimeUnixNano == modNano && entry.size == fSize && entry.version != "" {
+			s.coreVerMu.Unlock()
+			return entry.version
+		}
+	}
+	s.coreVerMu.Unlock()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	out, cmdErr := exec.CommandContext(ctx, binPath, args...).CombinedOutput()
+	if cmdErr != nil {
+		return ""
+	}
+	ver := parseFn(string(out))
+	if ver == "" {
+		return ""
+	}
+
+	s.coreVerMu.Lock()
+	if s.coreVerCache == nil {
+		s.coreVerCache = make(map[string]cachedCoreBinaryVer, 2)
+	}
+	s.coreVerCache[binPath] = cachedCoreBinaryVer{
+		modTimeUnixNano: modNano,
+		size:            fSize,
+		version:         ver,
+	}
+	s.coreVerMu.Unlock()
+	return ver
+}
+
+func (s *Server) resolveLiveCoreVersions() (string, string) {
+	defSB, defMH := config.MetaCoreVersions(filepath.Join(s.workDir, "meta.json"))
+	sbVer := s.probeCachedCoreBinaryVersion("sing-box", []string{"version"}, parseSingboxBinaryVer)
+	mhVer := s.probeCachedCoreBinaryVersion("mihomo", []string{"-v"}, parseMihomoBinaryVer)
+
+	// 若本地 bin/ 未命中且 rosMgr 处于无远程阻塞态（未配置远程 RouterOS 凭据），进一步从 rosMgr.GetOverview() 获取实时探测版本
+	if (sbVer == "" || mhVer == "") && s.rosMgr != nil && !s.rosMgr.IsConfigured() {
+		ov := s.rosMgr.GetOverview()
+		if sbVer == "" {
+			if v, _ := ov["singbox_curr_version"].(string); strings.TrimSpace(v) != "" {
+				sbVer = strings.TrimSpace(v)
+			}
+		}
+		if mhVer == "" {
+			if v, _ := ov["mihomo_curr_version"].(string); strings.TrimSpace(v) != "" {
+				mhVer = strings.TrimSpace(v)
+			}
+		}
+	}
+
+	if sbVer == "" {
+		sbVer = defSB
+	}
+	if mhVer == "" {
+		mhVer = defMH
+	}
+	return sbVer, mhVer
+}
 
 func (s *Server) buildCapabilitiesPayload(ir *schema.ConfigIR) map[string]any {
-	sbVer, mhVer := config.MetaCoreVersions(filepath.Join(s.workDir, "meta.json"))
+	sbVer, mhVer := s.resolveLiveCoreVersions()
 	platformID := runtime.GOOS
 	containerType := ""
 	if s.hostMgr != nil {
@@ -803,11 +853,6 @@ func (s *Server) buildCapabilitiesPayload(ir *schema.ConfigIR) map[string]any {
 			"in_docker":       isSupervisedContainerEnv(),
 		},
 	}
-}
-
-func (s *Server) handleSystemCapabilities(w http.ResponseWriter, r *http.Request) {
-	ir := s.engMgr.GetIR()
-	sendJSON(w, s.buildCapabilitiesPayload(ir))
 }
 
 func (s *Server) handleSystemStatus(w http.ResponseWriter, r *http.Request) {
@@ -953,37 +998,6 @@ func (s *Server) isStoreSafeMode() bool {
 		}
 	}
 	return storeEnv == "true" || storeEnv == "1"
-}
-
-func (s *Server) handleSystemStoreMode(w http.ResponseWriter, r *http.Request) {
-	if r.Method == http.MethodGet {
-		sendJSON(w, map[string]any{
-			"ok":         true,
-			"store_mode": s.isStoreSafeMode(),
-		})
-		return
-	}
-	if r.Method == http.MethodPost {
-		var req struct {
-			Enabled bool `json:"enabled"`
-		}
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-			http.Error(w, err.Error(), http.StatusBadRequest)
-			return
-		}
-		if req.Enabled {
-			_ = os.Setenv("CUBEX_STORE_MODE", "true")
-		} else {
-			_ = os.Setenv("CUBEX_STORE_MODE", "false")
-		}
-		sendJSON(w, map[string]any{
-			"ok":         true,
-			"store_mode": s.isStoreSafeMode(),
-			"message":    "Store Safe Mode 状态已更新",
-		})
-		return
-	}
-	http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
 }
 
 // ═══════════════════════════════════════════════════════════════════
@@ -1132,67 +1146,6 @@ func (s *Server) handleThemesSub(w http.ResponseWriter, r *http.Request) {
 }
 
 
-
-
-
-func (s *Server) handleSystemEdition(w http.ResponseWriter, r *http.Request) {
-
-	ir := s.engMgr.GetIR()
-
-	if r.Method == http.MethodGet {
-
-		sendJSON(w, map[string]any{
-
-			"edition": ir.Meta.Edition,
-		})
-
-		return
-
-	}
-
-	if r.Method == http.MethodPost {
-
-		var req struct {
-			Edition string `json:"edition"`
-		}
-
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-
-			http.Error(w, err.Error(), http.StatusBadRequest)
-
-			return
-
-		}
-
-		if req.Edition != "geek" && req.Edition != "novice" {
-
-			req.Edition = "geek"
-
-		}
-
-		ir.Meta.Edition = req.Edition
-
-		s.engMgr.UpdateIR(ir)
-
-		sendJSON(w, map[string]any{
-
-			"status": "ok",
-
-			"edition": ir.Meta.Edition,
-		})
-
-		return
-
-	}
-
-	http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
-
-}
-
-
-
-
-
 func (s *Server) handleUIState(w http.ResponseWriter, r *http.Request) {
 	stateFile := filepath.Join(s.dataDir(), "ui_state.json")
 	if r.Method == http.MethodGet {
@@ -1225,9 +1178,6 @@ func (s *Server) handleUIState(w http.ResponseWriter, r *http.Request) {
 	}
 	http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 }
-
-
-
 
 
 func (s *Server) handleConfigIR(w http.ResponseWriter, r *http.Request) {
@@ -1297,9 +1247,6 @@ func (s *Server) handleConfigIR(w http.ResponseWriter, r *http.Request) {
 	http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 
 }
-
-
-
 
 
 func (s *Server) handleBenchmark(w http.ResponseWriter, r *http.Request) {
@@ -1414,9 +1361,6 @@ func (s *Server) handleBenchmark(w http.ResponseWriter, r *http.Request) {
 }
 
 
-
-
-
 func (s *Server) handleProfileScene(w http.ResponseWriter, r *http.Request) {
 	if r.Method == http.MethodGet {
 		status := s.sceneMgr.GetStatus()
@@ -1446,16 +1390,12 @@ func (s *Server) handleProfileScene(w http.ResponseWriter, r *http.Request) {
 // 维度三：全网 24h 流量时光机与历史回溯
 
 
-
-
 func (s *Server) handleTimeMachine(w http.ResponseWriter, r *http.Request) {
 	hist := s.timeMachine.Get24HHistory()
 	sendJSON(w, map[string]any{"status": "ok", "timemachine": hist})
 }
 
 // 维度四：DNS 主动防劫持盲测雷达与未登记设备动态隔离沙盒
-
-
 
 
 func (s *Server) handleWeeklyReport(w http.ResponseWriter, r *http.Request) {
@@ -1466,8 +1406,6 @@ func (s *Server) handleWeeklyReport(w http.ResponseWriter, r *http.Request) {
 // ── 智能自愈与 XDP/QoS 演进接口 ──
 
 // 维度一：AI 智能自愈主动干预总线
-
-
 
 
 func (s *Server) handleBackupExport(w http.ResponseWriter, r *http.Request) {
@@ -1499,9 +1437,6 @@ func (s *Server) handleBackupExport(w http.ResponseWriter, r *http.Request) {
 	sendJSON(w, b)
 
 }
-
-
-
 
 
 func (s *Server) handleBackupImport(w http.ResponseWriter, r *http.Request) {
@@ -1579,9 +1514,6 @@ func (s *Server) handleBackupImport(w http.ResponseWriter, r *http.Request) {
 }
 
 
-
-
-
 func (s *Server) handleAIChat(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
@@ -1607,9 +1539,6 @@ func (s *Server) handleAIChat(w http.ResponseWriter, r *http.Request) {
 	}
 	sendJSON(w, map[string]any{"status": "ok", "reply": "已完成推演"})
 }
-
-
-
 
 
 func (s *Server) handleAIConfig(w http.ResponseWriter, r *http.Request) {
@@ -1638,47 +1567,6 @@ func (s *Server) handleAIConfig(w http.ResponseWriter, r *http.Request) {
 	}
 	http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 }
-
-
-
-
-
-func (s *Server) handleAIDiagnose(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPost {
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
-		return
-	}
-	if s.aiCopilot != nil {
-		res, err := s.aiCopilot.DiagnoseWithActions()
-		if err != nil {
-			sendJSON(w, map[string]any{"status": "error", "error": err.Error()})
-			return
-		}
-		sendJSON(w, map[string]any{
-			"status":  "ok",
-			"reply":   res.Reply,
-			"actions": res.Actions,
-		})
-		return
-	}
-	sendJSON(w, map[string]any{
-		"status": "ok",
-		"reply":  "全网体检完毕：双核运行正常，内核数据包转发畅通，0 明文 DNS 泄露，DNS 重写中枢与权威规则库 100% 暮光晶盾级就绪！",
-		"actions": []map[string]any{
-			{
-				"id":       "action-heal",
-				"label":    "一键全栈自愈加固",
-				"type":     "heal",
-				"icon":     "🚑",
-				"desc":     "自动加固策略路由 table cubex、清除死连接并加固防侧漏",
-				"endpoint": "/api/v1/system/heal",
-			},
-		},
-	})
-}
-
-
-
 
 
 func (s *Server) handleSystemOverview(w http.ResponseWriter, r *http.Request) {
@@ -1733,9 +1621,6 @@ func (s *Server) handleSystemOverview(w http.ResponseWriter, r *http.Request) {
 }
 
 
-
-
-
 func (s *Server) handleUpgradeCore(w http.ResponseWriter, r *http.Request) {
 
 	if r.Method != http.MethodPost {
@@ -1779,6 +1664,7 @@ func (s *Server) handleUpgradeCore(w http.ResponseWriter, r *http.Request) {
 
 		}
 
+		s.invalidateCoreVersionCache()
 		sendJSON(w, map[string]any{"status": "upgraded", "version": ver})
 
 		return
@@ -1809,6 +1695,7 @@ func (s *Server) handleUpgradeCore(w http.ResponseWriter, r *http.Request) {
 
 		}
 
+		s.invalidateCoreVersionCache()
 		sendJSON(w, map[string]any{"status": "upgraded", "version": ver})
 
 		return
@@ -1818,9 +1705,6 @@ func (s *Server) handleUpgradeCore(w http.ResponseWriter, r *http.Request) {
 	sendJSON(w, map[string]any{"status": "error", "error": "unknown core type: " + req.Core})
 
 }
-
-
-
 
 
 func (s *Server) handleUpgradeGeoData(w http.ResponseWriter, r *http.Request) {
@@ -1888,9 +1772,6 @@ func (s *Server) handleUpgradeGeoData(w http.ResponseWriter, r *http.Request) {
 	sendJSON(w, res)
 
 }
-
-
-
 
 
 var dockerEnvMarkerPath = "/.dockerenv"
@@ -2087,9 +1968,6 @@ func (s *Server) handleUpgradePanel(w http.ResponseWriter, r *http.Request) {
 }
 
 
-
-
-
 func (s *Server) handleSystemLogs(w http.ResponseWriter, r *http.Request) {
 
 	if (r.Method == http.MethodPost && r.URL.Query().Get("action") == "clear") || r.Method == http.MethodDelete {
@@ -2133,9 +2011,6 @@ func (s *Server) handleSystemLogs(w http.ResponseWriter, r *http.Request) {
 	})
 
 }
-
-
-
 
 
 func (s *Server) handleSystemDiagnoseExport(w http.ResponseWriter, r *http.Request) {
@@ -2369,58 +2244,6 @@ func (s *Server) handleSystemDiagnoseExport(w http.ResponseWriter, r *http.Reque
 }
 
 
-
-
-
-func (s *Server) handleSnapshotExport(w http.ResponseWriter, r *http.Request) {
-	if s.snapshotMgr == nil {
-		sendJSON(w, map[string]any{"status": "error", "message": "snapshot manager not initialized"})
-		return
-	}
-	localHost := s.hostMgr.DetectLocalHostInfo()
-	plat := "Generic Linux"
-	if localHost.OSName != "" {
-		plat = localHost.OSName
-	}
-	snap, finalBytes, err := s.snapshotMgr.CreateSnapshot(version, plat)
-	if err != nil {
-		sendJSON(w, map[string]any{"status": "error", "message": err.Error()})
-		return
-	}
-	checksumPrefix := ""
-	if snap != nil {
-		if len(snap.ChecksumSHA256) >= 12 {
-			checksumPrefix = snap.ChecksumSHA256[:12]
-		} else {
-			checksumPrefix = snap.ChecksumSHA256
-		}
-	}
-	s.logBuffer.Add("INFO", "BACKUP", fmt.Sprintf("已成功创建系统全量灾备快照 (校验签名: %s)", checksumPrefix))
-	w.Header().Set("Content-Type", "application/json; charset=utf-8")
-	w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=cubex-backup-%s-%d.cubex-backup.json", version, snap.Timestamp))
-	w.Write(finalBytes)
-}
-
-
-
-
-
-func (s *Server) handleSnapshotUnified(w http.ResponseWriter, r *http.Request) {
-	if r.Method == http.MethodGet {
-		s.handleSnapshotExport(w, r)
-		return
-	}
-	if r.Method == http.MethodPost {
-		s.handleSnapshotRestore(w, r)
-		return
-	}
-	http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
-}
-
-
-
-
-
 func (s *Server) handleWANHeal(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
@@ -2438,81 +2261,6 @@ func (s *Server) handleWANHeal(w http.ResponseWriter, r *http.Request) {
 	sendJSON(w, map[string]any{"ok": true, "message": "已成功冲刷卡死在旧WAN上的僵尸连接池，0秒无感恢复"})
 }
 
-
-
-
-
-func (s *Server) handleSnapshotRestore(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPost {
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
-		return
-	}
-	if s.snapshotMgr == nil {
-		sendJSON(w, map[string]any{"status": "error", "message": "snapshot manager not initialized"})
-		return
-	}
-	r.Body = http.MaxBytesReader(w, r.Body, 16<<20)
-	body, err := io.ReadAll(r.Body)
-	if err != nil || len(body) == 0 {
-		msg := "empty snapshot payload"
-		if err != nil {
-			msg = err.Error()
-		}
-		sendJSON(w, map[string]any{"status": "error", "message": msg})
-		return
-	}
-	res, err := s.snapshotMgr.RestoreSnapshot(body, func() error {
-		irFile := filepath.Join(s.dataDir(), "config.ir.json")
-		if data, rErr := os.ReadFile(irFile); rErr == nil {
-			var restoredIR schema.ConfigIR
-			if uErr := json.Unmarshal(data, &restoredIR); uErr == nil {
-				schema.SyncAllStrategyGroups(&restoredIR)
-				if err := s.engMgr.UpdateIRWithErr(&restoredIR); err != nil {
-					return err
-				}
-				s.syncKernelFastPath(&restoredIR)
-			}
-		}
-		if s.devMgr != nil {
-			s.devMgr.Reload()
-		}
-		active := s.engMgr.GetActiveEngine()
-		if active == "" {
-			return nil
-		}
-		_, switchErr := s.engMgr.SwitchEngine(active)
-		return switchErr
-	})
-	if err != nil {
-		sendJSON(w, map[string]any{"status": "error", "message": err.Error()})
-		return
-	}
-	s.logBuffer.Add("INFO", "BACKUP", "系统全量快照秒级原子恢复生效，引擎已重新编排完成")
-	sendJSON(w, map[string]any{"status": "ok", "result": res})
-}
-
-
-
-
-
-func (s *Server) handleSnapshotStatus(w http.ResponseWriter, r *http.Request) {
-	snapPath := filepath.Join(s.dataDir(), "config.ir.json")
-	var snapMeta map[string]any
-	if d, err := os.ReadFile(snapPath); err == nil {
-		var m map[string]any
-		if json.Unmarshal(d, &m) == nil {
-			snapMeta = map[string]any{
-				"has_snapshot": true,
-				"ir_bytes":     len(d),
-				"last_saved":   time.Now().Format("2006-01-02 15:04:05"),
-			}
-		}
-	}
-	if snapMeta == nil {
-		snapMeta = map[string]any{"has_snapshot": false}
-	}
-	sendJSON(w, map[string]any{"status": "ok", "snapshot": snapMeta})
-}
 
 func (s *Server) handleTrafficMonthly(w http.ResponseWriter, r *http.Request) {
 	if s.monthlyLedger == nil {
@@ -2532,7 +2280,5 @@ func (s *Server) handleTrafficMonthly(w http.ResponseWriter, r *http.Request) {
 		"updated_at":     summary.UpdatedAt,
 	})
 }
-
-
 
 

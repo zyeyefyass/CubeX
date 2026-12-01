@@ -39,15 +39,11 @@ var (
 func (s *Server) registerV97Routes(mux *http.ServeMux) {
 	// 1. Stable Triangle Node Score Engine
 	mux.HandleFunc("/api/v1/config/proxies/triangle-scores", s.handleProxyTriangleScores)
-	mux.HandleFunc("/api/v1/config/proxies/triangle-weights", s.handleProxyTriangleWeights)
 	mux.HandleFunc("/api/v1/config/proxies/burst-speedtest", s.handleProxyBurstSpeedtest)
 
 	// 2. Target-Aware Smart Failover / TTFB Routing
-	mux.HandleFunc("/api/v1/routing/smart-targets", s.handleRoutingSmartTargets)
-	mux.HandleFunc("/api/v1/routing/smart-targets/clear", s.handleRoutingSmartTargetsClear)
 
 	// 3. Dynamic Filter Group Boolean Matching (ALL / OR / AND)
-	mux.HandleFunc("/api/v1/groups/preview-filter", s.handleGroupsPreviewFilter)
 
 	// 4. Three-Level Connections Tree & Non-Destructive Override
 	mux.HandleFunc("/api/v1/telemetry/connections", s.handleTelemetryConnectionsTree)
@@ -117,48 +113,6 @@ func (s *Server) handleProxyTriangleScores(w http.ResponseWriter, r *http.Reques
 		"weights": weights,
 		"count":   len(allScores),
 		"scores":  allScores,
-	})
-}
-
-func (s *Server) handleProxyTriangleWeights(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPost {
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
-		return
-	}
-	if s.triangleEngine == nil {
-		sendJSON(w, map[string]any{"ok": false, "error": "triangle engine not initialized"})
-		return
-	}
-
-	var req struct {
-		LatencyWeight   float64 `json:"latency_weight"`
-		JitterWeight    float64 `json:"jitter_weight"`
-		BandwidthWeight float64 `json:"bandwidth_weight"`
-	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		sendJSON(w, map[string]any{"ok": false, "error": "invalid json: " + err.Error()})
-		return
-	}
-
-	sum := req.LatencyWeight + req.JitterWeight + req.BandwidthWeight
-	if sum <= 0 {
-		sendJSON(w, map[string]any{"ok": false, "error": "sum of weights must be greater than 0"})
-		return
-	}
-
-	s.triangleEngine.UpdateWeights(req.LatencyWeight, req.JitterWeight, req.BandwidthWeight)
-
-	wLat, wJit, wBw := s.triangleEngine.GetWeights()
-	s.logBuffer.Add("INFO", "TRIANGLE", fmt.Sprintf("已动态调优稳定三角评分权重: 延时=%.0f%%, 抖动=%.0f%%, 带宽=%.0f%%",
-		wLat*100, wJit*100, wBw*100))
-
-	sendJSON(w, map[string]any{
-		"ok": true,
-		"weights": map[string]any{
-			"latency":   int(wLat * 100),
-			"jitter":    int(wJit * 100),
-			"bandwidth": int(wBw * 100),
-		},
 	})
 }
 
@@ -320,71 +274,9 @@ func (s *Server) handleProxyBurstSpeedtest(w http.ResponseWriter, r *http.Reques
 // 2. Target-Aware Smart Failover Routing Handlers
 // --------------------------------------------------------------------------
 
-func (s *Server) handleRoutingSmartTargets(w http.ResponseWriter, r *http.Request) {
-	if s.targetRouter == nil {
-		sendJSON(w, map[string]any{"ok": false, "error": "target router not initialized"})
-		return
-	}
-
-	stats := s.targetRouter.GetSnapshot()
-	sendJSON(w, map[string]any{
-		"ok":    true,
-		"count": len(stats),
-		"data":  stats,
-	})
-}
-
-func (s *Server) handleRoutingSmartTargetsClear(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPost {
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
-		return
-	}
-	if s.targetRouter == nil {
-		sendJSON(w, map[string]any{"ok": false, "error": "target router not initialized"})
-		return
-	}
-
-	s.targetRouter.Clear()
-	s.logBuffer.Add("INFO", "SMART_TARGET", "已清空业务择优 512 容量 LRU 缓存")
-	sendJSON(w, map[string]any{"ok": true, "message": "cleared"})
-}
-
 // --------------------------------------------------------------------------
 // 3. Dynamic Filter Group Boolean Matching (ALL / OR / AND)
 // --------------------------------------------------------------------------
-
-func (s *Server) handleGroupsPreviewFilter(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPost {
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
-		return
-	}
-
-	var req struct {
-		Keywords []string `json:"keywords"`
-		Mode     string   `json:"mode"`
-	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		sendJSON(w, map[string]any{"ok": false, "error": "invalid json: " + err.Error()})
-		return
-	}
-
-	ir := s.engMgr.GetIR()
-	if ir == nil {
-		sendJSON(w, map[string]any{"ok": false, "error": "IR not available"})
-		return
-	}
-
-	matched := compiler.FilterNodesByBooleanKeywords(ir.Proxies, req.Mode, req.Keywords)
-
-	sendJSON(w, map[string]any{
-		"ok":            true,
-		"mode":          req.Mode,
-		"keywords":      req.Keywords,
-		"total":         len(ir.Proxies),
-		"matched_count": len(matched),
-		"nodes":         matched,
-	})
-}
 
 // --------------------------------------------------------------------------
 // 4. Three-Level Connections Tree & Non-Destructive Override

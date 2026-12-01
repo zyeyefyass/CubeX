@@ -162,6 +162,13 @@ func (b *SSEBroadcaster) BroadcastPayload(eventName string, payload any) {
 	b.mu.RUnlock()
 }
 
+// ClientCount 返回当前活跃的 SSE 订阅客户端数量（供健康巡检与防泄漏单测使用）
+func (b *SSEBroadcaster) ClientCount() int {
+	b.mu.RLock()
+	defer b.mu.RUnlock()
+	return len(b.clients)
+}
+
 // ServeHTTP 挂载于 GET /api/v1/telemetry/stream
 func (b *SSEBroadcaster) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	flusher, ok := w.(http.Flusher)
@@ -187,19 +194,32 @@ func (b *SSEBroadcaster) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	defer func() {
 		b.mu.Lock()
-		delete(b.clients, ch)
+		if _, exists := b.clients[ch]; exists {
+			delete(b.clients, ch)
+			close(ch)
+		}
 		b.mu.Unlock()
 	}()
 
-	// 首帧发送连接确认
-	_, _ = w.Write([]byte("event: connected\ndata: {\"status\":\"ok\"}\n\n"))
+	// 首帧发送连接确认；若写失败（对端瞬断）立即退出并触发 defer 回收
+	if _, err := w.Write([]byte("event: connected\ndata: {\"status\":\"ok\"}\n\n")); err != nil {
+		return
+	}
 	flusher.Flush()
+
+	keepAlive := time.NewTicker(20 * time.Second)
+	defer keepAlive.Stop()
 
 	ctx := r.Context()
 	for {
 		select {
 		case <-ctx.Done():
 			return
+		case <-keepAlive.C:
+			if _, err := w.Write([]byte(": keepalive\n\n")); err != nil {
+				return
+			}
+			flusher.Flush()
 		case frame, ok := <-ch:
 			if !ok {
 				return

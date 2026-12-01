@@ -268,11 +268,9 @@ func NewServer(dir string, listenAddr string) (*Server, error) {
 		zeroTrustMgr:       security.NewZeroTrustSandboxManager(dataDir),
 		quicPassthroughMgr: netstack.NewQUICPassthroughManager(nil),
 		multiWANRacingMgr:  netstack.NewMultiWANRacingManager(nil),
-		snapshotMgr:        backup.NewStateSnapshotManager(dataDir),
 		authMgr:            NewConsoleAuthManager(dir),
 		ewmaMgr:            probe.NewEWMAManager(),
-		triangleEngine: probe.NewTriangleEngine(0.40, 0.30, 0.30),
-		targetRouter: probe.NewTargetAwareRoutingEngine(256),
+		triangleEngine:     probe.NewTriangleEngine(0.40, 0.30, 0.30),
 
 		logBuffer:    logBuffer,
 		delayCache:   make(map[string]delayCacheEntry),
@@ -325,7 +323,6 @@ func NewServer(dir string, listenAddr string) (*Server, error) {
 		}
 		engMgr.UpdateIR(cfgIR)
 	}
-	srv.clientInspector = telemetry.NewClientInspector(clashAPIAddr, clashSecret)
 	srv.stallDetector = probe.NewPassiveStallDetector()
 
 	tuneReport := dataplane.OptimizeKernelForHighThroughput(dataDir)
@@ -388,7 +385,6 @@ func NewServer(dir string, listenAddr string) (*Server, error) {
 	srv.upstreamReg = upstream.NewRegistry(4, 30*time.Second)
 	srv.registerDefaultUpstreamProviders()
 
-	srv.staleDNSResolver = dnsradar.NewServeStaleResolver("223.5.5.5:53", "119.29.29.29:53", 4096)
 	srv.failOpenCtrl = dataplane.NewFailOpenController(func(state dataplane.FailOpenState, reason string) {
 		if state == dataplane.FailOpenActive {
 			srv.logBuffer.Add("WARN", "FAIL_OPEN", fmt.Sprintf("⚠️ 触发故障保底直通逃生: %s (国内网络0秒断网不受影响)", reason))
@@ -654,7 +650,6 @@ type LogEntry struct {
 // RingLogBuffer is a thread-safe in-memory ring buffer with strict capacity gating (<2MB RAM limit).
 
 
-
 type RingLogBuffer struct {
 	mu      sync.RWMutex
 	entries []LogEntry
@@ -737,15 +732,12 @@ func (b *RingLogBuffer) Clear() {
 // LogBufferWriter captures standard log output and streams it into the ring log buffer.
 
 
-
 type LogBufferWriter struct {
 	buf *RingLogBuffer
 }
 
 
-
 var ansiStripRegexGlobal = regexp.MustCompile(`\x1b\[[0-9;]*[a-zA-Z]|\x1b\].*?\x07`)
-
 
 
 func stripANSILog(s string) string {
@@ -753,7 +745,6 @@ func stripANSILog(s string) string {
 	return ansiStripRegexGlobal.ReplaceAllString(s, "")
 
 }
-
 
 
 func (w *LogBufferWriter) Write(p []byte) (n int, err error) {
@@ -877,19 +868,16 @@ func (w *LogBufferWriter) Write(p []byte) (n int, err error) {
 }
 
 
-
 type delayCacheEntry struct {
 	result   NodeDelayResult
 	testedAt time.Time
 }
 
 
-
 type delayFlightCall struct {
 	wg  sync.WaitGroup
 	val NodeDelayResult
 }
-
 
 
 type Server struct {
@@ -984,7 +972,6 @@ type Server struct {
 	zeroTrustMgr       *security.ZeroTrustSandboxManager
 	quicPassthroughMgr *netstack.QUICPassthroughManager
 	multiWANRacingMgr  *netstack.MultiWANRacingManager
-	snapshotMgr        *backup.StateSnapshotManager
 	authMgr            *ConsoleAuthManager
 	ewmaMgr            *probe.EWMAManager
 	ewmaSched          *probe.EWMAScheduler
@@ -993,15 +980,14 @@ type Server struct {
 	autoSyncGuard      *sub.AutoSyncGuard
 	wanHealer          *dataplane.WANHealer
 	userOverrideMgr    *compiler.UserOverrideManager
-	clientInspector    *telemetry.ClientInspector
 	stallDetector      *probe.PassiveStallDetector
 	triangleEngine     *probe.TriangleEngine
-	targetRouter       *probe.TargetAwareRoutingEngine
 	staleFlowKiller    *dataplane.StaleFlowKiller
 	circuitBreaker     *probe.PassiveCircuitBreaker
-	staleDNSResolver   *dnsradar.ServeStaleResolver
 	failOpenCtrl       *dataplane.FailOpenController
 	memGuard           *perf.MemoryGuard
+	coreVerMu          sync.Mutex
+	coreVerCache       map[string]cachedCoreBinaryVer
 	isMaintenance      atomic.Bool
 	draining           atomic.Bool
 	dataplaneSnapshot  atomic.Pointer[DataplaneHealthSnapshot]
@@ -1179,7 +1165,6 @@ func (s *Server) UpdateIRAndReload(ir *schema.ConfigIR, debounce time.Duration) 
 }
 
 
-
 // SafeGo launches a function in a protected goroutine with automatic panic recovery.
 func SafeGo(name string, fn func()) {
 	netutil.SafeGo(name, fn)
@@ -1227,7 +1212,6 @@ func (w *gzipResponseWriter) Write(b []byte) (int, error) {
 }
 
 
-
 func (s *Server) resolveGatewayIP() string {
 	if s.rosMgr != nil {
 		rosCfg := s.rosMgr.GetConfig()
@@ -1240,7 +1224,6 @@ func (s *Server) resolveGatewayIP() string {
 	}
 	return detectDefaultGateway()
 }
-
 
 
 func (s *Server) dataDir() string {
@@ -1308,7 +1291,6 @@ func (s *Server) setDelayCacheEntryLocked(key string, entry delayCacheEntry) {
 }
 
 
-
 func (s *Server) scheduleSavePersistentDelayCache() {
 	s.delaySaveMu.Lock()
 	defer s.delaySaveMu.Unlock()
@@ -1351,7 +1333,6 @@ func (s *Server) savePersistentDelayCache() {
 }
 
 
-
 func sendJSON(w http.ResponseWriter, data any) {
 
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
@@ -1359,7 +1340,6 @@ func sendJSON(w http.ResponseWriter, data any) {
 	_ = json.NewEncoder(w).Encode(data)
 
 }
-
 
 
 func (s *Server) syncAdblockToEngines() {
@@ -1389,7 +1369,6 @@ func (s *Server) syncAdblockToEngines() {
 	}
 
 }
-
 
 
 // shouldRunROSPatrol returns true only when RouterOS credentials are configured
@@ -1443,13 +1422,11 @@ func (s *Server) syncDNSRewriteToEngines() {
 }
 
 
-
 func maskHostConfigResponse(cfg host.HostConfig) host.HostConfig {
 	cfg.Password = schema.MaskSecret(cfg.Password)
 	cfg.PrivateKey = schema.MaskSecret(cfg.PrivateKey)
 	return cfg
 }
-
 
 
 func restoreHostMaskedSecrets(cfg *host.HostConfig, existing host.HostConfig) {
@@ -1460,7 +1437,6 @@ func restoreHostMaskedSecrets(cfg *host.HostConfig, existing host.HostConfig) {
 		cfg.PrivateKey = existing.PrivateKey
 	}
 }
-
 
 
 func maskROSConfigResponse(raw map[string]string) map[string]string {
@@ -1475,7 +1451,6 @@ func maskROSConfigResponse(raw map[string]string) map[string]string {
 }
 
 
-
 func detectOutboundIP() string {
 	return netenv.DetectHostTopology("", "").LocalIP
 }
@@ -1488,7 +1463,6 @@ func detectDefaultGateway() string {
 // ============================================================================
 // Model Context Protocol (MCP) GatewayProvider Implementation
 // ============================================================================
-
 
 
 func (s *Server) detectHostIP() string {
