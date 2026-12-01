@@ -401,6 +401,11 @@ fi
 
 // InspectRouting checks if 198.18.0.0/15 static route and DHCP Option 6 are configured on OpenWrt.
 func (c *Client) InspectRouting(cubexIP string) (hasRoute bool, hasDNS bool, details string, err error) {
+	cubexIP = strings.TrimSpace(cubexIP)
+	parsedIP := net.ParseIP(cubexIP)
+	if cubexIP == "" || parsedIP == nil || parsedIP.To4() == nil || parsedIP.IsLoopback() {
+		return false, false, "", fmt.Errorf("invalid cubexIP: %q", cubexIP)
+	}
 	script := fmt.Sprintf(`
 if ip route show 198.18.0.0/15 2>/dev/null | grep -q "%[1]s" || uci -q get network.cubex_fakeip.gateway 2>/dev/null | grep -q "%[1]s"; then
     echo "ROUTE_OK"
@@ -642,7 +647,7 @@ sysctl -w net.ipv4.ip_forward=1
 sysctl -w net.ipv4.conf.all.rp_filter=0
 sysctl -w net.ipv4.conf.default.rp_filter=0
 LAN_DEV=$(uci -q get network.lan.device 2>/dev/null || uci -q get network.lan.ifname 2>/dev/null || echo "br-lan")
-LAN_DEV=${LAN_DEV%%%% *}
+LAN_DEV=${LAN_DEV%% *}
 [ -n "$LAN_DEV" ] && [ -d "/proc/sys/net/ipv4/conf/${LAN_DEV}" ] && sysctl -w "net.ipv4.conf.${LAN_DEV}.rp_filter=0" 2>/dev/null || true
 if [ -d /proc/sys/net/ipv4/conf/br-lan ]; then
     sysctl -w net.ipv4.conf.br-lan.rp_filter=0
@@ -746,17 +751,22 @@ uci commit dhcp
 # 3. Intercept external DNS leaks on port 53 (redirect external port 53 to local/cubex)
 if command -v fw4 >/dev/null 2>&1 || [ -f /etc/init.d/firewall ] && grep -q "fw4" /etc/init.d/firewall; then
     LAN_DEV=$(uci -q get network.lan.device 2>/dev/null || uci -q get network.lan.ifname 2>/dev/null || echo "br-lan")
-    LAN_DEV=${LAN_DEV%%%% *}
+    LAN_DEV=${LAN_DEV%% *}
     [ -z "$LAN_DEV" ] && LAN_DEV="br-lan"
+    CUBEX_GW=$(uci -q get network.cubex_fakeip.gateway 2>/dev/null || true)
     mkdir -p /etc/nftables.d
-    cat << EOF > /etc/nftables.d/20-cubex-dns-intercept.nft
-# Intercept IoT hardcoded DNS leaks
-chain cubex_dns_fix {
-    type nat hook prerouting priority -100; policy accept;
-    iifname "${LAN_DEV}" udp dport 53 redirect
-    iifname "${LAN_DEV}" tcp dport 53 redirect
-}
-EOF
+    {
+        echo "# Intercept IoT hardcoded DNS leaks (exempt CubeX gateway to prevent DNS loops)"
+        echo "chain cubex_dns_fix {"
+        echo "    type nat hook prerouting priority -100; policy accept;"
+        if [ -n "$CUBEX_GW" ]; then
+            echo "    ip saddr ${CUBEX_GW} return"
+            echo "    ip daddr ${CUBEX_GW} return"
+        fi
+        echo "    iifname \"${LAN_DEV}\" udp dport 53 redirect"
+        echo "    iifname \"${LAN_DEV}\" tcp dport 53 redirect"
+        echo "}"
+    } > /etc/nftables.d/20-cubex-dns-intercept.nft
     /etc/init.d/firewall reload >/dev/null 2>&1 || true
 fi
 `
@@ -823,18 +833,21 @@ if [ -f /etc/config/mwan3 ]; then
     /usr/sbin/mwan3 restart >/dev/null 2>&1 || true
 fi
 
-# 4. Restore DHCP Option 6 and odhcpd DNS
+# 4. Restore DHCP Option 6, dnsmasq upstream, and odhcpd DNS
 for opt in $(uci -q get dhcp.lan.dhcp_option 2>/dev/null); do
     case "$opt" in
         6,*) uci -q del_list dhcp.lan.dhcp_option="$opt" ;;
     esac
 done
 %s
+uci -q delete dhcp.@dnsmasq[0].server 2>/dev/null || true
+uci set dhcp.@dnsmasq[0].noresolv='0' 2>/dev/null || true
 uci -q delete dhcp.lan.ra_dns || true
 uci -q delete dhcp.lan.dns_service || true
 uci commit dhcp 2>/dev/null || true
 /etc/init.d/dnsmasq reload >/dev/null 2>&1 || /etc/init.d/dnsmasq restart >/dev/null 2>&1 || true
 /etc/init.d/odhcpd restart >/dev/null 2>&1 || true
+/etc/init.d/firewall reload >/dev/null 2>&1 || true
 `, restoreDNS)
 
 	out, err := c.runSSHCommand(script)

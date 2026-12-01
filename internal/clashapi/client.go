@@ -155,6 +155,23 @@ func (c *Client) DeleteAllConnections(ctx context.Context) error {
 	return nil
 }
 
+// FlushFakeIPCache 冲刷 Mihomo 内核 Fake-IP 映射缓存（POST /cache/fakeip/flush）。
+func (c *Client) FlushFakeIPCache(ctx context.Context) error {
+	req, err := c.newRequest(ctx, http.MethodPost, "/cache/fakeip/flush", nil)
+	if err != nil {
+		return err
+	}
+	resp, err := c.HTTPClient.Do(req)
+	if err != nil {
+		return err
+	}
+	defer netutil.DrainAndCloseBody(resp)
+	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusNoContent {
+		return fmt.Errorf("unexpected status %d flushing fakeip cache", resp.StatusCode)
+	}
+	return nil
+}
+
 // GetProxies 拉取全部策略组与节点快照。
 func (c *Client) GetProxies(ctx context.Context) (map[string]ProxyEntry, error) {
 	req, err := c.newRequest(ctx, http.MethodGet, "/proxies", nil)

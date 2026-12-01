@@ -198,7 +198,7 @@ func (s *Server) getToolDefinitions() []ToolDefinition {
 				"properties": map[string]any{
 					"ip": map[string]any{
 						"type":        "string",
-						"description": "局域网设备的 IPv4 地址，例如 10.0.0.191",
+						"description": "局域网设备的合法 IPv4 地址（动态探测，严禁硬编码）",
 					},
 					"mode": map[string]any{
 						"type":        "string",

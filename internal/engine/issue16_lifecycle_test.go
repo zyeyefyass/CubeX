@@ -207,3 +207,103 @@ func TestV10_BoundedDiagLoggerRedactsSecrets(t *testing.T) {
 		t.Fatalf("core-diag.log leaked plaintext secret:\n%s", text)
 	}
 }
+
+func TestIssue16_CrossCoreHotSwapPurgesTargetStaleFakeIPCacheAndFlushesConnections(t *testing.T) {
+	origProbe := tunProbeFunc
+	defer func() { tunProbeFunc = origProbe }()
+	tunProbeFunc = func() (bool, string) { return true, "mock tun ok" }
+
+	workDir := t.TempDir()
+	setupFakeCoreBinaries(t, workDir)
+	clashAddr, clashPort := reserveFreeTCPAddr(t)
+	eventsFile := filepath.Join(workDir, "clash_events.log")
+
+	t.Setenv("CUBEX_ENGINE_TEST_HELPER", "1")
+	t.Setenv("CUBEX_FAKE_CLASH_ADDR", clashAddr)
+	t.Setenv("CUBEX_FAKE_EVENTS_FILE", eventsFile)
+
+	ir := schema.NewDefaultIR()
+	ir.Meta.ActiveEngine = schema.EngineMihomo
+	ir.Network.ClashAPIPort = clashPort
+	ir.Network.MixedPort = 0
+
+	mgr := &Manager{
+		ir:                ir,
+		lastKnownGoodIR:   ir.Clone(),
+		workDir:           workDir,
+		activeEngine:      schema.EngineMihomo,
+		clashAPI:          "http://" + clashAddr,
+		httpClient:        &http.Client{Timeout: time.Second},
+		statusCh:          make(chan schema.EngineType, 8),
+		precompiledConfig: make(map[schema.EngineType][]byte),
+		stopCh:            make(chan struct{}),
+	}
+	defer mgr.Stop()
+
+	etcDir := filepath.Join(workDir, "etc")
+	if err := os.MkdirAll(etcDir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	mhCache := filepath.Join(etcDir, "cache.db")
+	sbCache := filepath.Join(etcDir, "singbox_cache.db")
+
+	// 1. Boot Mihomo and seed both Mihomo & dormant sing-box Fake-IP cache files
+	if res, err := mgr.SwitchEngine(schema.EngineMihomo); err != nil || !res.Success {
+		t.Fatalf("initial SwitchEngine(mihomo) failed: err=%v res=%+v", err, res)
+	}
+	if err := os.WriteFile(mhCache, []byte("mihomo-active-cache"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(sbCache, []byte("stale-singbox-cache"), 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	// 2. Cross-core hot-swap: Mihomo -> sing-box
+	//    Must purge dormant singbox_cache.db, preserve mihomo cache.db for rollback, and flush Mihomo connections.
+	if res, err := mgr.SwitchEngine(schema.EngineSingbox); err != nil || !res.Success {
+		t.Fatalf("SwitchEngine(singbox) failed: err=%v res=%+v", err, res)
+	}
+	if _, err := os.Stat(sbCache); !os.IsNotExist(err) {
+		t.Fatalf("expected stale singbox_cache.db purged on Mihomo->sing-box hot-swap, stat err=%v", err)
+	}
+	if _, err := os.Stat(mhCache); err != nil {
+		t.Fatalf("expected previous engine cache.db preserved for rollback safety, err=%v", err)
+	}
+
+	// 3. Cross-core hot-swap BACK: sing-box -> Mihomo (Issue #16 scenario!)
+	//    Seed active singbox_cache.db; dormant mihomo cache.db MUST be purged before Mihomo starts.
+	if err := os.WriteFile(sbCache, []byte("singbox-active-cache"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if res, err := mgr.SwitchEngine(schema.EngineMihomo); err != nil || !res.Success {
+		t.Fatalf("SwitchEngine(mihomo) back failed: err=%v res=%+v", err, res)
+	}
+	if _, err := os.Stat(mhCache); !os.IsNotExist(err) {
+		t.Fatalf("expected stale Mihomo cache.db purged on sing-box->Mihomo hot-swap, stat err=%v", err)
+	}
+	if _, err := os.Stat(sbCache); err != nil {
+		t.Fatalf("expected previous singbox_cache.db preserved for rollback safety, err=%v", err)
+	}
+
+	// 4. Same-engine hot-reload: Mihomo -> Mihomo MUST preserve live cache.db
+	if err := os.WriteFile(mhCache, []byte("fresh-mihomo-cache"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if res, err := mgr.SwitchEngine(schema.EngineMihomo); err != nil || !res.Success {
+		t.Fatalf("in-place reload SwitchEngine(mihomo) failed: err=%v res=%+v", err, res)
+	}
+	if _, err := os.Stat(mhCache); err != nil {
+		t.Fatalf("expected same-engine hot-reload to preserve active cache.db, err=%v", err)
+	}
+
+	// 5. Verify DELETE /connections was issued to BOTH Mihomo and sing-box during switches
+	time.Sleep(100 * time.Millisecond)
+	evBytes, err := os.ReadFile(eventsFile)
+	if err != nil {
+		t.Fatalf("expected Clash API connection flush events log: %v", err)
+	}
+	evStr := string(evBytes)
+	if !strings.Contains(evStr, "DELETE_CONNS:mihomo") || !strings.Contains(evStr, "DELETE_CONNS:singbox") {
+		t.Fatalf("expected DELETE /connections flushed on both cores during switches, got:\n%s", evStr)
+	}
+}

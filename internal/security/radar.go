@@ -291,12 +291,15 @@ func auditQUIC(ir *schema.ConfigIR, ts string) (SecurityTestItem, []string) {
 		fmt.Sprintf("[%s] [AUDIT-6] 正在探测 QUIC / UDP 443 智能降级与 QoS 策略 (RFC 9000)...", ts),
 	}
 
-	hasQUICBlock := false
-	for _, r := range ir.Rules {
-		if (r.Type == "port" && r.Value == "443" && (r.Target == "🛑 广告拦截" || r.Target == "REJECT" || r.Target == "block")) ||
-			(r.Type == "protocol" && r.Value == "quic") {
-			hasQUICBlock = true
-			break
+	qp := strings.ToLower(strings.TrimSpace(ir.Network.QUICPolicy))
+	hasQUICBlock := qp == "smart" || qp == "block"
+	if !hasQUICBlock {
+		for _, r := range ir.Rules {
+			if (r.Type == "port" && r.Value == "443" && (r.Target == "🛑 广告拦截" || r.Target == "REJECT" || r.Target == "block")) ||
+				(r.Type == "protocol" && r.Value == "quic") {
+				hasQUICBlock = true
+				break
+			}
 		}
 	}
 

@@ -182,10 +182,13 @@ func BuildMihomo(ir *schema.ConfigIR) ([]byte, error) {
 	}
 	cfg["tun"] = tunCfg
 
-	// Sniffer (Optimized for zero Fake-IP corruption & preserving true TLS SNI)
+	// Sniffer (Optimized for zero Fake-IP corruption & preserving true TLS/HTTP/QUIC SNI)
+	// Note: In Mihomo, force-dns-mapping=true forces SNI/Host sniffing & destination override even when
+	// traffic matched a Fake-IP/DNS mapping, eliminating stale cache.db collisions after dual-core hot-switches.
+	// parse-pure-ip=true simultaneously sniffs traffic targeting sing-box's orthogonal Fake-IP pool (198.19.0.0/16).
 	cfg["sniffer"] = map[string]any{
 		"enable":               true,
-		"force-dns-mapping":    false, // Must be false so SNI strictly overrides stale Fake-IP collisions
+		"force-dns-mapping":    true,
 		"parse-pure-ip":        true,
 		"override-destination": true,
 		"sniff": map[string]any{
@@ -374,6 +377,7 @@ func BuildMihomo(ir *schema.ConfigIR) ([]byte, error) {
 	} else {
 		dnsMap["enhanced-mode"] = "fake-ip"
 		dnsMap["fake-ip-range"] = ResolveCoreFakeIPRange(dns.FakeIPRange, schema.EngineMihomo)
+		dnsMap["fake-ip-ttl"] = 1
 		dnsMap["fake-ip-filter-mode"] = "rule"
 		dnsMap["fake-ip-filter"] = cleanFakeIPFilterRules
 

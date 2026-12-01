@@ -1056,6 +1056,7 @@ func (c *Client) ApplyBypass(cubexIP string) ([]string, error) {
 				ID      any    `json:"id"`
 				RowID   any    `json:"rowid"`
 				DstAddr string `json:"dst_addr"`
+				Netmask string `json:"netmask"`
 				Gateway string `json:"gateway"`
 			} `json:"data"`
 		}
@@ -1063,22 +1064,50 @@ func (c *Client) ApplyBypass(cubexIP string) ([]string, error) {
 			return logs, fmt.Errorf("解析爱快 4.0 静态路由响应失败: %w", uErr)
 		}
 
-		hasRoute := false
+		delV4Route := func(id, rowID any) {
+			if id != nil {
+				_, _ = c.Call("static_rt", "del", map[string]any{"id": id})
+			} else if rowID != nil {
+				_, _ = c.Call("static_rt", "del", map[string]any{"rowid": rowID})
+			}
+		}
+
+		has15 := false
+		has18 := false
+		has19 := false
+		var incompleteIDs [][2]any
 		for _, r := range rData.Data {
-			if strings.HasPrefix(r.DstAddr, "198.18.0.0") || strings.HasPrefix(r.DstAddr, "198.19.0.0") {
+			is15 := r.DstAddr == "198.18.0.0/15" || (r.DstAddr == "198.18.0.0" && (r.Netmask == "255.254.0.0" || r.Netmask == "15"))
+			is18 := r.DstAddr == "198.18.0.0/16" || (r.DstAddr == "198.18.0.0" && (r.Netmask == "255.255.0.0" || r.Netmask == "16" || r.Netmask == ""))
+			is19 := r.DstAddr == "198.19.0.0/16" || (r.DstAddr == "198.19.0.0" && (r.Netmask == "255.255.0.0" || r.Netmask == "16" || r.Netmask == ""))
+			if is15 || is18 || is19 || strings.HasPrefix(r.DstAddr, "198.18.0.0") || strings.HasPrefix(r.DstAddr, "198.19.0.0") {
 				if r.Gateway == cubexIP {
-					hasRoute = true
-					logs = append(logs, fmt.Sprintf("爱快 4.0 静态路由 %s -> %s 已存在，无需重复添加", r.DstAddr, cubexIP))
+					if is15 {
+						has15 = true
+					} else if is18 {
+						has18 = true
+						incompleteIDs = append(incompleteIDs, [2]any{r.ID, r.RowID})
+					} else if is19 {
+						has19 = true
+						incompleteIDs = append(incompleteIDs, [2]any{r.ID, r.RowID})
+					}
 				} else {
 					// Gateway mismatched, delete old (4.0.317 uses "id", older builds use "rowid")
-					if r.ID != nil {
-						_, _ = c.Call("static_rt", "del", map[string]any{"id": r.ID})
-					} else if r.RowID != nil {
-						_, _ = c.Call("static_rt", "del", map[string]any{"rowid": r.RowID})
-					}
+					delV4Route(r.ID, r.RowID)
 					logs = append(logs, fmt.Sprintf("清理指向错误网关 (%s) 的旧爱快 4.0 静态路由", r.Gateway))
 				}
 			}
+		}
+
+		hasRoute := has15 || (has18 && has19)
+		if hasRoute {
+			logs = append(logs, fmt.Sprintf("爱快 4.0 完整 Fake-IP 静态路由 (198.18.0.0/15) -> %s 已存在，无需重复添加", cubexIP))
+		} else if len(incompleteIDs) > 0 {
+			// Legacy single /16 route would blackhole the peer core's /16 Fake-IP pool; upgrade cleanly to /15.
+			for _, pair := range incompleteIDs {
+				delV4Route(pair[0], pair[1])
+			}
+			logs = append(logs, "清理残缺旧版单 /16 爱快 4.0 静态路由，升级为完整 198.18.0.0/15 双核覆盖")
 		}
 
 		if !hasRoute {
@@ -1148,19 +1177,45 @@ func (c *Client) ApplyBypass(cubexIP string) ([]string, error) {
 			}
 		}
 
-		hasRoute := false
+		has15 := false
+		has18 := false
+		has19 := false
+		var incompleteV3IDs []string
 		for _, r := range rData.Data {
-			if r.IP == "198.18.0.0" && (r.Netmask == "255.254.0.0" || r.Netmask == "255.255.0.0" || r.Netmask == "15" || r.Netmask == "16") {
+			is15 := r.IP == "198.18.0.0" && (r.Netmask == "255.254.0.0" || r.Netmask == "15")
+			is18 := r.IP == "198.18.0.0" && (r.Netmask == "255.255.0.0" || r.Netmask == "16")
+			is19 := r.IP == "198.19.0.0" && (r.Netmask == "255.255.0.0" || r.Netmask == "16")
+			if is15 || is18 || is19 {
 				if r.Gateway == cubexIP {
-					hasRoute = true
-					logs = append(logs, fmt.Sprintf("静态路由 198.18.0.0/15 -> %s 已存在，无需重复添加", cubexIP))
-					break
+					if is15 {
+						has15 = true
+					} else if is18 {
+						has18 = true
+						if r.ID != nil {
+							incompleteV3IDs = append(incompleteV3IDs, fmt.Sprintf("%v", r.ID))
+						}
+					} else if is19 {
+						has19 = true
+						if r.ID != nil {
+							incompleteV3IDs = append(incompleteV3IDs, fmt.Sprintf("%v", r.ID))
+						}
+					}
 				} else {
 					idStr := fmt.Sprintf("%v", r.ID)
 					_, _ = c.Call("route_static", "del", map[string]string{"id": idStr})
 					logs = append(logs, fmt.Sprintf("清理指向错误网关 (%s) 的旧静态路由", r.Gateway))
 				}
 			}
+		}
+
+		hasRoute := has15 || (has18 && has19)
+		if hasRoute {
+			logs = append(logs, fmt.Sprintf("静态路由 198.18.0.0/15 -> %s 已存在，无需重复添加", cubexIP))
+		} else if len(incompleteV3IDs) > 0 {
+			for _, idStr := range incompleteV3IDs {
+				_, _ = c.Call("route_static", "del", map[string]string{"id": idStr})
+			}
+			logs = append(logs, "清理残缺旧版单 /16 爱快 3.x 静态路由，升级为完整 198.18.0.0/15 双核覆盖")
 		}
 
 		if !hasRoute {

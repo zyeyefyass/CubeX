@@ -489,3 +489,111 @@ func findRepoBin(t *testing.T, name string) string {
 	}
 	return ""
 }
+
+func TestIssue16_DualCoreSnifferForceDNSMappingAndFakeIPTTLAlignment(t *testing.T) {
+	ir := schema.NewDefaultIR()
+	ir.Proxies = []schema.ProxyNode{
+		{Name: "HK-01", Type: "ss", Server: "198.51.100.55", Port: 443, Cipher: "aes-128-gcm", Password: "secret"},
+	}
+	schema.SyncAllStrategyGroups(ir)
+
+	// 1. Mihomo: force-dns-mapping MUST be true (root cause of Issue #16 CN=tzcdn.ksc-test.com),
+	//    parse-pure-ip & override-destination MUST be true (sniffs sing-box 198.19.x.x peer Fake-IPs),
+	//    and dns.fake-ip-ttl MUST be 1s with orthogonal 198.18.0.0/16 range under 198.18.0.0/15 TUN route.
+	mhBytes, err := compiler.BuildMihomo(ir)
+	if err != nil {
+		t.Fatalf("BuildMihomo failed: %v", err)
+	}
+	var mhCfg struct {
+		TUN struct {
+			RouteAddress []string `yaml:"route-address"`
+		} `yaml:"tun"`
+		DNS struct {
+			EnhancedMode string `yaml:"enhanced-mode"`
+			FakeIPRange  string `yaml:"fake-ip-range"`
+			FakeIPTTL    int    `yaml:"fake-ip-ttl"`
+		} `yaml:"dns"`
+		Sniffer struct {
+			Enable              bool `yaml:"enable"`
+			ForceDNSMapping     bool `yaml:"force-dns-mapping"`
+			ParsePureIP         bool `yaml:"parse-pure-ip"`
+			OverrideDestination bool `yaml:"override-destination"`
+			Sniff               map[string]struct {
+				OverrideDestination bool `yaml:"override-destination"`
+			} `yaml:"sniff"`
+		} `yaml:"sniffer"`
+	}
+	if err := yaml.Unmarshal(mhBytes, &mhCfg); err != nil {
+		t.Fatalf("unmarshal mihomo yaml failed: %v", err)
+	}
+	if !mhCfg.Sniffer.Enable || !mhCfg.Sniffer.ForceDNSMapping || !mhCfg.Sniffer.ParsePureIP || !mhCfg.Sniffer.OverrideDestination {
+		t.Fatalf("Mihomo sniffer misconfigured (Issue #16 regression): %+v", mhCfg.Sniffer)
+	}
+	for _, proto := range []string{"HTTP", "TLS", "QUIC"} {
+		if entry, ok := mhCfg.Sniffer.Sniff[proto]; !ok || !entry.OverrideDestination {
+			t.Fatalf("Mihomo sniffer.%s must set override-destination=true, got %+v", proto, mhCfg.Sniffer.Sniff)
+		}
+	}
+	if mhCfg.DNS.EnhancedMode != "fake-ip" || mhCfg.DNS.FakeIPRange != "198.18.0.0/16" || mhCfg.DNS.FakeIPTTL != 1 {
+		t.Fatalf("Mihomo DNS Fake-IP settings unexpected: %+v", mhCfg.DNS)
+	}
+	if len(mhCfg.TUN.RouteAddress) == 0 || mhCfg.TUN.RouteAddress[0] != "198.18.0.0/15" {
+		t.Fatalf("Mihomo TUN route-address must cover 198.18.0.0/15 supernet, got %v", mhCfg.TUN.RouteAddress)
+	}
+
+	// 2. sing-box: orthogonal 198.19.0.0/16 Fake-IP pool, rewrite_ttl=1 on all dns-fakeip rules,
+	//    and route sniff action must include http, tls, and quic for cross-core 198.18.x.x recovery.
+	sbBytes, err := compiler.BuildSingBox(ir)
+	if err != nil {
+		t.Fatalf("BuildSingBox failed: %v", err)
+	}
+	var sbCfg struct {
+		DNS struct {
+			Servers []map[string]any `json:"servers"`
+			Rules   []map[string]any `json:"rules"`
+		} `json:"dns"`
+		Route struct {
+			Rules []map[string]any `json:"rules"`
+		} `json:"route"`
+	}
+	if err := json.Unmarshal(sbBytes, &sbCfg); err != nil {
+		t.Fatalf("unmarshal sing-box json failed: %v", err)
+	}
+	fakeIPRulesChecked := 0
+	for _, r := range sbCfg.DNS.Rules {
+		if r["server"] == "dns-fakeip" {
+			fakeIPRulesChecked++
+			ttl, ok := r["rewrite_ttl"].(float64)
+			if !ok || int(ttl) != 1 {
+				t.Fatalf("sing-box dns-fakeip rule missing rewrite_ttl=1: %+v", r)
+			}
+		}
+	}
+	if fakeIPRulesChecked == 0 {
+		t.Fatalf("expected at least one sing-box dns-fakeip rule")
+	}
+	foundSniffWithQUIC := false
+	for _, r := range sbCfg.Route.Rules {
+		if r["action"] == "sniff" {
+			sniffers, _ := r["sniffer"].([]any)
+			hasHTTP, hasTLS, hasQUIC := false, false, false
+			for _, s := range sniffers {
+				switch s {
+				case "http":
+					hasHTTP = true
+				case "tls":
+					hasTLS = true
+				case "quic":
+					hasQUIC = true
+				}
+			}
+			if hasHTTP && hasTLS && hasQUIC {
+				foundSniffWithQUIC = true
+				break
+			}
+		}
+	}
+	if !foundSniffWithQUIC {
+		t.Fatalf("sing-box route sniff rule must include http, tls, and quic sniffers")
+	}
+}

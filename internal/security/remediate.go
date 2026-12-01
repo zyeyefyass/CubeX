@@ -61,37 +61,23 @@ func AutoRemediateAll(ir *schema.ConfigIR) *RemediateResult {
 	ir.DNS.FallbackDNS = cleanFallback
 	remediatedItems = append(remediatedItems, "DNS 熔断机制: 清除所有明文 Fallback，固化 DoH 严格 SERVFAIL 熔断阻断")
 
-	// 6. QUIC / UDP 443 Traffic Shaping Hardening
-	hasQUICRule := false
-	for _, r := range ir.Rules {
-		if (r.Type == "port" && r.Value == "443" && (r.Target == "🛑 广告拦截" || r.Target == "REJECT" || r.Target == "block")) ||
-			(r.Type == "protocol" && r.Value == "quic") {
-			hasQUICRule = true
-			break
-		}
+	// 6. QUIC / UDP 443 Traffic Shaping Hardening (compiled natively by both Mihomo & sing-box via Network.QUICPolicy)
+	qp := strings.ToLower(strings.TrimSpace(ir.Network.QUICPolicy))
+	if qp != "smart" && qp != "block" {
+		ir.Network.QUICPolicy = "smart"
 	}
-	if !hasQUICRule {
-		newRules := make([]schema.Rule, 0, len(ir.Rules)+1)
-		// Insert QUIC block near top (after adblock if present)
-		quicRule := schema.Rule{
-			Type:   "port",
-			Value:  "443",
-			Target: "🛑 广告拦截",
-		}
-		inserted := false
+	// Prune legacy dead uncompiled port=443 rules if present so ir.Rules stays clean
+	if len(ir.Rules) > 0 {
+		cleanedRules := make([]schema.Rule, 0, len(ir.Rules))
 		for _, r := range ir.Rules {
-			if !inserted && r.Value != "category-ads-all" {
-				newRules = append(newRules, quicRule)
-				inserted = true
+			if r.Type == "port" && r.Value == "443" && (r.Target == "🛑 广告拦截" || r.Target == "REJECT" || r.Target == "block") {
+				continue
 			}
-			newRules = append(newRules, r)
+			cleanedRules = append(cleanedRules, r)
 		}
-		if !inserted {
-			newRules = append([]schema.Rule{quicRule}, newRules...)
-		}
-		ir.Rules = newRules
+		ir.Rules = cleanedRules
 	}
-	remediatedItems = append(remediatedItems, "QUIC 智能降级: 注入境外 UDP 443 智能降级规则，平滑回退至高可用 TCP TLS，告别视频卡顿")
+	remediatedItems = append(remediatedItems, "QUIC 智能降级: 启用双核 UDP 443/8443 智能降级策略 (QUICPolicy=smart)，平滑回退至高可用 TCP TLS，告别视频卡顿")
 
 	ir.UpdatedAt = time.Now()
 

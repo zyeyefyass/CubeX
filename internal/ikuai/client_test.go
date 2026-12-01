@@ -693,3 +693,104 @@ func TestRemoveBypass_ScansAllOptionTables(t *testing.T) {
 		}
 	}
 }
+
+func TestIKuaiV4AndV3_ApplyBypassUpgradesLegacySingle16To15(t *testing.T) {
+	t.Run("iKuai4_legacy_single_16_upgraded_to_15", func(t *testing.T) {
+		deletedID := false
+		added15 := false
+		ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == "/Action/login" {
+				http.SetCookie(w, &http.Cookie{Name: "sess_key", Value: "v4_sess"})
+				_ = json.NewEncoder(w).Encode(RPCResponse{Result: 10000, Code: 0})
+				return
+			}
+			var req RPCRequest
+			_ = json.NewDecoder(r.Body).Decode(&req)
+			switch req.FuncName {
+			case "dhcp_server":
+				b, _ := json.Marshal(map[string]any{"data": []map[string]any{{"id": 1, "interface": "lan1", "dns1": "192.168.50.10", "gateway": "192.168.50.1"}}})
+				_ = json.NewEncoder(w).Encode(RPCResponse{Code: 0, Results: b})
+			case "static_rt":
+				switch req.Action {
+				case "show":
+					// Only legacy 198.18.0.0/16 exists -> sing-box 198.19.0.0/16 would blackhole without upgrade!
+					b, _ := json.Marshal(map[string]any{"data": []map[string]any{
+						{"id": 42, "dst_addr": "198.18.0.0", "netmask": "255.255.0.0", "gateway": "192.168.50.10"},
+					}})
+					_ = json.NewEncoder(w).Encode(RPCResponse{Code: 0, Results: b})
+				case "del":
+					deletedID = true
+					_ = json.NewEncoder(w).Encode(RPCResponse{Code: 0})
+				case "add":
+					if m, ok := req.Param.(map[string]any); ok && m["dst_addr"] == "198.18.0.0" && m["netmask"] == "255.254.0.0" {
+						added15 = true
+					}
+					_ = json.NewEncoder(w).Encode(RPCResponse{Code: 0})
+				}
+			default:
+				_ = json.NewEncoder(w).Encode(RPCResponse{Code: 0})
+			}
+		}))
+		defer ts.Close()
+
+		u, _ := url.Parse(ts.URL)
+		port, _ := strconv.Atoi(u.Port())
+		client := NewClient(Config{Host: u.Hostname(), Port: port, User: "admin", Password: "pwd"})
+		if _, err := client.ApplyBypass("192.168.50.10"); err != nil {
+			t.Fatalf("ApplyBypass 4.0 failed: %v", err)
+		}
+		if !deletedID || !added15 {
+			t.Fatalf("expected legacy /16 deleted (%v) and /15 added (%v)", deletedID, added15)
+		}
+	})
+
+	t.Run("iKuai3_legacy_single_16_upgraded_to_15", func(t *testing.T) {
+		deletedID := false
+		added15 := false
+		ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == "/Action/login" {
+				http.SetCookie(w, &http.Cookie{Name: "sess_key", Value: "v3_sess"})
+				_ = json.NewEncoder(w).Encode(RPCResponse{Result: 10000})
+				return
+			}
+			var req RPCRequest
+			_ = json.NewDecoder(r.Body).Decode(&req)
+			switch req.FuncName {
+			case "static_rt":
+				_ = json.NewEncoder(w).Encode(RPCResponse{Result: 10014, Code: 10014, ErrMsg: "not supported"})
+			case "dhcp_server", "dhcp":
+				b, _ := json.Marshal(map[string]any{"data": []map[string]any{{"id": 1, "interface": "lan1", "dns1": "192.168.50.10", "gateway": "192.168.50.1"}}})
+				_ = json.NewEncoder(w).Encode(RPCResponse{Result: 30000, Data: b})
+			case "route_static":
+				switch req.Action {
+				case "show":
+					b, _ := json.Marshal(map[string]any{"data": []map[string]any{
+						{"id": 7, "ip": "198.18.0.0", "netmask": "255.255.0.0", "gateway": "192.168.50.10"},
+					}})
+					_ = json.NewEncoder(w).Encode(RPCResponse{Result: 30000, Data: b})
+				case "del":
+					deletedID = true
+					_ = json.NewEncoder(w).Encode(RPCResponse{Result: 30000})
+				case "add":
+					if m, ok := req.Param.(map[string]any); ok && m["ip"] == "198.18.0.0" && m["netmask"] == "255.254.0.0" {
+						added15 = true
+					}
+					_ = json.NewEncoder(w).Encode(RPCResponse{Result: 30000})
+				}
+			default:
+				_ = json.NewEncoder(w).Encode(RPCResponse{Result: 30000})
+			}
+		}))
+		defer ts.Close()
+
+		u, _ := url.Parse(ts.URL)
+		port, _ := strconv.Atoi(u.Port())
+		client := NewClient(Config{Host: u.Hostname(), Port: port, User: "admin", Password: "pwd"})
+		if _, err := client.ApplyBypass("192.168.50.10"); err != nil {
+			t.Fatalf("ApplyBypass 3.x failed: %v", err)
+		}
+		if !deletedID || !added15 {
+			t.Fatalf("expected iKuai 3.x legacy /16 deleted (%v) and /15 added (%v)", deletedID, added15)
+		}
+	})
+}

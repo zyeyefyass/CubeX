@@ -74,6 +74,27 @@ func runEngineTestHelper() {
 		mux.HandleFunc("/proxies/", func(w http.ResponseWriter, r *http.Request) {
 			w.WriteHeader(http.StatusNoContent)
 		})
+		mux.HandleFunc("/connections", func(w http.ResponseWriter, r *http.Request) {
+			if r.Method == http.MethodDelete {
+				if evFile := os.Getenv("CUBEX_FAKE_EVENTS_FILE"); evFile != "" {
+					eng := "singbox"
+					if isMihomo {
+						eng = "mihomo"
+					}
+					f, fErr := os.OpenFile(evFile, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0644)
+					if fErr == nil {
+						_, _ = f.WriteString("DELETE_CONNS:" + eng + "\n")
+						_ = f.Close()
+					}
+				}
+				w.WriteHeader(http.StatusNoContent)
+				return
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{"connections": []any{}})
+		})
+		mux.HandleFunc("/cache/fakeip/flush", func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(http.StatusNoContent)
+		})
 		srv := &http.Server{Handler: mux}
 		go func() {
 			_ = srv.Serve(ln)

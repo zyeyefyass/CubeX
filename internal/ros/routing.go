@@ -196,7 +196,7 @@ func (m *Manager) InspectRouting() (*InspectionReport, error) {
 		comm, _ := r["comment"].(string)
 		routeType, _ := r["type"].(string)
 		if table == "" || table == "main" {
-			if dst == "198.18.0.0/15" || dst == "198.18.0.0/16" {
+			if dst == "198.18.0.0/15" || dst == "198.18.0.0/16" || dst == "198.19.0.0/16" {
 				// Deliberate CubeX blackhole guard route is a safety feature, not a conflicting route
 				if comm == "CubeX-FakeIP-Blackhole" || routeType == "blackhole" || strings.Contains(comm, "Blackhole") {
 					continue
@@ -204,7 +204,7 @@ func (m *Manager) InspectRouting() (*InspectionReport, error) {
 				fakeIPRouteCount++
 				if matchROSGateway(gw, cubexIP) && dst == "198.18.0.0/15" {
 					fakeIPCorrect = true
-				} else if gw == cubexIP && dst == "198.18.0.0/16" {
+				} else if matchROSGateway(gw, cubexIP) && (dst == "198.18.0.0/16" || dst == "198.19.0.0/16") {
 					// Sub-optimal /16 instead of full /15
 					staleFakeIPGateways = append(staleFakeIPGateways, fmt.Sprintf("%s (建议升级为 /15)", dst))
 				} else if gw != "" && !matchROSGateway(gw, cubexIP) {
@@ -2206,8 +2206,11 @@ func (m *Manager) PurgeStaleFakeIPConnections() int {
 	purged := 0
 	for _, c := range conns {
 		dst := fmt.Sprintf("%v", c["dst-address"])
+		src := fmt.Sprintf("%v", c["src-address"])
 		id, _ := c[".id"].(string)
-		if (strings.HasPrefix(dst, "198.18.") || strings.HasPrefix(dst, "198.19.")) && id != "" {
+		isFakeIP := strings.HasPrefix(dst, "198.18.") || strings.HasPrefix(dst, "198.19.") ||
+			strings.HasPrefix(src, "198.18.") || strings.HasPrefix(src, "198.19.")
+		if isFakeIP && id != "" {
 			if delErr := m.DeleteROS("/ip/firewall/connection/" + id); delErr == nil {
 				purged++
 			}

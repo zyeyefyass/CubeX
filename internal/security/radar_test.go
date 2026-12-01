@@ -44,6 +44,15 @@ func TestAutoRemediateAll(t *testing.T) {
 		t.Errorf("expected IPv6 to be disabled after remediation")
 	}
 
+	if ir.Network.QUICPolicy != "smart" {
+		t.Errorf("expected QUICPolicy=smart after remediation so both cores compile UDP 443/8443 degradation, got %q", ir.Network.QUICPolicy)
+	}
+	for _, r := range ir.Rules {
+		if r.Type == "port" && r.Value == "443" {
+			t.Errorf("unexpected uncompiled legacy port=443 rule left in ir.Rules after remediation: %+v", r)
+		}
+	}
+
 	// Re-audit to verify 100% pass
 	report := RunSecurityAudit(ir)
 	if report.TotalScore != 100 {

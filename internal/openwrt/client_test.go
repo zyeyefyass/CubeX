@@ -141,3 +141,12 @@ func TestEnsureUbusSession_AuthMuConcurrent(t *testing.T) {
 		t.Fatalf("expected sid-concurrent-1, got %q", c.ubusSID)
 	}
 }
+
+func TestInspectRoutingRejectsInvalidIP(t *testing.T) {
+	c := NewClient(Config{Host: "198.51.100.1", Port: 22, User: "root", Password: "pwd"})
+	for _, bad := range []string{"", "127.0.0.1", "198.51.100.2; rm -rf /", "not-an-ip", "::1"} {
+		if _, _, _, err := c.InspectRouting(bad); err == nil {
+			t.Fatalf("expected InspectRouting to reject invalid cubexIP %q", bad)
+		}
+	}
+}

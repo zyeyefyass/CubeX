@@ -578,6 +578,8 @@ func BuildSingBoxWithResolvConf(ir *schema.ConfigIR, resolvConfPath string, loca
 					"clash_mode": "global",
 
 					"server": "dns-fakeip",
+
+					"rewrite_ttl": 1,
 				},
 
 				// 1. Google / YouTube / GStatic / Media / AI Strict Fake-IP Protection (Overrides geosite-cn to prevent DNS leak/pollution)
@@ -660,6 +662,8 @@ func BuildSingBoxWithResolvConf(ir *schema.ConfigIR, resolvConfPath string, loca
 					},
 
 					"server": "dns-fakeip",
+
+					"rewrite_ttl": 1,
 				},
 			}...)
 
@@ -667,6 +671,7 @@ func BuildSingBoxWithResolvConf(ir *schema.ConfigIR, resolvConfPath string, loca
 				baseRules = append(baseRules, map[string]any{
 					"domain_suffix": dnsPolicy.SingboxProxySuffixes,
 					"server":        "dns-fakeip",
+					"rewrite_ttl":   1,
 				})
 			}
 
@@ -695,6 +700,8 @@ func BuildSingBoxWithResolvConf(ir *schema.ConfigIR, resolvConfPath string, loca
 					"query_type": []string{"A", "AAAA"},
 
 					"server": "dns-fakeip",
+
+					"rewrite_ttl": 1,
 				},
 			}...)
 
@@ -2008,7 +2015,7 @@ func BuildSingBoxWithResolvConf(ir *schema.ConfigIR, resolvConfPath string, loca
 		routeRules = append(routeRules, map[string]any{
 			"inbound": sniffInbounds,
 			"action":  "sniff",
-			"sniffer": []string{"http", "tls"},
+			"sniffer": []string{"http", "tls", "quic"},
 			"timeout": "150ms",
 		})
 	}
@@ -2978,7 +2985,7 @@ func BuildSingBoxWithResolvConf(ir *schema.ConfigIR, resolvConfPath string, loca
 			passthroughRules = append(passthroughRules, map[string]any{
 				"inbound": sniffInbounds,
 				"action":  "sniff",
-				"sniffer": []string{"http", "tls"},
+				"sniffer": []string{"http", "tls", "quic"},
 				"timeout": "150ms",
 			})
 		}

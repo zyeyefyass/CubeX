@@ -1879,8 +1879,15 @@ func (m *Manager) SwitchEngine(target schema.EngineType) (*SwitchResult, error) 
 	}
 	m.prewarmEngineAssets(binPath, targetConfigPath, srsFiles)
 
-	// Step 3: Stop old engine to release ports & TUN device
+	// Step 3: Drain active connections and stop old engine to release ports & TUN device
 	tStopStart := time.Now()
+	if fromEngine != "" && m.currentProc != nil && m.clashAPI != "" {
+		oldSecret := ""
+		if m.ir != nil {
+			oldSecret = m.ir.Network.ClashSecret
+		}
+		m.flushConnectionsDirect(m.clashAPI, oldSecret, 250*time.Millisecond)
+	}
 	prevBin := "mihomo"
 	if fromEngine == schema.EngineSingbox {
 		prevBin = "sing-box"
@@ -1889,6 +1896,19 @@ func (m *Manager) SwitchEngine(target schema.EngineType) (*SwitchResult, error) 
 	waitPorts := collectCorePorts(m.ir, m.lastKnownGoodIR)
 	if len(waitPorts) > 0 && !m.waitForPortsRelease(waitPorts, 1500*time.Millisecond) {
 		log.Printf("⚠️ [Engine] Timeout waiting for ports %v release before spawning %s", waitPorts, target)
+	}
+	// Step 3.5: On cross-engine hot-swap, purge target core's dormant Fake-IP cache DB before spawn
+	// (prevents loading hours/days-old stale Fake-IP mappings like CN=tzcdn.ksc-test.com while keeping
+	// fromEngine's cache DB intact for rollback safety; active proxy selections are restored in Step 1/7).
+	if fromEngine != "" && fromEngine != target {
+		if removed := purgeTargetStaleFakeIPCache(etcDir, target); len(removed) > 0 {
+			log.Printf("🧹 [Engine] Purged stale Fake-IP cache DB before cross-core switch (%s -> %s): %v", fromEngine, target, removed)
+			m.log("INFO", "ENGINE", fmt.Sprintf("🧹 跨核切换前已清理目标内核陈旧 Fake-IP 缓存 (%s): %s", target, strings.Join(removed, ", ")))
+		}
+	}
+	if fromEngine != "" {
+		ipv6Enabled := m.ir != nil && m.ir.Network.IPv6
+		flushFakeIPConntrack(ipv6Enabled)
 	}
 	if m.ir != nil && m.ir.Network.ClashAPIPort > 0 {
 		m.clashAPI = config.ResolveClashAPIBase(m.ir.Network.ClashAPIPort)
@@ -2056,12 +2076,12 @@ func (m *Manager) prewarmEngine(target schema.EngineType) {
 	clashAPI, clashSecret, tunIface := m.snapshotNetMeta()
 
 	// In Linux environments (PVE LXC / Container / Host), ensure Fake-IP route 198.18.0.0/15 dev cubex-tun is active
-
 	if runtime.GOOS == "linux" {
-
 		_ = exec.Command("ip", "route", "replace", "198.18.0.0/15", "dev", tunIface).Run()
-		_ = exec.Command("conntrack", "-D", "-d", "198.18.0.0/15").Run()
-
+		m.mu.RLock()
+		ipv6Enabled := m.ir != nil && m.ir.Network.IPv6
+		m.mu.RUnlock()
+		flushFakeIPConntrack(ipv6Enabled)
 	}
 
 	// 优先从当前 IR 抽取业务策略组进行预热，不写死固定分组名
@@ -2565,6 +2585,68 @@ func (m *Manager) SetSwitchingGraceDeadline(deadline time.Time) {
 	m.switchingGraceDeadline.Store(deadline.UnixNano())
 }
 
+// flushConnectionsDirect sends a bounded DELETE /connections to the specified Clash API endpoint.
+// Safe to invoke while holding m.mu because it does not re-acquire manager locks.
+func (m *Manager) flushConnectionsDirect(clashAPI, secret string, timeout time.Duration) {
+	if strings.TrimSpace(clashAPI) == "" {
+		return
+	}
+	if timeout <= 0 {
+		timeout = 250 * time.Millisecond
+	}
+	apiClient := clashapi.NewClient(clashAPI, secret, m.httpClient)
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+	if err := apiClient.DeleteAllConnections(ctx); err == nil {
+		log.Printf("🧹 [Engine] Flushed active connections via Clash API (%s)", apiClient.BaseURL)
+	}
+}
+
+// purgeTargetStaleFakeIPCache removes the dormant target core's persistent Fake-IP cache DB
+// (Mihomo cache.db or sing-box singbox_cache.db) during cross-engine hot-swaps so stale mappings
+// from earlier sessions cannot poison freshly switched traffic.
+func purgeTargetStaleFakeIPCache(etcDir string, target schema.EngineType) []string {
+	if strings.TrimSpace(etcDir) == "" {
+		return nil
+	}
+	var baseNames []string
+	switch schema.NormalizeEngineType(target) {
+	case schema.EngineMihomo:
+		baseNames = []string{"cache.db", "cache.db-wal", "cache.db-shm"}
+	case schema.EngineSingbox:
+		baseNames = []string{"singbox_cache.db", "singbox_cache.db-wal", "singbox_cache.db-shm"}
+	default:
+		return nil
+	}
+	var removed []string
+	for _, name := range baseNames {
+		full := filepath.Join(etcDir, name)
+		if err := os.Remove(full); err == nil {
+			removed = append(removed, name)
+		}
+	}
+	return removed
+}
+
+// flushFakeIPConntrack clears stale Linux netfilter conntrack entries targeting or sourced from
+// the dual-core Fake-IP supernet (198.18.0.0/15, and fc00::/18 when IPv6 is enabled).
+func flushFakeIPConntrack(ipv6Enabled bool) {
+	if runtime.GOOS != "linux" {
+		return
+	}
+	runWithTimeout := func(args ...string) {
+		ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
+		defer cancel()
+		_ = exec.CommandContext(ctx, "conntrack", args...).Run()
+	}
+	runWithTimeout("-D", "-d", "198.18.0.0/15")
+	runWithTimeout("-D", "-s", "198.18.0.0/15")
+	if ipv6Enabled {
+		runWithTimeout("-f", "ipv6", "-D", "-d", "fc00::/18")
+		runWithTimeout("-f", "ipv6", "-D", "-s", "fc00::/18")
+	}
+}
+
 // flushStaleConnectionsAfterSwitch cleans up stale half-open connections in the kernel after an engine switch,
 // so client browsers immediately re-resolve and connect with the new core's Fake-IP pool.
 func (m *Manager) flushStaleConnectionsAfterSwitch() {
@@ -2572,12 +2654,7 @@ func (m *Manager) flushStaleConnectionsAfterSwitch() {
 		return
 	}
 	clashAPI, secret, _ := m.snapshotNetMeta()
-	apiClient := clashapi.NewClient(clashAPI, secret, m.httpClient)
-	ctx, cancel := context.WithTimeout(context.Background(), 1*time.Second)
-	defer cancel()
-	if err := apiClient.DeleteAllConnections(ctx); err == nil {
-		log.Printf("🧹 [Engine] Flushed stale connections via Clash API (%s)", apiClient.BaseURL)
-	}
+	m.flushConnectionsDirect(clashAPI, secret, 1*time.Second)
 }
 
 type clashProxyEntry = clashapi.ProxyEntry

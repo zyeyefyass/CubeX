@@ -23,6 +23,10 @@ func TestNewClientNormalizesBaseURLAndAuth(t *testing.T) {
 			w.WriteHeader(http.StatusNoContent)
 			return
 		}
+		if r.URL.Path == "/cache/fakeip/flush" && r.Method == http.MethodPost {
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
 		w.WriteHeader(http.StatusNotFound)
 	}))
 	defer srv.Close()
@@ -42,5 +46,8 @@ func TestNewClientNormalizesBaseURLAndAuth(t *testing.T) {
 	}
 	if err := c.DeleteAllConnections(context.Background()); err != nil {
 		t.Fatalf("DeleteAllConnections failed: %v", err)
+	}
+	if err := c.FlushFakeIPCache(context.Background()); err != nil {
+		t.Fatalf("FlushFakeIPCache failed: %v", err)
 	}
 }
