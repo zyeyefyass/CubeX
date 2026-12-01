@@ -16,11 +16,15 @@ export const colorMode = ref(resolveInitialColorMode())
 export function applyColorMode(mode) {
   if (typeof document === 'undefined') return
   const normalized = mode === 'light' ? 'light' : 'dark'
-  const canvasColor = normalized === 'light' ? '#F5F6F8' : '#111215'
+  const canvasColor = normalized === 'light' ? '#EAECEF' : '#181C24'
   const root = document.documentElement
   root.setAttribute('data-theme', normalized)
   root.style.colorScheme = normalized
   root.style.backgroundColor = canvasColor
+  const schemeMeta = document.querySelector('meta[name="color-scheme"]')
+  if (schemeMeta) {
+    schemeMeta.setAttribute('content', normalized)
+  }
   const themeMeta = document.querySelector('meta[name="theme-color"]')
   if (themeMeta) {
     themeMeta.setAttribute('content', canvasColor)

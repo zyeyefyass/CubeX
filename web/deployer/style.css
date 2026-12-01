@@ -27,3 +27,15 @@ input[aria-invalid="true"],
 select[aria-invalid="true"] {
   border-color: var(--cbx-danger-fg);
 }
+
+/* 部署向导高对比度模式回退 */
+@media (forced-colors: active) {
+  .deployer-topbar {
+    border-bottom: 1px solid CanvasText;
+  }
+
+  .deployer-capsule {
+    border: 1px solid ButtonText;
+    color: ButtonText;
+  }
+}

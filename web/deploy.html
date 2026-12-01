@@ -7,19 +7,21 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="application-name" content="CubeX 部署向导" />
     <meta name="color-scheme" content="light dark" />
-    <meta name="msapplication-TileColor" content="#111215" />
-    <meta name="theme-color" content="#111215" />
+    <meta name="msapplication-TileColor" content="#181C24" />
+    <meta name="theme-color" content="#181C24" />
     <title>CubeX 部署向导 · 一键装机与主路由联动</title>
     <script>
       (function () {
         try {
           var saved = localStorage.getItem('cubex_color_mode');
           var mode = (saved === 'light' || saved === 'dark') ? saved : 'dark';
-          var bg = mode === 'light' ? '#F5F6F8' : '#111215';
+          var bg = mode === 'light' ? '#EAECEF' : '#181C24';
           var root = document.documentElement;
           root.setAttribute('data-theme', mode);
           root.style.colorScheme = mode;
           root.style.backgroundColor = bg;
+          var cs = document.querySelector('meta[name="color-scheme"]');
+          if (cs) cs.setAttribute('content', mode);
           var tc = document.querySelector('meta[name="theme-color"]');
           if (tc) tc.setAttribute('content', bg);
           var ms = document.querySelector('meta[name="msapplication-TileColor"]');
@@ -27,7 +29,7 @@
         } catch (e) {
           document.documentElement.setAttribute('data-theme', 'dark');
           document.documentElement.style.colorScheme = 'dark';
-          document.documentElement.style.backgroundColor = '#111215';
+          document.documentElement.style.backgroundColor = '#181C24';
         }
       })();
     </script>

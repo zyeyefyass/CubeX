@@ -14,18 +14,19 @@
 
     <!-- 中间：5 步线性进度指示（768px 平板与桌面零挤压自适应） -->
     <nav aria-label="部署步骤" class="hidden xl:flex items-center gap-1.5 min-w-0">
-      <template v-for="(step, idx) in steps" :key="step.num">
+      <template v-for="(step, idx) in visibleSteps" :key="step.num">
         <button
           type="button"
-          :disabled="!canJumpTo(step.num)"
+          :disabled="step.disabled"
+          :aria-current="step.active ? 'step' : undefined"
           @click="$emit('select-step', step.num)"
           class="px-2.5 py-1 rounded-md text-xs font-medium flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed whitespace-nowrap shrink-0"
-          :class="currentStep === step.num ? 'cbx-badge-info font-semibold' : 'cbx-text-sub hover:bg-[var(--cbx-surface-hover)]'"
+          :class="step.active ? 'cbx-badge-info font-semibold' : 'cbx-text-sub hover:bg-[var(--cbx-surface-hover)]'"
         >
           <span class="font-mono tabular-nums text-[11px]">{{ step.num }}.</span>
           <span>{{ step.label }}</span>
         </button>
-        <span v-if="idx < steps.length - 1" class="cbx-text-muted text-xs font-mono" aria-hidden="true">/</span>
+        <span v-if="idx < visibleSteps.length - 1" class="cbx-text-muted text-xs font-mono" aria-hidden="true">/</span>
       </template>
     </nav>
 
@@ -65,6 +66,7 @@
 </template>
 
 <script setup>
+import { computed } from 'vue'
 import CbxIcon from '../../src/components/CbxIcon.vue'
 
 const props = defineProps({
@@ -74,12 +76,13 @@ const props = defineProps({
   currentStep: { type: Number, default: 1 },
   hasPlan: { type: Boolean, default: false },
   hasJob: { type: Boolean, default: false },
+  isManual: { type: Boolean, default: false },
   colorMode: { type: String, default: 'dark' },
 })
 
 defineEmits(['select-step', 'open-doctor', 'toggle-theme'])
 
-const steps = [
+const AUTO_STEPS = [
   { num: 1, label: '选择底座' },
   { num: 2, label: '目标与预检' },
   { num: 3, label: '变更计划' },
@@ -87,10 +90,23 @@ const steps = [
   { num: 5, label: '三灯验收' },
 ]
 
-function canJumpTo(stepNum) {
-  if (stepNum <= 2) return true
-  if (stepNum === 3) return props.hasPlan
-  if (stepNum >= 4) return props.hasJob
-  return false
-}
+const MANUAL_STEPS = [
+  { num: 1, label: '选择主路由' },
+  { num: 2, label: '手动配置与体检' },
+]
+
+const visibleSteps = computed(() => {
+  if (props.isManual) {
+    return MANUAL_STEPS.map((s) => ({
+      ...s,
+      disabled: false,
+      active: s.num === 2 ? props.currentStep >= 2 : props.currentStep === 1,
+    }))
+  }
+  return AUTO_STEPS.map((s) => ({
+    ...s,
+    disabled: s.num === 3 ? !props.hasPlan : (s.num >= 4 ? !props.hasJob : false),
+    active: props.currentStep === s.num,
+  }))
+})
 </script>
