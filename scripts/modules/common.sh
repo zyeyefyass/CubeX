@@ -568,26 +568,40 @@ cubex_extract_native_into_store() {
     rm -rf "$_ceni_stage" 2>/dev/null || true
     mkdir -p "$_ceni_stage" "$_ceni_idir/bin" "${_ceni_store}/data" "${_ceni_store}/etc/rules" || return 1
     zip_extract_pkg "$_ceni_zf" "$_ceni_stage" "0"
-    if [ -d "${_ceni_stage}/bin" ]; then
-        cp -f "${_ceni_stage}/bin/"* "${_ceni_idir}/bin/" 2>/dev/null || true
+    _ceni_root="$_ceni_stage"
+    if [ ! -d "${_ceni_root}/bin" ]; then
+        for _ceni_sub in "$_ceni_stage"/*; do
+            if [ -d "${_ceni_sub}/bin" ]; then
+                _ceni_root="$_ceni_sub"
+                break
+            fi
+        done
+    fi
+    if [ -d "${_ceni_root}/bin" ]; then
+        for _ceni_bf in "${_ceni_root}/bin/"*; do
+            [ -f "$_ceni_bf" ] || continue
+            _ceni_bn=$(basename "$_ceni_bf")
+            rm -f "${_ceni_idir}/bin/${_ceni_bn}" 2>/dev/null || true
+            cp -f "$_ceni_bf" "${_ceni_idir}/bin/${_ceni_bn}" 2>/dev/null || true
+        done
         chmod +x "${_ceni_idir}/bin/"* 2>/dev/null || true
     fi
     for _ceni_meta in meta.json README.md LICENSE docker-compose.yml; do
-        [ -f "${_ceni_stage}/${_ceni_meta}" ] && cp -f "${_ceni_stage}/${_ceni_meta}" "${_ceni_idir}/${_ceni_meta}" 2>/dev/null || true
+        [ -f "${_ceni_root}/${_ceni_meta}" ] && cp -f "${_ceni_root}/${_ceni_meta}" "${_ceni_idir}/${_ceni_meta}" 2>/dev/null || true
     done
-    if [ -d "${_ceni_stage}/etc/rules" ]; then
-        cp -rf "${_ceni_stage}/etc/rules/." "${_ceni_store}/etc/rules/" 2>/dev/null || true
+    if [ -d "${_ceni_root}/etc/rules" ]; then
+        cp -rf "${_ceni_root}/etc/rules/." "${_ceni_store}/etc/rules/" 2>/dev/null || true
     fi
     for _ceni_gf in GeoIP.dat geosite.dat; do
-        [ -f "${_ceni_stage}/etc/${_ceni_gf}" ] && cp -f "${_ceni_stage}/etc/${_ceni_gf}" "${_ceni_store}/etc/${_ceni_gf}" 2>/dev/null || true
+        [ -f "${_ceni_root}/etc/${_ceni_gf}" ] && cp -f "${_ceni_root}/etc/${_ceni_gf}" "${_ceni_store}/etc/${_ceni_gf}" 2>/dev/null || true
     done
     for _ceni_cfg in config.yaml config.json; do
-        if [ -f "${_ceni_stage}/etc/${_ceni_cfg}" ] && [ ! -e "${_ceni_store}/etc/${_ceni_cfg}" ]; then
-            cp -f "${_ceni_stage}/etc/${_ceni_cfg}" "${_ceni_store}/etc/${_ceni_cfg}" 2>/dev/null || true
+        if [ -f "${_ceni_root}/etc/${_ceni_cfg}" ] && [ ! -e "${_ceni_store}/etc/${_ceni_cfg}" ]; then
+            cp -f "${_ceni_root}/etc/${_ceni_cfg}" "${_ceni_store}/etc/${_ceni_cfg}" 2>/dev/null || true
         fi
     done
-    if [ -f "${_ceni_stage}/data/config.ir.json" ] && [ ! -s "${_ceni_store}/data/config.ir.json" ]; then
-        cp -f "${_ceni_stage}/data/config.ir.json" "${_ceni_store}/data/config.ir.json" 2>/dev/null || true
+    if [ -f "${_ceni_root}/data/config.ir.json" ] && [ ! -s "${_ceni_store}/data/config.ir.json" ]; then
+        cp -f "${_ceni_root}/data/config.ir.json" "${_ceni_store}/data/config.ir.json" 2>/dev/null || true
     fi
     rm -rf "$_ceni_stage" 2>/dev/null || true
     return 0
@@ -853,10 +867,10 @@ if command -v rc-service >/dev/null 2>&1 || [ -f /etc/init.d/cubex ] || [ -f /et
     rc-update del cubexd default >/dev/null 2>&1 || true
     rm -f /etc/init.d/cubex /etc/init.d/cubexd 2>/dev/null || true
 fi
-pkill -x cubexd >/dev/null 2>&1 || true
-pkill -x mihomo >/dev/null 2>&1 || true
-pkill -x sing-box >/dev/null 2>&1 || true
-rm -f /usr/local/bin/cubex /usr/bin/cubex 2>/dev/null || true
+pkill -x cubexd >/dev/null 2>&1 || killall cubexd >/dev/null 2>&1 || true
+pkill -x mihomo >/dev/null 2>&1 || killall mihomo >/dev/null 2>&1 || true
+pkill -x sing-box >/dev/null 2>&1 || killall sing-box >/dev/null 2>&1 || true
+rm -f /usr/local/bin/cubex /usr/bin/cubex /etc/sysctl.d/99-cubex.conf 2>/dev/null || true
 if command -v nft >/dev/null 2>&1; then
     nft delete table inet cubex >/dev/null 2>&1 || true
     nft delete table inet cubex_symbiotic >/dev/null 2>&1 || true
@@ -873,8 +887,19 @@ if command -v ip >/dev/null 2>&1; then
     done
     ip route flush table 2022 >/dev/null 2>&1 || true
     ip -6 route flush table 2022 >/dev/null 2>&1 || true
-    ip route del 198.18.0.0/15 dev cubex-tun >/dev/null 2>&1 || true
+    for _u_cidr in 198.18.0.0/15 198.18.0.0/16 198.19.0.0/16; do
+        ip route del "$_u_cidr" dev cubex-tun >/dev/null 2>&1 || true
+        ip route del "$_u_cidr" >/dev/null 2>&1 || true
+    done
+    ip -6 route del fc00::/18 dev cubex-tun >/dev/null 2>&1 || true
+    ip -6 route del fc00::/18 >/dev/null 2>&1 || true
     ip link del cubex-tun >/dev/null 2>&1 || true
+fi
+if command -v conntrack >/dev/null 2>&1; then
+    for _u_ct in 198.18.0.0/15 198.18.0.0/16 198.19.0.0/16; do
+        conntrack -D -d "$_u_ct" >/dev/null 2>&1 || true
+        conntrack -D -s "$_u_ct" >/dev/null 2>&1 || true
+    done
 fi
 if command -v iptables >/dev/null 2>&1; then
     while iptables -t nat -C POSTROUTING -j MASQUERADE >/dev/null 2>&1; do
@@ -898,8 +923,8 @@ fi
 rm -rf "${INSTALL_DIR}/bin" 2>/dev/null || true
 rm -f "${INSTALL_DIR}/meta.json" "${INSTALL_DIR}/uninstall.sh" "${INSTALL_DIR}/install.manifest.json" "${INSTALL_DIR}/store/install.manifest.json" 2>/dev/null || true
 if [ "$PURGE_DATA" -eq 1 ]; then
-    rm -rf "${INSTALL_DIR}/store" "${INSTALL_DIR}/data" "${INSTALL_DIR}/etc" "${INSTALL_DIR}/logs" "${INSTALL_DIR}/docker-compose.yml" 2>/dev/null || true
-    rm -f "${INSTALL_DIR}/README.md" "${INSTALL_DIR}/LICENSE" "${INSTALL_DIR}/install.sh" 2>/dev/null || true
+    rm -rf "${INSTALL_DIR}/store" "${INSTALL_DIR}/data" "${INSTALL_DIR}/etc" "${INSTALL_DIR}/rules" "${INSTALL_DIR}/logs" "${INSTALL_DIR}/docker-compose.yml" 2>/dev/null || true
+    rm -f "${INSTALL_DIR}/README.md" "${INSTALL_DIR}/LICENSE" "${INSTALL_DIR}/install.sh" /var/log/cubex.log /var/log/cubex.err /var/log/cubexd.log /var/log/cubexd.err 2>/dev/null || true
     if [ -L /opt/CubeX ]; then
         _link_target=$(readlink /opt/CubeX 2>/dev/null || true)
         [ "$_link_target" = "$INSTALL_DIR" ] && rm -f /opt/CubeX 2>/dev/null || true
@@ -1099,21 +1124,107 @@ detect_host_topology_and_platform() {
     fi
 }
 
+cubex_detect_memory_tier() {
+    _cdmt_kb=0
+    if [ -r /sys/fs/cgroup/memory.max ]; then
+        _cdmt_cg2=$(cat /sys/fs/cgroup/memory.max 2>/dev/null | tr -d ' \r\n' || true)
+        case "$_cdmt_cg2" in
+            ''|max|*[!0-9]*) ;;
+            *)
+                _cdmt_v=$((_cdmt_cg2 / 1024))
+                if [ "$_cdmt_v" -gt 0 ]; then
+                    _cdmt_kb="$_cdmt_v"
+                fi
+                ;;
+        esac
+    fi
+    if [ -r /sys/fs/cgroup/memory/memory.limit_in_bytes ]; then
+        _cdmt_cg1=$(cat /sys/fs/cgroup/memory/memory.limit_in_bytes 2>/dev/null | tr -d ' \r\n' || true)
+        case "$_cdmt_cg1" in
+            ''|*[!0-9]*) ;;
+            *)
+                if [ "${#_cdmt_cg1}" -lt 15 ]; then
+                    _cdmt_v=$((_cdmt_cg1 / 1024))
+                    if [ "$_cdmt_v" -gt 0 ] && { [ "$_cdmt_kb" -eq 0 ] || [ "$_cdmt_v" -lt "$_cdmt_kb" ]; }; then
+                        _cdmt_kb="$_cdmt_v"
+                    fi
+                fi
+                ;;
+        esac
+    fi
+    if [ -r /proc/meminfo ]; then
+        _cdmt_proc=$(awk '/^MemTotal:/ {print $2; exit}' /proc/meminfo 2>/dev/null || true)
+        case "$_cdmt_proc" in
+            ''|*[!0-9]*) ;;
+            *)
+                if [ "$_cdmt_proc" -gt 0 ] && { [ "$_cdmt_kb" -eq 0 ] || [ "$_cdmt_proc" -lt "$_cdmt_kb" ]; }; then
+                    _cdmt_kb="$_cdmt_proc"
+                fi
+                ;;
+        esac
+    fi
+    if [ "$_cdmt_kb" -le 0 ]; then
+        _cdmt_kb=1048576
+    fi
+    TOTAL_MEM_KB="$_cdmt_kb"
+    if [ "$TOTAL_MEM_KB" -le 300000 ]; then
+        HOST_GOMEMLIMIT="64MiB"
+        HOST_GOGC="50"
+    elif [ "$TOTAL_MEM_KB" -le 600000 ]; then
+        HOST_GOMEMLIMIT="120MiB"
+        HOST_GOGC="50"
+    elif [ "$TOTAL_MEM_KB" -le 1500000 ]; then
+        HOST_GOMEMLIMIT="256MiB"
+        HOST_GOGC="80"
+    elif [ "$TOTAL_MEM_KB" -le 3000000 ]; then
+        HOST_GOMEMLIMIT="512MiB"
+        HOST_GOGC="100"
+    else
+        HOST_GOMEMLIMIT="1024MiB"
+        HOST_GOGC="100"
+    fi
+}
+
 apply_linux_netstack_tuning() {
+    cubex_detect_memory_tier
+
     sysctl -w net.ipv4.ip_forward=1 >/dev/null 2>&1 || true
     sysctl -w net.ipv6.conf.all.forwarding=1 >/dev/null 2>&1 || true
-    sysctl -w net.core.somaxconn=16384 >/dev/null 2>&1 || true
-    sysctl -w net.core.netdev_max_backlog=32768 >/dev/null 2>&1 || true
+    if [ "$TOTAL_MEM_KB" -le 600000 ]; then
+        sysctl -w net.core.somaxconn=4096 >/dev/null 2>&1 || true
+        sysctl -w net.core.netdev_max_backlog=8192 >/dev/null 2>&1 || true
+        sysctl -w net.ipv4.tcp_rmem="4096 87380 4194304" >/dev/null 2>&1 || true
+        sysctl -w net.ipv4.tcp_wmem="4096 65536 4194304" >/dev/null 2>&1 || true
+        sysctl -w net.ipv4.tcp_max_syn_backlog=4096 >/dev/null 2>&1 || true
+        sysctl -w net.ipv4.tcp_max_tw_buckets=65536 >/dev/null 2>&1 || true
+    elif [ "$TOTAL_MEM_KB" -le 1500000 ]; then
+        sysctl -w net.core.somaxconn=8192 >/dev/null 2>&1 || true
+        sysctl -w net.core.netdev_max_backlog=16384 >/dev/null 2>&1 || true
+        sysctl -w net.ipv4.tcp_rmem="8192 262144 8388608" >/dev/null 2>&1 || true
+        sysctl -w net.ipv4.tcp_wmem="8192 262144 8388608" >/dev/null 2>&1 || true
+        sysctl -w net.ipv4.tcp_max_syn_backlog=8192 >/dev/null 2>&1 || true
+        sysctl -w net.ipv4.tcp_max_tw_buckets=262144 >/dev/null 2>&1 || true
+    elif [ "$TOTAL_MEM_KB" -le 3000000 ]; then
+        sysctl -w net.core.somaxconn=12288 >/dev/null 2>&1 || true
+        sysctl -w net.core.netdev_max_backlog=24576 >/dev/null 2>&1 || true
+        sysctl -w net.ipv4.tcp_rmem="16384 524288 16777216" >/dev/null 2>&1 || true
+        sysctl -w net.ipv4.tcp_wmem="16384 524288 16777216" >/dev/null 2>&1 || true
+        sysctl -w net.ipv4.tcp_max_syn_backlog=12288 >/dev/null 2>&1 || true
+        sysctl -w net.ipv4.tcp_max_tw_buckets=524288 >/dev/null 2>&1 || true
+    else
+        sysctl -w net.core.somaxconn=16384 >/dev/null 2>&1 || true
+        sysctl -w net.core.netdev_max_backlog=32768 >/dev/null 2>&1 || true
+        sysctl -w net.ipv4.tcp_rmem="16384 1048576 33554432" >/dev/null 2>&1 || true
+        sysctl -w net.ipv4.tcp_wmem="16384 1048576 33554432" >/dev/null 2>&1 || true
+        sysctl -w net.ipv4.tcp_max_syn_backlog=16384 >/dev/null 2>&1 || true
+        sysctl -w net.ipv4.tcp_max_tw_buckets=1440000 >/dev/null 2>&1 || true
+    fi
     sysctl -w net.ipv4.ip_local_port_range="10240 65535" >/dev/null 2>&1 || true
-    sysctl -w net.ipv4.tcp_rmem="16384 1048576 33554432" >/dev/null 2>&1 || true
-    sysctl -w net.ipv4.tcp_wmem="16384 1048576 33554432" >/dev/null 2>&1 || true
     sysctl -w net.ipv4.tcp_window_scaling=1 >/dev/null 2>&1 || true
     sysctl -w net.ipv4.tcp_timestamps=1 >/dev/null 2>&1 || true
     sysctl -w net.ipv4.tcp_sack=1 >/dev/null 2>&1 || true
     sysctl -w net.ipv4.tcp_fastopen=3 >/dev/null 2>&1 || true
     sysctl -w net.ipv4.tcp_slow_start_after_idle=0 >/dev/null 2>&1 || true
-    sysctl -w net.ipv4.tcp_max_syn_backlog=16384 >/dev/null 2>&1 || true
-    sysctl -w net.ipv4.tcp_max_tw_buckets=1440000 >/dev/null 2>&1 || true
     sysctl -w net.ipv4.tcp_fin_timeout=10 >/dev/null 2>&1 || true
     sysctl -w net.ipv4.tcp_tw_reuse=1 >/dev/null 2>&1 || true
 
@@ -1153,21 +1264,6 @@ apply_linux_netstack_tuning() {
         chmod 666 /dev/net/tun 2>/dev/null || true
     fi
     modprobe tun 2>/dev/null || true
-
-    TOTAL_MEM_KB=$(grep MemTotal /proc/meminfo 2>/dev/null | awk '{print $2}' || echo "1048576")
-    if [ "$TOTAL_MEM_KB" -le 600000 ]; then
-        HOST_GOMEMLIMIT="120MiB"
-        HOST_GOGC="50"
-    elif [ "$TOTAL_MEM_KB" -le 1500000 ]; then
-        HOST_GOMEMLIMIT="256MiB"
-        HOST_GOGC="80"
-    elif [ "$TOTAL_MEM_KB" -le 3000000 ]; then
-        HOST_GOMEMLIMIT="512MiB"
-        HOST_GOGC="100"
-    else
-        HOST_GOMEMLIMIT="1024MiB"
-        HOST_GOGC="100"
-    fi
 }
 
 check_resolv_self_loop() {

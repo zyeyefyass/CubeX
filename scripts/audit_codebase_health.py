@@ -7,7 +7,7 @@ Performs comprehensive auditing across:
 2. Frontend Fluidity (Template function calls, Bundle size, Polling health)
 3. Zero-Hardcode & Clean-Room Compliance (Zero legacy words, Zero hardcoded gateway IPs)
 4. Release & Desensitization Gating (Zero sensitive terms, Zero flag images, 0 credentials)
-5. Live Runtime Health Probes (CT 107 / Dual-Engine Supervisor status if online)
+5. Live Runtime Health Probes (Isolated sandbox probe via CUBEX_LIVE_PROBE_URL if set)
 """
 
 import os
@@ -59,7 +59,7 @@ def run_cmd(cmd, cwd=None, timeout=60):
 # CHECK 1: Go Syntax, Vet & Unit Tests
 # -------------------------------------------------------------
 log_header("CHECK 1: Go Backend Code Quality & Regression Tests")
-code, out = run_cmd("go vet ./...")
+code, out = run_cmd("go vet ./...", timeout=120)
 if code == 0:
     print("  ✓ go vet ./... passed with 0 warnings.")
     results["checks"]["go_vet"] = {"status": "PASS"}
@@ -69,7 +69,7 @@ else:
     results["checks"]["go_vet"] = {"status": "FAIL", "output": out}
     results["failures"] += 1
 
-code, out = run_cmd("go test ./...")
+code, out = run_cmd("go test ./...", timeout=300)
 if code == 0:
     print("  ✓ go test ./... all unit tests passed.")
     results["checks"]["go_test"] = {"status": "PASS"}
@@ -473,7 +473,10 @@ posix_scripts = [
     "scripts/docker/entrypoint.sh",
     "scripts/modules/istoreos_uninstall.sh",
 ]
-bash_scripts = []
+bash_scripts = [
+    "scripts/package_release.sh",
+    "scripts/build.sh",
+]
 strict_bashism_patterns = [
     (r'(^|[;&|(\s])\[\[(\s|$)', "[["),
     (r'(^|[;&|\s])declare\s+', "declare"),

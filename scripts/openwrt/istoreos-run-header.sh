@@ -115,11 +115,44 @@ if [ "$ACTION_MODE" = "uninstall" ]; then
         /etc/init.d/cubex stop >/dev/null 2>&1 || true
         /etc/init.d/cubex disable >/dev/null 2>&1 || true
     fi
-    rm -f /etc/init.d/cubex /etc/rc.d/S*cubex /etc/rc.d/K*cubex /usr/bin/cubex /usr/local/bin/cubex 2>/dev/null || true
+    pkill -x cubexd >/dev/null 2>&1 || killall cubexd >/dev/null 2>&1 || true
+    pkill -x mihomo >/dev/null 2>&1 || killall mihomo >/dev/null 2>&1 || true
+    pkill -x sing-box >/dev/null 2>&1 || killall sing-box >/dev/null 2>&1 || true
+    rm -f /etc/init.d/cubex /etc/rc.d/S*cubex /etc/rc.d/K*cubex \
+          /usr/bin/cubex /usr/local/bin/cubex \
+          /etc/sysctl.d/99-cubex.conf /etc/nftables.d/10-cubex-offload-exempt.nft \
+          /usr/share/luci/menu.d/luci-app-cubex.json /usr/share/rpcd/acl.d/luci-app-cubex.json \
+          /www/luci-static/resources/view/cubex/dashboard.js 2>/dev/null || true
+    rmdir /www/luci-static/resources/view/cubex 2>/dev/null || true
+    if command -v nft >/dev/null 2>&1; then
+        nft delete table inet cubex >/dev/null 2>&1 || true
+        nft delete table inet cubex_symbiotic >/dev/null 2>&1 || true
+        nft delete chain inet fw4 cubex_flow_exempt 2>/dev/null || true
+    fi
+    if command -v ip >/dev/null 2>&1; then
+        while ip rule del table 2022 >/dev/null 2>&1; do :; done
+        while ip rule del iif cubex-tun >/dev/null 2>&1; do :; done
+        while ip -6 rule del table 2022 >/dev/null 2>&1; do :; done
+        ip route flush table 2022 >/dev/null 2>&1 || true
+        ip -6 route flush table 2022 >/dev/null 2>&1 || true
+        for _fb_cidr in 198.18.0.0/15 198.18.0.0/16 198.19.0.0/16; do
+            ip route del "$_fb_cidr" dev cubex-tun >/dev/null 2>&1 || true
+            ip route del "$_fb_cidr" >/dev/null 2>&1 || true
+        done
+        ip -6 route del fc00::/18 dev cubex-tun >/dev/null 2>&1 || true
+        ip -6 route del fc00::/18 >/dev/null 2>&1 || true
+        ip link del cubex-tun >/dev/null 2>&1 || true
+    fi
+    if command -v conntrack >/dev/null 2>&1; then
+        for _fb_ct in 198.18.0.0/15 198.18.0.0/16 198.19.0.0/16; do
+            conntrack -D -d "$_fb_ct" >/dev/null 2>&1 || true
+            conntrack -D -s "$_fb_ct" >/dev/null 2>&1 || true
+        done
+    fi
     rm -rf "${INSTALL_DIR}/bin" 2>/dev/null || true
-    rm -f "${INSTALL_DIR}/meta.json" "${INSTALL_DIR}/install.manifest" "${INSTALL_DIR}/install.manifest.json" 2>/dev/null || true
+    rm -f "${INSTALL_DIR}/meta.json" "${INSTALL_DIR}/install.manifest" "${INSTALL_DIR}/install.manifest.json" "${INSTALL_DIR}/store/install.manifest.json" 2>/dev/null || true
     if [ "$PURGE_DATA" -eq 1 ]; then
-        rm -rf "${INSTALL_DIR}/data" "${INSTALL_DIR}/etc" "${INSTALL_DIR}/store" 2>/dev/null || true
+        rm -rf "${INSTALL_DIR}/data" "${INSTALL_DIR}/etc" "${INSTALL_DIR}/store" "${INSTALL_DIR}/logs" 2>/dev/null || true
         [ -L /opt/CubeX ] && rm -f /opt/CubeX 2>/dev/null || true
         rmdir "${INSTALL_DIR}" 2>/dev/null || true
         istore_msg "[CubeX] Uninstall complete (idempotent purge finished)."
@@ -265,6 +298,8 @@ if [ -x /etc/init.d/cubex ]; then
     /etc/init.d/cubex stop >/dev/null 2>&1 || true
 fi
 pkill -x cubexd >/dev/null 2>&1 || killall cubexd >/dev/null 2>&1 || true
+pkill -x mihomo >/dev/null 2>&1 || killall mihomo >/dev/null 2>&1 || true
+pkill -x sing-box >/dev/null 2>&1 || killall sing-box >/dev/null 2>&1 || true
 
 if [ "$INSTALL_DIR" = "/opt/cubex" ]; then
     if [ -L /opt/cubex ]; then
@@ -296,10 +331,12 @@ else
     mkdir -p "${INSTALL_DIR}/bin" "${INSTALL_DIR}/etc/rules" "${INSTALL_DIR}/data"
 fi
 
+rm -f "${INSTALL_DIR}/bin/cubexd" 2>/dev/null || true
 cp -f "${_STAGE_DIR}/bin/cubexd" "${INSTALL_DIR}/bin/cubexd"
 chmod 755 "${INSTALL_DIR}/bin/cubexd"
 
 if [ -f "${_STAGE_DIR}/bin/cubex" ]; then
+    rm -f "${INSTALL_DIR}/bin/cubex" 2>/dev/null || true
     cp -f "${_STAGE_DIR}/bin/cubex" "${INSTALL_DIR}/bin/cubex"
     chmod 755 "${INSTALL_DIR}/bin/cubex"
 fi
@@ -369,22 +406,40 @@ EOF
     fi
 fi
 
-_TOTAL_MEM_KB=$(awk '/MemTotal/{print $2; exit}' /proc/meminfo 2>/dev/null || echo "524288")
-case "$_TOTAL_MEM_KB" in
-    ""|*[!0-9]*) _TOTAL_MEM_KB=524288 ;;
-esac
-if [ "$_TOTAL_MEM_KB" -le 600000 ]; then
+_TOTAL_MEM_KB=0
+if [ -r /sys/fs/cgroup/memory.max ]; then
+    _cg2=$(cat /sys/fs/cgroup/memory.max 2>/dev/null | tr -d ' \r\n' || true)
+    case "$_cg2" in
+        ""|max|*[!0-9]*) ;;
+        *) _v=$((_cg2 / 1024)); [ "$_v" -gt 0 ] && _TOTAL_MEM_KB="$_v" ;;
+    esac
+fi
+if [ -r /proc/meminfo ]; then
+    _pm=$(awk '/^MemTotal:/{print $2; exit}' /proc/meminfo 2>/dev/null || true)
+    case "$_pm" in
+        ""|*[!0-9]*) ;;
+        *) [ "$_pm" -gt 0 ] && { [ "$_TOTAL_MEM_KB" -eq 0 ] || [ "$_pm" -lt "$_TOTAL_MEM_KB" ]; } && _TOTAL_MEM_KB="$_pm" ;;
+    esac
+fi
+[ "$_TOTAL_MEM_KB" -le 0 ] && _TOTAL_MEM_KB=524288
+if [ "$_TOTAL_MEM_KB" -le 300000 ]; then
+    _GOMEMLIMIT="64MiB"
+    _GOGC="50"
+elif [ "$_TOTAL_MEM_KB" -le 600000 ]; then
     _GOMEMLIMIT="120MiB"
     _GOGC="50"
 elif [ "$_TOTAL_MEM_KB" -le 1500000 ]; then
     _GOMEMLIMIT="256MiB"
     _GOGC="80"
-else
+elif [ "$_TOTAL_MEM_KB" -le 3000000 ]; then
     _GOMEMLIMIT="512MiB"
+    _GOGC="100"
+else
+    _GOMEMLIMIT="1024MiB"
     _GOGC="100"
 fi
 
-istore_msg "[2/5] Installing procd daemon service (/etc/init.d/cubex)..."
+istore_msg "[2/5] Installing procd daemon service (/etc/init.d/cubex, GOMEMLIMIT=${_GOMEMLIMIT})..."
 cat <<EOF > /etc/init.d/cubex
 #!/bin/sh /etc/rc.common
 START=95
@@ -398,16 +453,36 @@ EOF
 cat <<'EOF' >> /etc/init.d/cubex
 
 start_service() {
-    _mem_kb=$(awk '/MemTotal/{print $2; exit}' /proc/meminfo 2>/dev/null)
-    [ -z "$_mem_kb" ] && _mem_kb=524288
-    if [ "$_mem_kb" -le 600000 ]; then
+    _mem_kb=0
+    if [ -r /sys/fs/cgroup/memory.max ]; then
+        _cg2=$(cat /sys/fs/cgroup/memory.max 2>/dev/null | tr -d ' \r\n' || true)
+        case "$_cg2" in
+            ""|max|*[!0-9]*) ;;
+            *) _v=$((_cg2 / 1024)); [ "$_v" -gt 0 ] && _mem_kb="$_v" ;;
+        esac
+    fi
+    if [ -r /proc/meminfo ]; then
+        _pm=$(awk '/^MemTotal:/{print $2; exit}' /proc/meminfo 2>/dev/null || true)
+        case "$_pm" in
+            ""|*[!0-9]*) ;;
+            *) [ "$_pm" -gt 0 ] && { [ "$_mem_kb" -eq 0 ] || [ "$_pm" -lt "$_mem_kb" ]; } && _mem_kb="$_pm" ;;
+        esac
+    fi
+    [ "$_mem_kb" -le 0 ] && _mem_kb=524288
+    if [ "$_mem_kb" -le 300000 ]; then
+        _mem_limit="64MiB"
+        _gogc_val="50"
+    elif [ "$_mem_kb" -le 600000 ]; then
         _mem_limit="120MiB"
         _gogc_val="50"
     elif [ "$_mem_kb" -le 1500000 ]; then
         _mem_limit="256MiB"
         _gogc_val="80"
-    else
+    elif [ "$_mem_kb" -le 3000000 ]; then
         _mem_limit="512MiB"
+        _gogc_val="100"
+    else
+        _mem_limit="1024MiB"
         _gogc_val="100"
     fi
 

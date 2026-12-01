@@ -130,19 +130,41 @@ if command -v uci >/dev/null 2>&1; then
 fi
 
 if command -v ip >/dev/null 2>&1; then
-    ip route del 198.18.0.0/15 2>/dev/null || true
+    while ip rule del table 2022 >/dev/null 2>&1; do :; done
+    while ip rule del iif cubex-tun >/dev/null 2>&1; do :; done
+    while ip -6 rule del table 2022 >/dev/null 2>&1; do :; done
+    ip route flush table 2022 >/dev/null 2>&1 || true
+    ip -6 route flush table 2022 >/dev/null 2>&1 || true
+    for _iu_cidr in 198.18.0.0/15 198.18.0.0/16 198.19.0.0/16; do
+        ip route del "$_iu_cidr" dev cubex-tun >/dev/null 2>&1 || true
+        ip route del "$_iu_cidr" 2>/dev/null || true
+    done
+    ip -6 route del fc00::/18 dev cubex-tun >/dev/null 2>&1 || true
+    ip -6 route del fc00::/18 2>/dev/null || true
+    ip link del cubex-tun >/dev/null 2>&1 || true
+fi
+
+if command -v conntrack >/dev/null 2>&1; then
+    for _iu_ct in 198.18.0.0/15 198.18.0.0/16 198.19.0.0/16; do
+        conntrack -D -d "$_iu_ct" >/dev/null 2>&1 || true
+        conntrack -D -s "$_iu_ct" >/dev/null 2>&1 || true
+    done
 fi
 
 if command -v nft >/dev/null 2>&1; then
+    nft delete table inet cubex >/dev/null 2>&1 || true
+    nft delete table inet cubex_symbiotic >/dev/null 2>&1 || true
     nft delete chain inet fw4 cubex_flow_exempt 2>/dev/null || true
-    for _nft_h in $(nft -a list chain inet fw4 forward 2>/dev/null | awk '/198\.18\.0\.0\/15/ && /return/ {for(i=1;i<=NF;i++) if($i=="handle") print $(i+1)}'); do
+    for _nft_h in $(nft -a list chain inet fw4 forward 2>/dev/null | awk '/198\.18\.0\.0\/15|198\.18\.0\.0\/16|198\.19\.0\.0\/16/ && /return/ {for(i=1;i<=NF;i++) if($i=="handle") print $(i+1)}'); do
         nft delete rule inet fw4 forward handle "$_nft_h" 2>/dev/null || true
     done
 fi
 
 if command -v iptables >/dev/null 2>&1; then
-    iptables -D FORWARD -d 198.18.0.0/15 -j ACCEPT 2>/dev/null || true
-    iptables -D FORWARD -s 198.18.0.0/15 -j ACCEPT 2>/dev/null || true
+    for _iu_fw in 198.18.0.0/15 198.18.0.0/16 198.19.0.0/16; do
+        iptables -D FORWARD -d "$_iu_fw" -j ACCEPT 2>/dev/null || true
+        iptables -D FORWARD -s "$_iu_fw" -j ACCEPT 2>/dev/null || true
+    done
 fi
 
 if command -v sysctl >/dev/null 2>&1; then
@@ -175,7 +197,7 @@ if [ -x /etc/init.d/uhttpd ]; then
 fi
 
 rm -rf "${INSTALL_DIR}/bin" 2>/dev/null || true
-rm -f "${INSTALL_DIR}/meta.json" "${INSTALL_DIR}/install.manifest" "${INSTALL_DIR}/install.manifest.json" "${INSTALL_DIR}/uninstall.sh" 2>/dev/null || true
+rm -f "${INSTALL_DIR}/meta.json" "${INSTALL_DIR}/install.manifest" "${INSTALL_DIR}/install.manifest.json" "${INSTALL_DIR}/store/install.manifest.json" "${INSTALL_DIR}/uninstall.sh" 2>/dev/null || true
 
 if [ "$PURGE_DATA" -eq 1 ]; then
     rm -rf "${INSTALL_DIR}/data" "${INSTALL_DIR}/etc" "${INSTALL_DIR}/store" "${INSTALL_DIR}/logs" 2>/dev/null || true

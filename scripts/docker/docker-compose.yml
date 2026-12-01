@@ -25,7 +25,6 @@ services:
       - CUBEX_ENV=production
       - CUBEX_STORAGE_MODE=single_store
       - CUBEX_DEPLOY_METHOD=docker
-      - GOMEMLIMIT=128MiB
     logging:
       driver: "json-file"
       options:

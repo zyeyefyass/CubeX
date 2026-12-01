@@ -309,15 +309,20 @@ EOF
             msg "${GREEN}📦 发现本地发行归档包 (${LOCAL_ZIP})，直接 0 秒解压部署...${NC}"
             if command -v systemctl >/dev/null 2>&1; then systemctl stop cubex cubexd 2>/dev/null || true; fi
             if command -v rc-service >/dev/null 2>&1; then rc-service cubex stop 2>/dev/null || rc-service cubexd stop 2>/dev/null || true; fi
-            pkill -x cubexd 2>/dev/null || true
+            pkill -x cubexd 2>/dev/null || killall cubexd 2>/dev/null || true
+            pkill -x mihomo 2>/dev/null || killall mihomo 2>/dev/null || true
+            pkill -x sing-box 2>/dev/null || killall sing-box 2>/dev/null || true
             cubex_converge_single_store_links "$INSTALL_DIR" "$NATIVE_STORE_DIR" || true
             cubex_extract_native_into_store "$LOCAL_ZIP" "$INSTALL_DIR" "$NATIVE_STORE_DIR"
             NEED_DOWNLOAD=0
         elif [ -f "$CURRENT_SCRIPT_DIR/../dist/cubexd-linux-$TARGET_ARCH" ]; then
             if command -v systemctl >/dev/null 2>&1; then systemctl stop cubex cubexd 2>/dev/null || true; fi
             if command -v rc-service >/dev/null 2>&1; then rc-service cubex stop 2>/dev/null || rc-service cubexd stop 2>/dev/null || true; fi
-            pkill -x cubexd 2>/dev/null || true
+            pkill -x cubexd 2>/dev/null || killall cubexd 2>/dev/null || true
+            pkill -x mihomo 2>/dev/null || killall mihomo 2>/dev/null || true
+            pkill -x sing-box 2>/dev/null || killall sing-box 2>/dev/null || true
             cubex_converge_single_store_links "$INSTALL_DIR" "$NATIVE_STORE_DIR" || true
+            rm -f "$INSTALL_DIR/bin/cubexd" 2>/dev/null || true
             cp "$CURRENT_SCRIPT_DIR/../dist/cubexd-linux-$TARGET_ARCH" "$INSTALL_DIR/bin/cubexd"
             NEED_DOWNLOAD=0
         fi
@@ -339,7 +344,9 @@ EOF
             if [ -s "$TMP_ZIP" ] && zip_is_valid "$TMP_ZIP"; then
                 if command -v systemctl >/dev/null 2>&1; then systemctl stop cubex cubexd 2>/dev/null || true; fi
                 if command -v rc-service >/dev/null 2>&1; then rc-service cubex stop 2>/dev/null || rc-service cubexd stop 2>/dev/null || true; fi
-                pkill -x cubexd 2>/dev/null || true
+                pkill -x cubexd 2>/dev/null || killall cubexd 2>/dev/null || true
+                pkill -x mihomo 2>/dev/null || killall mihomo 2>/dev/null || true
+                pkill -x sing-box 2>/dev/null || killall sing-box 2>/dev/null || true
                 cubex_converge_single_store_links "$INSTALL_DIR" "$NATIVE_STORE_DIR" || true
                 cubex_extract_native_into_store "$TMP_ZIP" "$INSTALL_DIR" "$NATIVE_STORE_DIR"
                 msg "${GREEN}✅ 完整归档已成功释放至 ${INSTALL_DIR} (单卷 store: ${NATIVE_STORE_DIR})${NC}"
@@ -367,6 +374,8 @@ EOF
             msg "${RED}❌ 致命错误: 双引擎核心文件 (sing-box / mihomo) 均缺失！${NC}"
             msg "${YELLOW}👉 解决建议: 请检查宿主网络/镜像源连接，或将完整的 CubeX-*-linux-${TARGET_ARCH}.zip 放置于 /tmp/ 目录后重新运行。${NC}"
             exit 1
+        elif [ ! -f "$INSTALL_DIR/bin/sing-box" ] || [ ! -f "$INSTALL_DIR/bin/mihomo" ]; then
+            msg "${YELLOW}⚠️ 警告: 检测到仅存在单一代理内核 (mihomo=$([ -f "$INSTALL_DIR/bin/mihomo" ] && echo OK || echo MISSING), sing-box=$([ -f "$INSTALL_DIR/bin/sing-box" ] && echo OK || echo MISSING))，双核热切换将受限！${NC}"
         fi
 
         mkdir -p /usr/local/bin 2>/dev/null || true
@@ -437,8 +446,8 @@ EOF
             command -v rc-service >/dev/null 2>&1 && { rc-service cubex restart >/dev/null 2>&1 || rc-service cubex start >/dev/null 2>&1 || true; }
             msg "${GREEN}✅ OpenRC 服务已注册并启动 (/etc/init.d/cubex, 单卷: ${NATIVE_STORE_DIR}, 软上限: ${HOST_GOMEMLIMIT})${NC}"
         else
-            CUBEX_STORAGE_MODE=single_store CUBEX_STORE_DIR="${NATIVE_STORE_DIR}" nohup "$INSTALL_DIR/bin/cubexd" -dir "$INSTALL_DIR" -listen ":${APP_PORT}" </dev/null >/var/log/cubex.log 2>&1 &
-            msg "${GREEN}✅ 后台守护进程已拉起 (PID: $!)${NC}"
+            CUBEX_STORAGE_MODE=single_store CUBEX_STORE_DIR="${NATIVE_STORE_DIR}" GOMEMLIMIT="${HOST_GOMEMLIMIT}" GOGC="${HOST_GOGC}" GODEBUG="madvdontneed=1" nohup "$INSTALL_DIR/bin/cubexd" -dir "$INSTALL_DIR" -listen ":${APP_PORT}" </dev/null >/var/log/cubex.log 2>&1 &
+            msg "${GREEN}✅ 后台守护进程已拉起 (PID: $!, 软上限: ${HOST_GOMEMLIMIT})${NC}"
         fi
 
         if [ -n "${CUSTOM_VER:-}" ] && [ -z "${REL_TAG:-}" ]; then

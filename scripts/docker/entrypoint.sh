@@ -120,11 +120,21 @@ if [ ! -f "/app/etc/config.yaml" ] && [ ! -f "/app/etc/config.json" ]; then
     cp -rn /app/defaults/etc/* /app/etc/ 2>/dev/null || cp -r /app/defaults/etc/* /app/etc/ 2>/dev/null || true
 fi
 
-# Always ensure rules and geodata exist in /app/etc
+# Always ensure dual-engine rulesets (Mihomo .mrs + sing-box .srs) and geodata exist in /app/etc
 mkdir -p /app/etc/rules
-if [ -d "/app/defaults/etc/rules" ] && [ ! -f "/app/etc/rules/adblocksingbox.srs" ]; then
-    echo "📦 [CubeX] Initializing dual-engine rulesets (MRS / SRS) to /app/etc/rules..."
-    cp -rn /app/defaults/etc/rules/* /app/etc/rules/ 2>/dev/null || cp -r /app/defaults/etc/rules/* /app/etc/rules/ 2>/dev/null || true
+if [ -d "/app/defaults/etc/rules" ]; then
+    _missing_rules=0
+    for _rf in /app/defaults/etc/rules/*; do
+        [ -f "$_rf" ] || continue
+        _rb=$(basename "$_rf")
+        if [ ! -f "/app/etc/rules/$_rb" ]; then
+            cp "$_rf" "/app/etc/rules/$_rb" 2>/dev/null || true
+            _missing_rules=$((_missing_rules + 1))
+        fi
+    done
+    if [ "$_missing_rules" -gt 0 ]; then
+        echo "📦 [CubeX] Synced ${_missing_rules} missing dual-engine rulesets (MRS / SRS) to /app/etc/rules..."
+    fi
 fi
 
 if [ ! -f "/app/etc/geosite.dat" ] && [ -f "/app/defaults/etc/geosite.dat" ]; then
@@ -140,8 +150,74 @@ if [ ! -f "/app/data/config.ir.json" ]; then
     cp -rn /app/defaults/data/* /app/data/ 2>/dev/null || cp -r /app/defaults/data/* /app/data/ 2>/dev/null || true
 fi
 
+# 2.5 Adaptive Memory Tiering (cgroups v2/v1 + /proc/meminfo -> <512MB / 1GB / 2GB / 4GB+)
+_TOTAL_MEM_KB=0
+if [ -r /sys/fs/cgroup/memory.max ]; then
+    _cg2=$(cat /sys/fs/cgroup/memory.max 2>/dev/null | tr -d ' \r\n' || true)
+    case "$_cg2" in
+        ''|max|*[!0-9]*) ;;
+        *)
+            _v=$((_cg2 / 1024))
+            [ "$_v" -gt 0 ] && _TOTAL_MEM_KB="$_v"
+            ;;
+    esac
+fi
+if [ -r /sys/fs/cgroup/memory/memory.limit_in_bytes ]; then
+    _cg1=$(cat /sys/fs/cgroup/memory/memory.limit_in_bytes 2>/dev/null | tr -d ' \r\n' || true)
+    case "$_cg1" in
+        ''|*[!0-9]*) ;;
+        *)
+            if [ "${#_cg1}" -lt 15 ]; then
+                _v=$((_cg1 / 1024))
+                if [ "$_v" -gt 0 ] && { [ "$_TOTAL_MEM_KB" -eq 0 ] || [ "$_v" -lt "$_TOTAL_MEM_KB" ]; }; then
+                    _TOTAL_MEM_KB="$_v"
+                fi
+            fi
+            ;;
+    esac
+fi
+if [ -r /proc/meminfo ]; then
+    _pm=$(awk '/^MemTotal:/ {print $2; exit}' /proc/meminfo 2>/dev/null || true)
+    case "$_pm" in
+        ''|*[!0-9]*) ;;
+        *)
+            if [ "$_pm" -gt 0 ] && { [ "$_TOTAL_MEM_KB" -eq 0 ] || [ "$_pm" -lt "$_TOTAL_MEM_KB" ]; }; then
+                _TOTAL_MEM_KB="$_pm"
+            fi
+            ;;
+    esac
+fi
+[ "$_TOTAL_MEM_KB" -le 0 ] && _TOTAL_MEM_KB=1048576
+
+if [ "$_TOTAL_MEM_KB" -le 300000 ]; then
+    _AUTO_GOMEMLIMIT="64MiB"
+    _AUTO_GOGC="50"
+elif [ "$_TOTAL_MEM_KB" -le 600000 ]; then
+    _AUTO_GOMEMLIMIT="120MiB"
+    _AUTO_GOGC="50"
+elif [ "$_TOTAL_MEM_KB" -le 1500000 ]; then
+    _AUTO_GOMEMLIMIT="256MiB"
+    _AUTO_GOGC="80"
+elif [ "$_TOTAL_MEM_KB" -le 3000000 ]; then
+    _AUTO_GOMEMLIMIT="512MiB"
+    _AUTO_GOGC="100"
+else
+    _AUTO_GOMEMLIMIT="1024MiB"
+    _AUTO_GOGC="100"
+fi
+if [ -z "${GOMEMLIMIT:-}" ]; then
+    export GOMEMLIMIT="$_AUTO_GOMEMLIMIT"
+fi
+if [ -z "${GOGC:-}" ]; then
+    export GOGC="$_AUTO_GOGC"
+fi
+if [ -z "${GODEBUG:-}" ]; then
+    export GODEBUG="madvdontneed=1"
+fi
+
 # 3. Enable IP Forwarding and NAT Masquerade for Gateway / Secondary Router Mode
 sysctl -w net.ipv4.ip_forward=1 >/dev/null 2>&1 || ( [ -w /proc/sys/net/ipv4/ip_forward ] && echo 1 > /proc/sys/net/ipv4/ip_forward 2>/dev/null ) || true
+sysctl -w net.ipv6.conf.all.forwarding=1 >/dev/null 2>&1 || true
 iptables -P FORWARD ACCEPT 2>/dev/null || true
 # 3.1 Fast-Path PREROUTING Bypass for Local & Private Subnets (Minimizes CPU on fnOS / Docker / PVE)
 iptables -t mangle -C PREROUTING -d 10.0.0.0/8 -j RETURN 2>/dev/null || iptables -t mangle -I PREROUTING 1 -d 10.0.0.0/8 -j RETURN 2>/dev/null || true
@@ -166,22 +242,45 @@ sysctl -w net.ipv4.conf.default.send_redirects=0 2>/dev/null || true
 iptables -t mangle -C POSTROUTING -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --clamp-mss-to-pmtu 2>/dev/null || \
 iptables -t mangle -A POSTROUTING -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --clamp-mss-to-pmtu 2>/dev/null || true
 
-# High-Performance TCP Socket & Queue Tuning (Universal Dual-Engine Line-Speed Base: Mihomo × sing-box)
+# Tiered TCP Socket & Queue Tuning (Adaptive to RAM tier: <512MB / 1GB / 2GB / 4GB+)
 if [ -d /sys/class/net/eth0 ]; then
     ip link set eth0 txqueuelen 10000 2>/dev/null || true
 fi
-sysctl -w net.core.somaxconn=16384 2>/dev/null || true
-sysctl -w net.core.netdev_max_backlog=32768 2>/dev/null || true
+if [ "$_TOTAL_MEM_KB" -le 600000 ]; then
+    sysctl -w net.core.somaxconn=4096 2>/dev/null || true
+    sysctl -w net.core.netdev_max_backlog=8192 2>/dev/null || true
+    sysctl -w net.ipv4.tcp_rmem="4096 87380 4194304" 2>/dev/null || true
+    sysctl -w net.ipv4.tcp_wmem="4096 65536 4194304" 2>/dev/null || true
+    sysctl -w net.ipv4.tcp_max_syn_backlog=4096 2>/dev/null || true
+    sysctl -w net.ipv4.tcp_max_tw_buckets=65536 2>/dev/null || true
+elif [ "$_TOTAL_MEM_KB" -le 1500000 ]; then
+    sysctl -w net.core.somaxconn=8192 2>/dev/null || true
+    sysctl -w net.core.netdev_max_backlog=16384 2>/dev/null || true
+    sysctl -w net.ipv4.tcp_rmem="8192 262144 8388608" 2>/dev/null || true
+    sysctl -w net.ipv4.tcp_wmem="8192 262144 8388608" 2>/dev/null || true
+    sysctl -w net.ipv4.tcp_max_syn_backlog=8192 2>/dev/null || true
+    sysctl -w net.ipv4.tcp_max_tw_buckets=262144 2>/dev/null || true
+elif [ "$_TOTAL_MEM_KB" -le 3000000 ]; then
+    sysctl -w net.core.somaxconn=12288 2>/dev/null || true
+    sysctl -w net.core.netdev_max_backlog=24576 2>/dev/null || true
+    sysctl -w net.ipv4.tcp_rmem="16384 524288 16777216" 2>/dev/null || true
+    sysctl -w net.ipv4.tcp_wmem="16384 524288 16777216" 2>/dev/null || true
+    sysctl -w net.ipv4.tcp_max_syn_backlog=12288 2>/dev/null || true
+    sysctl -w net.ipv4.tcp_max_tw_buckets=524288 2>/dev/null || true
+else
+    sysctl -w net.core.somaxconn=16384 2>/dev/null || true
+    sysctl -w net.core.netdev_max_backlog=32768 2>/dev/null || true
+    sysctl -w net.ipv4.tcp_rmem="16384 1048576 33554432" 2>/dev/null || true
+    sysctl -w net.ipv4.tcp_wmem="16384 1048576 33554432" 2>/dev/null || true
+    sysctl -w net.ipv4.tcp_max_syn_backlog=16384 2>/dev/null || true
+    sysctl -w net.ipv4.tcp_max_tw_buckets=1440000 2>/dev/null || true
+fi
 sysctl -w net.ipv4.ip_local_port_range="10240 65535" 2>/dev/null || true
-sysctl -w net.ipv4.tcp_rmem="16384 1048576 33554432" 2>/dev/null || true
-sysctl -w net.ipv4.tcp_wmem="16384 1048576 33554432" 2>/dev/null || true
 sysctl -w net.ipv4.tcp_window_scaling=1 2>/dev/null || true
 sysctl -w net.ipv4.tcp_timestamps=1 2>/dev/null || true
 sysctl -w net.ipv4.tcp_sack=1 2>/dev/null || true
 sysctl -w net.ipv4.tcp_fastopen=3 2>/dev/null || true
 sysctl -w net.ipv4.tcp_slow_start_after_idle=0 2>/dev/null || true
-sysctl -w net.ipv4.tcp_max_syn_backlog=16384 2>/dev/null || true
-sysctl -w net.ipv4.tcp_max_tw_buckets=1440000 2>/dev/null || true
 sysctl -w net.ipv4.tcp_fin_timeout=10 2>/dev/null || true
 sysctl -w net.ipv4.tcp_tw_reuse=1 2>/dev/null || true
 
@@ -194,14 +293,25 @@ fi
 # 4. Set working directory and listen port
 LISTEN_PORT="${CUBEX_PORT:-2026}"
 export CUBEX_SUPERVISED=1
-echo "🌟 [CubeX] Listening on 0.0.0.0:${LISTEN_PORT} (Dual-Engine: Mihomo + sing-box ready, CUBEX_SUPERVISED=1)"
+echo "🌟 [CubeX] Listening on 0.0.0.0:${LISTEN_PORT} (Dual-Engine: Mihomo + sing-box ready, GOMEMLIMIT=${GOMEMLIMIT}, GOGC=${GOGC}, CUBEX_SUPERVISED=1)"
 
 chmod +x /app/bin/* 2>/dev/null || true
 cd /app
 while true; do
-    # Reap any orphaned proxy core processes before respawning the single control-plane daemon
+    # Reap any orphaned proxy core processes and stale Fake-IP routes/conntrack before respawning cubexd
     pkill -x mihomo 2>/dev/null || killall mihomo 2>/dev/null || true
     pkill -x sing-box 2>/dev/null || killall sing-box 2>/dev/null || true
+    if command -v ip >/dev/null 2>&1; then
+        for _ep_cidr in 198.18.0.0/15 198.18.0.0/16 198.19.0.0/16; do
+            ip route del "$_ep_cidr" dev cubex-tun >/dev/null 2>&1 || true
+        done
+    fi
+    if command -v conntrack >/dev/null 2>&1; then
+        for _ep_ct in 198.18.0.0/15 198.18.0.0/16 198.19.0.0/16; do
+            conntrack -D -d "$_ep_ct" >/dev/null 2>&1 || true
+            conntrack -D -s "$_ep_ct" >/dev/null 2>&1 || true
+        done
+    fi
     /app/bin/cubexd -dir /app -listen ":${LISTEN_PORT}" "$@" || true
     echo "🔄 [CubeX] Daemon exited. Respawning in 1 second..."
     sleep 1

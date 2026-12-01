@@ -25,7 +25,6 @@ services:
       - CUBEX_STORAGE_MODE=single_store
       - CUBEX_HOST_PLATFORM=fnos
       - CUBEX_DEPLOY_METHOD=docker
-      - GOMEMLIMIT=128MiB
       - CUBEX_PORT=2026
       - CUBEX_LISTEN=:2026
     logging:

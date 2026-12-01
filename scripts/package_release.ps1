@@ -30,7 +30,13 @@ if (Test-Path $ReleaseDir) {
     Remove-Item -Path "$ReleaseDir\*" -Recurse -Force -ErrorAction SilentlyContinue
 }
 
-# 0. Mandatory Pre-Release Full-Stack Health Audit
+# 0. Mandatory Pre-Release Full-Stack Health Audit & Installer Parity Check
+python "$PSScriptRoot\build_installers.py" --check
+if ($LASTEXITCODE -ne 0) {
+    Write-Error "Installer parity & POSIX syntax check failed! Release aborted."
+    exit 1
+}
+
 if (-not $SkipHealthAudit) {
     Write-Host "🩺 [0/4] Executing Mandatory Full-Stack Health Audit Doctor..." -ForegroundColor Yellow
 
@@ -44,7 +50,7 @@ if (-not $SkipHealthAudit) {
 
     }
 } else {
-    Write-Host "🛡️ [0/4] Skipping live CT107/Router probe in health audit (-SkipHealthAudit)" -ForegroundColor DarkCyan
+    Write-Host "🛡️ [0/4] Skipping codebase health audit (-SkipHealthAudit)" -ForegroundColor DarkCyan
 }
 
 
@@ -322,8 +328,8 @@ if ($LASTEXITCODE -ne 0) {
 }
 
 if (-not $SkipRetention) {
-    # Enforce Strict 10-Version Retention Policy Across All Platforms
+    # Enforce Strict 5-Version Retention Policy Across All Platforms
     python "$RootDir\scripts\enforce_10_version_retention.py"
 } else {
-    Write-Host "ℹ️  Skipping remote 10-version retention cleanup (-SkipRetention)" -ForegroundColor DarkCyan
+    Write-Host "ℹ️  Skipping remote 5-version retention cleanup (-SkipRetention)" -ForegroundColor DarkCyan
 }

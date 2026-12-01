@@ -506,12 +506,6 @@ def audit_tar(archive_path, expected_version="", allow_windows=False):
     print(f"   -> Checked {files_checked} total files ({configs_checked} config/text files, {cubexd_checked} cubexd binaries).")
     return errors, cubexd_checked
 
-    if expected_version and "cubex" in archive_name.lower() and cubexd_checked == 0:
-        errors.append(f"[{archive_name}] VERSION AUDIT ERROR: No cubexd executable found inside TAR/OCI archive!")
-
-    print(f"   -> Checked {files_checked} total files ({configs_checked} config/text files, {cubexd_checked} cubexd binaries).")
-    return errors, cubexd_checked
-
 def _split_run_archive(run_path):
     with open(run_path, "rb") as rf:
         raw = rf.read()
@@ -892,7 +886,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="CubeX Release Artifacts Desensitization & Version Auditor")
     parser.add_argument("release_dir", nargs="?", default=os.path.join(os.path.dirname(__file__), "..", "dist", "release"))
     parser.add_argument("--allow-windows", action="store_true", help="Allow Windows release binaries")
-    parser.add_argument("--expected-version", "--version", dest="expected_version", default=None, help="Expected cubexd version string (e.g. v9.96)")
+    parser.add_argument("--expected-version", "--version", dest="expected_version", default=None, help="Expected cubexd version string (e.g. v10.0.5)")
     parser.add_argument("--size-gate", action="store_true", help="Enforce cubex-slimmer size limits on release packages")
     parsed = parser.parse_args()
     audit_directory(parsed.release_dir, allow_windows=parsed.allow_windows, expected_version=parsed.expected_version, size_gate=parsed.size_gate)

@@ -13,8 +13,9 @@ SKIP_RETENTION="${SKIP_RETENTION:-0}"
 
 echo "📦 Starting CubeX $VERSION Complete Release Packaging (Dual-Core Embedded)..."
 
-# 0. Mandatory Pre-Release Full-Stack Health Audit
+# 0. Mandatory Pre-Release Full-Stack Health Audit & Installer Parity Check
 echo "🩺 [0/4] Executing Mandatory Full-Stack Health Audit Doctor..."
+python3 "$ROOT_DIR/scripts/build_installers.py" --check
 python3 "$ROOT_DIR/scripts/audit_codebase_health.py"
 
 # 1. Clean and prepare output directories
@@ -66,7 +67,7 @@ assemble_zip_package() {
     cp "$ROOT_DIR/README.md" "$stage_dir/"
     cp "$ROOT_DIR/LICENSE" "$stage_dir/"
 
-    (cd "$DIST_DIR/staging" && zip -rq "$RELEASE_DIR/$target_name.zip" "$target_name")
+    (cd "$stage_dir" && zip -rq "$RELEASE_DIR/$target_name.zip" .)
     rm -rf "$stage_dir"
 }
 
@@ -89,8 +90,16 @@ cp "$DIST_DIR/cubexd-linux-arm64" "$RELEASE_DIR/cubexd-linux-arm64"
 python3 "$ROOT_DIR/scripts/protect_script.py"
 rm -rf "$DIST_DIR/staging"
 
-# Generate SHA256SUMS
-(cd "$RELEASE_DIR" && sha256sum * | grep -v "SHA256SUMS" > SHA256SUMS)
+# Generate SHA256SUMS deterministically over release files only
+rm -f "$RELEASE_DIR/SHA256SUMS"
+(
+    cd "$RELEASE_DIR"
+    for f in *; do
+        [ -f "$f" ] || continue
+        [ "$f" = "SHA256SUMS" ] && continue
+        sha256sum "$f"
+    done > SHA256SUMS
+)
 
 echo "🛡️  Executing Mandatory Post-Packaging Desensitization & Size-Gate Audit..."
 python3 "$ROOT_DIR/scripts/audit_release_artifacts.py" "$RELEASE_DIR" --expected-version "$VERSION" --size-gate
