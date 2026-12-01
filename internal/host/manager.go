@@ -1858,10 +1858,13 @@ iptables -P FORWARD DROP
 echo "  -> 放行已建立连接状态跟踪..."
 iptables -C FORWARD -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT 2>/dev/null || iptables -C FORWARD -m state --state RELATED,ESTABLISHED -j ACCEPT 2>/dev/null || iptables -I FORWARD 1 -m state --state RELATED,ESTABLISHED -j ACCEPT
 
-# 4. 定向放行 RFC1918 局域网私网互访
-echo "  -> 定向放行局域网私网流量互访..."
+# 4. 定向放行 RFC1918 局域网私网互访与 Fake-IP (198.18.0.0/15) 转发
+echo "  -> 定向放行局域网私网与 Fake-IP (198.18.0.0/15) 转发..."
 iptables -C FORWARD -s 192.168.0.0/16 -d 192.168.0.0/16 -j ACCEPT 2>/dev/null || iptables -I FORWARD 2 -s 192.168.0.0/16 -d 192.168.0.0/16 -j ACCEPT
 iptables -C FORWARD -s 10.0.0.0/8 -d 10.0.0.0/8 -j ACCEPT 2>/dev/null || iptables -I FORWARD 3 -s 10.0.0.0/8 -d 10.0.0.0/8 -j ACCEPT
+iptables -C FORWARD -s 172.16.0.0/12 -d 172.16.0.0/12 -j ACCEPT 2>/dev/null || iptables -I FORWARD 4 -s 172.16.0.0/12 -d 172.16.0.0/12 -j ACCEPT
+iptables -C FORWARD -d 198.18.0.0/15 -j ACCEPT 2>/dev/null || iptables -I FORWARD 5 -d 198.18.0.0/15 -j ACCEPT
+iptables -C FORWARD -s 198.18.0.0/15 -j ACCEPT 2>/dev/null || iptables -I FORWARD 6 -s 198.18.0.0/15 -j ACCEPT
 
 # 5. 放行核心 Web 面板 TCP 2026 端口
 echo "  -> 放行 CubeX Web 面板端口 (TCP 2026)..."

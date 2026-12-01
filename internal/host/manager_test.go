@@ -320,3 +320,20 @@ func TestNewManager_DefaultHostEmpty(t *testing.T) {
 		t.Fatalf("expected empty default host without hardcoded gateway IP, got %q", got)
 	}
 }
+
+func TestGenerateFirewallScript_StrictAllowsRFC1918AndFakeIP(t *testing.T) {
+	m := NewManager(t.TempDir())
+	script := m.GenerateFirewallScript("strict", false)
+	for _, want := range []string{
+		"iptables -P FORWARD DROP",
+		"-s 192.168.0.0/16 -d 192.168.0.0/16 -j ACCEPT",
+		"-s 10.0.0.0/8 -d 10.0.0.0/8 -j ACCEPT",
+		"-s 172.16.0.0/12 -d 172.16.0.0/12 -j ACCEPT",
+		"-d 198.18.0.0/15 -j ACCEPT",
+		"-s 198.18.0.0/15 -j ACCEPT",
+	} {
+		if !strings.Contains(script, want) {
+			t.Fatalf("strict firewall script missing required rule %q", want)
+		}
+	}
+}
