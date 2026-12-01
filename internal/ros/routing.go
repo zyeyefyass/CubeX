@@ -1170,7 +1170,7 @@ func (m *Manager) ApplyRouting(targetIP string) (*ApplyResult, error) {
 				if strings.Contains(srcAddr, targetIP) {
 					hasOutboundAccept = true
 				}
-				if strings.Contains(dstAddr, "198.18.") {
+				if strings.Contains(dstAddr, "198.18.") || strings.Contains(dstAddr, "198.19.") {
 					hasFakeIPAccept = true
 				}
 			}

@@ -65,7 +65,17 @@ func (s *Server) RegisterRoutes(mux *http.ServeMux) {
 
 	mux.HandleFunc("/api/v1/doctor/export-card", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		doc := diagnostics.RunDoctorCardWithWorkDir(r.Context(), detectOutboundIP(), 2026, "198.18.0.0/15", s.workDir)
+		panelPort := 2026
+		if _, pStr, err := net.SplitHostPort(r.Host); err == nil {
+			if p, pErr := strconv.Atoi(pStr); pErr == nil && p > 0 && p <= 65535 {
+				panelPort = p
+			}
+		} else if envPort := strings.TrimSpace(os.Getenv("CUBEX_PORT")); envPort != "" {
+			if p, pErr := strconv.Atoi(envPort); pErr == nil && p > 0 && p <= 65535 {
+				panelPort = p
+			}
+		}
+		doc := diagnostics.RunDoctorCardWithWorkDir(r.Context(), detectOutboundIP(), panelPort, "198.18.0.0/15", s.workDir)
 		activeCore := string(s.engMgr.GetActiveEngine())
 		_ = json.NewEncoder(w).Encode(map[string]any{
 			"code": 0,

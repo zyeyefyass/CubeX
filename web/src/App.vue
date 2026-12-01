@@ -125,23 +125,9 @@
 
       </div>
 
-      <!-- Desktop Sidebar Bottom: Deployer Entry & GitHub Official Repository Card -->
+      <!-- Desktop Sidebar Bottom: GitHub Official Repository Card -->
 
-      <div class="p-3 border-t bg-transparent mt-auto select-none shrink-0 space-y-2" style="border-color: var(--cbx-border-soft);">
-
-        <a href="/deploy"
-          class="w-full flex items-center justify-between px-3 py-2 rounded-lg border cbx-text-main hover:border-[var(--cbx-border-strong)] transition-colors duration-150 group cursor-pointer"
-          style="border-color: var(--cbx-border); background: var(--cbx-surface-sub);"
-          title="打开 CubeX 独立部署与主路由联动向导">
-          <div class="flex items-center gap-2.5 min-w-0">
-            <CbxIcon name="rocket" :size="16" style="color: var(--cbx-accent-fg);" class="shrink-0" />
-            <div class="flex flex-col text-left leading-none min-w-0">
-              <span class="text-xs font-semibold tracking-tight cbx-text-main whitespace-nowrap">部署与联动向导</span>
-              <span class="text-[10px] cbx-text-muted font-mono tracking-tight mt-1 truncate">主路由联动 · 轻量沙盒安装</span>
-            </div>
-          </div>
-          <span class="cbx-text-muted text-xs font-mono shrink-0">→</span>
-        </a>
+      <div class="p-3 border-t bg-transparent mt-auto select-none shrink-0" style="border-color: var(--cbx-border-soft);">
 
         <a href="https://github.com/zyeyefyass/CubeX" target="_blank" rel="noopener noreferrer"
 
@@ -4056,7 +4042,7 @@ const mainRouterPlatform = computed(() => {
     return {
       name: 'RouterOS',
       version: ver,
-      logo: '/host-routeros-icon.svg'
+      logo: '/host-routeros.svg'
     }
   }
   if (p.includes('ikuai') || name.includes('ikuai') || name.includes('爱快')) {
@@ -4101,7 +4087,7 @@ const mainRouterPlatform = computed(() => {
     return {
       name: 'RouterOS',
       version: ver,
-      logo: '/host-routeros-icon.svg'
+      logo: '/host-routeros.svg'
     }
   }
   return {
@@ -13518,12 +13504,14 @@ async function fetchHostConfig() {
 
     if (data && data.host) {
 
+      const rawPlat = String(data.platform_type || '').toLowerCase()
+      const normalizedPlat = (rawPlat === 'routeros' || rawPlat === 'ikuai' || rawPlat === 'openwrt') ? rawPlat : ''
       hostConfig.value = {
         host: data.host || '',
         port: data.port || 80,
         user: data.user || '',
         password: data.password || '',
-        platform_type: data.platform_type || ''
+        platform_type: normalizedPlat
       }
 
 
@@ -13539,7 +13527,7 @@ function onHostPlatformChange() {
 
   const curPort = Number(hostConfig.value.port || 0)
 
-  if (plat === 'openwrt' || plat === 'linux') {
+  if (plat === 'openwrt') {
 
     if (!curPort || curPort === 80 || curPort === 443) {
 

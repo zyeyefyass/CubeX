@@ -80,10 +80,10 @@
       </a>
 
       <div
-        class="flex items-center gap-1 sm:gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-full macos-capsule text-xs select-none transition-colors cursor-default max-w-[130px] sm:max-w-none whitespace-nowrap shrink-0"
+        class="flex items-center gap-1.5 sm:gap-2 px-2.5 sm:px-3 py-1.5 rounded-full macos-capsule text-xs select-none transition-colors cursor-default max-w-[140px] sm:max-w-none whitespace-nowrap shrink-0"
         :title="`主路由: ${routerName} ${routerVersion}`"
       >
-        <img :src="routerLogo" class="w-4 h-4 object-contain shrink-0" :alt="routerName" />
+        <img :src="routerLogo" class="w-5 h-5 object-contain shrink-0" :alt="routerName" />
         <span class="font-semibold cbx-text-main hidden lg:inline truncate">{{ routerName }}</span>
         <span class="cbx-text-muted font-mono text-[10px] hidden lg:inline">·</span>
         <span class="font-mono text-[11px] font-semibold truncate tabular-nums" style="color: var(--cbx-accent-fg);">{{ routerVersion }}</span>

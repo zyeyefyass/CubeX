@@ -3,30 +3,11 @@ import { apiFetch } from '../../src/utils/apiFetch'
 
 export const PLATFORM_CATALOG = [
   {
-    id: 'linux',
-    name: '普通 Linux (轻量沙盒运行)',
-    subtitle: 'Debian · Ubuntu · Alpine · 群晖 · Unraid',
-    logo: '/host-linux.svg',
-    defaultPort: 22,
-    portLabel: 'SSH 端口',
-    supportsLocal: true,
-    storageHint: '数据集中存放: /opt/cubex/store',
-  },
-  {
-    id: 'pve_lxc',
-    name: 'Proxmox VE 容器 (轻量沙盒运行)',
-    subtitle: '自动分配空闲容器编号 · 约 80MB 内存极速运行',
-    logo: '/host-pve.svg',
-    defaultPort: 22,
-    portLabel: 'PVE SSH 端口',
-    supportsLocal: false,
-    storageHint: '数据集中存放: /opt/cubex/store',
-  },
-  {
     id: 'routeros',
+    category: 'router',
     name: 'MikroTik RouterOS v7 (主路由一键共生自愈)',
     subtitle: '自动配好分流路由 · 断网秒切回原网络保底',
-    logo: '/host-routeros-icon.svg',
+    logo: '/host-routeros.svg',
     defaultPort: 80,
     portLabel: '网页管理端口 (80/443)',
     supportsLocal: false,
@@ -34,6 +15,7 @@ export const PLATFORM_CATALOG = [
   },
   {
     id: 'ikuai',
+    category: 'router',
     name: '爱快 iKuai 3.x / 4.0 (主路由一键共生自愈)',
     subtitle: '自动下发回指路由与 DNS · 断网自动保底',
     logo: '/host-ikuai.svg',
@@ -44,6 +26,7 @@ export const PLATFORM_CATALOG = [
   },
   {
     id: 'openwrt',
+    category: 'router',
     name: 'OpenWrt / iStoreOS (主路由一键共生自愈)',
     subtitle: '自动配置路由与防环路 · 断网秒切回原网络',
     logo: '/host-openwrt.svg',
@@ -51,16 +34,6 @@ export const PLATFORM_CATALOG = [
     portLabel: 'SSH / 网页管理端口',
     supportsLocal: true,
     storageHint: '.run 安装包或 Docker 单文件夹',
-  },
-  {
-    id: 'fnos',
-    name: '飞牛 fnOS NAS (轻量沙盒运行)',
-    subtitle: '集中存放在 /vol1 单文件夹 · 内网影音满速直通',
-    logo: '/host-fnos.svg',
-    defaultPort: 22,
-    portLabel: '飞牛 SSH 端口',
-    supportsLocal: true,
-    storageHint: '数据集中存放: /vol1/@appdata/cubex',
   },
 ]
 
@@ -101,11 +74,11 @@ export function useDeployerState() {
   })
 
   const targetForm = reactive({
-    platform: 'fnos',
-    local_mode: true,
+    platform: 'routeros',
+    local_mode: false,
     host: '',
-    port: 22,
-    username: 'root',
+    port: 80,
+    username: 'admin',
     password: '',
     install_dir: '',
     listen_port: 2026,

@@ -885,7 +885,7 @@ func (s *Server) handleDualCoreDiagnose(w http.ResponseWriter, r *http.Request) 
 
 					ip := fmt.Sprintf("%d.%d.%d.%d", resp[n-4], resp[n-3], resp[n-2], resp[n-1])
 
-					if strings.HasPrefix(ip, "198.18.") {
+					if strings.HasPrefix(ip, "198.18.") || strings.HasPrefix(ip, "198.19.") {
 
 						dnsOK = true
 

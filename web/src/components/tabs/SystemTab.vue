@@ -118,9 +118,9 @@
           <div class="flex flex-wrap items-center justify-between gap-2 border-b pb-2.5" style="border-color: var(--cbx-border-soft);">
             <div class="flex items-center gap-2 flex-wrap">
               <CbxIcon name="key" :size="16" style="color: var(--cbx-accent-fg);" />
-              <span class="font-bold cbx-text-main tracking-wide">宿主共生凭据与鉴权</span>
+              <span class="font-bold cbx-text-main tracking-wide">主路由共生凭据与鉴权</span>
               <span class="text-[10px] font-mono px-2.5 py-0.5 rounded-full cbx-badge-ok font-bold">
-                {{ app.isRouterOS ? 'RouterOS REST API' : (app.isOpenWrt ? 'OpenWrt UCI / SSH' : (app.isIKuai ? '爱快 Web-RPC' : 'Docker / Linux 内核')) }}
+                {{ app.isRouterOS ? 'RouterOS REST API' : (app.isOpenWrt ? 'OpenWrt UCI / SSH' : (app.isIKuai ? '爱快 Web-RPC' : '三大主路由联动')) }}
               </span>
             </div>
             <span class="text-[11px] cbx-text-muted font-mono font-medium">凭据仅保存在当前容器，绝不上传云端</span>
@@ -128,14 +128,13 @@
 
           <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 text-xs">
             <div>
-              <label class="block text-[11px] cbx-text-main font-bold mb-1">宿主底座类型</label>
+              <label class="block text-[11px] cbx-text-main font-bold mb-1">主路由系统类型</label>
               <select v-model="app.hostConfig.platform_type" @change="app.onHostPlatformChange"
                 class="w-full px-3 py-2 rounded-xl text-xs font-mono focus:outline-none transition-all font-medium">
-                <option value="">自动探测 (Auto)</option>
+                <option value="">自动探测 (三大主路由)</option>
                 <option value="routeros">RouterOS v7 (REST)</option>
                 <option value="ikuai">爱快 iKuai (Web-RPC)</option>
                 <option value="openwrt">OpenWrt / iStoreOS (SSH)</option>
-                <option value="linux">Linux / 飞牛 / PVE (SSH)</option>
               </select>
             </div>
             <div>
@@ -146,7 +145,7 @@
             <div>
               <label class="block text-[11px] cbx-text-main font-bold mb-1">
                 管理端口
-                <span class="text-[10px] font-normal cbx-text-muted">({{ (app.hostConfig.platform_type === 'openwrt' || app.hostConfig.platform_type === 'linux') ? 'SSH:22' : 'Web:80/443' }})</span>
+                <span class="text-[10px] font-normal cbx-text-muted">({{ app.hostConfig.platform_type === 'openwrt' ? 'SSH:22' : 'Web:80/443' }})</span>
               </label>
               <input v-model.number="app.hostConfig.port" type="number" min="1" max="65535" placeholder="80 / 443 / 22"
                 class="w-full px-3 py-2 rounded-xl text-xs font-mono focus:outline-none transition-all font-medium tabular-nums" />
@@ -167,7 +166,9 @@
             <p v-if="app.hostConfig.password === '******'" class="text-[11px] font-bold font-mono" style="color: var(--cbx-ok-fg);">
               ✓ 密码已加密脱敏保存（不修改将沿用已存凭据）
             </p>
-            <span v-else></span>
+            <p v-else class="text-[11px] cbx-text-muted leading-relaxed">
+              仅联动 RouterOS / 爱快 / OpenWrt 三大主路由；普通家用硬路由无需此处联动，在路由器后台配好 DHCP DNS 与静态路由即可。
+            </p>
             <button @click="app.saveCredentialsAndLinkHost" :disabled="app.savingAndLinkingHost"
               class="px-4 py-2 rounded-xl cbx-btn-primary font-extrabold text-xs font-mono flex items-center gap-1.5 cursor-pointer active:scale-95 disabled:opacity-50">
               <CbxIcon v-if="app.savingAndLinkingHost" name="refresh" :size="14" class="animate-spin" />

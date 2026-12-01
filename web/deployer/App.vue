@@ -96,23 +96,23 @@
             <div class="flex flex-wrap items-center justify-between gap-2 border-b pb-4" style="border-color: var(--cbx-border-soft);">
               <div>
                 <div class="flex items-center gap-2 flex-wrap">
-                  <h1 class="text-base sm:text-lg font-semibold cbx-text-main">选择安装平台并检查环境</h1>
+                  <h1 class="text-base sm:text-lg font-semibold cbx-text-main">选择主路由并检查环境</h1>
                   <span class="cbx-dot-badge font-mono whitespace-nowrap">
                     <span class="cbx-dot" style="background: var(--cubex-primary);" aria-hidden="true"></span>
-                    <span>所有数据统一收进 /app/store</span>
+                    <span>三大主路由一键共生自愈</span>
                   </span>
                 </div>
-                <p class="text-xs cbx-text-sub mt-1">支持本机一键安装，或远程自动配好三大主路由共生自愈与三大轻量沙盒</p>
+                <p class="text-xs cbx-text-sub mt-1">支持自动检测并联动 RouterOS / 爱快 iKuai / OpenWrt 三大主路由，配好分流回指与断网秒级逃生保护</p>
               </div>
               <span class="text-xs font-mono tabular-nums cbx-text-muted">步骤 {{ currentStep }} / 5</span>
             </div>
 
-            <!-- 6 大底座单选矩阵 -->
+            <!-- 三大主路由单选矩阵 -->
             <fieldset class="space-y-2.5">
-              <legend class="text-xs font-semibold cbx-text-main mb-2">1. 选择目标宿主底座</legend>
+              <legend class="text-xs font-semibold cbx-text-main mb-2">1. 选择目标主路由系统</legend>
               <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                 <label
-                  v-for="plat in platforms"
+                  v-for="plat in routerPlatforms"
                   :key="plat.id"
                   class="p-3.5 rounded-lg border flex items-start gap-3 cursor-pointer transition-colors"
                   :style="{
@@ -598,7 +598,7 @@ import DoctorDrawerModal from './components/DoctorDrawerModal.vue'
 import { PLATFORM_CATALOG, useDeployerState } from './composables/useDeployerState'
 
 const { colorMode, toggleColorMode } = useColorMode()
-const platforms = PLATFORM_CATALOG
+const routerPlatforms = PLATFORM_CATALOG
 
 const {
   isBackendOnline,

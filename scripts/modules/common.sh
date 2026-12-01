@@ -10,7 +10,7 @@ RED='\033[0;31m'
 NC='\033[0m'
 BOLD='\033[1m'
 
-CUBEX_DEFAULT_TAG="v10.0.3"
+CUBEX_DEFAULT_TAG="v10.0.4"
 CUBEX_GH_MIRRORS="https://ghfast.top https://ghproxy.net https://gh-proxy.com https://gh.ddlc.top DIRECT"
 CUBEX_FASTEST_MIRROR=""
 
@@ -608,7 +608,7 @@ cubex_manifest_get() {
 # Args: manifest_path version platform_id deploy_method install_dir storage_mode store_dir data_dir etc_dir listen_port [network_mode]
 cubex_write_install_manifest() {
     _cwim_path="$1"
-    _cwim_ver="${2:-${REL_TAG:-${CUBEX_DEFAULT_TAG:-v9.998}}}"
+    _cwim_ver="${2:-${REL_TAG:-${CUBEX_DEFAULT_TAG}}}"
     _cwim_plat="${3:-linux}"
     _cwim_method="${4:-native}"
     _cwim_idir="${5:-/opt/cubex}"

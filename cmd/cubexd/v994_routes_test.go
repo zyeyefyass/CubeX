@@ -233,6 +233,20 @@ func TestAPI2_ThreeLightCheck(t *testing.T) {
 		t.Fatalf("expected dual_proxy_hint=true when Via header present, got %v", respVia["dual_proxy_hint"])
 	}
 
+	// sing-box isolated Fake-IP half (198.19.0.42) -> fakeip_dns.ok == true
+	srv.threeLightCfg.DNSAddr = startMockDNSServer(t, [4]byte{198, 19, 0, 42})
+	recSingboxFake := httptest.NewRecorder()
+	mux.ServeHTTP(recSingboxFake, httptest.NewRequest(http.MethodPost, "/api/v1/diagnostics/three-light-check", nil))
+	var respSingboxFake struct {
+		FakeIPDNS threeLightDNSResult `json:"fakeip_dns"`
+	}
+	if err := json.Unmarshal(recSingboxFake.Body.Bytes(), &respSingboxFake); err != nil {
+		t.Fatal(err)
+	}
+	if !respSingboxFake.FakeIPDNS.OK || respSingboxFake.FakeIPDNS.ResolvedIP != "198.19.0.42" {
+		t.Fatalf("expected fakeip_dns ok=true with 198.19.0.42 (sing-box pool), got %+v", respSingboxFake.FakeIPDNS)
+	}
+
 	// Non-Fake-IP DNS response (1.2.3.4) -> fakeip_dns.ok == false
 	srv.threeLightCfg.DNSAddr = startMockDNSServer(t, [4]byte{1, 2, 3, 4})
 	recNonFake := httptest.NewRecorder()

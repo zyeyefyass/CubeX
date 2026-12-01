@@ -33,7 +33,9 @@ def read_mod(rel_path: str) -> str:
 def extract_common_version() -> str:
     common = read_mod("common.sh")
     m = re.search(r'CUBEX_DEFAULT_TAG="(v?[0-9]+\.[0-9]+(?:\.[0-9]+)?)"', common)
-    return m.group(1) if m else "v9.99"
+    if m:
+        return m.group(1)
+    raise RuntimeError("CUBEX_DEFAULT_TAG missing in scripts/modules/common.sh")
 
 
 def build_install_sh() -> str:

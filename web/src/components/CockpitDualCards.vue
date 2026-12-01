@@ -290,7 +290,7 @@ function buildLightState(key, label, item, isDns = false) {
     label,
     statusLabel: ok ? '畅通' : '异常',
     metricText: isDns
-      ? (item.resolved_ip || (ok ? '198.18.x.x' : '未命中'))
+      ? (item.resolved_ip || (ok ? '198.18/19.x.x' : '未命中'))
       : (item.latency_ms > 0 ? `${item.latency_ms} ms` : (ok ? '正常' : '超时')),
     detailText: item.detail || (ok ? '链路连通正常' : '探测失败'),
     dotColor: ok ? 'var(--cbx-ok-fg)' : 'var(--cbx-danger-fg)'

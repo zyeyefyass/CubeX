@@ -428,7 +428,8 @@ func (m *Manager) GetDevices() []Device {
 						!strings.HasPrefix(srcIP, "172.17.") &&
 						!strings.HasPrefix(srcIP, "172.18.") &&
 						!strings.HasPrefix(srcIP, "172.19.") &&
-						!strings.HasPrefix(srcIP, "198.18.") {
+						!strings.HasPrefix(srcIP, "198.18.") &&
+						!strings.HasPrefix(srcIP, "198.19.") {
 						if existing, ok := deviceMap[srcIP]; ok {
 							existing.Online = true
 							existing.LastSeen = now
