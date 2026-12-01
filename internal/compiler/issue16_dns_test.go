@@ -325,6 +325,119 @@ func TestV10_DomesticDNSDirectBindingAndRealCoreValidation(t *testing.T) {
 	}
 }
 
+func TestIssue16_SubdomainForceProxyExemptsParentFakeIPFilterBothCores(t *testing.T) {
+	ir := schema.NewDefaultIR()
+	ir.Proxies = []schema.ProxyNode{
+		{Name: "JP-01", Type: "ss", Server: "198.51.100.10", Port: 443, Cipher: "aes-256-gcm", Password: "test"},
+	}
+	ir.UserOverrides = &schema.UserOverrideRules{
+		ForceProxyDomains:  []string{"pt.keepfrds.com", "sub.example.cn"},
+		ForceDirectDomains: []string{"keepfrds.com"},
+	}
+	schema.SyncAllStrategyGroups(ir)
+
+	// 1. Mihomo: parent "+.keepfrds.com" MUST be stripped from fake-ip-filter so pt.keepfrds.com receives Fake-IP,
+	//    while "+.tracker.*", "+.audiences.me", and single-label TLD "+.cn" remain intact.
+	mhBytes, err := compiler.BuildMihomo(ir)
+	if err != nil {
+		t.Fatalf("BuildMihomo failed: %v", err)
+	}
+	var mhCfg struct {
+		DNS struct {
+			FakeIPFilter     []string            `yaml:"fake-ip-filter"`
+			NameserverPolicy map[string][]string `yaml:"nameserver-policy"`
+		} `yaml:"dns"`
+		Rules []string `yaml:"rules"`
+	}
+	if err := yaml.Unmarshal(mhBytes, &mhCfg); err != nil {
+		t.Fatalf("unmarshal mihomo yaml failed: %v", err)
+	}
+	hasParentKeepfrds := false
+	hasSubKeepfrds := false
+	hasTrackerWildcard := false
+	hasAudiences := false
+	hasCN := false
+	for _, f := range mhCfg.DNS.FakeIPFilter {
+		switch strings.ToLower(strings.TrimSpace(f)) {
+		case "+.keepfrds.com", "keepfrds.com":
+			hasParentKeepfrds = true
+		case "+.pt.keepfrds.com", "pt.keepfrds.com":
+			hasSubKeepfrds = true
+		case "+.tracker.*":
+			hasTrackerWildcard = true
+		case "+.audiences.me":
+			hasAudiences = true
+		case "+.cn":
+			hasCN = true
+		}
+	}
+	if hasParentKeepfrds || hasSubKeepfrds {
+		t.Fatalf("expected neither +.keepfrds.com nor +.pt.keepfrds.com in Mihomo fake-ip-filter, got parent=%v sub=%v", hasParentKeepfrds, hasSubKeepfrds)
+	}
+	if !hasTrackerWildcard || !hasAudiences || !hasCN {
+		t.Fatalf("expected unrelated bypass entries preserved: tracker=%v audiences=%v cn=%v", hasTrackerWildcard, hasAudiences, hasCN)
+	}
+	if _, ok := mhCfg.DNS.NameserverPolicy["+.pt.keepfrds.com"]; !ok {
+		t.Fatalf("expected +.pt.keepfrds.com in Mihomo nameserver-policy")
+	}
+
+	// 2. sing-box: dns-fakeip rule for pt.keepfrds.com MUST appear before dns-direct rule containing keepfrds.com.
+	sbBytes, err := compiler.BuildSingBox(ir)
+	if err != nil {
+		t.Fatalf("BuildSingBox failed: %v", err)
+	}
+	var sbCfg struct {
+		DNS struct {
+			Rules []struct {
+				DomainSuffix []string `json:"domain_suffix"`
+				Server       string   `json:"server"`
+			} `json:"rules"`
+		} `json:"dns"`
+	}
+	if err := json.Unmarshal(sbBytes, &sbCfg); err != nil {
+		t.Fatalf("unmarshal sing-box json failed: %v", err)
+	}
+	proxyRuleIdx, directParentIdx := -1, -1
+	for i, r := range sbCfg.DNS.Rules {
+		for _, s := range r.DomainSuffix {
+			if r.Server == "dns-fakeip" && s == "pt.keepfrds.com" && proxyRuleIdx == -1 {
+				proxyRuleIdx = i
+			}
+			if r.Server == "dns-direct" && s == "keepfrds.com" && directParentIdx == -1 {
+				directParentIdx = i
+			}
+		}
+	}
+	if proxyRuleIdx == -1 {
+		t.Fatalf("expected sing-box dns-fakeip rule containing pt.keepfrds.com")
+	}
+	if directParentIdx != -1 && proxyRuleIdx > directParentIdx {
+		t.Fatalf("expected sing-box pt.keepfrds.com dns-fakeip rule (%d) before keepfrds.com dns-direct rule (%d)", proxyRuleIdx, directParentIdx)
+	}
+
+	// 3. Real dual-core validation when binaries exist in repo bin/
+	if mihomoBin := findRepoBin(t, "mihomo.exe"); mihomoBin != "" {
+		tmpDir := t.TempDir()
+		cfgPath := filepath.Join(tmpDir, "config.yaml")
+		if err := os.WriteFile(cfgPath, mhBytes, 0644); err != nil {
+			t.Fatal(err)
+		}
+		if out, err := exec.Command(mihomoBin, "-t", "-d", tmpDir, "-f", cfgPath).CombinedOutput(); err != nil {
+			t.Fatalf("bin/mihomo.exe -t failed: %v\n%s", err, string(out))
+		}
+	}
+	if sbBin := findRepoBin(t, "sing-box.exe"); sbBin != "" {
+		tmpDir := t.TempDir()
+		cfgPath := filepath.Join(tmpDir, "config.json")
+		if err := os.WriteFile(cfgPath, sbBytes, 0644); err != nil {
+			t.Fatal(err)
+		}
+		if out, err := exec.Command(sbBin, "check", "-c", cfgPath, "-D", filepath.Join("..", "..", "etc")).CombinedOutput(); err != nil {
+			t.Fatalf("bin/sing-box.exe check failed: %v\n%s", err, string(out))
+		}
+	}
+}
+
 func findRepoBin(t *testing.T, name string) string {
 	t.Helper()
 	p := filepath.Join("..", "..", "bin", name)

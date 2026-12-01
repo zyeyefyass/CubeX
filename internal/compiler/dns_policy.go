@@ -221,6 +221,26 @@ func isCoveredByDomainSet(candidate string, set map[string]struct{}) bool {
 	return false
 }
 
+// isParentOfAnyInDomainSet reports whether a multi-label candidate domain (e.g. "keepfrds.com")
+// is a parent domain of any entry in set (e.g. "pt.keepfrds.com").
+// Single-label TLDs such as "cn" or "local" are excluded so broad bypass rules are never stripped.
+func isParentOfAnyInDomainSet(candidate string, set map[string]struct{}) bool {
+	if len(set) == 0 {
+		return false
+	}
+	cand := normalizeBaseDomain(candidate)
+	if cand == "" || !strings.Contains(cand, ".") {
+		return false
+	}
+	suffix := "." + cand
+	for d := range set {
+		if strings.HasSuffix(d, suffix) {
+			return true
+		}
+	}
+	return false
+}
+
 // ResolveDomainDNSPolicy computes the unified DNS & fake-ip-filter policy for both Mihomo and sing-box.
 // Priority: ForceProxyDomains > ForceDirectDomains > Builtin PT / FakeIPFilter.
 func ResolveDomainDNSPolicy(ir *schema.ConfigIR, hasCNDomainMRS bool) DomainDNSPolicy {
@@ -266,7 +286,7 @@ func ResolveDomainDNSPolicy(ir *schema.ConfigIR, hasCNDomainMRS bool) DomainDNSP
 		}
 		lower := strings.ToLower(trimmed)
 		if !strings.HasPrefix(lower, "geosite:") && !strings.HasPrefix(lower, "rule-set:") && !strings.Contains(trimmed, "*") {
-			if isCoveredByDomainSet(trimmed, proxySet) {
+			if isCoveredByDomainSet(trimmed, proxySet) || isParentOfAnyInDomainSet(trimmed, proxySet) {
 				return
 			}
 		}
