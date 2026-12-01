@@ -33,7 +33,20 @@ export const PLATFORM_CATALOG = [
     defaultPort: 22,
     portLabel: 'SSH / 网页管理端口',
     supportsLocal: true,
+    manualOnly: false,
     storageHint: '.run 安装包或 Docker 单文件夹',
+  },
+  {
+    id: 'generic',
+    category: 'router',
+    name: '普通 / 传统硬路由（手动引导）',
+    subtitle: '小米 / 华硕 / 梅林 / TP-Link / 华为等 · 无需填写密码',
+    logo: '/host-generic-router.svg',
+    defaultPort: 80,
+    portLabel: '',
+    supportsLocal: false,
+    manualOnly: true,
+    storageHint: '静态回指路由 + LAN DHCP DNS（2 步生效）',
   },
 ]
 
@@ -108,11 +121,24 @@ export function useDeployerState() {
     PLATFORM_CATALOG.find(p => p.id === targetForm.platform) || PLATFORM_CATALOG[0]
   )
 
+  const isManualPlatform = computed(() => Boolean(selectedPlatformMeta.value?.manualOnly))
+
   function selectPlatform(platformId) {
     const meta = PLATFORM_CATALOG.find(p => p.id === platformId)
     if (!meta) return
     targetForm.platform = platformId
     targetForm.port = meta.defaultPort
+    if (meta.manualOnly) {
+      targetForm.local_mode = false
+      targetForm.password = ''
+      preflightReport.value = null
+      deployPlan.value = null
+      actionError.value = ''
+      if (currentStep.value > 2) {
+        currentStep.value = 1
+      }
+      return
+    }
     if (!meta.supportsLocal) {
       targetForm.local_mode = false
     } else if (platformId === 'fnos' || platformId === 'linux') {
@@ -258,6 +284,7 @@ export function useDeployerState() {
   }
 
   async function runPreflight() {
+    if (isManualPlatform.value) return false
     runningPreflight.value = true
     actionError.value = ''
     try {
@@ -289,6 +316,7 @@ export function useDeployerState() {
   }
 
   async function buildDeployPlan() {
+    if (isManualPlatform.value) return false
     buildingPlan.value = true
     actionError.value = ''
     try {
@@ -315,6 +343,7 @@ export function useDeployerState() {
   }
 
   async function startJob() {
+    if (isManualPlatform.value) return false
     startingJob.value = true
     actionError.value = ''
     logLines.value = []
@@ -490,6 +519,15 @@ export function useDeployerState() {
   }
 
   onMounted(() => {
+    if (typeof window !== 'undefined') {
+      try {
+        const params = new URLSearchParams(window.location.search)
+        const initialPlat = params.get('platform')
+        if (initialPlat && PLATFORM_CATALOG.some(p => p.id === initialPlat)) {
+          selectPlatform(initialPlat)
+        }
+      } catch (_) {}
+    }
     initDeployer()
     heartbeatTimer = setInterval(checkHeartbeat, 4000)
     if (typeof document !== 'undefined') {
@@ -524,6 +562,7 @@ export function useDeployerState() {
     bootstrap,
     targetForm,
     selectedPlatformMeta,
+    isManualPlatform,
     preflightReport,
     deployPlan,
     activeJob,

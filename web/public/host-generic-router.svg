@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <defs>
+    <linearGradient id="cbx-router-body" x1="8" y1="30" x2="56" y2="54" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#38BDF8" />
+      <stop offset="100%" stop-color="#2563EB" />
+    </linearGradient>
+    <linearGradient id="cbx-router-wave" x1="20" y1="8" x2="44" y2="26" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#60A5FA" />
+      <stop offset="100%" stop-color="#0EA5E9" />
+    </linearGradient>
+  </defs>
+  <!-- Dual Antennas -->
+  <path d="M18 33V17" stroke="#3B82F6" stroke-width="3.2" stroke-linecap="round" />
+  <circle cx="18" cy="14" r="2.6" fill="#38BDF8" />
+  <path d="M46 33V17" stroke="#3B82F6" stroke-width="3.2" stroke-linecap="round" />
+  <circle cx="46" cy="14" r="2.6" fill="#38BDF8" />
+  <!-- Signal Arcs -->
+  <path d="M25.5 22.5a9.5 9.5 0 0 1 13 0" stroke="url(#cbx-router-wave)" stroke-width="2.6" stroke-linecap="round" />
+  <path d="M22 17a14.5 14.5 0 0 1 20 0" stroke="url(#cbx-router-wave)" stroke-width="2.4" stroke-linecap="round" opacity="0.8" />
+  <!-- Router Chassis -->
+  <rect x="8" y="33" width="48" height="19" rx="5" fill="url(#cbx-router-body)" />
+  <rect x="10" y="35" width="44" height="4" rx="2" fill="#E0F2FE" opacity="0.28" />
+  <!-- Status LEDs & LAN Ports -->
+  <circle cx="16.5" cy="43.5" r="2.2" fill="#4ADE80" />
+  <circle cx="24" cy="43.5" r="2.2" fill="#E0F2FE" />
+  <circle cx="31.5" cy="43.5" r="2.2" fill="#E0F2FE" opacity="0.75" />
+  <rect x="39" y="41.2" width="11" height="4.6" rx="1.6" fill="#E0F2FE" opacity="0.9" />
+  <!-- Stand Feet -->
+  <path d="M16 52v3M48 52v3" stroke="#2563EB" stroke-width="3" stroke-linecap="round" />
+</svg>

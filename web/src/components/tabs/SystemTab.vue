@@ -167,7 +167,8 @@
               ✓ 密码已加密脱敏保存（不修改将沿用已存凭据）
             </p>
             <p v-else class="text-[11px] cbx-text-muted leading-relaxed">
-              仅联动 RouterOS / 爱快 / OpenWrt 三大主路由；普通家用硬路由无需此处联动，在路由器后台配好 DHCP DNS 与静态路由即可。
+              仅联动 RouterOS / 爱快 / OpenWrt 三大主路由；普通家用硬路由无需此处填写密码，在路由器后台配好静态回指路由与 DHCP DNS 即可。
+              <a href="/deploy?platform=generic" class="underline font-semibold ml-1 whitespace-nowrap" style="color: var(--cbx-accent-fg);">查看硬路由 2 步引导 ↗</a>
             </p>
             <button @click="app.saveCredentialsAndLinkHost" :disabled="app.savingAndLinkingHost"
               class="px-4 py-2 rounded-xl cbx-btn-primary font-extrabold text-xs font-mono flex items-center gap-1.5 cursor-pointer active:scale-95 disabled:opacity-50">

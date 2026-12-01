@@ -8,6 +8,7 @@
       :current-step="currentStep"
       :has-plan="Boolean(deployPlan)"
       :has-job="Boolean(activeJob)"
+      :is-manual="isManualPlatform"
       :color-mode="colorMode"
       @select-step="currentStep = $event"
       @open-doctor="openDoctorModal"
@@ -91,34 +92,33 @@
             <button type="button" @click="actionError = ''" class="text-xs font-mono underline shrink-0 cursor-pointer">关闭</button>
           </div>
 
-          <!-- 阶段 1 & 2：底座选择 + 目标参数与预检 -->
+          <!-- 阶段 1 & 2：底座选择 + 目标参数与预检 / 传统硬路由手动引导 -->
           <section v-if="currentStep <= 2" class="cbx-card p-5 sm:p-6 space-y-6">
             <div class="flex flex-wrap items-center justify-between gap-2 border-b pb-4" style="border-color: var(--cbx-border-soft);">
               <div>
                 <div class="flex items-center gap-2 flex-wrap">
                   <h1 class="text-base sm:text-lg font-semibold cbx-text-main">选择主路由并检查环境</h1>
                   <span class="cbx-dot-badge font-mono whitespace-nowrap">
-                    <span class="cbx-dot" style="background: var(--cubex-primary);" aria-hidden="true"></span>
-                    <span>三大主路由一键共生自愈</span>
+                    <span class="cbx-dot" style="background: var(--cbx-active-indicator);" aria-hidden="true"></span>
+                    <span>{{ isManualPlatform ? '手动引导 · 无需填写路由器密码' : '三大主路由一键共生自愈' }}</span>
                   </span>
                 </div>
-                <p class="text-xs cbx-text-sub mt-1">支持自动检测并联动 RouterOS / 爱快 iKuai / OpenWrt 三大主路由，配好分流回指与断网秒级逃生保护</p>
+                <p class="text-xs cbx-text-sub mt-1">支持 RouterOS / 爱快 iKuai / OpenWrt 自动一键共生，同时提供小米 / 华硕 / 梅林 / TP-Link 等普通硬路由操作引导</p>
               </div>
-              <span class="text-xs font-mono tabular-nums cbx-text-muted">步骤 {{ currentStep }} / 5</span>
+              <span class="text-xs font-mono tabular-nums cbx-text-muted">
+                {{ isManualPlatform ? '手动引导 · 2 步完成' : `步骤 ${currentStep} / 5` }}
+              </span>
             </div>
 
-            <!-- 三大主路由单选矩阵 -->
+            <!-- 2x2 主路由单选矩阵 -->
             <fieldset class="space-y-2.5">
               <legend class="text-xs font-semibold cbx-text-main mb-2">1. 选择目标主路由系统</legend>
               <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                 <label
                   v-for="plat in routerPlatforms"
                   :key="plat.id"
-                  class="p-3.5 rounded-lg border flex items-start gap-3 cursor-pointer transition-colors"
-                  :style="{
-                    background: targetForm.platform === plat.id ? 'var(--cbx-active-pill)' : 'var(--cbx-surface-sub)',
-                    borderColor: targetForm.platform === plat.id ? 'var(--cubex-primary)' : 'var(--cbx-border)',
-                  }"
+                  class="p-3.5 rounded-lg flex items-start gap-3 cursor-pointer cbx-choice-card"
+                  :class="targetForm.platform === plat.id ? 'cbx-choice-active' : ''"
                 >
                   <input
                     type="radio"
@@ -138,8 +138,251 @@
               </div>
             </fieldset>
 
-            <!-- 目标连接与拓扑配置表单 -->
+            <!-- 传统 / 普通硬路由：纯手动操作引导（不要求密码、不走远端写操作预检） -->
+            <div
+              v-if="isManualPlatform"
+              aria-labelledby="manual-guide-heading"
+              class="space-y-5 pt-4 border-t"
+              style="border-color: var(--cbx-border-soft);"
+            >
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h2 id="manual-guide-heading" class="text-xs sm:text-sm font-semibold cbx-text-main">
+                    2. 普通 / 传统硬路由手动配置指南（2 步生效 · 无需密码）
+                  </h2>
+                  <p class="text-xs cbx-text-sub mt-1">
+                    无需向 CubeX 提供路由器密码，也不会远程改写路由器系统；登录你家主路由后台，照下面填入 2 项标准参数即可。
+                  </p>
+                </div>
+                <a
+                  v-if="detectedGatewayIP"
+                  :href="`http://${detectedGatewayIP}/`"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  class="px-3 py-1.5 rounded-lg cbx-btn-ghost text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 font-mono tabular-nums"
+                >
+                  <CbxIcon name="external" :size="13" class="shrink-0" />
+                  <span>打开主路由后台 ({{ detectedGatewayIP }})</span>
+                </a>
+              </div>
+
+              <!-- 本机 CubeX IP 实时探测状态条 -->
+              <div
+                class="p-3.5 rounded-lg border flex flex-wrap items-center justify-between gap-3 text-xs"
+                :style="{
+                  background: detectedCubeXIP ? 'var(--cbx-surface-sub)' : 'var(--cbx-warn-bg)',
+                  borderColor: detectedCubeXIP ? 'var(--cbx-border)' : 'var(--cbx-warn-border)',
+                }"
+              >
+                <div class="space-y-0.5 min-w-0">
+                  <div class="flex items-center gap-2 flex-wrap">
+                    <span
+                      class="cbx-dot"
+                      :style="{ background: detectedCubeXIP ? 'var(--cbx-ok-fg)' : 'var(--cbx-warn-fg)' }"
+                      aria-hidden="true"
+                    ></span>
+                    <span class="font-semibold cbx-text-main">本机 CubeX 局域网 IP（下一跳与 DNS 目标）</span>
+                  </div>
+                  <p v-if="detectedCubeXIP" class="cbx-text-sub font-mono tabular-nums">
+                    已自动探测到本机地址 <strong class="cbx-text-main">{{ detectedCubeXIP }}</strong>，下方参数已自动代入，直接一键复制即可。
+                  </p>
+                  <p v-else class="text-xs" style="color: var(--cbx-warn-fg);">
+                    暂未自动探测到本机 CubeX IP，请在路由器后台将下方「填入本机 CubeX IP」替换为当前运行 CubeX 设备的固定局域网 IP。
+                  </p>
+                </div>
+                <button
+                  v-if="detectedCubeXIP"
+                  type="button"
+                  @click="copyManualValue('cubex-ip', detectedCubeXIP)"
+                  class="px-3 py-1.5 rounded-lg cbx-btn-ghost text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 font-mono tabular-nums"
+                >
+                  <CbxIcon :name="copiedFieldKey === 'cubex-ip' ? 'check' : 'clipboard'" :size="13" class="shrink-0" />
+                  <span>{{ copiedFieldKey === 'cubex-ip' ? '已复制 IP' : `复制 ${detectedCubeXIP}` }}</span>
+                </button>
+              </div>
+
+              <!-- 步骤 A：静态回指路由 -->
+              <div class="rounded-lg border divide-y" style="border-color: var(--cbx-border);">
+                <div class="px-4 py-3 flex flex-wrap items-center justify-between gap-2" style="background: var(--cbx-surface-sub); border-color: var(--cbx-border-soft);">
+                  <div class="flex items-center gap-2">
+                    <span class="cbx-dot-badge font-mono tabular-nums">第 1 步</span>
+                    <span class="text-xs sm:text-sm font-semibold cbx-text-main">在主路由添加「静态回指路由」</span>
+                  </div>
+                  <span class="text-[11px] font-mono cbx-text-muted">仅把海外虚拟地址交给 CubeX</span>
+                </div>
+
+                <!-- 推荐单条 /15 -->
+                <div class="p-4 space-y-3" style="border-color: var(--cbx-border-soft);">
+                  <div class="text-xs cbx-text-sub leading-relaxed">
+                    优先只加 <strong class="cbx-text-main">1 条</strong> 汇总路由（接口若需选择则选 <span class="font-mono cbx-text-main">LAN</span>，跃点数留默认即可）：
+                  </div>
+                  <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <div
+                      v-for="item in manualPrimaryRouteFields"
+                      :key="item.key"
+                      class="px-3 py-2.5 rounded-lg border flex items-center justify-between gap-2"
+                      style="background: var(--cbx-surface-sub); border-color: var(--cbx-border-soft);"
+                    >
+                      <div class="min-w-0">
+                        <div class="text-[11px] cbx-text-muted">{{ item.label }}</div>
+                        <div class="text-xs font-mono font-semibold cbx-text-main tabular-nums truncate mt-0.5">{{ item.value }}</div>
+                      </div>
+                      <button
+                        type="button"
+                        :disabled="!item.copyValue"
+                        @click="copyManualValue(item.key, item.copyValue)"
+                        class="px-2.5 py-1 rounded-md cbx-btn-ghost text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed whitespace-nowrap shrink-0"
+                      >
+                        <CbxIcon :name="copiedFieldKey === item.key ? 'check' : 'clipboard'" :size="12" class="shrink-0" />
+                        <span>{{ copiedFieldKey === item.key ? '已复制' : '复制' }}</span>
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- 不支持 /15 时的双 /16 拆分备选 -->
+                <div class="p-4 space-y-2.5" style="border-color: var(--cbx-border-soft);">
+                  <div class="flex items-center gap-2 text-xs font-semibold cbx-text-main">
+                    <CbxIcon name="bulb" :size="14" style="color: var(--cbx-warn-fg);" class="shrink-0" />
+                    <span>如果路由器不支持 /15（提示掩码 255.254.0.0 无效），拆成下面 2 条 /16 路由即可：</span>
+                  </div>
+                  <div class="rounded-lg border divide-y text-xs font-mono tabular-nums" style="border-color: var(--cbx-border-soft); background: var(--cbx-surface-sub);">
+                    <div
+                      v-for="row in manualSplitRoutes"
+                      :key="row.key"
+                      class="px-3 py-2.5 flex flex-wrap items-center justify-between gap-2"
+                      style="border-color: var(--cbx-border-soft);"
+                    >
+                      <div class="flex flex-wrap items-center gap-x-4 gap-y-1 min-w-0">
+                        <span class="font-semibold cbx-text-main">{{ row.title }}</span>
+                        <span class="cbx-text-sub">目标: <strong class="cbx-text-main">{{ row.dest }}</strong></span>
+                        <span class="cbx-text-sub">掩码: <strong class="cbx-text-main">{{ row.mask }}</strong></span>
+                        <span class="cbx-text-sub">下一跳: <strong class="cbx-text-main">{{ displayCubeXIP }}</strong></span>
+                      </div>
+                      <div class="flex items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          @click="copyManualValue(row.destKey, row.dest)"
+                          class="px-2 py-1 rounded-md cbx-btn-ghost text-[11px] font-sans font-semibold cursor-pointer whitespace-nowrap"
+                        >
+                          {{ copiedFieldKey === row.destKey ? '已复制目标' : '复制目标' }}
+                        </button>
+                        <button
+                          type="button"
+                          @click="copyManualValue(row.maskKey, row.mask)"
+                          class="px-2 py-1 rounded-md cbx-btn-ghost text-[11px] font-sans font-semibold cursor-pointer whitespace-nowrap"
+                        >
+                          {{ copiedFieldKey === row.maskKey ? '已复制掩码' : '复制掩码' }}
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <!-- 步骤 B：LAN DHCP 首选 DNS -->
+              <div class="rounded-lg border divide-y" style="border-color: var(--cbx-border);">
+                <div class="px-4 py-3 flex flex-wrap items-center justify-between gap-2" style="background: var(--cbx-surface-sub); border-color: var(--cbx-border-soft);">
+                  <div class="flex items-center gap-2">
+                    <span class="cbx-dot-badge font-mono tabular-nums">第 2 步</span>
+                    <span class="text-xs sm:text-sm font-semibold cbx-text-main">把主路由 LAN 口 DHCP「首选 DNS」指向 CubeX</span>
+                  </div>
+                  <span class="cbx-dot-badge font-mono whitespace-nowrap">
+                    <span class="cbx-dot" style="background: var(--cbx-ok-fg);" aria-hidden="true"></span>
+                    <span>默认网关保持原样不变</span>
+                  </span>
+                </div>
+
+                <div class="p-4 space-y-3" style="border-color: var(--cbx-border-soft);">
+                  <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <div
+                      v-for="item in manualDnsFields"
+                      :key="item.key"
+                      class="px-3 py-2.5 rounded-lg border flex items-center justify-between gap-2"
+                      style="background: var(--cbx-surface-sub); border-color: var(--cbx-border-soft);"
+                    >
+                      <div class="min-w-0">
+                        <div class="text-[11px] cbx-text-muted">{{ item.label }}</div>
+                        <div class="text-xs font-mono font-semibold cbx-text-main tabular-nums truncate mt-0.5">{{ item.value }}</div>
+                      </div>
+                      <button
+                        v-if="item.copyValue"
+                        type="button"
+                        @click="copyManualValue(item.key, item.copyValue)"
+                        class="px-2.5 py-1 rounded-md cbx-btn-ghost text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0"
+                      >
+                        <CbxIcon :name="copiedFieldKey === item.key ? 'check' : 'clipboard'" :size="12" class="shrink-0" />
+                        <span>{{ copiedFieldKey === item.key ? '已复制' : '复制' }}</span>
+                      </button>
+                    </div>
+                  </div>
+                  <ul class="text-xs cbx-text-sub space-y-1.5 list-disc pl-4 leading-relaxed">
+                    <li><strong class="cbx-text-main">默认网关不要改</strong>：继续保持主路由自身网关不变，国内网站/视频/下载直接走主路由物理线速直出，完全不绕路。</li>
+                    <li><strong class="cbx-text-main">停机无感保底</strong>：如果 CubeX 停机、断电或重启，内网设备会自动退回主路由与原宽带直连，不会拖垮全屋网络。</li>
+                    <li><strong class="cbx-text-main">立即生效办法</strong>：路由器点「保存」后，把手机/电脑的 Wi-Fi 断开重连一次（或重启路由器），即可拿到新 DNS。</li>
+                  </ul>
+                </div>
+              </div>
+
+              <!-- 步骤 C：常见品牌后台路径速查 + 纯 IP 应用补充 -->
+              <div class="rounded-lg border divide-y" style="border-color: var(--cbx-border);">
+                <div class="px-4 py-3 flex flex-wrap items-center justify-between gap-2" style="background: var(--cbx-surface-sub); border-color: var(--cbx-border-soft);">
+                  <span class="text-xs sm:text-sm font-semibold cbx-text-main">常见品牌路由器后台路径速查</span>
+                  <span class="text-[11px] cbx-text-muted">按机型固件略有差异</span>
+                </div>
+                <div
+                  v-for="brand in ROUTER_BRAND_PATHS"
+                  :key="brand.id"
+                  class="px-4 py-2.5 text-xs space-y-1"
+                  style="border-color: var(--cbx-border-soft);"
+                >
+                  <div class="font-semibold cbx-text-main">{{ brand.name }}</div>
+                  <div class="cbx-text-sub leading-relaxed">
+                    <span class="font-medium cbx-text-main">静态路由：</span>{{ brand.routePath }}
+                  </div>
+                  <div class="cbx-text-sub leading-relaxed">
+                    <span class="font-medium cbx-text-main">DHCP DNS：</span>{{ brand.dnsPath }}
+                  </div>
+                </div>
+                <div class="px-4 py-3 text-xs space-y-1" style="background: var(--cbx-surface-sub); border-color: var(--cbx-border-soft);">
+                  <div class="font-semibold cbx-text-main flex items-center gap-1.5">
+                    <CbxIcon name="tip" :size="14" style="color: var(--cbx-accent-fg);" class="shrink-0" />
+                    <span>补充提示：极少数纯 IP 直连应用（如 TG 等）</span>
+                  </div>
+                  <p class="cbx-text-sub leading-relaxed">
+                    绝大多数网页、视频、AI 应用通过域名访问，配好上面 2 步就会自动生效；极少数直接连硬编码 IP 的客户端（如 TG）不走 DNS 域名解析，若遇到无法直连，可在该应用内置代理里填写 SOCKS5/HTTP 代理（服务器填 <span class="font-mono font-semibold cbx-text-main tabular-nums">{{ displayCubeXIP }}</span>，端口见主控台设置），或仅将需要使用的单台设备网关手动指向 <span class="font-mono font-semibold cbx-text-main tabular-nums">{{ displayCubeXIP }}</span>。
+                  </p>
+                </div>
+              </div>
+
+              <!-- 底部操作区：一键体检验证 + 前往主控台 -->
+              <div class="flex flex-wrap items-center justify-between gap-3 pt-1">
+                <span class="text-xs cbx-text-muted">配置保存并重连 Wi-Fi 后，可立即运行体检验证链路是否畅通</span>
+                <div class="flex flex-wrap items-center gap-2.5 shrink-0">
+                  <a
+                    v-if="deployerMode === 'integrated'"
+                    href="/"
+                    class="px-3.5 py-2 rounded-lg cbx-btn-ghost text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
+                  >
+                    <CbxIcon name="overview" :size="14" class="shrink-0" />
+                    <span>前往 CubeX 主控台</span>
+                  </a>
+                  <button
+                    type="button"
+                    :disabled="!isBackendOnline"
+                    @click="openDoctorModal"
+                    class="px-4 py-2 rounded-lg cbx-btn-primary text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 whitespace-nowrap shrink-0"
+                  >
+                    <CbxIcon name="radar" :size="14" class="shrink-0" />
+                    <span>打开「一键体检」验证生效</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <!-- 目标连接与拓扑配置表单（三大主路由自动共生） -->
             <form
+              v-else
               id="deployer-preflight-form"
               aria-labelledby="preflight-form-heading"
               action="/api/v1/deployer/preflight"
@@ -431,7 +674,7 @@
                       }"
                       aria-hidden="true"
                     ></span>
-                    <span>{{ formatPhaseLabel(activeJob.phase) }} · {{ activeJob.progress_pct }}%</span>
+                    <span>{{ activeJobPhaseLabel }} · {{ activeJob.progress_pct }}%</span>
                   </span>
                 </div>
                 <p class="text-xs cbx-text-sub mt-1 font-mono tabular-nums">任务编号: {{ activeJob.job_id }}</p>
@@ -465,7 +708,7 @@
                   <span class="font-medium cbx-text-main truncate">{{ st.title }}</span>
                 </div>
                 <span class="font-mono tabular-nums cbx-text-sub shrink-0 whitespace-nowrap">
-                  {{ formatStepStatus(st.status) }}<template v-if="st.duration_ms"> ({{ st.duration_ms }}ms)</template>
+                  {{ STEP_STATUS_LABELS[st.status] || st.status || '等待中' }}<template v-if="st.duration_ms"> ({{ st.duration_ms }}ms)</template>
                 </span>
               </div>
             </div>
@@ -590,15 +833,60 @@
 </template>
 
 <script setup>
-import { ref, reactive, computed } from 'vue'
+import { ref, reactive, computed, onUnmounted } from 'vue'
 import CbxIcon from '../src/components/CbxIcon.vue'
 import { useColorMode } from '../src/composables/useColorMode'
+import { copyTextToClipboard } from '../src/utils/clipboard'
 import DeployerTopBar from './components/DeployerTopBar.vue'
 import DoctorDrawerModal from './components/DoctorDrawerModal.vue'
 import { PLATFORM_CATALOG, useDeployerState } from './composables/useDeployerState'
 
 const { colorMode, toggleColorMode } = useColorMode()
 const routerPlatforms = PLATFORM_CATALOG
+
+const PHASE_LABELS = {
+  pending: '准备中',
+  running: '正在执行',
+  completed: '已完成',
+  failed: '执行失败',
+  rolling_back: '正在还原',
+  rolled_back: '已还原',
+}
+
+const STEP_STATUS_LABELS = {
+  pending: '等待中',
+  running: '执行中',
+  succeeded: '已完成',
+  failed: '失败',
+  skipped: '已跳过',
+}
+
+const ROUTER_BRAND_PATHS = [
+  {
+    id: 'xiaomi',
+    name: '小米 / Redmi（MiWiFi）',
+    routePath: '高级设置 → 路由设置 / 静态路由（部分原厂固件若无静态路由项，可仅在需要加速的终端手动指定网关）',
+    dnsPath: '常用设置 → 局域网设置 → DHCP 服务器 / DNS 设置',
+  },
+  {
+    id: 'asus',
+    name: '华硕 / 梅林（ASUSWRT / Merlin）',
+    routePath: '内部网络 (LAN) → 路由 → 启用静态路由 → 添加路由表',
+    dnsPath: '内部网络 (LAN) → DHCP 服务器 → DNS 服务器 1',
+  },
+  {
+    id: 'tplink',
+    name: 'TP-Link / 水星 / 迅捷',
+    routePath: '高级用户 / 路由设置 → 路由功能 → 静态路由表',
+    dnsPath: '路由设置 → LAN 口设置 / DHCP 服务器 → 首选 DNS 服务器',
+  },
+  {
+    id: 'huawei',
+    name: '华为 / 荣耀路由',
+    routePath: '更多功能 → 网络设置 → 静态路由（入门机型若未开放静态路由，可对单台终端手动指定网关）',
+    dnsPath: '更多功能 → 网络设置 → 局域网 → DHCP 首选 DNS',
+  },
+]
 
 const {
   isBackendOnline,
@@ -618,6 +906,7 @@ const {
   bootstrap,
   targetForm,
   selectedPlatformMeta,
+  isManualPlatform,
   preflightReport,
   deployPlan,
   activeJob,
@@ -636,8 +925,41 @@ const {
 const bootTokenInput = ref('')
 const doctorModalOpen = ref(false)
 const hostInputRef = ref(null)
+const copiedFieldKey = ref('')
+let copyResetTimer = null
 const fieldErrors = reactive({
   host: '',
+})
+
+const detectedCubeXIP = computed(() => String(bootstrap.value.local_ip || '').trim())
+const detectedGatewayIP = computed(() => String(bootstrap.value.gateway_ip || '').trim())
+const displayCubeXIP = computed(() => detectedCubeXIP.value || '填入本机 CubeX IP')
+
+const manualPrimaryRouteFields = computed(() => [
+  { key: 'cidr-15', label: '目标网段 (CIDR 写法)', value: '198.18.0.0/15', copyValue: '198.18.0.0/15' },
+  { key: 'dest-15', label: '目标地址 (分开填写)', value: '198.18.0.0', copyValue: '198.18.0.0' },
+  { key: 'mask-15', label: '子网掩码 (/15 对应)', value: '255.254.0.0', copyValue: '255.254.0.0' },
+  { key: 'gw-15', label: '下一跳 / 网关 (本机 CubeX IP)', value: displayCubeXIP.value, copyValue: detectedCubeXIP.value },
+])
+
+const manualSplitRoutes = computed(() => [
+  { key: 'split-1', title: '路由 1 (/16)', dest: '198.18.0.0', mask: '255.255.0.0', destKey: 'split-1-dest', maskKey: 'split-1-mask' },
+  { key: 'split-2', title: '路由 2 (/16)', dest: '198.19.0.0', mask: '255.255.0.0', destKey: 'split-2-dest', maskKey: 'split-2-mask' },
+])
+
+const manualDnsFields = computed(() => [
+  { key: 'dns-primary', label: 'LAN DHCP 首选 DNS', value: displayCubeXIP.value, copyValue: detectedCubeXIP.value },
+  {
+    key: 'dns-backup',
+    label: '备用 DNS（可选，旁路停机保底）',
+    value: detectedGatewayIP.value || '留空或填主路由自身 IP',
+    copyValue: detectedGatewayIP.value,
+  },
+])
+
+const activeJobPhaseLabel = computed(() => {
+  const phase = activeJob.value?.phase
+  return PHASE_LABELS[phase] || phase || '处理中'
 })
 
 const verificationCards = computed(() => {
@@ -651,12 +973,28 @@ const verificationCards = computed(() => {
   ]
 })
 
+async function copyManualValue(key, text) {
+  if (!text) return
+  const ok = await copyTextToClipboard(text)
+  if (!ok) return
+  copiedFieldKey.value = key
+  if (copyResetTimer) clearTimeout(copyResetTimer)
+  copyResetTimer = setTimeout(() => {
+    copiedFieldKey.value = ''
+  }, 1800)
+}
+
+onUnmounted(() => {
+  if (copyResetTimer) clearTimeout(copyResetTimer)
+})
+
 function onChoosePlatform(id) {
   fieldErrors.host = ''
   selectPlatform(id)
 }
 
 function needsHostInput() {
+  if (isManualPlatform.value) return false
   return !targetForm.local_mode || targetForm.platform === 'ikuai' || targetForm.platform === 'openwrt'
 }
 
@@ -678,6 +1016,7 @@ async function onSubmitBootToken() {
 }
 
 async function onOnlyPreflight() {
+  if (isManualPlatform.value) return
   if (!validateHostField()) {
     hostInputRef.value?.focus()
     return
@@ -687,6 +1026,7 @@ async function onOnlyPreflight() {
 }
 
 async function onSubmitPreflightAndPlan() {
+  if (isManualPlatform.value) return
   if (!validateHostField()) {
     hostInputRef.value?.focus()
     return
@@ -701,28 +1041,5 @@ async function onSubmitPreflightAndPlan() {
 async function openDoctorModal() {
   doctorModalOpen.value = true
   await fetchDoctorReport()
-}
-
-function formatPhaseLabel(phase) {
-  const map = {
-    pending: '准备中',
-    running: '正在执行',
-    completed: '已完成',
-    failed: '执行失败',
-    rolling_back: '正在还原',
-    rolled_back: '已还原',
-  }
-  return map[phase] || phase || '处理中'
-}
-
-function formatStepStatus(status) {
-  const map = {
-    pending: '等待中',
-    running: '执行中',
-    succeeded: '已完成',
-    failed: '失败',
-    skipped: '已跳过',
-  }
-  return map[status] || status || '等待中'
 }
 </script>
