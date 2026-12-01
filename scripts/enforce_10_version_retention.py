@@ -164,6 +164,13 @@ HEADERS = {
 if TOKEN:
     HEADERS['Authorization'] = f'token {TOKEN}'
 
+def fetch_github_releases():
+    url = f"https://api.github.com/repos/{REPO}/releases?per_page=100"
+    req = urllib.request.Request(url, headers=HEADERS)
+    with urllib.request.urlopen(req, timeout=20) as resp:
+        return json.loads(resp.read().decode('utf-8'))
+
+
 def prune_github_releases(dry_run=False):
     pinned = get_pinned_tags()
     print(f"🔍 [1/3] Checking GitHub Releases for {REPO} (Retention Limit: {MAX_VERSIONS}, Pinned: {sorted(pinned)})...")
@@ -363,21 +370,32 @@ def prune_dockerhub_tags(keep_tags, dry_run=False):
     print(f"   ✓ Docker Hub tags successfully pruned! Remaining tags: {len(all_tags) - pruned}")
 
 def main():
-    parser = argparse.ArgumentParser(description="CubeX 10-Version + Milestone Retention Guard")
+    parser = argparse.ArgumentParser(description="CubeX 5-Version Retention Guard")
     parser.add_argument("--dry-run", action="store_true", help="只读预演：打印保留、白名单跳过与拟删除列表，不执行任何删除操作")
+    parser.add_argument("--dockerhub-only", action="store_true", help="仅按 GitHub Releases 最新 5 版本同步清理 Docker Hub 历史标签")
     args = parser.parse_args()
 
     print("="*70)
-    print("🛡️ CubeX 全平台最新 10 版本 + 里程碑白名单存留门禁守护")
+    print(f"🛡️ CubeX 全平台最新 {MAX_VERSIONS} 版本存留门禁守护")
     if args.dry_run:
         print("   [MODE: DRY-RUN 只读预演，绝不执行任何删除]")
     print("="*70)
-    kept_tags = prune_github_releases(dry_run=args.dry_run)
-    prune_git_tags(kept_tags, dry_run=args.dry_run)
-    prune_local_dist(kept_tags, dry_run=args.dry_run)
-    prune_dockerhub_tags(kept_tags, dry_run=args.dry_run)
+    if args.dockerhub_only:
+        all_releases = fetch_github_releases()
+        keep_rels, _, _ = plan_release_retention(all_releases, max_versions=MAX_VERSIONS)
+        kept_tags = [r.get("tag_name") for r in keep_rels if r.get("tag_name")]
+        cur_tag = get_protected_current_tag()
+        if cur_tag and cur_tag not in kept_tags:
+            kept_tags.insert(0, cur_tag)
+            kept_tags = kept_tags[:MAX_VERSIONS]
+        prune_dockerhub_tags(kept_tags, dry_run=args.dry_run)
+    else:
+        kept_tags = prune_github_releases(dry_run=args.dry_run)
+        prune_git_tags(kept_tags, dry_run=args.dry_run)
+        prune_local_dist(kept_tags, dry_run=args.dry_run)
+        prune_dockerhub_tags(kept_tags, dry_run=args.dry_run)
     print("="*70)
-    print("🎉 全平台存留门禁核验完成（已永久保护里程碑白名单）！")
+    print("🎉 全平台存留门禁核验完成！")
     print("="*70)
 
 if __name__ == '__main__':

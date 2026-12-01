@@ -108,6 +108,15 @@ jobs:
         run: |
           python3 scripts/publish_release.py --sync-dockerhub-only --tag "${GITHUB_REF#refs/tags/}"
 
+      - name: Enforce 5-Version Retention on Docker Hub
+        if: env.DOCKERHUB_USERNAME != '' && env.DOCKERHUB_TOKEN != ''
+        env:
+          DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          python3 scripts/enforce_10_version_retention.py --dockerhub-only
+
       - name: Build & Save Offline Docker Image (for fnOS / Offline Users)
         if: startsWith(github.ref, 'refs/tags/')
         run: |
