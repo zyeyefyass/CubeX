@@ -87,7 +87,7 @@ if [ -f "$MANIFEST_FILE" ]; then
 fi
 
 _NFT_REMOVED=0
-if [ -f /etc/nftables.d/10-cubex-offload-exempt.nft ]; then
+if [ -f /etc/nftables.d/10-cubex-offload-exempt.nft ] || [ -f /etc/nftables.d/20-cubex-dns-intercept.nft ]; then
     _NFT_REMOVED=1
 fi
 
@@ -97,7 +97,8 @@ rm -f /usr/share/luci/menu.d/luci-app-cubex.json \
       /usr/bin/cubex \
       /usr/local/bin/cubex \
       /etc/sysctl.d/99-cubex.conf \
-      /etc/nftables.d/10-cubex-offload-exempt.nft 2>/dev/null || true
+      /etc/nftables.d/10-cubex-offload-exempt.nft \
+      /etc/nftables.d/20-cubex-dns-intercept.nft 2>/dev/null || true
 rmdir /www/luci-static/resources/view/cubex 2>/dev/null || true
 
 printf '%s\n' "[CubeX] Restoring network and firewall rules..."
@@ -155,6 +156,7 @@ if command -v nft >/dev/null 2>&1; then
     nft delete table inet cubex >/dev/null 2>&1 || true
     nft delete table inet cubex_symbiotic >/dev/null 2>&1 || true
     nft delete chain inet fw4 cubex_flow_exempt 2>/dev/null || true
+    nft delete chain inet fw4 cubex_dns_fix 2>/dev/null || true
     for _nft_h in $(nft -a list chain inet fw4 forward 2>/dev/null | awk '/198\.18\.0\.0\/15|198\.18\.0\.0\/16|198\.19\.0\.0\/16/ && /return/ {for(i=1;i<=NF;i++) if($i=="handle") print $(i+1)}'); do
         nft delete rule inet fw4 forward handle "$_nft_h" 2>/dev/null || true
     done
@@ -183,6 +185,7 @@ if [ -f /etc/sysupgrade.conf ]; then
         index($0, "/etc/init.d/cubex") > 0 { next }
         index($0, "/etc/sysctl.d/99-cubex.conf") > 0 { next }
         index($0, "/etc/nftables.d/10-cubex") > 0 { next }
+        index($0, "/etc/nftables.d/20-cubex") > 0 { next }
         { print }
     ' /etc/sysupgrade.conf > "$_SYSUP_TMP" 2>/dev/null || true
     mv -f "$_SYSUP_TMP" /etc/sysupgrade.conf

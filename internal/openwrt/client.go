@@ -805,7 +805,9 @@ fi
 rm -f /etc/init.d/cubex-watchdog /usr/bin/cubex-watchdog.sh
 
 # 2. Clean kernel route, ip rules, iptables & nftables overrides
-ip route del 198.18.0.0/15 2>/dev/null || true
+for cidr in 198.18.0.0/15 198.18.0.0/16 198.19.0.0/16; do
+    ip route del "$cidr" 2>/dev/null || true
+done
 ip rule del to 198.18.0.0/15 lookup main pref 100 2>/dev/null || true
 while ip rule show | grep -q "198.18.0.0/15"; do
     ip rule del to 198.18.0.0/15 2>/dev/null || break
@@ -815,6 +817,16 @@ iptables -D FORWARD -s 198.18.0.0/15 -j ACCEPT 2>/dev/null || true
 iptables -t mangle -D PREROUTING -d 198.18.0.0/15 -j ACCEPT 2>/dev/null || true
 iptables -t mangle -D PREROUTING -s 198.18.0.0/15 -j ACCEPT 2>/dev/null || true
 rm -f /etc/nftables.d/10-cubex-offload-exempt.nft /etc/nftables.d/20-cubex-dns-intercept.nft 2>/dev/null || true
+if command -v nft >/dev/null 2>&1; then
+    nft delete chain inet fw4 cubex_flow_exempt 2>/dev/null || true
+    nft delete chain inet fw4 cubex_dns_fix 2>/dev/null || true
+fi
+if command -v conntrack >/dev/null 2>&1; then
+    for cidr in 198.18.0.0/15 198.18.0.0/16 198.19.0.0/16; do
+        conntrack -D -d "$cidr" >/dev/null 2>&1 || true
+        conntrack -D -s "$cidr" >/dev/null 2>&1 || true
+    done
+fi
 
 # 3. Clean UCI network, firewall, mwan3 entries
 uci -q delete network.cubex_fakeip || true
