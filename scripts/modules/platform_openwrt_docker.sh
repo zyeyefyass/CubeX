@@ -267,7 +267,9 @@ RCEOF
     DEV_TUN_OPT=""
     [ -c /dev/net/tun ] && DEV_TUN_OPT="--device=/dev/net/tun"
 
-    msg "${CYAN}📦 [5/6 容器拉起] 正在拉起 CubeX 容器 (${CONTAINER_NAME} @ ${CUBEX_IP} 使用镜像: ${IMAGE})...${NC}"
+    cubex_detect_memory_tier
+
+    msg "${CYAN}📦 [5/6 容器拉起] 正在拉起 CubeX 容器 (${CONTAINER_NAME} @ ${CUBEX_IP} 使用镜像: ${IMAGE}, 内存配额: ${HOST_GOMEMLIMIT})...${NC}"
     docker run -d \
         --name "$CONTAINER_NAME" \
         --restart=always \
@@ -283,6 +285,8 @@ RCEOF
         -e CUBEX_HOST_PLATFORM=openwrt \
         -e CUBEX_DEPLOY_METHOD=macvlan \
         -e CUBEX_NETWORK_MODE=macvlan \
+        -e GOMEMLIMIT="${HOST_GOMEMLIMIT}" \
+        -e GOGC="${HOST_GOGC}" \
         -v "${OW_DATA_DIR}:/app/store" \
         "$IMAGE"
 
@@ -428,7 +432,15 @@ while true; do
 
         if [ "$_need_restore" -eq 1 ]; then
             logger -t cubex-watchdog "🛡️ CubeX Gateway revived! Restoring Fake-IP route and DNS to ${CUBEX_IP}"
+            ip route del 198.18.0.0/16 2>/dev/null || true
+            ip route del 198.19.0.0/16 2>/dev/null || true
             ip route replace 198.18.0.0/15 via "${CUBEX_IP}" 2>/dev/null || true
+            if command -v conntrack >/dev/null 2>&1; then
+                for _w_ct in 198.18.0.0/15 198.18.0.0/16 198.19.0.0/16; do
+                    conntrack -D -d "$_w_ct" >/dev/null 2>&1 || true
+                    conntrack -D -s "$_w_ct" >/dev/null 2>&1 || true
+                done
+            fi
             for _opt in $_wd_opts; do
                 case "$_opt" in 6,*) uci -q del_list dhcp.lan.dhcp_option="$_opt" || true ;; esac
             done
@@ -456,7 +468,15 @@ while true; do
 
         if [ "$_need_failover" -eq 1 ]; then
             logger -t cubex-watchdog "🚨 CubeX Gateway DOWN! 0-second failover: cutting Fake-IP route and switching to ${BACKUP_DNS}"
+            ip route del 198.18.0.0/16 2>/dev/null || true
+            ip route del 198.19.0.0/16 2>/dev/null || true
             ip route replace blackhole 198.18.0.0/15 2>/dev/null || true
+            if command -v conntrack >/dev/null 2>&1; then
+                for _w_ct in 198.18.0.0/15 198.18.0.0/16 198.19.0.0/16; do
+                    conntrack -D -d "$_w_ct" >/dev/null 2>&1 || true
+                    conntrack -D -s "$_w_ct" >/dev/null 2>&1 || true
+                done
+            fi
             for _opt in $_wd_opts; do
                 case "$_opt" in 6,*) uci -q del_list dhcp.lan.dhcp_option="$_opt" || true ;; esac
             done
@@ -540,12 +560,14 @@ _NFT_REMOVED=0
 rm -f /etc/nftables.d/10-cubex-offload-exempt.nft 2>/dev/null || true
 if command -v uci >/dev/null 2>&1; then
     _FW_CHG=0
-    for _fk in cubex_bypass cubex_dnat cubex_hairpin cubex_dns_redir_udp cubex_dns_redir_tcp; do
+    for _fk in cubex_bypass cubex_dnat cubex_hairpin cubex_dns_redir_udp cubex_dns_redir_tcp cubex_tproxy; do
         if uci -q get "firewall.${_fk}" >/dev/null 2>&1; then
             uci -q delete "firewall.${_fk}" || true
             _FW_CHG=1
         fi
     done
+    uci -q del_list firewall.@zone[0].device='macvlan-shim' 2>/dev/null && _FW_CHG=1 || true
+    uci -q del_list firewall.@zone[0].network='cubex_shim' 2>/dev/null && _FW_CHG=1 || true
     [ "$_FW_CHG" -eq 1 ] && uci commit firewall >/dev/null 2>&1 || true
     if [ "$_FW_CHG" -eq 1 ] || [ "$_NFT_REMOVED" -eq 1 ]; then
         /etc/init.d/firewall reload >/dev/null 2>&1 || true
@@ -555,6 +577,7 @@ if command -v uci >/dev/null 2>&1; then
     done
     uci commit network >/dev/null 2>&1 || true
     /etc/init.d/network reload >/dev/null 2>&1 || true
+    uci -q del_list dhcp.@dnsmasq[0].rebind_domain='198.18.0.0/15' 2>/dev/null || true
     uci -q delete dhcp.@dnsmasq[0].server 2>/dev/null || true
     uci set dhcp.@dnsmasq[0].noresolv='0' 2>/dev/null || true
     for _opt in $(uci -q get dhcp.lan.dhcp_option 2>/dev/null); do
@@ -563,16 +586,39 @@ if command -v uci >/dev/null 2>&1; then
     uci commit dhcp >/dev/null 2>&1 || true
     /etc/init.d/dnsmasq reload >/dev/null 2>&1 || true
 fi
-ip route del 198.18.0.0/15 2>/dev/null || true
+if command -v ip >/dev/null 2>&1; then
+    while ip rule del table 2022 >/dev/null 2>&1; do :; done
+    while ip rule del iif cubex-tun >/dev/null 2>&1; do :; done
+    while ip -6 rule del table 2022 >/dev/null 2>&1; do :; done
+    ip route flush table 2022 >/dev/null 2>&1 || true
+    ip -6 route flush table 2022 >/dev/null 2>&1 || true
+    for _ow_cidr in 198.18.0.0/15 198.18.0.0/16 198.19.0.0/16; do
+        ip route del "$_ow_cidr" dev cubex-tun >/dev/null 2>&1 || true
+        ip route del "$_ow_cidr" 2>/dev/null || true
+    done
+    ip -6 route del fc00::/18 dev cubex-tun >/dev/null 2>&1 || true
+    ip -6 route del fc00::/18 2>/dev/null || true
+    ip link del cubex-tun >/dev/null 2>&1 || true
+fi
+if command -v conntrack >/dev/null 2>&1; then
+    for _ow_ct in 198.18.0.0/15 198.18.0.0/16 198.19.0.0/16; do
+        conntrack -D -d "$_ow_ct" >/dev/null 2>&1 || true
+        conntrack -D -s "$_ow_ct" >/dev/null 2>&1 || true
+    done
+fi
 if command -v nft >/dev/null 2>&1; then
+    nft delete table inet cubex >/dev/null 2>&1 || true
+    nft delete table inet cubex_symbiotic >/dev/null 2>&1 || true
     nft delete chain inet fw4 cubex_flow_exempt 2>/dev/null || true
-    for _nh in $(nft -a list chain inet fw4 forward 2>/dev/null | awk '/198\.18\.0\.0\/15/ && /return/ {for(i=1;i<=NF;i++) if($i=="handle") print $(i+1)}'); do
+    for _nh in $(nft -a list chain inet fw4 forward 2>/dev/null | awk '/198\.18\.0\.0\/15|198\.18\.0\.0\/16|198\.19\.0\.0\/16/ && /return/ {for(i=1;i<=NF;i++) if($i=="handle") print $(i+1)}'); do
         nft delete rule inet fw4 forward handle "$_nh" 2>/dev/null || true
     done
 fi
 if command -v iptables >/dev/null 2>&1; then
-    iptables -D FORWARD -d 198.18.0.0/15 -j ACCEPT 2>/dev/null || true
-    iptables -D FORWARD -s 198.18.0.0/15 -j ACCEPT 2>/dev/null || true
+    for _ow_fw in 198.18.0.0/15 198.18.0.0/16 198.19.0.0/16; do
+        iptables -D FORWARD -d "$_ow_fw" -j ACCEPT 2>/dev/null || true
+        iptables -D FORWARD -s "$_ow_fw" -j ACCEPT 2>/dev/null || true
+    done
 fi
 rm -f "${OW_DATA_DIR}/uninstall.sh" "${OW_DATA_DIR}/install.manifest.json" 2>/dev/null || true
 if [ "$PURGE_DATA" -eq 1 ]; then

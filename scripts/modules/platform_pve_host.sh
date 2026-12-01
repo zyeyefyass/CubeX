@@ -404,9 +404,27 @@ mkdir -p /opt/cubex/bin /opt/cubex/data /opt/cubex/etc/rules
 EOF
 
         msg "   -> ${BOLD}[5.3/5.4] 正在配置 OpenRC 系统级守护进程 (含自适应 GOMEMLIMIT 防爆保护)...${NC}"
-        pct exec "$CT_ID" -- sh -s "$APP_PORT" << 'EOF'
+        if [ "$CT_MEM" -le 300 ]; then
+            _PVE_GOMEM="64MiB"
+            _PVE_GOGC="50"
+        elif [ "$CT_MEM" -le 600 ]; then
+            _PVE_GOMEM="120MiB"
+            _PVE_GOGC="50"
+        elif [ "$CT_MEM" -le 1500 ]; then
+            _PVE_GOMEM="256MiB"
+            _PVE_GOGC="80"
+        elif [ "$CT_MEM" -le 3000 ]; then
+            _PVE_GOMEM="512MiB"
+            _PVE_GOGC="100"
+        else
+            _PVE_GOMEM="1024MiB"
+            _PVE_GOGC="100"
+        fi
+        pct exec "$CT_ID" -- sh -s "$APP_PORT" "$_PVE_GOMEM" "$_PVE_GOGC" << 'EOF'
 set -e
 _P="$1"
+_GM="${2:-64MiB}"
+_GC="${3:-50}"
 cat << INIT > /etc/init.d/cubexd
 #!/sbin/openrc-run
 name="cubexd"
@@ -422,8 +440,8 @@ error_log="/var/log/cubexd.err"
 
 export CUBEX_STORAGE_MODE="single_store"
 export CUBEX_STORE_DIR="/opt/cubex/store"
-export GOMEMLIMIT="64MiB"
-export GOGC="100"
+export GOMEMLIMIT="${_GM}"
+export GOGC="${_GC}"
 export GODEBUG="madvdontneed=1"
 export TZ="Asia/Shanghai"
 
@@ -568,25 +586,36 @@ with zipfile.ZipFile(zpath, "r") as z:
             fi
         fi
 
-        if [ "$UNPACKED" -eq 1 ] && [ -d "$UNPACK_TMP/bin" ]; then
+        UNPACK_ROOT="$UNPACK_TMP"
+        if [ "$UNPACKED" -eq 1 ] && [ ! -d "$UNPACK_ROOT/bin" ]; then
+            for _pve_sub in "$UNPACK_TMP"/*; do
+                if [ -d "$_pve_sub/bin" ]; then
+                    UNPACK_ROOT="$_pve_sub"
+                    break
+                fi
+            done
+        fi
+
+        if [ "$UNPACKED" -eq 1 ] && [ -d "$UNPACK_ROOT/bin" ]; then
             msg "   -> ${BLUE}正在推送双核引擎、控制面、105套规则集与 Geodata 至容器内部...${NC}"
             pct exec "$CT_ID" -- rc-service cubexd stop >/dev/null 2>&1 || true
+            pct exec "$CT_ID" -- sh -c 'pkill -x cubexd 2>/dev/null || killall cubexd 2>/dev/null || true; pkill -x mihomo 2>/dev/null || killall mihomo 2>/dev/null || true; pkill -x sing-box 2>/dev/null || killall sing-box 2>/dev/null || true' >/dev/null 2>&1 || true
             pct exec "$CT_ID" -- mkdir -p /opt/cubex/bin /opt/cubex/etc/rules /opt/cubex/data /usr/local/bin
-            [ -f "$UNPACK_TMP/bin/cubexd" ] && pct push "$CT_ID" "$UNPACK_TMP/bin/cubexd" /opt/cubex/bin/cubexd -perms 755
-            [ -f "$UNPACK_TMP/bin/cubex" ] && pct push "$CT_ID" "$UNPACK_TMP/bin/cubex" /opt/cubex/bin/cubex -perms 755
-            [ -f "$UNPACK_TMP/bin/sing-box" ] && pct push "$CT_ID" "$UNPACK_TMP/bin/sing-box" /opt/cubex/bin/sing-box -perms 755
-            [ -f "$UNPACK_TMP/bin/mihomo" ] && pct push "$CT_ID" "$UNPACK_TMP/bin/mihomo" /opt/cubex/bin/mihomo -perms 755
-            if [ -d "$UNPACK_TMP/etc/rules" ]; then
-                tar -C "$UNPACK_TMP/etc/rules" -cf - . | pct exec "$CT_ID" -- tar -xf - -C /opt/cubex/etc/rules/ 2>/dev/null || true
-            elif [ -d "$UNPACK_TMP/rules" ]; then
-                tar -C "$UNPACK_TMP/rules" -cf - . | pct exec "$CT_ID" -- tar -xf - -C /opt/cubex/etc/rules/ 2>/dev/null || true
+            [ -f "$UNPACK_ROOT/bin/cubexd" ] && pct push "$CT_ID" "$UNPACK_ROOT/bin/cubexd" /opt/cubex/bin/cubexd -perms 755
+            [ -f "$UNPACK_ROOT/bin/cubex" ] && pct push "$CT_ID" "$UNPACK_ROOT/bin/cubex" /opt/cubex/bin/cubex -perms 755
+            [ -f "$UNPACK_ROOT/bin/sing-box" ] && pct push "$CT_ID" "$UNPACK_ROOT/bin/sing-box" /opt/cubex/bin/sing-box -perms 755
+            [ -f "$UNPACK_ROOT/bin/mihomo" ] && pct push "$CT_ID" "$UNPACK_ROOT/bin/mihomo" /opt/cubex/bin/mihomo -perms 755
+            if [ -d "$UNPACK_ROOT/etc/rules" ]; then
+                tar -C "$UNPACK_ROOT/etc/rules" -cf - . | pct exec "$CT_ID" -- tar -xf - -C /opt/cubex/etc/rules/ 2>/dev/null || true
+            elif [ -d "$UNPACK_ROOT/rules" ]; then
+                tar -C "$UNPACK_ROOT/rules" -cf - . | pct exec "$CT_ID" -- tar -xf - -C /opt/cubex/etc/rules/ 2>/dev/null || true
             fi
-            [ -f "$UNPACK_TMP/etc/GeoIP.dat" ] && pct push "$CT_ID" "$UNPACK_TMP/etc/GeoIP.dat" /opt/cubex/etc/GeoIP.dat -perms 644
-            [ -f "$UNPACK_TMP/etc/geosite.dat" ] && pct push "$CT_ID" "$UNPACK_TMP/etc/geosite.dat" /opt/cubex/etc/geosite.dat -perms 644
-            [ -f "$UNPACK_TMP/meta.json" ] && pct push "$CT_ID" "$UNPACK_TMP/meta.json" /opt/cubex/meta.json -perms 644
-            if [ -f "$UNPACK_TMP/data/config.ir.json" ]; then
+            [ -f "$UNPACK_ROOT/etc/GeoIP.dat" ] && pct push "$CT_ID" "$UNPACK_ROOT/etc/GeoIP.dat" /opt/cubex/etc/GeoIP.dat -perms 644
+            [ -f "$UNPACK_ROOT/etc/geosite.dat" ] && pct push "$CT_ID" "$UNPACK_ROOT/etc/geosite.dat" /opt/cubex/etc/geosite.dat -perms 644
+            [ -f "$UNPACK_ROOT/meta.json" ] && pct push "$CT_ID" "$UNPACK_ROOT/meta.json" /opt/cubex/meta.json -perms 644
+            if [ -f "$UNPACK_ROOT/data/config.ir.json" ]; then
                 if ! pct exec "$CT_ID" -- test -s /opt/cubex/data/config.ir.json >/dev/null 2>&1; then
-                    pct push "$CT_ID" "$UNPACK_TMP/data/config.ir.json" /opt/cubex/data/config.ir.json -perms 644
+                    pct push "$CT_ID" "$UNPACK_ROOT/data/config.ir.json" /opt/cubex/data/config.ir.json -perms 644
                 fi
             fi
             pct exec "$CT_ID" -- sh -c 'ln -sf /opt/cubex/bin/cubex /usr/local/bin/cubex 2>/dev/null || true; [ -e /opt/CubeX ] || ln -s /opt/cubex /opt/CubeX 2>/dev/null || true'
@@ -623,6 +652,8 @@ if [ ! -f /opt/cubex/bin/sing-box ] && [ ! -f /opt/cubex/bin/mihomo ]; then
     echo "❌ 致命错误: 双引擎核心文件 (sing-box / mihomo) 均缺失！"
     echo "👉 严重警告: 控制面在没有代理内核的情况下无法转发任何网络流量！请确保网络正常或放置发布包至宿主机 /tmp/ 后重试！"
     exit 1
+elif [ ! -f /opt/cubex/bin/sing-box ] || [ ! -f /opt/cubex/bin/mihomo ]; then
+    echo "⚠️ 警告: 容器内仅检测到单一代理内核 (mihomo=$([ -f /opt/cubex/bin/mihomo ] && echo OK || echo MISSING), sing-box=$([ -f /opt/cubex/bin/sing-box ] && echo OK || echo MISSING))，双核热切换将受限！"
 fi
 [ -e /opt/CubeX ] || ln -s /opt/cubex /opt/CubeX 2>/dev/null || true
 EOF
@@ -698,28 +729,64 @@ for _mc in /opt/cubex/store/install.manifest.json /opt/cubex/install.manifest.js
 done
 rc-service cubexd stop >/dev/null 2>&1 || rc-service cubex stop >/dev/null 2>&1 || true
 rc-update del cubexd default >/dev/null 2>&1 || rc-update del cubex default >/dev/null 2>&1 || true
-pkill -x cubexd >/dev/null 2>&1 || true
-pkill -x mihomo >/dev/null 2>&1 || true
-pkill -x sing-box >/dev/null 2>&1 || true
-rm -f /etc/init.d/cubexd /etc/init.d/cubex /usr/local/bin/cubex /usr/bin/cubex 2>/dev/null || true
+pkill -x cubexd >/dev/null 2>&1 || killall cubexd >/dev/null 2>&1 || true
+pkill -x mihomo >/dev/null 2>&1 || killall mihomo >/dev/null 2>&1 || true
+pkill -x sing-box >/dev/null 2>&1 || killall sing-box >/dev/null 2>&1 || true
+rm -f /etc/init.d/cubexd /etc/init.d/cubex /usr/local/bin/cubex /usr/bin/cubex /etc/sysctl.d/99-cubex.conf 2>/dev/null || true
 if command -v nft >/dev/null 2>&1; then
     nft delete table inet cubex >/dev/null 2>&1 || true
     nft delete table inet cubex_symbiotic >/dev/null 2>&1 || true
 fi
 if command -v ip >/dev/null 2>&1; then
-    ip route del 198.18.0.0/15 dev cubex-tun >/dev/null 2>&1 || true
+    while ip rule del table 2022 >/dev/null 2>&1; do :; done
+    while ip rule del iif cubex-tun >/dev/null 2>&1; do :; done
+    for _u_pref in $(ip rule show 2>/dev/null | awk -F: '/suppress_prefixlength 0|from all nop/ {gsub(/^[[:space:]]+/,"",$1); if ($1+0 >= 9000 && $1+0 <= 9020) print $1}'); do
+        ip rule del pref "$_u_pref" >/dev/null 2>&1 || true
+    done
+    while ip -6 rule del table 2022 >/dev/null 2>&1; do :; done
+    for _u_pref6 in $(ip -6 rule show 2>/dev/null | awk -F: '/suppress_prefixlength 0|from all nop/ {gsub(/^[[:space:]]+/,"",$1); if ($1+0 >= 9000 && $1+0 <= 9020) print $1}'); do
+        ip -6 rule del pref "$_u_pref6" >/dev/null 2>&1 || true
+    done
+    ip route flush table 2022 >/dev/null 2>&1 || true
+    ip -6 route flush table 2022 >/dev/null 2>&1 || true
+    for _u_cidr in 198.18.0.0/15 198.18.0.0/16 198.19.0.0/16; do
+        ip route del "$_u_cidr" dev cubex-tun >/dev/null 2>&1 || true
+        ip route del "$_u_cidr" >/dev/null 2>&1 || true
+    done
+    ip -6 route del fc00::/18 dev cubex-tun >/dev/null 2>&1 || true
+    ip -6 route del fc00::/18 >/dev/null 2>&1 || true
     ip link del cubex-tun >/dev/null 2>&1 || true
+fi
+if command -v conntrack >/dev/null 2>&1; then
+    for _u_ct in 198.18.0.0/15 198.18.0.0/16 198.19.0.0/16; do
+        conntrack -D -d "$_u_ct" >/dev/null 2>&1 || true
+        conntrack -D -s "$_u_ct" >/dev/null 2>&1 || true
+    done
 fi
 if command -v iptables >/dev/null 2>&1; then
     while iptables -t nat -C POSTROUTING -j MASQUERADE >/dev/null 2>&1; do
         iptables -t nat -D POSTROUTING -j MASQUERADE >/dev/null 2>&1 || break
     done
+    iptables -t nat -D OUTPUT -p udp --dport 53 -j CUBEX_DNS >/dev/null 2>&1 || true
+    iptables -t nat -F CUBEX_DNS >/dev/null 2>&1 || true
+    iptables -t nat -X CUBEX_DNS >/dev/null 2>&1 || true
+fi
+if [ -f /etc/resolv.conf ] && [ ! -L /etc/resolv.conf ]; then
+    _u_ns=$(awk '/^[[:space:]]*nameserver[[:space:]]+/ {print $2}' /etc/resolv.conf 2>/dev/null || true)
+    _u_ext=$(printf '%s\n' "$_u_ns" | grep -Ev '^(127\.0\.0\.1|::1)?$' || true)
+    if [ -n "$_u_ns" ] && [ -z "$_u_ext" ]; then
+        _u_gw=$(ip route show default 2>/dev/null | awk '/default/ {print $3; exit}' || true)
+        {
+            [ -n "$_u_gw" ] && printf 'nameserver %s\n' "$_u_gw"
+            printf 'nameserver 223.5.5.5\nnameserver 119.29.29.29\n'
+        } > /etc/resolv.conf 2>/dev/null || true
+    fi
 fi
 rm -rf "${INSTALL_DIR}/bin" 2>/dev/null || true
 rm -f "${INSTALL_DIR}/meta.json" "${INSTALL_DIR}/install.manifest.json" "${INSTALL_DIR}/store/install.manifest.json" "${INSTALL_DIR}/uninstall.sh" 2>/dev/null || true
 if [ "$PURGE_DATA" -eq 1 ]; then
     rm -rf "${INSTALL_DIR}/store" "${INSTALL_DIR}/data" "${INSTALL_DIR}/etc" "${INSTALL_DIR}/rules" "${INSTALL_DIR}/logs" 2>/dev/null || true
-    rm -f "${INSTALL_DIR}/README.md" "${INSTALL_DIR}/LICENSE" "${INSTALL_DIR}/install.sh" "${INSTALL_DIR}/docker-compose.yml" 2>/dev/null || true
+    rm -f "${INSTALL_DIR}/README.md" "${INSTALL_DIR}/LICENSE" "${INSTALL_DIR}/install.sh" "${INSTALL_DIR}/docker-compose.yml" /var/log/cubexd.log /var/log/cubexd.err /var/log/cubex.log /var/log/cubex.err 2>/dev/null || true
     if [ -L /opt/CubeX ]; then
         rm -f /opt/CubeX 2>/dev/null || true
     fi
@@ -871,14 +938,47 @@ run_platform_pve_uninstall() {
 _p="$1"
 rc-service cubexd stop >/dev/null 2>&1 || rc-service cubex stop >/dev/null 2>&1 || true
 rc-update del cubexd default >/dev/null 2>&1 || rc-update del cubex default >/dev/null 2>&1 || true
-pkill -x cubexd >/dev/null 2>&1 || true
-pkill -x mihomo >/dev/null 2>&1 || true
-pkill -x sing-box >/dev/null 2>&1 || true
-rm -f /etc/init.d/cubexd /etc/init.d/cubex /usr/local/bin/cubex /usr/bin/cubex 2>/dev/null || true
+pkill -x cubexd >/dev/null 2>&1 || killall cubexd >/dev/null 2>&1 || true
+pkill -x mihomo >/dev/null 2>&1 || killall mihomo >/dev/null 2>&1 || true
+pkill -x sing-box >/dev/null 2>&1 || killall sing-box >/dev/null 2>&1 || true
+rm -f /etc/init.d/cubexd /etc/init.d/cubex /usr/local/bin/cubex /usr/bin/cubex /etc/sysctl.d/99-cubex.conf 2>/dev/null || true
+if command -v nft >/dev/null 2>&1; then
+    nft delete table inet cubex >/dev/null 2>&1 || true
+    nft delete table inet cubex_symbiotic >/dev/null 2>&1 || true
+fi
+if command -v ip >/dev/null 2>&1; then
+    while ip rule del table 2022 >/dev/null 2>&1; do :; done
+    while ip rule del iif cubex-tun >/dev/null 2>&1; do :; done
+    while ip -6 rule del table 2022 >/dev/null 2>&1; do :; done
+    ip route flush table 2022 >/dev/null 2>&1 || true
+    ip -6 route flush table 2022 >/dev/null 2>&1 || true
+    for _f_cidr in 198.18.0.0/15 198.18.0.0/16 198.19.0.0/16; do
+        ip route del "$_f_cidr" dev cubex-tun >/dev/null 2>&1 || true
+        ip route del "$_f_cidr" >/dev/null 2>&1 || true
+    done
+    ip -6 route del fc00::/18 dev cubex-tun >/dev/null 2>&1 || true
+    ip -6 route del fc00::/18 >/dev/null 2>&1 || true
+    ip link del cubex-tun >/dev/null 2>&1 || true
+fi
+if command -v conntrack >/dev/null 2>&1; then
+    for _f_ct in 198.18.0.0/15 198.18.0.0/16 198.19.0.0/16; do
+        conntrack -D -d "$_f_ct" >/dev/null 2>&1 || true
+        conntrack -D -s "$_f_ct" >/dev/null 2>&1 || true
+    done
+fi
+if command -v iptables >/dev/null 2>&1; then
+    while iptables -t nat -C POSTROUTING -j MASQUERADE >/dev/null 2>&1; do
+        iptables -t nat -D POSTROUTING -j MASQUERADE >/dev/null 2>&1 || break
+    done
+    iptables -t nat -D OUTPUT -p udp --dport 53 -j CUBEX_DNS >/dev/null 2>&1 || true
+    iptables -t nat -F CUBEX_DNS >/dev/null 2>&1 || true
+    iptables -t nat -X CUBEX_DNS >/dev/null 2>&1 || true
+fi
 rm -rf /opt/cubex/bin /opt/CubeX/bin 2>/dev/null || true
-rm -f /opt/cubex/install.manifest.json /opt/CubeX/install.manifest.json /opt/cubex/meta.json /opt/CubeX/meta.json 2>/dev/null || true
+rm -f /opt/cubex/install.manifest.json /opt/cubex/store/install.manifest.json /opt/CubeX/install.manifest.json /opt/cubex/meta.json /opt/CubeX/meta.json 2>/dev/null || true
 if [ "$_p" = "1" ]; then
     rm -rf /opt/cubex /opt/CubeX 2>/dev/null || true
+    rm -f /var/log/cubexd.log /var/log/cubexd.err /var/log/cubex.log /var/log/cubex.err 2>/dev/null || true
 fi
 EOF
     fi

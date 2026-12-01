@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-CubeX 全平台最新 10 版本强制存留门禁守护脚本 (Strict 10-Version Retention Policy)
+CubeX 全平台最新 5 版本强制存留门禁守护脚本 (Strict 5-Version Retention Policy)
 功能：
-1. 审计 GitHub Releases，若超过 10 个版本，全自动清理第 11 个及历史更早的 Release 资产；
-2. 审计 Git 远程与本地 Tags，同步清理历史旧 Tag，确保仅存留最新的 10 个 Tag；
-3. 审计本地 dist/release 归档包，清理冗余旧版本；
+1. 审计 GitHub Releases，若超过 5 个版本，全自动清理第 6 个及历史更早的 Release 资产；
+2. 审计 Git 远程与本地 Tags，同步清理历史旧 Tag，确保仅存留最新的 5 个 Tag；
+3. 审计本地 dist/release 归档包与 Docker Hub 标签，清理冗余旧版本；
 4. 全自主闭环执行，杜绝陈旧遗留资产与历史冗余。
 """
 
@@ -271,8 +271,6 @@ def prune_local_dist(keep_tags, dry_run=False):
                 tags_set.add(curr_ver)
                 tags_set.add(curr_ver.replace(" ", "-"))
                 tags_set.add(curr_ver.replace("-", " "))
-                tags_set.add("Test-v6.2")
-                tags_set.add("v6.2")
     except Exception as e:
         print("   Notice:", e)
     dist_dir = "dist/release"

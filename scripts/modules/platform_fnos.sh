@@ -1,7 +1,7 @@
 # CubeX 飞牛 fnOS 专属 Docker 部署模块 (POSIX sh)
 run_platform_fnos() {
     msg "${CYAN}=================================================================${NC}"
-    msg "${CYAN}  🌌 CubeX ${CUBEX_DEFAULT_TAG} · 飞牛 fnOS 专属宿主共生透明网关部署${NC}"
+    msg "${CYAN}  🌌 CubeX ${CUSTOM_VER:-${REL_TAG:-${CUBEX_DEFAULT_TAG}}} · 飞牛 fnOS 专属宿主共生透明网关部署${NC}"
     msg "${CYAN}  🛡️ 网关与DNS统一协同 · 全家终端零改动 · 全链路自愈${NC}"
     msg "${CYAN}=================================================================${NC}"
 
@@ -93,7 +93,9 @@ run_platform_fnos() {
         "${_fnos_port}" \
         "host"
 
-    msg "${GREEN}🚀 正在启动 CubeX 宿主共生容器...${NC}"
+    cubex_detect_memory_tier
+
+    msg "${GREEN}🚀 正在启动 CubeX 宿主共生容器 (自适应内存配额: GOMEMLIMIT=${HOST_GOMEMLIMIT}, GOGC=${HOST_GOGC})...${NC}"
     docker run -d \
       --name cubex \
       --restart always \
@@ -109,7 +111,8 @@ run_platform_fnos() {
       -e CUBEX_STORAGE_MODE=single_store \
       -e CUBEX_HOST_PLATFORM=fnos \
       -e CUBEX_DEPLOY_METHOD=docker \
-      -e GOMEMLIMIT=128MiB \
+      -e GOMEMLIMIT="${HOST_GOMEMLIMIT}" \
+      -e GOGC="${HOST_GOGC}" \
       -e CUBEX_PORT=${_fnos_port} \
       -e CUBEX_LISTEN=:${_fnos_port} \
       fyasshole/cubex:latest
@@ -126,7 +129,7 @@ run_platform_fnos() {
     fi
 
     msg "\n${GREEN}=================================================================${NC}"
-    msg "${GREEN}  🎉 恭喜！CubeX ${CUBEX_DEFAULT_TAG} 在飞牛 fnOS 上启动成功！${NC}"
+    msg "${GREEN}  🎉 恭喜！CubeX ${REL_TAG:-${CUBEX_DEFAULT_TAG}} 在飞牛 fnOS 上启动成功！${NC}"
     msg "${GREEN}=================================================================${NC}"
     msg "👉 Web 控制台访问入口: ${CYAN}http://${_fnos_host_ip:-127.0.0.1}:${_fnos_port}${NC}"
     msg "👉 干净卸载器已落盘  : ${YELLOW}sh ${_fnos_storage}/uninstall.sh [--purge]${NC}"

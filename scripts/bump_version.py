@@ -13,7 +13,10 @@ import subprocess
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 os.chdir(ROOT)
 
-RAW_ARG = sys.argv[1] if len(sys.argv) > 1 else "9.91"
+if len(sys.argv) < 2 or not sys.argv[1].strip():
+    print("Usage: python scripts/bump_version.py <version>  (e.g. v10.0.5)", file=sys.stderr)
+    sys.exit(2)
+RAW_ARG = sys.argv[1]
 CLEAN_NUM = re.sub(r"^(?:Test[-_\s]*)?v?", "", RAW_ARG.strip(), flags=re.IGNORECASE)
 
 TARGET_VER = f"v{CLEAN_NUM}"

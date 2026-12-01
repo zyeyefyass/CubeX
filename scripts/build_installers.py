@@ -90,7 +90,7 @@ Usage: sh install.sh [options]
   --pkg=<path>        Local offline .zip or docker .tar.gz package path
   --offline           Offline mode (do not fetch from remote registries/mirrors)
   --port=<port>       Web console listen port (default: 2026)
-  --ip=<cidr>         PVE CT static IP/CIDR (e.g. 192.168.1.107/24)
+  --ip=<cidr>         PVE CT static IP/CIDR (e.g. <LAN_IP>/24)
   --vmid=<id>         PVE CT VMID (e.g. 110)
   --gw=<ip>           PVE CT gateway IP
   --bridge=<name>     PVE bridge name (default: auto / vmbr0)

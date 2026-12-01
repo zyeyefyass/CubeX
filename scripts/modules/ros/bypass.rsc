@@ -423,6 +423,13 @@ $printMsg ("✅ [3/5 网段与IP分配] 主路由IP: " . $bridgeIP . " | 局域�
     $printMsg ("✅ [5/5 默认下一跳] 已下发默认策略路由指向 " . $cubexIP . " (支持 ping 毫秒自愈逃生)");
 }
 
+# 清理可能遮蔽 /15 的旧版 CubeX 198.18.0.0/16 或 198.19.0.0/16 静态路由残留
+:do {
+    :foreach oldSub in=[find where (dst-address="198.18.0.0/16" or dst-address="198.19.0.0/16") and comment~"CubeX"] do={
+        remove $oldSub;
+    }
+} on-error={};
+
 # 注入/加固 198.18.0.0/15 Fake-IP 静态回指路由 (覆盖RFC 2544全网段，原生支持“网关留主路由/只改DNS”与“全改旁路由”双模式通吃)
 :if ([:len [find dst-address="198.18.0.0/15" and (routing-table=main or routing-table="main")]] = 0) do={
     add dst-address=198.18.0.0/15 gateway=$cubexIP routing-table=main comment="CubeX-FakeIP-Backtrack"
@@ -562,9 +569,9 @@ $printMsg ("✅ [3/5 网段与IP分配] 主路由IP: " . $bridgeIP . " | 局域�
     }
 } on-error={};
 
-# 自动清理旧内核/历史残留的 Fake-IP 僵尸连接跟踪 (彻底杜绝 missing fakeip record 刷屏)
+# 自动清理旧内核/历史残留的 Fake-IP 僵尸连接跟踪 (覆盖 198.18.0.0/16 与 198.19.0.0/16 双核地址池)
 :do {
-    :foreach c in=[/ip/firewall/connection/find where dst-address in 198.18.0.0/15] do={
+    :foreach c in=[/ip/firewall/connection/find where dst-address in 198.18.0.0/15 or src-address in 198.18.0.0/15] do={
         /ip/firewall/connection/remove $c
     }
 } on-error={};

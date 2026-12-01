@@ -3,7 +3,7 @@
 """
 CubeX · 飞牛 fnOS 官方规范原生 .fpk 应用套件打包生成器
 严格遵循飞牛私有云官方规范 (manifest, app.tgz 双层结构, cmd/main, config/privilege, config/resource, ICON)
-生成符合应用中心校验标准的 cubex_fnos_v9.9.2_amd64.fpk 与 cubex_fnos_v9.9.2_arm64.fpk
+生成符合应用中心校验标准的 cubex_fnos_v<version>_amd64.fpk 与 cubex_fnos_v<version>_arm64.fpk
 """
 
 import os
@@ -137,7 +137,6 @@ services:
       - CUBEX_DEPLOY_METHOD=fpk
       - CUBEX_PORT=2026
       - CUBEX_LISTEN=:2026
-      - GOMEMLIMIT=128MiB
 """
     with open(os.path.join(pkg_dir, "app", "docker", "docker-compose.yaml"), "w", encoding="utf-8") as f:
         f.write(compose_yaml)
