@@ -338,7 +338,7 @@ EOF
                 msg "${GREEN}📦 发现本地已缓存的完整归档: ${TMP_ZIP}，秒级解压部署...${NC}"
             else
                 msg "${CYAN}   -> 正在通过国内多级高速镜像源智能轮询下载 ${ZIP_NAME} (无代理极速拉取)...${NC}"
-                cubex_download_with_mirrors "$ZIP_URL" "$TMP_ZIP" "zip_is_valid" "300" "0" || true
+                cubex_download_with_mirrors "$ZIP_URL" "$TMP_ZIP" "zip_is_valid" "1200" "0" || true
             fi
 
             if [ -s "$TMP_ZIP" ] && zip_is_valid "$TMP_ZIP"; then

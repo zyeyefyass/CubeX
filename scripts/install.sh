@@ -20,7 +20,7 @@ NC='\033[0m'
 BOLD='\033[1m'
 
 CUBEX_DEFAULT_TAG="v10.0.7"
-CUBEX_GH_MIRRORS="https://ghfast.top https://ghproxy.net https://gh-proxy.com https://gh.ddlc.top DIRECT"
+CUBEX_GH_MIRRORS="https://gh-proxy.com DIRECT https://ghfast.top https://ghproxy.net https://gh.ddlc.top"
 CUBEX_FASTEST_MIRROR=""
 
 msg() { printf '%b\n' "$*"; }
@@ -356,7 +356,7 @@ cubex_download_with_mirrors() {
     _dwm_raw_url="$1"
     _dwm_dest="$2"
     _dwm_validator="$3"
-    _dwm_max_time="${4:-180}"
+    _dwm_max_time="${4:-1200}"
     _dwm_show_prog="${5:-0}"
     _dwm_expected_sha="${6:-}"
     _dwm_tmp="${_dwm_dest}.dl.$$"
@@ -375,12 +375,12 @@ cubex_download_with_mirrors() {
             _dwm_link="${_dwm_raw_url}"
             msg "${CYAN}      [官方直连] 正在连接: GitHub...${NC}"
         fi
-        rm -f "$_dwm_tmp" 2>/dev/null || true
+        rm -f "$_dwm_tmp" "${_dwm_dest}.dl."* 2>/dev/null || true
         if command -v curl >/dev/null 2>&1; then
             if [ "$_dwm_show_prog" = "1" ]; then
-                curl -4 --http1.1 -f -# -L --connect-timeout 8 -m "$_dwm_max_time" -o "$_dwm_tmp" "$_dwm_link" 2>&1 || true
+                curl -4 --http1.1 -f -# -L --connect-timeout 8 --speed-limit 5120 --speed-time 20 --retry 1 --retry-delay 2 --retry-max-time 45 -m "$_dwm_max_time" -o "$_dwm_tmp" "$_dwm_link" 2>&1 || true
             else
-                curl -4 --http1.1 -fsSL --connect-timeout 8 -m "$_dwm_max_time" -o "$_dwm_tmp" "$_dwm_link" 2>/dev/null || true
+                curl -4 --http1.1 -fsSL --connect-timeout 8 --speed-limit 5120 --speed-time 20 --retry 1 --retry-delay 2 --retry-max-time 45 -m "$_dwm_max_time" -o "$_dwm_tmp" "$_dwm_link" 2>/dev/null || true
             fi
         elif command -v wget >/dev/null 2>&1; then
             wget -q -T 30 -O "$_dwm_tmp" "$_dwm_link" 2>/dev/null || true
@@ -779,7 +779,7 @@ cubex_pull_or_load_docker_image() {
         cubex_resolve_latest_tag "$_cpdi_ver"
         _cpdi_tmp_tar="/tmp/cubex-docker-${_cpdi_arch}.tar.gz"
         _cpdi_raw_url="https://github.com/zyeyefyass/CubeX/releases/download/${REL_TAG}/CubeX-${REL_TAG}-docker-${_cpdi_arch}.tar.gz"
-        if cubex_download_with_mirrors "$_cpdi_raw_url" "$_cpdi_tmp_tar" "gzip_is_valid" "360" "1"; then
+        if cubex_download_with_mirrors "$_cpdi_raw_url" "$_cpdi_tmp_tar" "gzip_is_valid" "1200" "1"; then
             if docker load -i "$_cpdi_tmp_tar"; then
                 rm -f "$_cpdi_tmp_tar"
                 _cpdi_tag=$(docker images --format '{{.Repository}}:{{.Tag}}' | grep -E '^(cubex|fyasshole/cubex|ghcr\.io/zyeyefyass/cubex):' | head -n 1 || true)
@@ -2549,7 +2549,7 @@ EOF
                 msg "${GREEN}📦 发现本地已缓存的完整归档: ${TMP_ZIP}，秒级解压部署...${NC}"
             else
                 msg "${CYAN}   -> 正在通过国内多级高速镜像源智能轮询下载 ${ZIP_NAME} (无代理极速拉取)...${NC}"
-                cubex_download_with_mirrors "$ZIP_URL" "$TMP_ZIP" "zip_is_valid" "300" "0" || true
+                cubex_download_with_mirrors "$ZIP_URL" "$TMP_ZIP" "zip_is_valid" "1200" "0" || true
             fi
 
             if [ -s "$TMP_ZIP" ] && zip_is_valid "$TMP_ZIP"; then
@@ -3407,7 +3407,7 @@ MIGRATE_EOF
         ZIP_NAME="CubeX-${REL_TAG}-linux-${PVE_ARCH}.zip"
         TMP_ZIP="/tmp/${ZIP_NAME}"
         rm -f "$TMP_ZIP"
-        if cubex_download_with_mirrors "https://github.com/zyeyefyass/CubeX/releases/download/${REL_TAG}/${ZIP_NAME}" "$TMP_ZIP" "zip_is_valid" "180" "1"; then
+        if cubex_download_with_mirrors "https://github.com/zyeyefyass/CubeX/releases/download/${REL_TAG}/${ZIP_NAME}" "$TMP_ZIP" "zip_is_valid" "1200" "1"; then
             CHOSEN_ZIP="$TMP_ZIP"
         fi
     fi

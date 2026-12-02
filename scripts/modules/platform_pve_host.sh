@@ -548,7 +548,7 @@ MIGRATE_EOF
         ZIP_NAME="CubeX-${REL_TAG}-linux-${PVE_ARCH}.zip"
         TMP_ZIP="/tmp/${ZIP_NAME}"
         rm -f "$TMP_ZIP"
-        if cubex_download_with_mirrors "https://github.com/zyeyefyass/CubeX/releases/download/${REL_TAG}/${ZIP_NAME}" "$TMP_ZIP" "zip_is_valid" "180" "1"; then
+        if cubex_download_with_mirrors "https://github.com/zyeyefyass/CubeX/releases/download/${REL_TAG}/${ZIP_NAME}" "$TMP_ZIP" "zip_is_valid" "1200" "1"; then
             CHOSEN_ZIP="$TMP_ZIP"
         fi
     fi
