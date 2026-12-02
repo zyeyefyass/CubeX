@@ -17,13 +17,14 @@ const (
 	SingboxDefaultFakeIPRange = "198.19.0.0/16"
 )
 
-// ResolveCoreFakeIPRange splits the default 198.18.0.0/15 supernet into two non-overlapping /16 pools
+// ResolveCoreFakeIPRange splits the default 198.18.0.0/15 supernet (as well as legacy v9.x defaults
+// like 198.18.0.1/16 or 198.18.0.0/16) into two non-overlapping /16 pools
 // (Mihomo: 198.18.0.0/16, sing-box: 198.19.0.0/16) so hot-swapping cores can never collide on stale
 // client Fake-IP mappings (e.g. github.com mapping to an Apple cert after switching cores).
 // Explicit custom non-default CIDRs configured in IR are preserved verbatim.
 func ResolveCoreFakeIPRange(configured string, engine schema.EngineType) string {
 	trimmed := strings.TrimSpace(configured)
-	if trimmed == "" || trimmed == DefaultFakeIPSupernet {
+	if trimmed == "" || trimmed == DefaultFakeIPSupernet || trimmed == "198.18.0.1/16" || trimmed == MihomoDefaultFakeIPRange {
 		if schema.NormalizeEngineType(engine) == schema.EngineSingbox {
 			return SingboxDefaultFakeIPRange
 		}

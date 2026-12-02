@@ -534,17 +534,21 @@ func ParseURILink(link string) (schema.ProxyNode, error) {
 		applyURITransport(&node, raw, node.Network, node.Path, q.Get("host"), q.Get("serviceName"), q.Get("mode"), q.Get("extra"))
 		node.RawConfig = raw
 	case "hysteria2", "hy2":
+		q := u.Query()
 		node.Type = "hysteria2"
 		node.Password = u.User.Username()
-		node.SNI = u.Query().Get("sni")
+		node.SNI = q.Get("sni")
+		if node.SNI == "" {
+			node.SNI = q.Get("peer")
+		}
 		node.TLS = true
-		if u.Query().Get("insecure") == "1" || u.Query().Get("insecure") == "true" {
+		if q.Get("insecure") == "1" || strings.EqualFold(q.Get("insecure"), "true") {
 			node.SkipCertVerify = true
 		}
 		if node.Ports == "" {
-			ports := u.Query().Get("mport")
+			ports := q.Get("mport")
 			if ports == "" {
-				ports = u.Query().Get("ports")
+				ports = q.Get("ports")
 			}
 			node.Ports = ports
 		}
@@ -561,6 +565,31 @@ func ParseURILink(link string) (schema.ProxyNode, error) {
 		if node.Ports != "" {
 			raw["ports"] = node.Ports
 			raw["mport"] = node.Ports
+		}
+		if obfs := strings.TrimSpace(q.Get("obfs")); obfs != "" {
+			raw["obfs"] = obfs
+		}
+		if obfsPass := q.Get("obfs-password"); obfsPass != "" {
+			raw["obfs-password"] = obfsPass
+		}
+		if alpnRaw := strings.TrimSpace(q.Get("alpn")); alpnRaw != "" {
+			var alpnList []string
+			for _, item := range strings.Split(alpnRaw, ",") {
+				if trimmed := strings.TrimSpace(item); trimmed != "" {
+					alpnList = append(alpnList, trimmed)
+				}
+			}
+			if len(alpnList) > 0 {
+				node.ALPN = alpnList
+				raw["alpn"] = alpnList
+			}
+		}
+		pin := strings.TrimSpace(q.Get("pinSHA256"))
+		if pin == "" {
+			pin = strings.TrimSpace(q.Get("pinsha256"))
+		}
+		if pin != "" {
+			raw["fingerprint"] = pin
 		}
 		node.RawConfig = raw
 	case "tuic":

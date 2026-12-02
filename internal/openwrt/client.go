@@ -507,14 +507,17 @@ uci set firewall.cubex_dnat.dest_port='2026'
 uci set firewall.cubex_dnat.proto='tcp'
 uci set firewall.cubex_dnat.target='DNAT'
 
+# Hairpin NAT: only create UCI nat section on fw4 (fw3 / Xiaomi stock OpenWrt 18.06 misinterprets UCI nat and degrades LAN offload)
 uci -q delete firewall.cubex_hairpin || true
-uci set firewall.cubex_hairpin=nat
-uci set firewall.cubex_hairpin.name='CubeX-Hairpin-NAT'
-uci set firewall.cubex_hairpin.src='lan'
-uci set firewall.cubex_hairpin.dest_ip='%[1]s'
-uci set firewall.cubex_hairpin.dest_port='2026'
-uci set firewall.cubex_hairpin.proto='tcp'
-uci set firewall.cubex_hairpin.target='MASQUERADE'
+if command -v fw4 >/dev/null 2>&1 || { [ -f /etc/init.d/firewall ] && grep -q "fw4" /etc/init.d/firewall; }; then
+    uci set firewall.cubex_hairpin=nat
+    uci set firewall.cubex_hairpin.name='CubeX-Hairpin-NAT'
+    uci set firewall.cubex_hairpin.src='lan'
+    uci set firewall.cubex_hairpin.dest_ip='%[1]s'
+    uci set firewall.cubex_hairpin.dest_port='2026'
+    uci set firewall.cubex_hairpin.proto='tcp'
+    uci set firewall.cubex_hairpin.target='MASQUERADE'
+fi
 uci commit firewall
 
 iptables -t nat -C PREROUTING -p tcp --dport 2026 -j DNAT --to-destination %[1]s:2026 2>/dev/null || \
@@ -674,7 +677,11 @@ NFT_EOF
     nft insert rule inet fw4 forward ip saddr 198.18.0.0/15 counter return 2>/dev/null || true
 fi
 
-# UCI Firewall Rule: allow 198.18.0.0/15 bypass traffic across all zones with flow offloading disabled
+# UCI Firewall Rule: allow 198.18.0.0/15 bypass traffic across all zones; guard fw4-only options cleanly
+IS_FW4=0
+if command -v fw4 >/dev/null 2>&1 || { [ -f /etc/init.d/firewall ] && grep -q "fw4" /etc/init.d/firewall; }; then
+    IS_FW4=1
+fi
 uci -q delete firewall.cubex_bypass || true
 uci set firewall.cubex_bypass=rule
 uci set firewall.cubex_bypass.name='CubeX-Bypass-Forward'
@@ -683,12 +690,31 @@ uci set firewall.cubex_bypass.dest='*'
 uci set firewall.cubex_bypass.dest_ip='198.18.0.0/15'
 uci set firewall.cubex_bypass.proto='all'
 uci set firewall.cubex_bypass.target='ACCEPT'
-uci set firewall.cubex_bypass.no_flow_offload='1'
+if [ "$IS_FW4" = "1" ]; then
+    uci set firewall.cubex_bypass.no_flow_offload='1'
+    # Symmetric LAN->LAN hairpin MASQUERADE for 198.18.0.0/15 so asymmetric TCP ACK/ClientHello is never dropped as INVALID
+    uci -q delete firewall.cubex_fakeip_hairpin || true
+    uci set firewall.cubex_fakeip_hairpin=nat
+    uci set firewall.cubex_fakeip_hairpin.name='CubeX-FakeIP-Hairpin'
+    uci set firewall.cubex_fakeip_hairpin.src='lan'
+    uci set firewall.cubex_fakeip_hairpin.dest_ip='198.18.0.0/15'
+    uci set firewall.cubex_fakeip_hairpin.proto='all'
+    uci set firewall.cubex_fakeip_hairpin.target='MASQUERADE'
+else
+    uci -q delete firewall.cubex_fakeip_hairpin || true
+fi
 uci commit firewall
 
-# Immediate runtime kernel iptables rules (works across all Linux/OpenWrt kernels via iptables/xtables-nft)
+# Suppress ICMP Redirects on LAN so clients do not cache broken asymmetric paths
+sysctl -w net.ipv4.conf.all.send_redirects=0 2>/dev/null || true
+sysctl -w net.ipv4.conf.default.send_redirects=0 2>/dev/null || true
+
+# Immediate runtime kernel iptables rules (top-level FORWARD 1 + POSTROUTING 1 hairpin MASQUERADE for fw3/Xiaomi AX9000)
 iptables -C FORWARD -d 198.18.0.0/15 -j ACCEPT 2>/dev/null || iptables -I FORWARD 1 -d 198.18.0.0/15 -j ACCEPT 2>/dev/null || true
 iptables -C FORWARD -s 198.18.0.0/15 -j ACCEPT 2>/dev/null || iptables -I FORWARD 1 -s 198.18.0.0/15 -j ACCEPT 2>/dev/null || true
+if [ "$IS_FW4" != "1" ]; then
+    iptables -t nat -C POSTROUTING -d 198.18.0.0/15 -j MASQUERADE 2>/dev/null || iptables -t nat -I POSTROUTING 1 -d 198.18.0.0/15 -j MASQUERADE 2>/dev/null || true
+fi
 
 # 🛡️ 师父防雷补丁 3: mwan3 流量打标豁免 (nftables mwan3_hook & iptables mangle PREROUTING)
 nft insert rule inet fw4 mwan3_hook ip daddr 198.18.0.0/15 counter accept 2>/dev/null || true
@@ -696,10 +722,11 @@ nft insert rule inet fw4 mwan3_hook ip saddr 198.18.0.0/15 counter accept 2>/dev
 iptables -t mangle -C PREROUTING -d 198.18.0.0/15 -j ACCEPT 2>/dev/null || iptables -t mangle -I PREROUTING 1 -d 198.18.0.0/15 -j ACCEPT 2>/dev/null || true
 iptables -t mangle -C PREROUTING -s 198.18.0.0/15 -j ACCEPT 2>/dev/null || iptables -t mangle -I PREROUTING 1 -s 198.18.0.0/15 -j ACCEPT 2>/dev/null || true
 
-# Legacy fw3 /etc/firewall.user persistence
-if [ -f /etc/firewall.user ] && ! grep -q "198.18.0.0/15" /etc/firewall.user 2>/dev/null; then
-    echo "iptables -I FORWARD -d 198.18.0.0/15 -j ACCEPT" >> /etc/firewall.user
-    echo "iptables -I FORWARD -s 198.18.0.0/15 -j ACCEPT" >> /etc/firewall.user
+# Legacy fw3 /etc/firewall.user persistence (idempotent, covers top-level FORWARD + POSTROUTING hairpin MASQUERADE)
+if [ "$IS_FW4" != "1" ] && [ -f /etc/firewall.user ]; then
+    grep -q "FORWARD 1 -d 198.18.0.0/15 -j ACCEPT" /etc/firewall.user 2>/dev/null || echo "iptables -C FORWARD -d 198.18.0.0/15 -j ACCEPT 2>/dev/null || iptables -I FORWARD 1 -d 198.18.0.0/15 -j ACCEPT" >> /etc/firewall.user
+    grep -q "FORWARD 1 -s 198.18.0.0/15 -j ACCEPT" /etc/firewall.user 2>/dev/null || echo "iptables -C FORWARD -s 198.18.0.0/15 -j ACCEPT 2>/dev/null || iptables -I FORWARD 1 -s 198.18.0.0/15 -j ACCEPT" >> /etc/firewall.user
+    grep -q "POSTROUTING 1 -d 198.18.0.0/15 -j MASQUERADE" /etc/firewall.user 2>/dev/null || echo "iptables -t nat -C POSTROUTING -d 198.18.0.0/15 -j MASQUERADE 2>/dev/null || iptables -t nat -I POSTROUTING 1 -d 198.18.0.0/15 -j MASQUERADE" >> /etc/firewall.user
 fi
 
 # Runtime iptables and UCI commit already active immediately (avoid firewall reload mid-request)
@@ -814,8 +841,12 @@ while ip rule show | grep -q "198.18.0.0/15"; do
 done
 iptables -D FORWARD -d 198.18.0.0/15 -j ACCEPT 2>/dev/null || true
 iptables -D FORWARD -s 198.18.0.0/15 -j ACCEPT 2>/dev/null || true
+iptables -t nat -D POSTROUTING -d 198.18.0.0/15 -j MASQUERADE 2>/dev/null || true
 iptables -t mangle -D PREROUTING -d 198.18.0.0/15 -j ACCEPT 2>/dev/null || true
 iptables -t mangle -D PREROUTING -s 198.18.0.0/15 -j ACCEPT 2>/dev/null || true
+if [ -f /etc/firewall.user ]; then
+    sed -i '/198\.18\.0\.0\/15/d' /etc/firewall.user 2>/dev/null || true
+fi
 rm -f /etc/nftables.d/10-cubex-offload-exempt.nft /etc/nftables.d/20-cubex-dns-intercept.nft 2>/dev/null || true
 if command -v nft >/dev/null 2>&1; then
     nft delete chain inet fw4 cubex_flow_exempt 2>/dev/null || true
@@ -835,6 +866,7 @@ uci commit network 2>/dev/null || true
 
 uci -q delete firewall.cubex_dnat || true
 uci -q delete firewall.cubex_hairpin || true
+uci -q delete firewall.cubex_fakeip_hairpin || true
 uci -q delete firewall.cubex_bypass || true
 uci commit firewall 2>/dev/null || true
 

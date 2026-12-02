@@ -226,7 +226,16 @@ iptables -t mangle -C PREROUTING -d 192.168.0.0/16 -j RETURN 2>/dev/null || ipta
 iptables -t mangle -C PREROUTING -d 127.0.0.0/8 -j RETURN 2>/dev/null || iptables -t mangle -I PREROUTING 4 -d 127.0.0.0/8 -j RETURN 2>/dev/null || true
 iptables -t mangle -C PREROUTING -d 224.0.0.0/4 -j RETURN 2>/dev/null || iptables -t mangle -I PREROUTING 5 -d 224.0.0.0/4 -j RETURN 2>/dev/null || true
 
-iptables -t nat -C POSTROUTING -j MASQUERADE 2>/dev/null || iptables -t nat -A POSTROUTING -j MASQUERADE 2>/dev/null || true
+# 3.2 Host-safe NAT hygiene: never inject unconditional global POSTROUTING MASQUERADE on fnOS/NAS hosts
+# (breaks host reverse proxies, Docker bridge source-IP visibility, and local loopback).
+# Opt-in only via CUBEX_ENABLE_HOST_MASQUERADE=1 for legacy single-arm NAT deployments.
+if [ "${CUBEX_ENABLE_HOST_MASQUERADE:-0}" = "1" ]; then
+    iptables -t nat -C POSTROUTING -j MASQUERADE 2>/dev/null || iptables -t nat -A POSTROUTING -j MASQUERADE 2>/dev/null || true
+elif [ "${CUBEX_HOST_PLATFORM:-}" = "fnos" ]; then
+    while iptables -t nat -C POSTROUTING -j MASQUERADE 2>/dev/null; do
+        iptables -t nat -D POSTROUTING -j MASQUERADE 2>/dev/null || break
+    done
+fi
 
 # Asymmetric bypass routing, ARP storm defense & ICMP redirect suppression (Essential for iKuai / ROS / PVE / fnOS)
 sysctl -w net.ipv4.conf.all.rp_filter=0 2>/dev/null || true

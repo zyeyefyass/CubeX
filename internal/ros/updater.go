@@ -1426,7 +1426,7 @@ func (m *Manager) TriggerROSFirmwareUpgrade() error {
 // ──────────────────────────────────────────────
 
 func (m *Manager) getLocalPanelVersion() string {
-	return "v10.0.6"
+	return "v10.0.7"
 
 }
 
@@ -1496,6 +1496,22 @@ func (m *Manager) updateLocalMetaVersion(newVer string) {
 	}
 
 	meta["version"] = strings.TrimPrefix(newVer, "v")
+	sbVer := strings.TrimSpace(m.GetLocalSingboxVersion())
+	if sbVer == "" {
+		sbVer = config.DefaultSingBoxVersion
+	}
+	mhVer := strings.TrimSpace(m.GetLocalMihomoVersion())
+	if mhVer == "" {
+		mhVer = config.DefaultMihomoVersion
+	}
+	meta["core_versions"] = map[string]string{
+		"sing_box": sbVer,
+		"mihomo":   mhVer,
+	}
+	meta["engines"] = []string{
+		"sing-box " + sbVer,
+		"mihomo " + mhVer,
+	}
 
 	out, _ := json.MarshalIndent(meta, "", "  ")
 

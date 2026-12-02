@@ -1283,7 +1283,7 @@ func (m *Manager) ApplyFirewall(mode string, enablePenetration bool) (*FirewallR
 			struct {
 				desc string
 				cmd  string
-			}{"开启 Linux 内核 IPv4 转发", "sysctl -w net.ipv4.ip_forward=1 && (grep -q '^net.ipv4.ip_forward=1' /etc/sysctl.conf || echo 'net.ipv4.ip_forward=1' >> /etc/sysctl.conf)"},
+			}{"开启并持久化 Linux 内核 IPv4 转发与反非对称参数 (兼容 Debian 13 sysctl.d)", "sysctl -w net.ipv4.ip_forward=1 net.ipv4.conf.all.rp_filter=2 net.ipv4.conf.default.rp_filter=2 net.ipv4.conf.all.send_redirects=0 net.ipv4.conf.default.send_redirects=0 2>/dev/null || sysctl -w net.ipv4.ip_forward=1; mkdir -p /etc/sysctl.d && printf 'net.ipv4.ip_forward=1\\nnet.ipv4.conf.all.rp_filter=2\\nnet.ipv4.conf.default.rp_filter=2\\nnet.ipv4.conf.all.send_redirects=0\\nnet.ipv4.conf.default.send_redirects=0\\n' > /etc/sysctl.d/99-cubex.conf && ([ ! -f /etc/sysctl.conf ] || grep -q '^net.ipv4.ip_forward=1' /etc/sysctl.conf || echo 'net.ipv4.ip_forward=1' >> /etc/sysctl.conf)"},
 			struct {
 				desc string
 				cmd  string
@@ -1342,7 +1342,7 @@ func (m *Manager) ApplyFirewall(mode string, enablePenetration bool) (*FirewallR
 			struct {
 				desc string
 				cmd  string
-			}{"开启 Linux 内核 IPv4 转发", "sysctl -w net.ipv4.ip_forward=1 && (grep -q '^net.ipv4.ip_forward=1' /etc/sysctl.conf || echo 'net.ipv4.ip_forward=1' >> /etc/sysctl.conf)"},
+			}{"开启并持久化 Linux 内核 IPv4 转发与反非对称参数 (兼容 Debian 13 sysctl.d)", "sysctl -w net.ipv4.ip_forward=1 net.ipv4.conf.all.rp_filter=2 net.ipv4.conf.default.rp_filter=2 net.ipv4.conf.all.send_redirects=0 net.ipv4.conf.default.send_redirects=0 2>/dev/null || sysctl -w net.ipv4.ip_forward=1; mkdir -p /etc/sysctl.d && printf 'net.ipv4.ip_forward=1\\nnet.ipv4.conf.all.rp_filter=2\\nnet.ipv4.conf.default.rp_filter=2\\nnet.ipv4.conf.all.send_redirects=0\\nnet.ipv4.conf.default.send_redirects=0\\n' > /etc/sysctl.d/99-cubex.conf && ([ ! -f /etc/sysctl.conf ] || grep -q '^net.ipv4.ip_forward=1' /etc/sysctl.conf || echo 'net.ipv4.ip_forward=1' >> /etc/sysctl.conf)"},
 			struct {
 				desc string
 				cmd  string
@@ -1845,10 +1845,22 @@ set -e
 
 echo "🧊 [CubeX] 正在为宿主机配置原生联动与防火墙 (🛡️ 严格模式)..."
 
-# 1. 开启 Linux 内核 IPv4 数据包转发
-echo "  -> 开启 IPv4 数据包转发 (net.ipv4.ip_forward=1)..."
+# 1. 开启并持久化 Linux 内核 IPv4 转发与反非对称参数 (兼容 Debian 13+ /etc/sysctl.d/)
+echo "  -> 开启 IPv4 数据包转发与宽松反向路径校验 (sysctl.d/99-cubex.conf)..."
 sysctl -w net.ipv4.ip_forward=1
-grep -q '^net.ipv4.ip_forward=1' /etc/sysctl.conf || echo 'net.ipv4.ip_forward=1' >> /etc/sysctl.conf
+sysctl -w net.ipv4.conf.all.rp_filter=2 2>/dev/null || true
+sysctl -w net.ipv4.conf.default.rp_filter=2 2>/dev/null || true
+sysctl -w net.ipv4.conf.all.send_redirects=0 2>/dev/null || true
+sysctl -w net.ipv4.conf.default.send_redirects=0 2>/dev/null || true
+mkdir -p /etc/sysctl.d
+cat <<'SYSCTL_EOF' > /etc/sysctl.d/99-cubex.conf
+net.ipv4.ip_forward=1
+net.ipv4.conf.all.rp_filter=2
+net.ipv4.conf.default.rp_filter=2
+net.ipv4.conf.all.send_redirects=0
+net.ipv4.conf.default.send_redirects=0
+SYSCTL_EOF
+[ ! -f /etc/sysctl.conf ] || grep -q '^net.ipv4.ip_forward=1' /etc/sysctl.conf || echo 'net.ipv4.ip_forward=1' >> /etc/sysctl.conf
 
 # 2. 保持 FORWARD 链默认 DROP 策略 (最小权限原则)
 echo "  -> 保持 FORWARD 链默认 DROP (最小特权防御)..."
@@ -1899,11 +1911,23 @@ set -e
 
 echo "🧊 [CubeX] 正在为宿主机配置原生联动与防火墙 (🟢 宽松模式)..."
 
-# 1. 永久开启 Linux 内核 IPv4 数据包转发
-echo "  -> 开启 IPv4 数据包转发 (net.ipv4.ip_forward=1)..."
+# 1. 永久开启 Linux 内核 IPv4 转发与反非对称参数 (兼容 Debian 13+ /etc/sysctl.d/)
+echo "  -> 开启 IPv4 数据包转发与宽松反向路径校验 (sysctl.d/99-cubex.conf)..."
 sysctl -w net.ipv4.ip_forward=1
-grep -q '^net.ipv4.ip_forward=1' /etc/sysctl.conf || echo 'net.ipv4.ip_forward=1' >> /etc/sysctl.conf
 sysctl -w net.ipv4.conf.all.forwarding=1 2>/dev/null || true
+sysctl -w net.ipv4.conf.all.rp_filter=2 2>/dev/null || true
+sysctl -w net.ipv4.conf.default.rp_filter=2 2>/dev/null || true
+sysctl -w net.ipv4.conf.all.send_redirects=0 2>/dev/null || true
+sysctl -w net.ipv4.conf.default.send_redirects=0 2>/dev/null || true
+mkdir -p /etc/sysctl.d
+cat <<'SYSCTL_EOF' > /etc/sysctl.d/99-cubex.conf
+net.ipv4.ip_forward=1
+net.ipv4.conf.all.rp_filter=2
+net.ipv4.conf.default.rp_filter=2
+net.ipv4.conf.all.send_redirects=0
+net.ipv4.conf.default.send_redirects=0
+SYSCTL_EOF
+[ ! -f /etc/sysctl.conf ] || grep -q '^net.ipv4.ip_forward=1' /etc/sysctl.conf || echo 'net.ipv4.ip_forward=1' >> /etc/sysctl.conf
 
 # 2. 设置 FORWARD 链默认策略为 ACCEPT 并置顶放行 (100% 避免断网)
 echo "  -> 放行 FORWARD 链策略 (宽松放行，防止断网)..."

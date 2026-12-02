@@ -991,9 +991,16 @@ func BuildSingBoxWithResolvConf(ir *schema.ConfigIR, resolvConfPath string, loca
 
 		case "vless", "vmess", "trojan", "shadowsocks", "ss", "socks", "http":
 
-			nodeMap["tcp_fast_open"] = true
-
-			nodeMap["tcp_multi_path"] = true
+			// Avoid forcing tcp_multi_path (MPTCP) / TFO unconditionally: residential ISP ONTs and
+			// legacy routers frequently blackhole SYN packets carrying MPTCP/TFO TCP options.
+			if p.RawConfig != nil {
+				if tfo, ok := p.RawConfig["tfo"].(bool); ok && tfo {
+					nodeMap["tcp_fast_open"] = true
+				}
+				if mptcp, ok := p.RawConfig["mptcp"].(bool); ok && mptcp {
+					nodeMap["tcp_multi_path"] = true
+				}
+			}
 
 		}
 
@@ -1204,6 +1211,19 @@ func BuildSingBoxWithResolvConf(ir *schema.ConfigIR, resolvConfPath string, loca
 
 				}
 
+				if obfsType, ok := p.RawConfig["obfs"].(string); ok && strings.TrimSpace(obfsType) != "" {
+					obfsPass, _ := p.RawConfig["obfs-password"].(string)
+					if strings.TrimSpace(obfsPass) == "" {
+						obfsPass, _ = p.RawConfig["obfs_password"].(string)
+					}
+					if strings.TrimSpace(obfsPass) != "" {
+						nodeMap["obfs"] = map[string]any{
+							"type":     strings.TrimSpace(obfsType),
+							"password": strings.TrimSpace(obfsPass),
+						}
+					}
+				}
+
 			}
 
 			// Port hopping support (server_ports) for Hysteria2
@@ -1353,7 +1373,8 @@ func BuildSingBoxWithResolvConf(ir *schema.ConfigIR, resolvConfPath string, loca
 
 			tlsMap := map[string]any{
 
-				"enabled": true,
+				"enabled":           true,
+				"handshake_timeout": "8s",
 			}
 
 			sni := p.SNI

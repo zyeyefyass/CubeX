@@ -1078,17 +1078,27 @@ func (m *Manager) streamLogPipe(eng schema.EngineType, pipeType string, r io.Rea
 		isExplicitInfo := strings.Contains(lower, "level=info") || strings.Contains(lower, " info ")
 
 		isDNSDiagRelevant := isDNSDiagRelevantLine(lower)
+		isNodeHandshakeFailure := strings.Contains(lower, "hysteria") ||
+			strings.Contains(lower, "quic") ||
+			strings.Contains(lower, "handshake") ||
+			strings.Contains(lower, "x509:") ||
+			strings.Contains(lower, "certificate") ||
+			strings.Contains(lower, "authenticate") ||
+			strings.Contains(lower, "outbound/")
 		isRealFailure := strings.Contains(lower, "context deadline exceeded") ||
 			strings.Contains(lower, "i/o timeout") ||
 			strings.Contains(lower, "connection refused") ||
-			strings.Contains(lower, "servfail")
+			strings.Contains(lower, "servfail") ||
+			strings.Contains(lower, "handshake") ||
+			strings.Contains(lower, "x509:") ||
+			strings.Contains(lower, "authenticate")
 		isRaceCanceled := (strings.Contains(lower, "context canceled") ||
 			strings.Contains(lower, "operation was canceled")) && !isRealFailure
 
 		if isRaceCanceled {
 			continue
 		}
-		if isBenign && !isDNSDiagRelevant {
+		if isBenign && !isDNSDiagRelevant && !isNodeHandshakeFailure {
 			continue
 		} else if isLifecycleInfo || isStartupListeningInfo {
 			level = "INFO"
@@ -1100,7 +1110,7 @@ func (m *Manager) streamLogPipe(eng schema.EngineType, pipeType string, r io.Rea
 			level = "DEBUG"
 		}
 
-		if (isDNSDiagRelevant && level != "INFO") || level == "ERROR" {
+		if ((isDNSDiagRelevant || isNodeHandshakeFailure) && level != "INFO") || level == "ERROR" {
 			m.writeDiagLog(level, module, cleanLine)
 		}
 

@@ -2384,254 +2384,6 @@
 
           </section>
 
-          <!-- ════════════════════════════════════════════════════════════════ -->
-
-          <!-- ════════════════════════════════════════════════════════════════ -->
-
-          <!-- Modal: 新版核心升级亮点与平滑热更过程 (Upgrade Modal)            -->
-
-          <!-- ════════════════════════════════════════════════════════════════ -->
-
-          <div v-if="showUpgradeModal" @click.self="!upgradingPanel && (showUpgradeModal = false)" class="fixed inset-0 z-[10000] flex items-center justify-center p-3 sm:p-4 bg-black/75 backdrop-blur-md animate-in fade-in">
-
-            <div class="w-full max-w-2xl cbx-modal-shell shadow-2xl p-5 sm:p-7 space-y-5 max-h-[90vh] flex flex-col">
-
-              <!-- Modal Header -->
-
-              <div class="flex items-center justify-between border-b pb-4 shrink-0" style="border-color: var(--cbx-border-soft);">
-
-                <div class="flex items-center gap-3 min-w-0">
-
-                  <div class="shrink-0 flex items-center justify-center">
-
-                    <CbxIcon name="system" :size="32" class="drop-shadow-md" />
-
-                  </div>
-
-                  <div class="min-w-0">
-
-                    <h3 class="text-base sm:text-lg font-bold cbx-text-main tracking-wide flex items-center gap-2 flex-wrap">
-
-                      <span>CubeX 新版核心升级中枢</span>
-
-                      <span class="text-[10px] px-2 py-0.5 rounded-full cbx-badge-info border font-mono font-bold">
-
-                        {{ systemOverview.panel_latest_version || '--' }}
-
-                      </span>
-
-                    </h3>
-
-                    <p class="text-xs cbx-text-sub mt-0.5 font-mono">
-
-                      当前运行: <span class="cbx-text-main font-semibold">{{ systemOverview.cubex_version || '--' }}</span> ➔ 目标新版: <span class="text-emerald-700 dark:text-emerald-300 font-semibold">{{ systemOverview.panel_latest_version || '--' }}</span>
-
-                    </p>
-
-                  </div>
-
-                </div>
-
-                <button v-if="!upgradingPanel" @click="showUpgradeModal = false" class="cbx-btn-ghost px-2.5 py-1.5 rounded-xl transition cursor-pointer shrink-0" aria-label="关闭升级弹窗">✕</button>
-
-              </div>
-
-              <!-- Upgrade Highlights -->
-
-              <div class="flex-1 overflow-y-auto space-y-3.5 pr-1 custom-scrollbar">
-
-                <div class="text-xs font-bold text-sky-700 dark:text-cyan-300 tracking-wider uppercase flex items-center gap-1.5">
-
-                  <CbxIcon name="sparkle" :size="14" />
-
-                  <span>新版本核心升级亮点 (Changelog Highlights)</span>
-
-                </div>
-
-                <div class="space-y-2.5 text-xs">
-
-                  <div class="p-3 cbx-sub-card space-y-1">
-
-                    <div class="font-bold text-amber-700 dark:text-amber-300 flex items-center gap-1.5">
-
-                      <CbxIcon name="wrench" :size="14" />
-
-                      <span>全面根治历史网关与子网硬编码缺陷</span>
-
-                    </div>
-
-                    <p class="cbx-text-sub leading-relaxed text-[11px]">
-
-                      全平台推行动态网关与子网嗅探准则，静态回指与 DHCP 劫持彻底杜绝黑洞丢包。
-
-                    </p>
-
-                  </div>
-
-                  <div class="p-3 cbx-sub-card space-y-1">
-
-                    <div class="font-bold text-emerald-700 dark:text-emerald-300 flex items-center gap-1.5">
-
-                      <CbxIcon name="shield" :size="14" />
-
-                      <span>双核端到端国际链路健康心跳与业务假死自动容灾倒换</span>
-
-                    </div>
-
-                    <p class="cbx-text-sub leading-relaxed text-[11px]">
-
-                      后台 60 秒周期通过本地代理端口发起轻量国际链路握手探针，若国际链路连续 3 次假死，系统自动无感触发双核容灾热切换（Mihomo ⇄ sing-box），保障家庭网络绝不断流！
-
-                    </p>
-
-                  </div>
-
-                  <div class="p-3 cbx-sub-card space-y-1">
-
-                    <div class="font-bold text-purple-700 dark:text-purple-300 flex items-center gap-1.5">
-
-                      <CbxIcon name="lock" :size="14" />
-
-                      <span>配置错误自动恢复与原子安全快照保护</span>
-
-                    </div>
-
-                    <p class="cbx-text-sub leading-relaxed text-[11px]">
-
-                      核心稳定运行 25 秒自动持久化安全快照，遭遇配置损坏或异常启动时内核自动回滚至上一次正常快照，杜绝配置改错导致失联。
-
-                    </p>
-
-                  </div>
-
-                  <div class="p-3 cbx-sub-card space-y-1">
-
-                    <div class="font-bold text-emerald-700 dark:text-emerald-300 flex items-center gap-1.5">
-
-                      <CbxIcon name="globe" :size="14" />
-
-                      <span>全息网络健康度动态跑分看板</span>
-
-                    </div>
-
-                    <p class="cbx-text-sub leading-relaxed text-[11px]">
-
-                      直观呈现直连穿透、境外代理、DNS防侧漏、0秒逃生就绪度与底座负载五维评估，一眼看清日常网络健康状态。
-
-                    </p>
-
-                  </div>
-
-                </div>
-
-                <!-- Live Upgrade Process & Status -->
-
-                <div v-if="upgradingPanel || upgradeStep > 0" class="pt-3 border-t space-y-3" style="border-color: var(--cbx-border-soft);">
-
-                  <div class="text-xs font-bold text-sky-700 dark:text-cyan-300 tracking-wider uppercase flex items-center gap-1.5">
-
-                    <CbxIcon v-if="upgradingPanel" name="refresh" :size="14" class="animate-spin" />
-
-                    <CbxIcon v-else name="check" :size="14" style="color: var(--cbx-ok-fg);" />
-
-                    <span class="font-tabular">升级进度与实时执行状态 ({{ upgradeProgress }}%)</span>
-
-                  </div>
-
-                  <div class="w-full cbx-progress-track h-2.5 rounded-full overflow-hidden p-0.5">
-
-                    <div class="bg-gradient-to-r from-cyan-500 to-emerald-400 h-full rounded-full transition-all duration-500"
-
-                      :style="{ width: upgradeProgress + '%' }"></div>
-
-                  </div>
-
-                  <div class="space-y-2 text-xs font-mono">
-
-                    <div v-for="(st, idx) in upgradeProcessSteps" :key="idx"
-
-                      class="flex items-center justify-between p-2 rounded-xl cbx-sub-card text-[11px]">
-
-                      <div class="flex items-center gap-2">
-
-                        <span v-if="upgradeStep > idx" class="w-4 h-4 rounded-full cbx-badge-ok border flex items-center justify-center text-[10px] font-bold">✓</span>
-
-                        <span v-else-if="upgradeStep === idx" class="w-4 h-4 rounded-full cbx-badge-info border flex items-center justify-center text-[10px] animate-spin font-bold">↻</span>
-
-                        <span v-else class="w-4 h-4 rounded-full cbx-btn-ghost flex items-center justify-center text-[10px] font-bold">{{ idx + 1 }}</span>
-
-                        <span :class="upgradeStep >= idx ? 'cbx-text-main font-semibold' : 'cbx-text-muted'">{{ st.title }}</span>
-
-                      </div>
-
-                      <span :class="upgradeStep > idx ? 'text-emerald-600 dark:text-emerald-400 font-bold' : (upgradeStep === idx ? 'text-sky-600 dark:text-cyan-300 animate-pulse font-bold' : 'cbx-text-muted')">
-
-                        {{ upgradeStep > idx ? '完成' : (upgradeStep === idx ? '正在执行...' : '等待中') }}
-
-                      </span>
-
-                    </div>
-
-                  </div>
-
-                  <div v-if="panelUpgradeLog" class="p-2.5 rounded-xl cbx-terminal-box border text-xs text-emerald-300 font-mono">
-
-                    {{ panelUpgradeLog }}
-
-                  </div>
-
-                </div>
-
-              </div>
-
-              <!-- Modal Footer -->
-
-              <div class="pt-4 border-t flex flex-wrap items-center justify-between gap-2 shrink-0" style="border-color: var(--cbx-border-soft);">
-
-                <span class="text-xs cbx-text-sub">
-
-                  <span v-if="upgradingPanel" class="text-sky-600 dark:text-cyan-300 font-mono animate-pulse inline-flex items-center gap-1.5"><CbxIcon name="bolt" :size="13" /><span>正在执行平滑热更，连接保持不断流...</span></span>
-
-                  <span v-else class="inline-flex items-center gap-1.5"><CbxIcon name="bulb" :size="13" style="color: var(--cbx-accent-fg);" /><span>升级耗时约 3~5 秒，升级后自动保留现有所有策略与连接</span></span>
-
-                </span>
-
-                <div class="flex items-center gap-3">
-
-                  <button v-if="!upgradingPanel && upgradeStep === 0" @click="showUpgradeModal = false"
-
-                    class="px-4 py-2 rounded-xl cbx-btn-ghost text-xs font-bold transition cursor-pointer">
-
-                    暂不更新
-
-                  </button>
-
-                  <button v-if="upgradeStep === 0" @click="startModalUpgrade" :disabled="upgradingPanel"
-
-                    class="px-5 py-2.5 rounded-xl cbx-btn-primary text-white font-bold text-xs active:scale-95 transition flex items-center gap-1.5 cursor-pointer disabled:opacity-50">
-
-                    <CbxIcon name="bolt" :size="14" />
-                    <span>确认立即平滑热更</span>
-
-                  </button>
-
-                  <button v-else-if="upgradeStep >= 4" @click="location.reload()"
-
-                    class="px-5 py-2.5 rounded-xl cbx-btn-primary text-white font-bold text-xs active:scale-95 transition flex items-center gap-1.5 cursor-pointer">
-
-                    <CbxIcon name="refresh" :size="14" />
-                    <span>立即刷新体验新版</span>
-
-                  </button>
-
-                </div>
-
-              </div>
-
-            </div>
-
-          </div>
-
           <!-- Modal: 手动添加应用分流组 (Add Custom Routing Group Modal)         -->
 
           <!-- ════════════════════════════════════════════════════════════════ -->
@@ -3529,6 +3281,130 @@
           <!-- ════════════════════════════════════════════════════════════════════ -->
 
           <FullHealthModal v-model="showFullHealthModal" :report="fullHealthReport" />
+
+          <!-- Modal: 新版核心升级亮点与平滑热更过程 (Global Root Upgrade Modal) -->
+          <teleport to="body">
+            <div v-if="showUpgradeModal" @click.self="!upgradingPanel && (showUpgradeModal = false)" class="fixed inset-0 z-[10500] flex items-center justify-center p-3 sm:p-4 bg-black/75 backdrop-blur-md animate-in fade-in">
+              <div class="w-full max-w-2xl cbx-modal-shell shadow-2xl p-5 sm:p-7 space-y-5 max-h-[90vh] flex flex-col">
+                <div class="flex items-center justify-between border-b pb-4 shrink-0" style="border-color: var(--cbx-border-soft);">
+                  <div class="flex items-center gap-3 min-w-0">
+                    <div class="shrink-0 flex items-center justify-center">
+                      <CbxIcon name="system" :size="32" class="drop-shadow-md" />
+                    </div>
+                    <div class="min-w-0">
+                      <h3 class="text-base sm:text-lg font-bold cbx-text-main tracking-wide flex items-center gap-2 flex-wrap">
+                        <span>CubeX 新版核心升级中枢</span>
+                        <span class="text-[10px] px-2 py-0.5 rounded-full cbx-badge-info border font-mono font-bold">
+                          {{ systemOverview.panel_latest_version || '--' }}
+                        </span>
+                      </h3>
+                      <p class="text-xs cbx-text-sub mt-0.5 font-mono">
+                        当前运行: <span class="cbx-text-main font-semibold">{{ systemOverview.cubex_version || '--' }}</span> ➔ 目标新版: <span class="text-emerald-700 dark:text-emerald-300 font-semibold">{{ systemOverview.panel_latest_version || '--' }}</span>
+                      </p>
+                    </div>
+                  </div>
+                  <button v-if="!upgradingPanel" @click="showUpgradeModal = false" class="cbx-btn-ghost px-2.5 py-1.5 rounded-xl transition cursor-pointer shrink-0" aria-label="关闭升级弹窗">✕</button>
+                </div>
+
+                <div class="flex-1 overflow-y-auto space-y-3.5 pr-1 custom-scrollbar">
+                  <div class="text-xs font-bold text-sky-700 dark:text-cyan-300 tracking-wider uppercase flex items-center gap-1.5">
+                    <CbxIcon name="sparkle" :size="14" />
+                    <span>新版本核心升级亮点 (Changelog Highlights)</span>
+                  </div>
+                  <div class="space-y-2.5 text-xs">
+                    <div class="p-3 cbx-sub-card space-y-1">
+                      <div class="font-bold text-amber-700 dark:text-amber-300 flex items-center gap-1.5">
+                        <CbxIcon name="wrench" :size="14" />
+                        <span>全面根治历史网关与子网硬编码缺陷</span>
+                      </div>
+                      <p class="cbx-text-sub leading-relaxed text-[11px]">
+                        全平台推行动态网关与子网嗅探准则，静态回指与 DHCP 劫持彻底杜绝黑洞丢包。
+                      </p>
+                    </div>
+                    <div class="p-3 cbx-sub-card space-y-1">
+                      <div class="font-bold text-emerald-700 dark:text-emerald-300 flex items-center gap-1.5">
+                        <CbxIcon name="shield" :size="14" />
+                        <span>双核端到端国际链路健康心跳与业务假死自动容灾倒换</span>
+                      </div>
+                      <p class="cbx-text-sub leading-relaxed text-[11px]">
+                        后台 60 秒周期通过本地代理端口发起轻量国际链路握手探针，若国际链路连续 3 次假死，系统自动无感触发双核容灾热切换（Mihomo ⇄ sing-box），保障家庭网络绝不断流！
+                      </p>
+                    </div>
+                    <div class="p-3 cbx-sub-card space-y-1">
+                      <div class="font-bold text-purple-700 dark:text-purple-300 flex items-center gap-1.5">
+                        <CbxIcon name="lock" :size="14" />
+                        <span>配置错误自动恢复与原子安全快照保护</span>
+                      </div>
+                      <p class="cbx-text-sub leading-relaxed text-[11px]">
+                        核心稳定运行 25 秒自动持久化安全快照，遭遇配置损坏或异常启动时内核自动回滚至上一次正常快照，杜绝配置改错导致失联。
+                      </p>
+                    </div>
+                    <div class="p-3 cbx-sub-card space-y-1">
+                      <div class="font-bold text-emerald-700 dark:text-emerald-300 flex items-center gap-1.5">
+                        <CbxIcon name="globe" :size="14" />
+                        <span>全息网络健康度动态跑分看板</span>
+                      </div>
+                      <p class="cbx-text-sub leading-relaxed text-[11px]">
+                        直观呈现直连穿透、境外代理、DNS防侧漏、0秒逃生就绪度与底座负载五维评估，一眼看清日常网络健康状态。
+                      </p>
+                    </div>
+                  </div>
+
+                  <div v-if="upgradingPanel || upgradeStep > 0" class="pt-3 border-t space-y-3" style="border-color: var(--cbx-border-soft);">
+                    <div class="text-xs font-bold text-sky-700 dark:text-cyan-300 tracking-wider uppercase flex items-center gap-1.5">
+                      <CbxIcon v-if="upgradingPanel" name="refresh" :size="14" class="animate-spin" />
+                      <CbxIcon v-else name="check" :size="14" style="color: var(--cbx-ok-fg);" />
+                      <span class="font-tabular">升级进度与实时执行状态 ({{ upgradeProgress }}%)</span>
+                    </div>
+                    <div class="w-full cbx-progress-track h-2.5 rounded-full overflow-hidden p-0.5">
+                      <div class="bg-gradient-to-r from-cyan-500 to-emerald-400 h-full rounded-full transition-all duration-500"
+                        :style="{ width: upgradeProgress + '%' }"></div>
+                    </div>
+                    <div class="space-y-2 text-xs font-mono">
+                      <div v-for="(st, idx) in upgradeProcessSteps" :key="idx"
+                        class="flex items-center justify-between p-2 rounded-xl cbx-sub-card text-[11px]">
+                        <div class="flex items-center gap-2">
+                          <span v-if="upgradeStep > idx" class="w-4 h-4 rounded-full cbx-badge-ok border flex items-center justify-center text-[10px] font-bold">✓</span>
+                          <span v-else-if="upgradeStep === idx" class="w-4 h-4 rounded-full cbx-badge-info border flex items-center justify-center text-[10px] animate-spin font-bold">↻</span>
+                          <span v-else class="w-4 h-4 rounded-full cbx-btn-ghost flex items-center justify-center text-[10px] font-bold">{{ idx + 1 }}</span>
+                          <span :class="upgradeStep >= idx ? 'cbx-text-main font-semibold' : 'cbx-text-muted'">{{ st.title }}</span>
+                        </div>
+                        <span :class="upgradeStep > idx ? 'text-emerald-600 dark:text-emerald-400 font-bold' : (upgradeStep === idx ? 'text-sky-600 dark:text-cyan-300 animate-pulse font-bold' : 'cbx-text-muted')">
+                          {{ upgradeStep > idx ? '完成' : (upgradeStep === idx ? '正在执行...' : '等待中') }}
+                        </span>
+                      </div>
+                    </div>
+                    <div v-if="panelUpgradeLog" class="p-2.5 rounded-xl cbx-terminal-box border text-xs text-emerald-300 font-mono">
+                      {{ panelUpgradeLog }}
+                    </div>
+                  </div>
+                </div>
+
+                <div class="pt-4 border-t flex flex-wrap items-center justify-between gap-2 shrink-0" style="border-color: var(--cbx-border-soft);">
+                  <span class="text-xs cbx-text-sub">
+                    <span v-if="upgradingPanel" class="text-sky-600 dark:text-cyan-300 font-mono animate-pulse inline-flex items-center gap-1.5"><CbxIcon name="bolt" :size="13" /><span>正在执行平滑热更，连接保持不断流...</span></span>
+                    <span v-else class="inline-flex items-center gap-1.5"><CbxIcon name="bulb" :size="13" style="color: var(--cbx-accent-fg);" /><span>升级耗时约 3~5 秒，升级后自动保留现有所有策略与连接</span></span>
+                  </span>
+                  <div class="flex items-center gap-3">
+                    <button v-if="!upgradingPanel && upgradeStep === 0" @click="showUpgradeModal = false"
+                      class="px-4 py-2 rounded-xl cbx-btn-ghost text-xs font-bold transition cursor-pointer">
+                      暂不更新
+                    </button>
+                    <button v-if="upgradeStep === 0" @click="startModalUpgrade" :disabled="upgradingPanel"
+                      class="px-5 py-2.5 rounded-xl cbx-btn-primary text-white font-bold text-xs active:scale-95 transition flex items-center gap-1.5 cursor-pointer disabled:opacity-50">
+                      <CbxIcon name="bolt" :size="14" />
+                      <span>确认立即平滑热更</span>
+                    </button>
+                    <button v-else-if="upgradeStep >= 4" @click="reloadPage"
+                      class="px-5 py-2.5 rounded-xl cbx-btn-primary text-white font-bold text-xs active:scale-95 transition flex items-center gap-1.5 cursor-pointer">
+                      <CbxIcon name="refresh" :size="14" />
+                      <span>立即刷新体验新版</span>
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </teleport>
 
           <ConfirmDialog
             v-model="confirmDialogState.visible"
@@ -9076,14 +8952,15 @@ const upgradeProcessSteps = [
 
 ]
 
+function reloadPage() {
+  window.location.reload()
+}
+
 function openUpgradeModal() {
-
+  showProbeModal.value = false
   showUpgradeModal.value = true
-
   upgradeStep.value = 0
-
   upgradeProgress.value = 0
-
 }
 
 async function ensureConsoleAuthenticatedBeforeAction(actionLabel = '执行该操作') {
@@ -9191,7 +9068,7 @@ async function startModalUpgrade() {
 
             showToast(`🎉 恭喜！CubeX 已平滑热更至 ${checkData.version || data.version || '最新版'}`)
 
-            setTimeout(() => location.reload(), 1200)
+            setTimeout(() => reloadPage(), 1200)
 
             break
 
@@ -9219,8 +9096,6 @@ async function startModalUpgrade() {
 
       showToast(`❌ 热更失败: ${data.error || data.message || '未知异常'}`)
 
-      upgradingPanel.value = false
-
     }
 
     await fetchSystemOverview()
@@ -9230,6 +9105,8 @@ async function startModalUpgrade() {
     panelUpgradeLog.value = `❌ 请求异常: ${e.message}`
 
     showToast(`❌ 请求异常: ${e.message}`)
+
+  } finally {
 
     upgradingPanel.value = false
 

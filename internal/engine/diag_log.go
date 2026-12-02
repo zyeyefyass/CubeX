@@ -89,5 +89,11 @@ func isDNSDiagRelevantLine(lower string) bool {
 		strings.Contains(lower, "nameserver") ||
 		strings.Contains(lower, "dial") ||
 		strings.Contains(lower, "servfail") ||
-		strings.Contains(lower, "dns-query")
+		strings.Contains(lower, "dns-query") ||
+		strings.Contains(lower, "hysteria") ||
+		strings.Contains(lower, "quic") ||
+		strings.Contains(lower, "outbound/") ||
+		strings.Contains(lower, "handshake") ||
+		strings.Contains(lower, "x509:") ||
+		strings.Contains(lower, "authenticate")
 }

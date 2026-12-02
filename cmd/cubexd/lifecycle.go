@@ -65,11 +65,14 @@ func (s *Server) Run(listenAddr string) error {
 	s.registerHTTPServer(httpServer)
 	var httpServer80 *http.Server
 
-	// Dual-port listening: if port 80 is available (e.g. standalone container), also serve on port 80 for seamless access (http://<IP>)
-	if listenAddr != ":80" && listenAddr != "0.0.0.0:80" {
+	// Host-safe port hygiene: NEVER opportunistically bind host :80 by default.
+	// On fnOS (trim_nginx), Synology DSM, Unraid, and OpenWrt hosts running in host-network mode,
+	// seizing :80 breaks the host management UI (e.g. fnOS :5666/:5667 nginx startup failure).
+	// Opt-in only via explicit CUBEX_ENABLE_PORT80=1.
+	if shouldListenPort80(listenAddr) {
 		ln80, err80 := net.Listen("tcp", ":80")
 		if err80 == nil {
-			log.Printf("🌐 [Web Direct] Port 80 is free! Also serving dashboard directly at http://<host-ip>/ (Port 80)\n")
+			log.Printf("🌐 [Web Direct] Explicit CUBEX_ENABLE_PORT80=1 active: also serving dashboard on :80\n")
 			httpServer80 = &http.Server{
 				Handler:           handler,
 				ReadHeaderTimeout: 10 * time.Second,
@@ -601,6 +604,14 @@ func (s *Server) handleSystemHeal(w http.ResponseWriter, r *http.Request) {
 
 // ──────────────────────────────────────────────
 
+
+func shouldListenPort80(listenAddr string) bool {
+	if listenAddr == ":80" || listenAddr == "0.0.0.0:80" {
+		return false
+	}
+	v := strings.ToLower(strings.TrimSpace(os.Getenv("CUBEX_ENABLE_PORT80")))
+	return v == "1" || v == "true" || v == "yes"
+}
 
 func (s *Server) SwitchEngine(engine string) (string, error) {
 	target := schema.EngineType(engine)

@@ -623,7 +623,7 @@
             </div>
 
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-              <button @click="app.checkHostUpgrade" :disabled="app.checkingHostUpgrade" class="h-11 rounded-xl cbx-btn-ghost font-semibold text-xs sm:text-sm transition active:scale-95 flex items-center justify-center gap-1.5 cursor-pointer">
+              <button @click="app.checkHostUpgrade(false)" :disabled="app.checkingHostUpgrade" class="h-11 rounded-xl cbx-btn-ghost font-semibold text-xs sm:text-sm transition active:scale-95 flex items-center justify-center gap-1.5 cursor-pointer">
                 <CbxIcon v-if="app.checkingHostUpgrade" name="refresh" :size="15" class="animate-spin" />
                 <CbxIcon v-else name="search" :size="15" />
                 <span>检查 {{ app.isRouterOS ? 'ROS 固件' : (app.hostBadge.shortName || '宿主') }} 更新</span>
