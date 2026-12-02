@@ -66,15 +66,15 @@ TAG = get_tag()
 
 RELEASE_TITLE = f"CubeX {TAG}"
 
-RELEASE_BODY = f"""## CubeX {TAG} 彻底杜绝抢占宿主 80 端口、修复热更弹窗与双核/主路由稳定性加固
+RELEASE_BODY = f"""## CubeX {TAG} 安装稳固与透明转发自愈更新
 
-这是一次聚焦飞牛等 NAS 宿主安全隔离、界面热更体验及透明转发稳固性的紧急加固更新，不改动数据目录和配置结构，老用户可直接在后台原地在线升级。
+这是一次专注纯国内安装成功率、本机 DNS 解析稳定性与双核细节对齐的常规更新，不改动数据目录结构，老用户可在后台直接原地在线升级。
 
-### 这次升级了什么？
-* **绝不抢占飞牛/NAS 宿主管理口**：默认彻底关闭主程序监听 `80` 端口（严守只监听 `2026`，绝不干扰飞牛 `trim_nginx` 与 `5666` 后台），并清理飞牛容器里的宿主机无条件全局 NAT 规则。
-* **修复热更弹窗与老版本双核隔离**：修复顶部横幅「一键热更」在宿主共生页点击无响应及按钮偶发锁死问题，原地热更同步更新内核版本信息；自动兼容旧版 `198.18.0.1/16` 配置拆分双核独立虚拟地址池。
-* **主路由与宿主机转发加固**：OpenWrt 严格区分 `fw3`/`fw4` 并补齐 `198.18.0.0/15` 同网段回环伪装防非对称超时；Debian 13 等新版 Linux 宿主改用 `/etc/sysctl.d/99-cubex.conf` 持久化转发与反非对称参数。
-* **双核节点与直连更稳更清晰**：移除 `sing-box` 无条件 MPTCP/TFO 避免部分光猫首包卡顿，新增 TLS `8s` 握手超时保护、补全 Hysteria2 链接混淆/ALPN/指纹透传、补齐 NTP 授时直连白名单并完整透出节点握手报错日志。
+### 本版更新重点
+* **彻底解决本机 `127.0.0.1:53` 解析超时隐患**：移除 Linux 启动时默认写入的多余全局地址伪装规则，避免本机回环查询 DNS 被系统丢包超时；升级启动前转发参数自动开启与持久化（兼容 Debian 13+），并在「一键网络体检」中新增全局伪装冲突与反向路径过滤异常提醒。
+* **纯国内联网安装不断流 + 防 DNS 被覆盖**：优化 `install.sh` 国内镜像源顺序、慢速死链 20 秒自动切换与大体积安装包超时上限，解决纯国内普通宽带下载完整包中途超时中断的问题；新增 `dhcpcd` / `dhclient` 防覆盖自动配置（支持 `CUBEX_FIX_DNS=1` 幂等写入，`--purge` 卸载时自动干净还原），并在安装收尾直接给出免改主路由默认网关的配置指引。
+* **双核细节对称加固（`Mihomo v1.19.34` + `sing-box v1.14.7`）**：取消 Mihomo 节点默认强制开启的连接快开参数（消除部分光猫或老旧路由丢包问题），自动过滤无效的 Hysteria2 空混淆字段防止内核启动报错，并补齐双核完全一致的系统时间同步（NTP）直连规则。
+* **三灯体检、部署向导与顶栏体验打磨**：三灯体检自动匹配当前活跃内核专属虚拟地址池，并新增本地代理端口对照检测；`/deploy` 普通家用硬路由引导卡补全双网段填写与小米/红米等常见固件排障折叠提示；移除顶栏多余搜索胶囊按钮，保留键盘 `Ctrl+K` 唤起并修复焦点状态同步。
 
 ---
 
@@ -324,7 +324,7 @@ def upload_asset(token, release_id, upload_url_tpl, file_path):
     return False
 
 
-def main():
+def main(skip_retention: bool = False):
     token = get_github_token()
     if not token:
         print("❌ 未获取到有效的 GITHUB_TOKEN，发布中止！")
@@ -472,10 +472,13 @@ def main():
     print("\n🐳 执行 Docker Hub 仓库说明页自动同步...")
     sync_dockerhub_description(TAG)
 
-    print("\n🧹 执行全平台 10 周期存留红线清算...")
-    enforce_script = SCRIPT_DIR / "enforce_10_version_retention.py"
-    subprocess.run([sys.executable, str(enforce_script)], check=True, timeout=120)
-    print("✅ 10 周期存留红线清算完成！发布流程圆满收官！")
+    if skip_retention:
+        print("\n⏸️ 已按 --skip-retention 跳过本次存留清理，请待 Docker Hub 多架构标签就绪后再执行 enforce_10_version_retention.py。")
+    else:
+        print("\n🧹 执行全平台 10 周期存留红线清算...")
+        enforce_script = SCRIPT_DIR / "enforce_10_version_retention.py"
+        subprocess.run([sys.executable, str(enforce_script)], check=True, timeout=120)
+        print("✅ 10 周期存留红线清算完成！发布流程圆满收官！")
 
 
 DOCKERHUB_MAX_BYTES = 25000
@@ -816,6 +819,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="CubeX GitHub Release & Docker Hub Sync Tool")
     parser.add_argument("--sync-dockerhub-only", action="store_true", help="仅同步更新 Docker Hub 仓库说明页")
     parser.add_argument("--tag", default="", help="指定同步版本号（默认读取 meta.json）")
+    parser.add_argument("--skip-retention", action="store_true", help="暂不执行存留清理，等待 Docker Hub 镜像标签同步完成后再手工执行")
     args = parser.parse_args()
     if args.sync_dockerhub_only:
         target_tag = args.tag.strip() or TAG
@@ -823,4 +827,4 @@ if __name__ == "__main__":
             target_tag = f"v{target_tag}"
         ok = sync_dockerhub_description(target_tag)
         sys.exit(0 if ok else 1)
-    main()
+    main(skip_retention=args.skip_retention)

@@ -1426,7 +1426,7 @@ func (m *Manager) TriggerROSFirmwareUpgrade() error {
 // ──────────────────────────────────────────────
 
 func (m *Manager) getLocalPanelVersion() string {
-	return "v10.0.7"
+	return "v10.0.8"
 
 }
 
