@@ -1,6 +1,9 @@
 package main
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestShouldListenPort80_DefaultDisabled(t *testing.T) {
 	t.Setenv("CUBEX_ENABLE_PORT80", "")
@@ -17,5 +20,25 @@ func TestShouldListenPort80_DefaultDisabled(t *testing.T) {
 	}
 	if shouldListenPort80(":80") || shouldListenPort80("0.0.0.0:80") {
 		t.Fatal("listenAddr already on :80 must not spawn duplicate port 80 listener")
+	}
+}
+
+func TestBuildLinuxStartupNetCmd_NoGlobalMasquerade(t *testing.T) {
+	cmdDefault := buildLinuxStartupNetCmd(false, "eth0")
+	if strings.Contains(cmdDefault, "MASQUERADE") {
+		t.Fatalf("default Linux startup net cmd must not inject MASQUERADE, got: %s", cmdDefault)
+	}
+	if !strings.Contains(cmdDefault, "/proc/sys/net/ipv4/ip_forward") {
+		t.Fatalf("default Linux startup net cmd should enable ip_forward, got: %s", cmdDefault)
+	}
+
+	cmdOptIn := buildLinuxStartupNetCmd(true, "eth0")
+	if !strings.Contains(cmdOptIn, "-o eth0 -j MASQUERADE") {
+		t.Fatalf("opt-in CUBEX_ENABLE_HOST_MASQUERADE=1 must scope MASQUERADE to -o eth0, got: %s", cmdOptIn)
+	}
+
+	cmdNoIface := buildLinuxStartupNetCmd(true, "")
+	if !strings.Contains(cmdNoIface, "! -o lo -j MASQUERADE") {
+		t.Fatalf("opt-in fallback without iface must exclude lo (! -o lo), got: %s", cmdNoIface)
 	}
 }

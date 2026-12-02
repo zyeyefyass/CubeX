@@ -63,11 +63,11 @@ func NewServer(dir string, listenAddr string) (*Server, error) {
 	_ = os.MkdirAll(storeLayout.EtcDir, 0755)
 	_ = os.MkdirAll(dataDir, 0755)
 
-	// Ensure kernel forwarding and NAT Masquerade on Linux (veth / gateway mode)
-
+	// Ensure kernel forwarding on Linux; never inject unconditional global POSTROUTING MASQUERADE
+	// (breaks 127.0.0.1:53 lo loopback via nf_nat_masquerade_ipv4 NF_DROP and triggers host_nat_masquerade).
 	if runtime.GOOS == "linux" {
-		// 幂等启用 IP 转发与 NAT 伪装，避免重启叠加重复 MASQUERADE 规则
-		_ = exec.Command("sh", "-c", "echo 1 > /proc/sys/net/ipv4/ip_forward 2>/dev/null; iptables -P FORWARD ACCEPT 2>/dev/null; (iptables -t nat -C POSTROUTING -j MASQUERADE 2>/dev/null || iptables -t nat -A POSTROUTING -j MASQUERADE 2>/dev/null)").Run()
+		netCmd := buildLinuxStartupNetCmd(os.Getenv("CUBEX_ENABLE_HOST_MASQUERADE") == "1", detectOutboundInterface())
+		_ = exec.Command("sh", "-c", netCmd).Run()
 	}
 
 	// Initialize Universal IR
@@ -1458,6 +1458,28 @@ func detectOutboundIP() string {
 // detectDefaultGateway dynamically discovers the default gateway via netenv without guessing x.x.x.1.
 func detectDefaultGateway() string {
 	return netenv.DetectHostTopology("", "").GatewayIP
+}
+
+func detectOutboundInterface() string {
+	return strings.TrimSpace(netenv.DetectHostTopology("", "").Interface)
+}
+
+// buildLinuxStartupNetCmd constructs the Linux forwarding startup command while avoiding
+// unconditional global POSTROUTING MASQUERADE that breaks 127.0.0.1:53 loopback (nf_nat_masquerade_ipv4 NF_DROP).
+func buildLinuxStartupNetCmd(enableHostMasquerade bool, defaultIface string) string {
+	base := "echo 1 > /proc/sys/net/ipv4/ip_forward 2>/dev/null; iptables -P FORWARD ACCEPT 2>/dev/null"
+	if !enableHostMasquerade {
+		return base
+	}
+	iface := strings.TrimSpace(defaultIface)
+	safeIface := ""
+	if iface != "" && iface != "lo" && regexp.MustCompile(`^[a-zA-Z0-9._-]+$`).MatchString(iface) {
+		safeIface = iface
+	}
+	if safeIface != "" {
+		return fmt.Sprintf("%s; (iptables -t nat -C POSTROUTING -o %s -j MASQUERADE 2>/dev/null || iptables -t nat -A POSTROUTING -o %s -j MASQUERADE 2>/dev/null)", base, safeIface, safeIface)
+	}
+	return base + "; (iptables -t nat -C POSTROUTING ! -o lo -j MASQUERADE 2>/dev/null || iptables -t nat -A POSTROUTING ! -o lo -j MASQUERADE 2>/dev/null)"
 }
 
 // ============================================================================

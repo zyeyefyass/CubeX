@@ -230,7 +230,12 @@ iptables -t mangle -C PREROUTING -d 224.0.0.0/4 -j RETURN 2>/dev/null || iptable
 # (breaks host reverse proxies, Docker bridge source-IP visibility, and local loopback).
 # Opt-in only via CUBEX_ENABLE_HOST_MASQUERADE=1 for legacy single-arm NAT deployments.
 if [ "${CUBEX_ENABLE_HOST_MASQUERADE:-0}" = "1" ]; then
-    iptables -t nat -C POSTROUTING -j MASQUERADE 2>/dev/null || iptables -t nat -A POSTROUTING -j MASQUERADE 2>/dev/null || true
+    _def_wan_if=$(ip route show default 2>/dev/null | awk '/default/ {for(i=1;i<=NF;i++) if($i=="dev") {print $(i+1); exit}}' || true)
+    if [ -n "$_def_wan_if" ] && [ "$_def_wan_if" != "lo" ]; then
+        iptables -t nat -C POSTROUTING -o "$_def_wan_if" -j MASQUERADE 2>/dev/null || iptables -t nat -A POSTROUTING -o "$_def_wan_if" -j MASQUERADE 2>/dev/null || true
+    else
+        iptables -t nat -C POSTROUTING ! -o lo -j MASQUERADE 2>/dev/null || iptables -t nat -A POSTROUTING ! -o lo -j MASQUERADE 2>/dev/null || true
+    fi
 elif [ "${CUBEX_HOST_PLATFORM:-}" = "fnos" ]; then
     while iptables -t nat -C POSTROUTING -j MASQUERADE 2>/dev/null; do
         iptables -t nat -D POSTROUTING -j MASQUERADE 2>/dev/null || break
