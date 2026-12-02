@@ -1174,7 +1174,78 @@ func (m *Manager) streamLogPipe(eng schema.EngineType, pipeType string, r io.Rea
 
 }
 
+const procIPv4ForwardPath = "/proc/sys/net/ipv4/ip_forward"
+
+type ipForwardEnsureResult struct {
+	Checked      bool
+	AlreadyOn    bool
+	Healed       bool
+	ReadOnlyWarn bool
+	Err          error
+}
+
+var (
+	ipForwardGOOS       = func() string { return runtime.GOOS }
+	readIPForwardSysctl = func(path string) (string, error) {
+		b, err := os.ReadFile(path)
+		if err != nil {
+			return "", err
+		}
+		return strings.TrimSpace(string(b)), nil
+	}
+	writeIPForwardSysctl = func(path, value string) error {
+		return os.WriteFile(path, []byte(value), 0644)
+	}
+)
+
+// ensureIPv4ForwardWith inspects net.ipv4.ip_forward and attempts a best-effort non-blocking
+// write of "1" when set to "0". Write failures (e.g. unprivileged LXC or read-only /proc/sys)
+// emit a friendly warning log and never block proxy core startup.
+func ensureIPv4ForwardWith(
+	goos string,
+	readFn func(string) (string, error),
+	writeFn func(string, string) error,
+	logFn func(level, module, msg string),
+) ipForwardEnsureResult {
+	if goos != "linux" {
+		return ipForwardEnsureResult{Checked: false}
+	}
+	emitLog := func(level, msg string) {
+		if logFn != nil {
+			logFn(level, "ENGINE", msg)
+		}
+	}
+	val, err := readFn(procIPv4ForwardPath)
+	if err != nil {
+		emitLog("WARN", fmt.Sprintf("⚠️ 启动前读取系统转发开关失败 (%s: %v)，将继续启动代理内核；如需旁路透明转发请按体检诊断卡提示检查 net.ipv4.ip_forward", procIPv4ForwardPath, err))
+		log.Printf("⚠️ [Engine] Non-blocking ip_forward read failed (%s: %v); continuing core startup", procIPv4ForwardPath, err)
+		return ipForwardEnsureResult{Checked: true, ReadOnlyWarn: true, Err: err}
+	}
+	trimmed := strings.TrimSpace(val)
+	if trimmed == "1" {
+		return ipForwardEnsureResult{Checked: true, AlreadyOn: true}
+	}
+	if wErr := writeFn(procIPv4ForwardPath, "1"); wErr != nil {
+		emitLog("WARN", fmt.Sprintf("⚠️ 检测到宿主机 net.ipv4.ip_forward=%s 且无法自动写入开启（常见于非特权 LXC 或只读 /proc/sys 容器：%v）；代理内核仍将正常启动，请在宿主机参照体检诊断卡写入 /etc/sysctl.d/99-cubex.conf", trimmed, wErr))
+		log.Printf("⚠️ [Engine] Non-blocking ip_forward self-heal failed (current=%q, err=%v); continuing core startup", trimmed, wErr)
+		return ipForwardEnsureResult{Checked: true, ReadOnlyWarn: true, Err: wErr}
+	}
+	emitLog("INFO", fmt.Sprintf("🔧 检测到宿主机 net.ipv4.ip_forward=%s，启动内核前已自动写入 1 开启 IPv4 透明转发", trimmed))
+	log.Printf("🔧 [Engine] Auto-enabled %s=1 (was %q) before core startup", procIPv4ForwardPath, trimmed)
+	return ipForwardEnsureResult{Checked: true, Healed: true}
+}
+
+func (m *Manager) ensureIPv4ForwardBeforeStart() ipForwardEnsureResult {
+	var logFn func(level, module, msg string)
+	if m != nil {
+		logFn = m.log
+	}
+	return ensureIPv4ForwardWith(ipForwardGOOS(), readIPForwardSysctl, writeIPForwardSysctl, logFn)
+}
+
 func (m *Manager) startEngineProcess(eng schema.EngineType, cmd *exec.Cmd) (*sync.WaitGroup, error) {
+	// Best-effort non-blocking IPv4 forwarding self-heal before launching any proxy core.
+	m.ensureIPv4ForwardBeforeStart()
 
 	stdoutPipe, err := cmd.StdoutPipe()
 

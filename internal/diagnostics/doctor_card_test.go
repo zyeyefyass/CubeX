@@ -12,22 +12,38 @@ import (
 
 func TestRunDoctorCardWithWorkDirAndGenerateCard(t *testing.T) {
 	origProber := dohEndpointProber
-	defer func() { dohEndpointProber = origProber }()
+	origIPFwd := readIPForwardFunc
+	origRPF := readRPFilterSysctlFunc
+	origRoute := readDefaultRouteFunc
+	origNAT := listNatPostroutingFunc
+	defer func() {
+		dohEndpointProber = origProber
+		readIPForwardFunc = origIPFwd
+		readRPFilterSysctlFunc = origRPF
+		readDefaultRouteFunc = origRoute
+		listNatPostroutingFunc = origNAT
+	}()
 	dohEndpointProber = func(ctx context.Context, ipLiteral, port, serverName, queryDomain string) DoHProbeResult {
 		return DoHProbeResult{Endpoint: ipLiteral + ":" + port, Reachable: true, HTTPStatus: 200, LatencyMs: 12}
 	}
+	readIPForwardFunc = func() (string, error) { return "1", nil }
+	readRPFilterSysctlFunc = func(iface string) (string, error) { return "2", nil }
+	readDefaultRouteFunc = func(ctx context.Context) (string, error) { return "default via 10.0.0.1 dev eth0", nil }
+	listNatPostroutingFunc = func(ctx context.Context) (string, error) { return "-P POSTROUTING ACCEPT\n", nil }
 
 	dir := t.TempDir()
 	rep := RunDoctorCardWithWorkDir(context.Background(), "", 2026, "198.18.0.0/15", dir)
 	if rep == nil {
 		t.Fatal("expected non-nil DoctorCardReport")
 	}
-	if len(rep.Checks) < 12 {
-		t.Fatalf("expected >= 12 diagnostic checks, got %d", len(rep.Checks))
+	if len(rep.Checks) < 14 {
+		t.Fatalf("expected >= 14 diagnostic checks, got %d", len(rep.Checks))
 	}
 	wantIDs := map[string]bool{
 		"doh_tcp443_comparison": false,
 		"host_ip_forward":       false,
+		"host_rp_filter":        false,
+		"host_nat_masquerade":   false,
 		"port_53_listener":      false,
 		"ca_root_certs":         false,
 		"disk_free_space":       false,
@@ -163,8 +179,12 @@ func TestV10_DoctorHostSystemChecks(t *testing.T) {
 		t.Fatalf("expected ip_forward=1 to pass: %+v", st)
 	}
 	readIPForwardFunc = func() (string, error) { return "0", nil }
-	if st := checkHostIPForward(); st.Passed {
-		t.Fatalf("expected ip_forward=0 to fail: %+v", st)
+	stIPFwd := checkHostIPForward()
+	if stIPFwd.Passed {
+		t.Fatalf("expected ip_forward=0 to fail: %+v", stIPFwd)
+	}
+	if !strings.Contains(stIPFwd.Remediation, "/etc/sysctl.d/99-cubex.conf") || strings.Contains(stIPFwd.Remediation, "/etc/sysctl.conf") {
+		t.Fatalf("expected Debian 13+ /etc/sysctl.d/99-cubex.conf remediation without /etc/sysctl.conf, got: %s", stIPFwd.Remediation)
 	}
 	readIPForwardFunc = func() (string, error) { return "", os.ErrNotExist }
 	if st := checkHostIPForward(); !st.Passed {
@@ -209,5 +229,184 @@ func TestV10_DoctorHostSystemChecks(t *testing.T) {
 	diskFreeBytesFunc = func(dir string) (uint64, error) { return 32 * 1024 * 1024, nil }
 	if st := checkDiskFreeSpace(t.TempDir()); st.Passed {
 		t.Fatalf("expected 32MB disk space to fail: %+v", st)
+	}
+}
+
+func TestV1008_DoctorRPFilterMatrix(t *testing.T) {
+	origRPF := readRPFilterSysctlFunc
+	origRoute := readDefaultRouteFunc
+	defer func() {
+		readRPFilterSysctlFunc = origRPF
+		readDefaultRouteFunc = origRoute
+	}()
+
+	if got := parseDefaultRouteIface("10.0.0.0/24 dev eth0 proto kernel\ndefault via 10.0.0.1 dev ens18 proto static metric 100\n"); got != "ens18" {
+		t.Fatalf("parseDefaultRouteIface = %q, want ens18", got)
+	}
+
+	cases := []struct {
+		name       string
+		routeOut   string
+		sysctls    map[string]string
+		readErrAll error
+		wantPass   bool
+		wantSubstr string
+	}{
+		{
+			name:       "all_1_iface_0_strict",
+			routeOut:   "default via 192.168.1.1 dev eth0 proto static",
+			sysctls:    map[string]string{"all": "1", "eth0": "0"},
+			wantPass:   false,
+			wantSubstr: "严格模式",
+		},
+		{
+			name:       "all_0_iface_1_strict",
+			routeOut:   "default via 192.168.1.1 dev br-lan proto static",
+			sysctls:    map[string]string{"all": "0", "br-lan": "1"},
+			wantPass:   false,
+			wantSubstr: "br-lan=1",
+		},
+		{
+			name:       "all_1_iface_1_strict",
+			routeOut:   "default via 10.0.0.1 dev ens3",
+			sysctls:    map[string]string{"all": "1", "ens3": "1"},
+			wantPass:   false,
+			wantSubstr: "ens3",
+		},
+		{
+			name:       "all_2_iface_1_loose_wins",
+			routeOut:   "default via 10.0.0.1 dev eth0",
+			sysctls:    map[string]string{"all": "2", "eth0": "1"},
+			wantPass:   true,
+			wantSubstr: "宽松模式",
+		},
+		{
+			name:       "all_0_iface_2_loose",
+			routeOut:   "default via 10.0.0.1 dev eth0",
+			sysctls:    map[string]string{"all": "0", "eth0": "2"},
+			wantPass:   true,
+			wantSubstr: "宽松模式",
+		},
+		{
+			name:       "all_0_iface_0_disabled",
+			routeOut:   "default via 10.0.0.1 dev eth0",
+			sysctls:    map[string]string{"all": "0", "eth0": "0"},
+			wantPass:   true,
+			wantSubstr: "已关闭",
+		},
+		{
+			name:       "missing_proc_skip",
+			readErrAll: os.ErrNotExist,
+			wantPass:   true,
+			wantSubstr: "跳过",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			readDefaultRouteFunc = func(ctx context.Context) (string, error) {
+				return tc.routeOut, nil
+			}
+			readRPFilterSysctlFunc = func(iface string) (string, error) {
+				if iface == "all" && tc.readErrAll != nil {
+					return "", tc.readErrAll
+				}
+				if v, ok := tc.sysctls[iface]; ok {
+					return v, nil
+				}
+				return "", os.ErrNotExist
+			}
+			st := checkHostRPFilter(context.Background())
+			if st.Passed != tc.wantPass {
+				t.Fatalf("Passed = %v, want %v; item=%+v", st.Passed, tc.wantPass, st)
+			}
+			if !strings.Contains(st.Detail, tc.wantSubstr) {
+				t.Fatalf("expected Detail %q to contain %q", st.Detail, tc.wantSubstr)
+			}
+			if !tc.wantPass && !strings.Contains(st.Remediation, "/etc/sysctl.d/99-cubex.conf") {
+				t.Fatalf("expected Remediation to use /etc/sysctl.d/99-cubex.conf, got %q", st.Remediation)
+			}
+		})
+	}
+}
+
+func TestV1008_DoctorNatPostroutingMasquerade(t *testing.T) {
+	origNAT := listNatPostroutingFunc
+	defer func() { listNatPostroutingFunc = origNAT }()
+
+	// 1. Legitimate OpenWrt / Docker / CubeX Fake-IP rules -> MUST NOT trigger false alarm
+	listNatPostroutingFunc = func(ctx context.Context) (string, error) {
+		return strings.Join([]string{
+			"-P POSTROUTING ACCEPT",
+			"-A POSTROUTING -o eth0 -j MASQUERADE",
+			`-A POSTROUTING -o pppoe-wan -m comment --comment "!fw3" -j MASQUERADE`,
+			"-A POSTROUTING -s 172.17.0.0/16 ! -o docker0 -j MASQUERADE",
+			"-A POSTROUTING -s 192.168.1.0/24 -j MASQUERADE",
+			"-A POSTROUTING -d 198.18.0.0/15 -j MASQUERADE",
+			"-A POSTROUTING -j zone_wan_postrouting",
+		}, "\n"), nil
+	}
+	if st := checkHostNatPostroutingMasquerade(context.Background()); !st.Passed {
+		t.Fatalf("expected scoped WAN/subnet/Fake-IP rules to pass without false positive, got %+v", st)
+	}
+
+	// 2. Unconditional global MASQUERADE -> MUST warn
+	listNatPostroutingFunc = func(ctx context.Context) (string, error) {
+		return "-P POSTROUTING ACCEPT\n-A POSTROUTING -o eth0 -j MASQUERADE\n-A POSTROUTING -j MASQUERADE\n", nil
+	}
+	if st := checkHostNatPostroutingMasquerade(context.Background()); st.Passed || !strings.Contains(st.Detail, "-A POSTROUTING -j MASQUERADE") {
+		t.Fatalf("expected unconditional global MASQUERADE conflict warning, got %+v", st)
+	}
+
+	// 3. Comment spoofing "-o eth0" inside --comment on an unconditional rule -> MUST still warn
+	listNatPostroutingFunc = func(ctx context.Context) (string, error) {
+		return `-A POSTROUTING -m comment --comment "trick -o eth0" -j MASQUERADE`, nil
+	}
+	if st := checkHostNatPostroutingMasquerade(context.Background()); st.Passed {
+		t.Fatalf("expected unconditional rule with -o inside --comment to warn, got %+v", st)
+	}
+
+	// 4. Negated ! -o lo without -s or -d -> MUST warn
+	listNatPostroutingFunc = func(ctx context.Context) (string, error) {
+		return `-A POSTROUTING ! -o lo -j MASQUERADE`, nil
+	}
+	if st := checkHostNatPostroutingMasquerade(context.Background()); st.Passed {
+		t.Fatalf("expected global ! -o lo MASQUERADE without -s/-d to warn, got %+v", st)
+	}
+
+	// 5. iptables missing / error -> skip safely
+	listNatPostroutingFunc = func(ctx context.Context) (string, error) {
+		return "", os.ErrNotExist
+	}
+	if st := checkHostNatPostroutingMasquerade(context.Background()); !st.Passed {
+		t.Fatalf("expected missing iptables to pass/skip, got %+v", st)
+	}
+}
+
+func TestV1008_CheckTransparentForwardingAggregation(t *testing.T) {
+	origIPFwd := readIPForwardFunc
+	origRPF := readRPFilterSysctlFunc
+	origRoute := readDefaultRouteFunc
+	origNAT := listNatPostroutingFunc
+	defer func() {
+		readIPForwardFunc = origIPFwd
+		readRPFilterSysctlFunc = origRPF
+		readDefaultRouteFunc = origRoute
+		listNatPostroutingFunc = origNAT
+	}()
+
+	readIPForwardFunc = func() (string, error) { return "1", nil }
+	readDefaultRouteFunc = func(ctx context.Context) (string, error) { return "default via 10.0.0.1 dev eth0", nil }
+	readRPFilterSysctlFunc = func(iface string) (string, error) {
+		if iface == "eth0" {
+			return "1", nil
+		}
+		return "0", nil
+	}
+	listNatPostroutingFunc = func(ctx context.Context) (string, error) { return "-P POSTROUTING ACCEPT\n", nil }
+
+	st := CheckTransparentForwarding(context.Background())
+	if st.OK || !st.AsymmetricRisk || len(st.Reasons) != 1 || !strings.Contains(st.Reasons[0], "严格模式") {
+		t.Fatalf("expected AsymmetricRisk=true due to rp_filter=1 on eth0, got %+v", st)
 	}
 }

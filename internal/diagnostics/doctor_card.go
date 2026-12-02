@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -60,7 +61,7 @@ func RunDoctorCardWithWorkDir(ctx context.Context, hostIP string, controlPort in
 		fakeIPSubnet = "198.18.0.0/15"
 	}
 
-	checks := make([]CheckItemStatus, 0, 12)
+	checks := make([]CheckItemStatus, 0, 14)
 	tunCheck := checkTunDevice()
 	checks = append(checks, tunCheck)
 	capCheck := checkNetAdminCapability(ctx)
@@ -74,6 +75,8 @@ func RunDoctorCardWithWorkDir(ctx context.Context, hostIP string, controlPort in
 	checks = append(checks, persistCheck)
 	checks = append(checks, checkDoHTCP443Comparison(ctx))
 	checks = append(checks, checkHostIPForward())
+	checks = append(checks, checkHostRPFilter(ctx))
+	checks = append(checks, checkHostNatPostroutingMasquerade(ctx))
 	checks = append(checks, checkPort53Listener(ctx))
 	checks = append(checks, checkCARootCerts())
 	checks = append(checks, checkDiskFreeSpace(workDir))
@@ -351,9 +354,12 @@ var (
 		b, err := os.ReadFile("/proc/sys/net/ipv4/ip_forward")
 		return strings.TrimSpace(string(b)), err
 	}
-	listPort53Func  = defaultListPort53
-	checkCABundleFunc = defaultCheckCABundle
-	diskFreeBytesFunc = getFreeDiskBytesOS
+	readRPFilterSysctlFunc = defaultReadRPFilterSysctl
+	readDefaultRouteFunc   = defaultReadIPRouteDefault
+	listNatPostroutingFunc = defaultListNatPostrouting
+	listPort53Func         = defaultListPort53
+	checkCABundleFunc      = defaultCheckCABundle
+	diskFreeBytesFunc      = getFreeDiskBytesOS
 )
 
 func buildRFC8484Query(domain string) []byte {
@@ -488,9 +494,320 @@ func checkHostIPForward() CheckItemStatus {
 		return item
 	}
 	item.Passed = false
-	item.Detail = fmt.Sprintf("系统网络转发未开启（当前值 %q），旁路流量会被系统丢弃", val)
-	item.Remediation = "sysctl -w net.ipv4.ip_forward=1 && grep -q '^net.ipv4.ip_forward=1' /etc/sysctl.conf || echo 'net.ipv4.ip_forward=1' >> /etc/sysctl.conf"
+	item.Detail = fmt.Sprintf("系统网络转发未开启（当前值 %q），局域网旁路/透明网关转发流量会被系统丢弃", val)
+	item.Remediation = "sysctl -w net.ipv4.ip_forward=1 && mkdir -p /etc/sysctl.d && (grep -q '^net.ipv4.ip_forward=1$' /etc/sysctl.d/99-cubex.conf 2>/dev/null || echo 'net.ipv4.ip_forward=1' >> /etc/sysctl.d/99-cubex.conf) && sysctl --system"
 	return item
+}
+
+func defaultReadRPFilterSysctl(iface string) (string, error) {
+	clean := strings.TrimSpace(iface)
+	if clean == "" || strings.ContainsAny(clean, "/\\.") && clean != "all" && clean != "default" {
+		// Allow interface names containing '.' (e.g. VLAN eth0.10) only without path traversal.
+		if clean == "" || strings.Contains(clean, "..") || strings.ContainsAny(clean, "/\\") {
+			return "", fmt.Errorf("invalid interface name %q", iface)
+		}
+	}
+	b, err := os.ReadFile("/proc/sys/net/ipv4/conf/" + clean + "/rp_filter")
+	if err != nil {
+		return "", err
+	}
+	return strings.TrimSpace(string(b)), nil
+}
+
+func defaultReadIPRouteDefault(ctx context.Context) (string, error) {
+	if runtime.GOOS != "linux" {
+		return "", os.ErrNotExist
+	}
+	cCtx, cancel := context.WithTimeout(ctx, 1500*time.Millisecond)
+	defer cancel()
+	out, err := exec.CommandContext(cCtx, "ip", "route", "show", "default").CombinedOutput()
+	return string(out), err
+}
+
+func parseDefaultRouteIface(out string) string {
+	for _, line := range strings.Split(out, "\n") {
+		fields := strings.Fields(line)
+		if len(fields) < 3 || fields[0] != "default" {
+			continue
+		}
+		for i := 1; i+1 < len(fields); i++ {
+			if fields[i] == "dev" {
+				iface := strings.TrimSpace(fields[i+1])
+				if iface != "" && !strings.Contains(iface, "..") && !strings.ContainsAny(iface, "/\\") {
+					return iface
+				}
+			}
+		}
+	}
+	return ""
+}
+
+func checkHostRPFilter(ctx context.Context) CheckItemStatus {
+	item := CheckItemStatus{
+		ID:       "host_rp_filter",
+		Title:    "反向路径校验模式 (rp_filter 防旁路回包丢包)",
+		Severity: "RECOMMENDED",
+	}
+	allRaw, err := readRPFilterSysctlFunc("all")
+	if err != nil {
+		item.Passed = true
+		item.Detail = "非 Linux 系统或不支持 rp_filter，跳过反向路径过滤检测"
+		return item
+	}
+	allVal, parseErr := strconv.Atoi(strings.TrimSpace(allRaw))
+	if parseErr != nil {
+		item.Passed = true
+		item.Detail = fmt.Sprintf("未解析到有效的 conf.all.rp_filter 值 (%q)，跳过检查", allRaw)
+		return item
+	}
+
+	defaultIface := ""
+	if routeOut, rErr := readDefaultRouteFunc(ctx); rErr == nil {
+		defaultIface = parseDefaultRouteIface(routeOut)
+	}
+
+	ifaceVal := 0
+	hasIfaceVal := false
+	if defaultIface != "" {
+		if raw, iErr := readRPFilterSysctlFunc(defaultIface); iErr == nil {
+			if v, pErr := strconv.Atoi(strings.TrimSpace(raw)); pErr == nil {
+				ifaceVal = v
+				hasIfaceVal = true
+			}
+		}
+	}
+
+	effective := allVal
+	if hasIfaceVal && ifaceVal > effective {
+		effective = ifaceVal
+	}
+
+	if effective == 1 {
+		item.Passed = false
+		if hasIfaceVal {
+			item.Detail = fmt.Sprintf("检测到系统反向路径校验处于严格模式（conf.all.rp_filter=%d，默认出口网卡 %s=%d，生效值 max=1），同网段旁路网关的非对称回包可能被内核丢弃，导致网页打不开或偶发超时，建议改为 2（宽松模式）", allVal, defaultIface, ifaceVal)
+			item.Remediation = fmt.Sprintf(
+				"sysctl -w net.ipv4.conf.all.rp_filter=2 net.ipv4.conf.default.rp_filter=2 net.ipv4.conf.%s.rp_filter=2 && mkdir -p /etc/sysctl.d && printf 'net.ipv4.conf.all.rp_filter=2\\nnet.ipv4.conf.default.rp_filter=2\\nnet.ipv4.conf.%s.rp_filter=2\\n' >> /etc/sysctl.d/99-cubex.conf && sysctl --system",
+				defaultIface, defaultIface,
+			)
+		} else {
+			item.Detail = fmt.Sprintf("检测到系统反向路径校验处于严格模式（conf.all.rp_filter=%d，生效值=1），同网段旁路网关的非对称回包可能被内核丢弃，建议改为 2（宽松模式）", allVal)
+			item.Remediation = "sysctl -w net.ipv4.conf.all.rp_filter=2 net.ipv4.conf.default.rp_filter=2 && mkdir -p /etc/sysctl.d && printf 'net.ipv4.conf.all.rp_filter=2\\nnet.ipv4.conf.default.rp_filter=2\\n' >> /etc/sysctl.d/99-cubex.conf && sysctl --system"
+		}
+		return item
+	}
+
+	item.Passed = true
+	modeLabel := "宽松模式"
+	if effective == 0 {
+		modeLabel = "已关闭"
+	}
+	if hasIfaceVal {
+		item.Detail = fmt.Sprintf("反向路径校验为%s（conf.all.rp_filter=%d，默认出口 %s=%d，生效值=%d），同网段旁路回包放行正常", modeLabel, allVal, defaultIface, ifaceVal, effective)
+	} else {
+		item.Detail = fmt.Sprintf("反向路径校验为%s（conf.all.rp_filter=%d），同网段旁路回包放行正常", modeLabel, allVal)
+	}
+	return item
+}
+
+func defaultListNatPostrouting(ctx context.Context) (string, error) {
+	if runtime.GOOS != "linux" {
+		return "", os.ErrNotExist
+	}
+	cCtx, cancel := context.WithTimeout(ctx, 1500*time.Millisecond)
+	defer cancel()
+	out, err := exec.CommandContext(cCtx, "iptables", "-t", "nat", "-S", "POSTROUTING").CombinedOutput()
+	return string(out), err
+}
+
+func splitIptablesArgs(line string) []string {
+	var args []string
+	var cur strings.Builder
+	inQuote := rune(0)
+	escaped := false
+	hasToken := false
+	for _, r := range line {
+		if escaped {
+			cur.WriteRune(r)
+			escaped = false
+			hasToken = true
+			continue
+		}
+		if r == '\\' && inQuote != '\'' {
+			escaped = true
+			hasToken = true
+			continue
+		}
+		if inQuote != 0 {
+			if r == inQuote {
+				inQuote = 0
+			} else {
+				cur.WriteRune(r)
+			}
+			hasToken = true
+			continue
+		}
+		switch r {
+		case '"', '\'':
+			inQuote = r
+			hasToken = true
+		case ' ', '\t', '\r', '\n':
+			if hasToken {
+				args = append(args, cur.String())
+				cur.Reset()
+				hasToken = false
+			}
+		default:
+			cur.WriteRune(r)
+			hasToken = true
+		}
+	}
+	if hasToken {
+		args = append(args, cur.String())
+	}
+	return args
+}
+
+func isCatchAllCIDR(v string) bool {
+	s := strings.TrimSpace(v)
+	return s == "" || s == "0.0.0.0/0" || s == "::/0"
+}
+
+func findUnconditionalGlobalMasqueradeRules(output string) []string {
+	var matched []string
+	for _, rawLine := range strings.Split(output, "\n") {
+		line := strings.TrimSpace(rawLine)
+		if line == "" {
+			continue
+		}
+		tokens := splitIptablesArgs(line)
+		if len(tokens) < 4 || tokens[0] != "-A" || tokens[1] != "POSTROUTING" {
+			continue
+		}
+
+		isMasquerade := false
+		hasScopedOutIface := false
+		hasScopedSrc := false
+		hasScopedDst := false
+
+		for i := 2; i < len(tokens); i++ {
+			tok := tokens[i]
+			negated := i > 2 && tokens[i-1] == "!"
+			switch tok {
+			case "--comment":
+				// Skip comment text so words like "-o eth0" inside comments never masquerade as rule selectors.
+				if i+1 < len(tokens) {
+					i++
+				}
+			case "-j", "--jump":
+				if i+1 < len(tokens) {
+					if tokens[i+1] == "MASQUERADE" {
+						isMasquerade = true
+					}
+					i++
+				}
+			case "-o", "--out-interface":
+				if i+1 < len(tokens) {
+					if !negated && strings.TrimSpace(tokens[i+1]) != "" {
+						hasScopedOutIface = true
+					}
+					i++
+				}
+			case "-s", "--source", "--src":
+				if i+1 < len(tokens) {
+					if !negated && !isCatchAllCIDR(tokens[i+1]) {
+						hasScopedSrc = true
+					}
+					i++
+				}
+			case "-d", "--destination", "--dst":
+				if i+1 < len(tokens) {
+					if !negated && !isCatchAllCIDR(tokens[i+1]) {
+						hasScopedDst = true
+					}
+					i++
+				}
+			}
+		}
+
+		if isMasquerade && !hasScopedOutIface && !hasScopedSrc && !hasScopedDst {
+			matched = append(matched, line)
+		}
+	}
+	return matched
+}
+
+func checkHostNatPostroutingMasquerade(ctx context.Context) CheckItemStatus {
+	item := CheckItemStatus{
+		ID:       "host_nat_masquerade",
+		Title:    "宿主机 NAT 全局伪装冲突检测",
+		Severity: "RECOMMENDED",
+	}
+	out, err := listNatPostroutingFunc(ctx)
+	if err != nil {
+		item.Passed = true
+		item.Detail = "未检测到宿主机 iptables nat POSTROUTING 全局无条件伪装（或环境无 iptables，跳过）"
+		return item
+	}
+	conflicts := findUnconditionalGlobalMasqueradeRules(out)
+	if len(conflicts) > 0 {
+		item.Passed = false
+		item.Detail = fmt.Sprintf("检测到无条件全局 NAT 伪装规则（%s），未限定出站 WAN 口（-o）或容器/Fake-IP 子网（-s/-d），会把局域网互访、旁路回包与透明分流流量全部改写源 IP，极易引发回环或断流", strings.Join(conflicts, "；"))
+		item.Remediation = "iptables -t nat -D POSTROUTING -j MASQUERADE\n# 若宿主机确实需要出口 NAT，请严格限定出站 WAN 口或子网（将 eth0 替换为实际 WAN 口）：\n# iptables -t nat -A POSTROUTING -o eth0 -j MASQUERADE"
+		return item
+	}
+	item.Passed = true
+	item.Detail = "未发现无条件全局 MASQUERADE 冲突规则（仅存在按出站口或子网限定的合法 NAT 规则）"
+	return item
+}
+
+// TransparentForwardStatus summarizes host IPv4 forwarding, rp_filter, and NAT MASQUERADE health.
+type TransparentForwardStatus struct {
+	OK             bool              `json:"ok"`
+	AsymmetricRisk bool              `json:"asymmetric_risk"`
+	Reasons        []string          `json:"reasons,omitempty"`
+	Checks         []CheckItemStatus `json:"-"`
+}
+
+// CheckTransparentForwarding runs host IPv4 forwarding, rp_filter, and nat POSTROUTING conflict checks concurrently.
+func CheckTransparentForwarding(ctx context.Context) TransparentForwardStatus {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	var (
+		ipFwd CheckItemStatus
+		rpFlt CheckItemStatus
+		natMs CheckItemStatus
+		wg    sync.WaitGroup
+	)
+	wg.Add(3)
+	go func() {
+		defer wg.Done()
+		ipFwd = checkHostIPForward()
+	}()
+	go func() {
+		defer wg.Done()
+		rpFlt = checkHostRPFilter(ctx)
+	}()
+	go func() {
+		defer wg.Done()
+		natMs = checkHostNatPostroutingMasquerade(ctx)
+	}()
+	wg.Wait()
+
+	checks := []CheckItemStatus{ipFwd, rpFlt, natMs}
+	st := TransparentForwardStatus{
+		OK:     true,
+		Checks: checks,
+	}
+	for _, c := range checks {
+		if !c.Passed {
+			st.OK = false
+			st.AsymmetricRisk = true
+			st.Reasons = append(st.Reasons, c.Detail)
+		}
+	}
+	return st
 }
 
 func defaultListPort53(ctx context.Context) (string, error) {

@@ -12,24 +12,29 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/zyeyefyass/CubeX/internal/backup"
 	"github.com/zyeyefyass/CubeX/internal/clashapi"
+	"github.com/zyeyefyass/CubeX/internal/compiler"
 	"github.com/zyeyefyass/CubeX/internal/config"
+	"github.com/zyeyefyass/CubeX/internal/diagnostics"
 	"github.com/zyeyefyass/CubeX/internal/netutil"
 	"github.com/zyeyefyass/CubeX/internal/schema"
 )
 
 type threeLightProbeConfig struct {
-	DomesticTargets  []string
-	ProxyAddr        string
-	ProxyProbeURL    string
-	DNSAddr          string
-	FakeIPTestDomain string
-	ProbeTimeout     time.Duration
+	DomesticTargets    []string
+	ProxyAddr          string
+	MixedPort          int
+	ProxyProbeURL      string
+	DNSAddr            string
+	FakeIPTestDomain   string
+	ProbeTimeout       time.Duration
+	HostForwardChecker func(context.Context) diagnostics.TransparentForwardStatus
 }
 
 type threeLightConnResult struct {
@@ -42,6 +47,16 @@ type threeLightDNSResult struct {
 	OK         bool   `json:"ok"`
 	ResolvedIP string `json:"resolved_ip"`
 	Detail     string `json:"detail"`
+}
+
+type threeLightTransparentResult struct {
+	OK             bool     `json:"ok"`
+	MixedPort      int      `json:"mixed_port"`
+	MixedPortOK    bool     `json:"mixed_port_ok"`
+	FakeIPOK       bool     `json:"fakeip_ok"`
+	AsymmetricRisk bool     `json:"asymmetric_risk"`
+	RiskReasons    []string `json:"risk_reasons,omitempty"`
+	Detail         string   `json:"detail"`
 }
 
 // ActiveNodeRate holds real-time upload/download throughput in bytes/sec for a single outbound node.
@@ -165,63 +180,181 @@ func (s *Server) handleThreeLightCheck(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var ir *schema.ConfigIR
+	var activeEngine schema.EngineType
 	if s.engMgr != nil {
 		ir = s.engMgr.GetIR()
+		activeEngine = s.engMgr.GetActiveEngine()
 	}
+	if activeEngine == "" && ir != nil {
+		activeEngine = ir.Meta.ActiveEngine
+	}
+	activeEngine = schema.NormalizeEngineType(activeEngine)
 
 	cfg := s.resolveThreeLightConfig(ir)
+
+	rawFakeIPRange := config.DefaultFakeIPRange
+	if ir != nil && strings.TrimSpace(ir.DNS.FakeIPRange) != "" {
+		rawFakeIPRange = strings.TrimSpace(ir.DNS.FakeIPRange)
+	}
+	fakeIPCIDR := compiler.ResolveCoreFakeIPRange(rawFakeIPRange, activeEngine)
+
+	// Cap total end-to-end probe duration strictly within 3–4 seconds even when all probes time out.
+	probeTimeout := cfg.ProbeTimeout
+	if probeTimeout <= 0 || probeTimeout > 2500*time.Millisecond {
+		probeTimeout = 2000 * time.Millisecond
+	}
+	totalBudget := 3500 * time.Millisecond
+	checkCtx, cancel := context.WithTimeout(r.Context(), totalBudget)
+	defer cancel()
+
+	hostChecker := diagnostics.CheckTransparentForwarding
+	if cfg.HostForwardChecker != nil {
+		hostChecker = cfg.HostForwardChecker
+	}
 
 	var (
 		domesticRes threeLightConnResult
 		proxyRes    threeLightConnResult
 		dnsRes      threeLightDNSResult
+		hostRisk    diagnostics.TransparentForwardStatus
 		wg          sync.WaitGroup
 	)
 
-	wg.Add(3)
+	wg.Add(4)
 	SafeGo("ThreeLightDomesticProbe", func() {
 		defer wg.Done()
-		domesticRes = probeDomesticReachability(cfg.DomesticTargets, cfg.ProbeTimeout)
+		domesticRes = probeDomesticReachabilityCtx(checkCtx, cfg.DomesticTargets, probeTimeout)
 	})
 	SafeGo("ThreeLightProxyProbe", func() {
 		defer wg.Done()
-		proxyRes = probeProxyReachability(cfg.ProxyAddr, cfg.ProxyProbeURL, cfg.ProbeTimeout)
+		proxyRes = probeProxyReachabilityCtx(checkCtx, cfg.ProxyAddr, cfg.ProxyProbeURL, probeTimeout)
 	})
 	SafeGo("ThreeLightFakeIPDNSProbe", func() {
 		defer wg.Done()
-		fakeIPCIDR := config.DefaultFakeIPRange
-		if ir != nil && strings.TrimSpace(ir.DNS.FakeIPRange) != "" {
-			fakeIPCIDR = strings.TrimSpace(ir.DNS.FakeIPRange)
-		}
-		dnsRes = probeFakeIPDNSResolution(cfg.DNSAddr, cfg.FakeIPTestDomain, fakeIPCIDR, cfg.ProbeTimeout)
+		dnsRes = probeFakeIPDNSResolutionCtx(checkCtx, cfg.DNSAddr, cfg.FakeIPTestDomain, fakeIPCIDR, probeTimeout)
+	})
+	SafeGo("ThreeLightTransparentHostProbe", func() {
+		defer wg.Done()
+		hostRisk = hostChecker(checkCtx)
 	})
 	wg.Wait()
 
 	dualProxyHint := detectDualProxyHint(r)
+	transparentRes, diagnosis := buildThreeLightDiagnosis(cfg.MixedPort, activeEngine, fakeIPCIDR, proxyRes, dnsRes, hostRisk, dualProxyHint)
 
 	sendJSON(w, map[string]any{
-		"domestic":        domesticRes,
-		"proxy":           proxyRes,
-		"fakeip_dns":      dnsRes,
-		"dual_proxy_hint": dualProxyHint,
+		"domestic":             domesticRes,
+		"proxy":                proxyRes,
+		"fakeip_dns":           dnsRes,
+		"dual_proxy_hint":      dualProxyHint,
+		"mixed_port":           cfg.MixedPort,
+		"active_engine":        string(activeEngine),
+		"expected_fakeip_cidr": fakeIPCIDR,
+		"transparent":          transparentRes,
+		"diagnosis":            diagnosis,
 	})
 }
 
+func engineDisplayLabel(eng schema.EngineType) string {
+	switch schema.NormalizeEngineType(eng) {
+	case schema.EngineSingbox:
+		return "sing-box"
+	case schema.EngineMihomo:
+		return "Mihomo"
+	default:
+		if strings.TrimSpace(string(eng)) == "" {
+			return "当前内核"
+		}
+		return string(eng)
+	}
+}
+
+func buildThreeLightDiagnosis(
+	mixedPort int,
+	activeEngine schema.EngineType,
+	fakeIPCIDR string,
+	proxyRes threeLightConnResult,
+	dnsRes threeLightDNSResult,
+	hostRisk diagnostics.TransparentForwardStatus,
+	dualProxyHint bool,
+) (threeLightTransparentResult, string) {
+	riskReasons := append([]string(nil), hostRisk.Reasons...)
+	if dualProxyHint {
+		riskReasons = append(riskReasons, "检测到请求头或环境变量存在双重代理（HTTP_PROXY/HTTPS_PROXY/Via），可能干扰透明转发验收")
+	}
+	asymmetricRisk := hostRisk.AsymmetricRisk || dualProxyHint
+	coreLabel := engineDisplayLabel(activeEngine)
+
+	tr := threeLightTransparentResult{
+		OK:             proxyRes.OK && dnsRes.OK && !hostRisk.AsymmetricRisk,
+		MixedPort:      mixedPort,
+		MixedPortOK:    proxyRes.OK,
+		FakeIPOK:       dnsRes.OK,
+		AsymmetricRisk: asymmetricRisk,
+		RiskReasons:    riskReasons,
+	}
+
+	var diagnosis string
+	switch {
+	case proxyRes.OK && !dnsRes.OK && hostRisk.AsymmetricRisk:
+		diagnosis = fmt.Sprintf(
+			"本机混合代理端口 :%d 出口畅通，但 Fake-IP DNS 解析异常（%s）且宿主机透明转发存在非对称/转发风险（%s）。说明代理节点本身可用，但局域网设备走透明网关时会出现网页打不开或回包被丢弃，请检查 53 端口冲突、%s Fake-IP 网段（预期 %s）并按体检诊断卡修复转发参数。",
+			mixedPort, dnsRes.Detail, strings.Join(hostRisk.Reasons, "；"), coreLabel, fakeIPCIDR,
+		)
+	case proxyRes.OK && !dnsRes.OK:
+		diagnosis = fmt.Sprintf(
+			"本机混合代理端口 :%d 出口畅通，但透明代理 Fake-IP DNS 映射异常（%s）。说明代理节点与出口线路本身正常，问题出在本机 DNS 未返回 %s 预期 Fake-IP 网段（%s）或 53 端口回环超时，请检查 53 端口占用与 /etc/resolv.conf 配置。",
+			mixedPort, dnsRes.Detail, coreLabel, fakeIPCIDR,
+		)
+	case proxyRes.OK && asymmetricRisk:
+		diagnosis = fmt.Sprintf(
+			"本机混合代理端口 :%d 与 Fake-IP 均正常，但检测到透明转发或非对称路由风险（%s）。手动挂 :%d 代理可正常翻墙，但局域网设备走旁路透明网关时可能偶发断流或打不开网页，请按风险提示核对宿主机网络参数。",
+			mixedPort, strings.Join(riskReasons, "；"), mixedPort,
+		)
+	case proxyRes.OK:
+		tr.Detail = fmt.Sprintf("本机混合端口 :%d、%s Fake-IP（%s）及宿主机透明转发环境均校验正常", mixedPort, coreLabel, fakeIPCIDR)
+		return tr, ""
+	default:
+		diagnosis = fmt.Sprintf("本机混合代理端口 :%d 出口探测未通过（%s），请先检查代理节点可用性与策略组选择。", mixedPort, proxyRes.Detail)
+		if !dnsRes.OK {
+			diagnosis += fmt.Sprintf(" 同时 Fake-IP DNS 存在异常（%s）。", dnsRes.Detail)
+		}
+		if asymmetricRisk {
+			diagnosis += fmt.Sprintf(" 另检测到透明转发风险（%s）。", strings.Join(riskReasons, "；"))
+		}
+	}
+
+	tr.Detail = diagnosis
+	return tr, diagnosis
+}
+
 func (s *Server) resolveThreeLightConfig(ir *schema.ConfigIR) threeLightProbeConfig {
-	mixedPort := 7890
+	irMixedPort := 0
 	dnsPort := 53
 	if ir != nil {
 		if ir.Network.MixedPort > 0 {
-			mixedPort = ir.Network.MixedPort
+			irMixedPort = ir.Network.MixedPort
 		}
 		if ir.Network.DNSPort > 0 {
 			dnsPort = ir.Network.DNSPort
 		}
 	}
 
+	proxyAddr := config.ResolveMixedProxyAddr(irMixedPort)
+	mixedPort := irMixedPort
+	if _, pStr, err := net.SplitHostPort(proxyAddr); err == nil {
+		if p, convErr := strconv.Atoi(pStr); convErr == nil && p > 0 {
+			mixedPort = p
+		}
+	}
+	if mixedPort <= 0 {
+		mixedPort = 7890
+	}
+
 	cfg := threeLightProbeConfig{
 		DomesticTargets:  []string{"223.5.5.5:53", "119.29.29.29:53"},
-		ProxyAddr:        fmt.Sprintf("127.0.0.1:%d", mixedPort),
+		ProxyAddr:        proxyAddr,
+		MixedPort:        mixedPort,
 		ProxyProbeURL:    "http://cp.cloudflare.com/generate_204",
 		DNSAddr:          fmt.Sprintf("127.0.0.1:%d", dnsPort),
 		FakeIPTestDomain: "www.google.com",
@@ -231,6 +364,12 @@ func (s *Server) resolveThreeLightConfig(ir *schema.ConfigIR) threeLightProbeCon
 	if s.threeLightCfg != nil {
 		if len(s.threeLightCfg.DomesticTargets) > 0 {
 			cfg.DomesticTargets = append([]string(nil), s.threeLightCfg.DomesticTargets...)
+		}
+		if s.threeLightCfg.MixedPort > 0 {
+			cfg.MixedPort = s.threeLightCfg.MixedPort
+			if s.threeLightCfg.ProxyAddr == "" {
+				cfg.ProxyAddr = fmt.Sprintf("127.0.0.1:%d", s.threeLightCfg.MixedPort)
+			}
 		}
 		if s.threeLightCfg.ProxyAddr != "" {
 			cfg.ProxyAddr = s.threeLightCfg.ProxyAddr
@@ -247,34 +386,67 @@ func (s *Server) resolveThreeLightConfig(ir *schema.ConfigIR) threeLightProbeCon
 		if s.threeLightCfg.ProbeTimeout > 0 {
 			cfg.ProbeTimeout = s.threeLightCfg.ProbeTimeout
 		}
+		if s.threeLightCfg.HostForwardChecker != nil {
+			cfg.HostForwardChecker = s.threeLightCfg.HostForwardChecker
+		}
 	}
 	return cfg
 }
 
 func probeDomesticReachability(targets []string, timeout time.Duration) threeLightConnResult {
+	return probeDomesticReachabilityCtx(context.Background(), targets, timeout)
+}
+
+func probeDomesticReachabilityCtx(ctx context.Context, targets []string, timeout time.Duration) threeLightConnResult {
 	if len(targets) == 0 {
 		return threeLightConnResult{OK: false, Detail: "未配置国内直连探针目标"}
 	}
 	if timeout <= 0 {
 		timeout = 1500 * time.Millisecond
 	}
-	var lastErr error
+	// Dial domestic targets concurrently so multiple unreachable endpoints still finish within a single timeout budget.
+	pCtx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+
+	type dialOutcome struct {
+		target  string
+		elapsed int
+		err     error
+	}
+	ch := make(chan dialOutcome, len(targets))
+	dialer := &net.Dialer{Timeout: timeout}
 	for _, target := range targets {
-		start := time.Now()
-		conn, err := net.DialTimeout("tcp", target, timeout)
-		elapsed := int(time.Since(start).Milliseconds())
-		if err == nil {
-			_ = conn.Close()
-			if elapsed <= 0 {
-				elapsed = 1
+		tgt := target
+		SafeGo("ThreeLightDomesticDial", func() {
+			start := time.Now()
+			conn, err := dialer.DialContext(pCtx, "tcp", tgt)
+			elapsed := int(time.Since(start).Milliseconds())
+			if err == nil {
+				_ = conn.Close()
+				if elapsed <= 0 {
+					elapsed = 1
+				}
 			}
-			return threeLightConnResult{
-				OK:        true,
-				LatencyMs: elapsed,
-				Detail:    fmt.Sprintf("国内直连正常 (%s, %dms)", target, elapsed),
+			ch <- dialOutcome{target: tgt, elapsed: elapsed, err: err}
+		})
+	}
+
+	var lastErr error
+	for i := 0; i < len(targets); i++ {
+		select {
+		case res := <-ch:
+			if res.err == nil {
+				return threeLightConnResult{
+					OK:        true,
+					LatencyMs: res.elapsed,
+					Detail:    fmt.Sprintf("国内直连正常 (%s, %dms)", res.target, res.elapsed),
+				}
 			}
+			lastErr = res.err
+		case <-pCtx.Done():
+			lastErr = pCtx.Err()
+			i = len(targets) // exit loop
 		}
-		lastErr = err
 	}
 	detail := "国内直连超时或不可达"
 	if lastErr != nil {
@@ -284,8 +456,12 @@ func probeDomesticReachability(targets []string, timeout time.Duration) threeLig
 }
 
 func probeProxyReachability(proxyAddr, probeURL string, timeout time.Duration) threeLightConnResult {
+	return probeProxyReachabilityCtx(context.Background(), proxyAddr, probeURL, timeout)
+}
+
+func probeProxyReachabilityCtx(ctx context.Context, proxyAddr, probeURL string, timeout time.Duration) threeLightConnResult {
 	if timeout <= 0 {
-		timeout = 2500 * time.Millisecond
+		timeout = 2000 * time.Millisecond
 	}
 	proxyURL, err := url.Parse("http://" + strings.TrimPrefix(strings.TrimPrefix(proxyAddr, "http://"), "https://"))
 	if err != nil {
@@ -305,10 +481,10 @@ func probeProxyReachability(proxyAddr, probeURL string, timeout time.Duration) t
 		Timeout:   timeout,
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	pCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, probeURL, nil)
+	req, err := http.NewRequestWithContext(pCtx, http.MethodGet, probeURL, nil)
 	if err != nil {
 		return threeLightConnResult{OK: false, Detail: "构造代理探针失败: " + err.Error()}
 	}
@@ -344,6 +520,10 @@ func probeProxyReachability(proxyAddr, probeURL string, timeout time.Duration) t
 }
 
 func probeFakeIPDNSResolution(dnsAddr, domain, fakeIPCIDR string, timeout time.Duration) threeLightDNSResult {
+	return probeFakeIPDNSResolutionCtx(context.Background(), dnsAddr, domain, fakeIPCIDR, timeout)
+}
+
+func probeFakeIPDNSResolutionCtx(ctx context.Context, dnsAddr, domain, fakeIPCIDR string, timeout time.Duration) threeLightDNSResult {
 	if timeout <= 0 {
 		timeout = 1500 * time.Millisecond
 	}
@@ -352,7 +532,7 @@ func probeFakeIPDNSResolution(dnsAddr, domain, fakeIPCIDR string, timeout time.D
 		_, fakeNet, _ = net.ParseCIDR(config.DefaultFakeIPRange)
 	}
 
-	ipStr, err := queryDNSARecord(dnsAddr, domain, timeout)
+	ipStr, err := queryDNSARecordCtx(ctx, dnsAddr, domain, timeout)
 	if err != nil {
 		return threeLightDNSResult{
 			OK:         false,
@@ -452,16 +632,28 @@ func parseDNSARecordResponse(pkt []byte) (string, error) {
 }
 
 func queryDNSARecord(dnsAddr, domain string, timeout time.Duration) (string, error) {
+	return queryDNSARecordCtx(context.Background(), dnsAddr, domain, timeout)
+}
+
+func queryDNSARecordCtx(ctx context.Context, dnsAddr, domain string, timeout time.Duration) (string, error) {
 	query, err := buildDNSAQuery(domain)
 	if err != nil {
 		return "", err
 	}
-	conn, err := net.DialTimeout("udp", dnsAddr, timeout)
+	pCtx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+
+	dialer := &net.Dialer{Timeout: timeout}
+	conn, err := dialer.DialContext(pCtx, "udp", dnsAddr)
 	if err != nil {
 		return "", err
 	}
 	defer conn.Close()
-	_ = conn.SetDeadline(time.Now().Add(timeout))
+	if dl, ok := pCtx.Deadline(); ok {
+		_ = conn.SetDeadline(dl)
+	} else {
+		_ = conn.SetDeadline(time.Now().Add(timeout))
+	}
 
 	if _, err := conn.Write(query); err != nil {
 		return "", err

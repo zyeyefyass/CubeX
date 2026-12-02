@@ -4,6 +4,7 @@ import (
 	"archive/tar"
 	"bytes"
 	"compress/gzip"
+	"context"
 	"encoding/binary"
 	"encoding/json"
 	"io"
@@ -20,6 +21,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/zyeyefyass/CubeX/internal/diagnostics"
 	"github.com/zyeyefyass/CubeX/internal/engine"
 	"github.com/zyeyefyass/CubeX/internal/schema"
 )
@@ -233,18 +235,23 @@ func TestAPI2_ThreeLightCheck(t *testing.T) {
 		t.Fatalf("expected dual_proxy_hint=true when Via header present, got %v", respVia["dual_proxy_hint"])
 	}
 
-	// sing-box isolated Fake-IP half (198.19.0.42) -> fakeip_dns.ok == true
+	// While active engine is mihomo (198.18.0.0/16), a sing-box pool IP (198.19.0.42) MUST NOT match
 	srv.threeLightCfg.DNSAddr = startMockDNSServer(t, [4]byte{198, 19, 0, 42})
-	recSingboxFake := httptest.NewRecorder()
-	mux.ServeHTTP(recSingboxFake, httptest.NewRequest(http.MethodPost, "/api/v1/diagnostics/three-light-check", nil))
-	var respSingboxFake struct {
-		FakeIPDNS threeLightDNSResult `json:"fakeip_dns"`
+	recWrongPool := httptest.NewRecorder()
+	mux.ServeHTTP(recWrongPool, httptest.NewRequest(http.MethodPost, "/api/v1/diagnostics/three-light-check", nil))
+	var respWrongPool struct {
+		FakeIPDNS          threeLightDNSResult `json:"fakeip_dns"`
+		ExpectedFakeIPCIDR string              `json:"expected_fakeip_cidr"`
+		Diagnosis          string              `json:"diagnosis"`
 	}
-	if err := json.Unmarshal(recSingboxFake.Body.Bytes(), &respSingboxFake); err != nil {
+	if err := json.Unmarshal(recWrongPool.Body.Bytes(), &respWrongPool); err != nil {
 		t.Fatal(err)
 	}
-	if !respSingboxFake.FakeIPDNS.OK || respSingboxFake.FakeIPDNS.ResolvedIP != "198.19.0.42" {
-		t.Fatalf("expected fakeip_dns ok=true with 198.19.0.42 (sing-box pool), got %+v", respSingboxFake.FakeIPDNS)
+	if respWrongPool.FakeIPDNS.OK || respWrongPool.ExpectedFakeIPCIDR != "198.18.0.0/16" {
+		t.Fatalf("expected 198.19.0.42 to fail under mihomo (198.18.0.0/16), got %+v", respWrongPool)
+	}
+	if !strings.Contains(respWrongPool.Diagnosis, "Fake-IP") {
+		t.Fatalf("expected plain-Chinese diagnosis when MixedPort OK but Fake-IP mismatched, got %q", respWrongPool.Diagnosis)
 	}
 
 	// Non-Fake-IP DNS response (1.2.3.4) -> fakeip_dns.ok == false
@@ -259,6 +266,203 @@ func TestAPI2_ThreeLightCheck(t *testing.T) {
 	}
 	if respNonFake.FakeIPDNS.OK || respNonFake.FakeIPDNS.ResolvedIP != "1.2.3.4" {
 		t.Fatalf("expected fakeip_dns ok=false with resolved_ip=1.2.3.4, got %+v", respNonFake.FakeIPDNS)
+	}
+
+	// sing-box active engine -> isolated Fake-IP half (198.19.0.42) -> fakeip_dns.ok == true
+	sbIR := schema.NewDefaultIR()
+	sbIR.Meta.ActiveEngine = schema.EngineSingbox
+	sbDir := t.TempDir()
+	sbMgr := engine.NewManager(sbDir, sbIR)
+	t.Cleanup(func() { sbMgr.Stop() })
+	sbSrv := &Server{
+		workDir:   sbDir,
+		engMgr:    sbMgr,
+		logBuffer: NewRingLogBuffer(20),
+		stopCh:    make(chan struct{}),
+		threeLightCfg: &threeLightProbeConfig{
+			DomesticTargets:  []string{domLn.Addr().String()},
+			ProxyAddr:        proxyURL.Host,
+			ProxyProbeURL:    "http://cp.cloudflare.com/generate_204",
+			DNSAddr:          startMockDNSServer(t, [4]byte{198, 19, 0, 42}),
+			FakeIPTestDomain: "www.google.com",
+			ProbeTimeout:     1 * time.Second,
+			HostForwardChecker: func(context.Context) diagnostics.TransparentForwardStatus {
+				return diagnostics.TransparentForwardStatus{OK: true}
+			},
+		},
+	}
+	t.Cleanup(func() { sbSrv.Close() })
+	sbMux := http.NewServeMux()
+	sbSrv.RegisterRoutes(sbMux)
+
+	recSingboxFake := httptest.NewRecorder()
+	sbMux.ServeHTTP(recSingboxFake, httptest.NewRequest(http.MethodPost, "/api/v1/diagnostics/three-light-check", nil))
+	var respSingboxFake struct {
+		FakeIPDNS          threeLightDNSResult `json:"fakeip_dns"`
+		ExpectedFakeIPCIDR string              `json:"expected_fakeip_cidr"`
+	}
+	if err := json.Unmarshal(recSingboxFake.Body.Bytes(), &respSingboxFake); err != nil {
+		t.Fatal(err)
+	}
+	if !respSingboxFake.FakeIPDNS.OK || respSingboxFake.FakeIPDNS.ResolvedIP != "198.19.0.42" || respSingboxFake.ExpectedFakeIPCIDR != "198.19.0.0/16" {
+		t.Fatalf("expected fakeip_dns ok=true with 198.19.0.42 (sing-box pool 198.19.0.0/16), got %+v", respSingboxFake)
+	}
+}
+
+func TestV1008_ThreeLightCheck_DynamicMixedPortAndLegacyFakeIPAndDiagnosis(t *testing.T) {
+	domLn, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer domLn.Close()
+	SafeGo("TestV1008DomesticTCP", func() {
+		for {
+			c, err := domLn.Accept()
+			if err != nil {
+				return
+			}
+			_ = c.Close()
+		}
+	})
+
+	proxySrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer proxySrv.Close()
+	proxyURL, _ := url.Parse(proxySrv.URL)
+	dynamicPort, err := strconv.Atoi(proxyURL.Port())
+	if err != nil || dynamicPort <= 0 || dynamicPort == 7890 {
+		t.Fatalf("expected ephemeral non-7890 mixed port, got %q", proxyURL.Port())
+	}
+
+	// Legacy 198.18.0.1/16 config + singbox active engine + dynamic MixedPort (NO ProxyAddr override!)
+	ir := schema.NewDefaultIR()
+	ir.Meta.ActiveEngine = schema.EngineSingbox
+	ir.Network.MixedPort = dynamicPort
+	ir.DNS.FakeIPRange = "198.18.0.1/16"
+
+	tmpDir := t.TempDir()
+	engMgr := engine.NewManager(tmpDir, ir)
+	t.Cleanup(func() { engMgr.Stop() })
+
+	var simAsym atomic.Bool
+	srv := &Server{
+		workDir:   tmpDir,
+		engMgr:    engMgr,
+		logBuffer: NewRingLogBuffer(20),
+		stopCh:    make(chan struct{}),
+		threeLightCfg: &threeLightProbeConfig{
+			DomesticTargets:  []string{domLn.Addr().String()},
+			ProxyProbeURL:    "http://cp.cloudflare.com/generate_204",
+			DNSAddr:          startMockDNSServer(t, [4]byte{198, 19, 0, 88}),
+			FakeIPTestDomain: "www.google.com",
+			ProbeTimeout:     1 * time.Second,
+			HostForwardChecker: func(context.Context) diagnostics.TransparentForwardStatus {
+				if simAsym.Load() {
+					return diagnostics.TransparentForwardStatus{
+						OK:             false,
+						AsymmetricRisk: true,
+						Reasons:        []string{"rp_filter 处于严格模式 (1)，旁路回包可能被丢弃"},
+					}
+				}
+				return diagnostics.TransparentForwardStatus{OK: true}
+			},
+		},
+	}
+	t.Cleanup(func() { srv.Close() })
+
+	mux := http.NewServeMux()
+	srv.RegisterRoutes(mux)
+
+	// 1. Dynamic MixedPort + legacy FakeIPRange split (singbox -> 198.19.0.0/16) -> healthy
+	recOK := httptest.NewRecorder()
+	mux.ServeHTTP(recOK, httptest.NewRequest(http.MethodPost, "/api/v1/diagnostics/three-light-check", nil))
+	var respOK struct {
+		Proxy              threeLightConnResult        `json:"proxy"`
+		FakeIPDNS          threeLightDNSResult         `json:"fakeip_dns"`
+		MixedPort          int                         `json:"mixed_port"`
+		ExpectedFakeIPCIDR string                      `json:"expected_fakeip_cidr"`
+		Transparent        threeLightTransparentResult `json:"transparent"`
+		Diagnosis          string                      `json:"diagnosis"`
+	}
+	if err := json.Unmarshal(recOK.Body.Bytes(), &respOK); err != nil {
+		t.Fatal(err)
+	}
+	if !respOK.Proxy.OK || respOK.MixedPort != dynamicPort {
+		t.Fatalf("expected dynamic mixed_port=%d proxy ok=true, got port=%d proxy=%+v", dynamicPort, respOK.MixedPort, respOK.Proxy)
+	}
+	if !respOK.FakeIPDNS.OK || respOK.ExpectedFakeIPCIDR != "198.19.0.0/16" {
+		t.Fatalf("expected legacy 198.18.0.1/16 under singbox to resolve 198.19.0.0/16, got %+v", respOK)
+	}
+	if !respOK.Transparent.OK || respOK.Transparent.AsymmetricRisk || respOK.Diagnosis != "" {
+		t.Fatalf("expected clean transparent result, got transparent=%+v diagnosis=%q", respOK.Transparent, respOK.Diagnosis)
+	}
+
+	// 2. MixedPort OK + host asymmetric risk -> clear plain-Chinese explanation
+	simAsym.Store(true)
+	recRisk := httptest.NewRecorder()
+	mux.ServeHTTP(recRisk, httptest.NewRequest(http.MethodPost, "/api/v1/diagnostics/three-light-check", nil))
+	var respRisk struct {
+		Proxy       threeLightConnResult        `json:"proxy"`
+		Transparent threeLightTransparentResult `json:"transparent"`
+		Diagnosis   string                      `json:"diagnosis"`
+	}
+	if err := json.Unmarshal(recRisk.Body.Bytes(), &respRisk); err != nil {
+		t.Fatal(err)
+	}
+	if !respRisk.Proxy.OK || !respRisk.Transparent.AsymmetricRisk {
+		t.Fatalf("expected Proxy.OK=true and AsymmetricRisk=true, got %+v", respRisk)
+	}
+	portToken := ":" + strconv.Itoa(dynamicPort)
+	if !strings.Contains(respRisk.Diagnosis, portToken) || !strings.Contains(respRisk.Diagnosis, "非对称") {
+		t.Fatalf("expected plain-Chinese diagnosis mentioning %s and asymmetric risk, got %q", portToken, respRisk.Diagnosis)
+	}
+}
+
+func TestV1008_ThreeLightCheck_TotalDurationWithinBudget(t *testing.T) {
+	// Blackhole TCP listener (accepts nothing or stalls HTTP headers) & blackhole UDP port
+	stallProxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case <-r.Context().Done():
+		case <-time.After(5 * time.Second):
+		}
+	}))
+	defer stallProxy.Close()
+	stallProxyURL, _ := url.Parse(stallProxy.URL)
+
+	udpPC, err := net.ListenPacket("udp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer udpPC.Close() // silently drops all DNS packets until closed
+
+	srv := newTestServerWithDir(t)
+	srv.threeLightCfg = &threeLightProbeConfig{
+		// RFC 5737 TEST-NET unreachable targets; concurrent dial + 2s probeTimeout + 3.5s cap must stay < 3.8s
+		DomesticTargets:  []string{"192.0.2.1:53", "198.51.100.1:53"},
+		ProxyAddr:        stallProxyURL.Host,
+		ProxyProbeURL:    "http://cp.cloudflare.com/generate_204",
+		DNSAddr:          udpPC.LocalAddr().String(),
+		FakeIPTestDomain: "www.google.com",
+		ProbeTimeout:     2 * time.Second,
+		HostForwardChecker: func(context.Context) diagnostics.TransparentForwardStatus {
+			return diagnostics.TransparentForwardStatus{OK: true}
+		},
+	}
+
+	mux := http.NewServeMux()
+	srv.RegisterRoutes(mux)
+
+	t0 := time.Now()
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/v1/diagnostics/three-light-check", nil))
+	elapsed := time.Since(t0)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200", rec.Code)
+	}
+	if elapsed > 3800*time.Millisecond {
+		t.Fatalf("three-light-check exceeded 3–4s concurrency budget: took %v", elapsed)
 	}
 }
 
