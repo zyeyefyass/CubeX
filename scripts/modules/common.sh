@@ -10,7 +10,7 @@ RED='\033[0;31m'
 NC='\033[0m'
 BOLD='\033[1m'
 
-CUBEX_DEFAULT_TAG="v10.0.8"
+CUBEX_DEFAULT_TAG="v10.0.9"
 CUBEX_GH_MIRRORS="https://gh-proxy.com DIRECT https://ghfast.top https://ghproxy.net https://gh.ddlc.top"
 CUBEX_FASTEST_MIRROR=""
 
@@ -692,13 +692,36 @@ cubex_write_install_manifest() {
     mv -f "$_cwim_tmp" "$_cwim_path"
 }
 
+_cubex_extract_loaded_image_ref() {
+    _cel_out="$1"
+    printf '%s\n' "$_cel_out" | awk '
+        /^Loaded image:[[:space:]]*/ { sub(/^Loaded image:[[:space:]]*/, ""); gsub(/^[[:space:]]+|[[:space:]]+$/, ""); print; exit }
+        /^Loaded image ID:[[:space:]]*/ { sub(/^Loaded image ID:[[:space:]]*/, ""); gsub(/^[[:space:]]+|[[:space:]]+$/, ""); print; exit }
+    '
+}
+
 cubex_pull_or_load_docker_image() {
     _cpdi_arch="$1"
     _cpdi_pkg="${2:-}"
     _cpdi_ver="${3:-}"
     _cpdi_offline="${4:-0}"
-    _cpdi_target="${5:-fyasshole/cubex:latest}"
+    _cpdi_target="${5:-}"
     _cpdi_loaded=0
+
+    # 锁定精确版本标签（防国内镜像加速站缓存陈旧 :latest 导致旧版抢占宿主机 :80）
+    _cpdi_tag_ver="${_cpdi_ver:-${REL_TAG:-}}"
+    if [ -z "$_cpdi_tag_ver" ] && [ "$_cpdi_offline" -ne 1 ]; then
+        cubex_resolve_latest_tag ""
+        _cpdi_tag_ver="${REL_TAG:-${CUBEX_DEFAULT_TAG}}"
+    fi
+    [ -z "$_cpdi_tag_ver" ] && _cpdi_tag_ver="${CUBEX_DEFAULT_TAG}"
+    case "$_cpdi_tag_ver" in
+        [0-9]*) _cpdi_tag_ver="v${_cpdi_tag_ver}" ;;
+    esac
+    _cpdi_exact_target="fyasshole/cubex:${_cpdi_tag_ver}"
+    if [ -z "$_cpdi_target" ] || [ "$_cpdi_target" = "fyasshole/cubex:latest" ]; then
+        _cpdi_target="$_cpdi_exact_target"
+    fi
 
     # 1. Explicit --pkg tarball or local offline docker archive
     _cpdi_tar=""
@@ -720,9 +743,14 @@ cubex_pull_or_load_docker_image() {
 
     if [ -n "$_cpdi_tar" ] && [ -f "$_cpdi_tar" ] && gzip_is_valid "$_cpdi_tar"; then
         msg "${GREEN}📦 [离线镜像] 发现本地 Docker 归档 (${_cpdi_tar})，正在校验并载入...${NC}"
-        if docker load -i "$_cpdi_tar"; then
-            _cpdi_tag=$(docker images --format '{{.Repository}}:{{.Tag}}' | grep -E '^(cubex|fyasshole/cubex|ghcr\.io/zyeyefyass/cubex):' | head -n 1 || true)
+        _cpdi_load_out=$(docker load -i "$_cpdi_tar" 2>&1) && _cpdi_load_rc=0 || _cpdi_load_rc=$?
+        if [ "$_cpdi_load_rc" -eq 0 ]; then
+            _cpdi_tag=$(_cubex_extract_loaded_image_ref "$_cpdi_load_out" || true)
+            if [ -z "$_cpdi_tag" ]; then
+                _cpdi_tag=$(docker images --format '{{.Repository}}:{{.Tag}}' | grep -E "^(cubex|fyasshole/cubex|ghcr\.io/zyeyefyass/cubex):(${_cpdi_tag_ver}|latest)$" | head -n 1 || true)
+            fi
             if [ -n "$_cpdi_tag" ]; then
+                docker tag "$_cpdi_tag" "$_cpdi_exact_target" 2>/dev/null || true
                 docker tag "$_cpdi_tag" "fyasshole/cubex:latest" 2>/dev/null || true
                 docker tag "$_cpdi_tag" "cubex:latest" 2>/dev/null || true
                 docker tag "$_cpdi_tag" "$_cpdi_target" 2>/dev/null || true
@@ -731,16 +759,16 @@ cubex_pull_or_load_docker_image() {
         fi
     fi
 
-    # 2. Domestic Docker Registry Mirrors -> Official Registry
+    # 2. Domestic Docker Registry Mirrors -> Official Registry (严格锁定版本标签，杜绝旧版 :latest 缓存串包)
     if [ "$_cpdi_loaded" -eq 0 ] && [ "$_cpdi_offline" -ne 1 ]; then
         for _cpdi_reg in \
-            "docker.1ms.green/fyasshole/cubex:latest" \
-            "docker.xuanyuan.me/fyasshole/cubex:latest" \
-            "m.daocloud.io/docker.io/fyasshole/cubex:latest" \
-            "fyasshole/cubex:latest" \
-            "ghcr.io/zyeyefyass/cubex:latest"
+            "docker.1ms.green/fyasshole/cubex:${_cpdi_tag_ver}" \
+            "docker.xuanyuan.me/fyasshole/cubex:${_cpdi_tag_ver}" \
+            "m.daocloud.io/docker.io/fyasshole/cubex:${_cpdi_tag_ver}" \
+            "fyasshole/cubex:${_cpdi_tag_ver}" \
+            "ghcr.io/zyeyefyass/cubex:${_cpdi_tag_ver}"
         do
-            msg "${CYAN}   -> 尝试拉取镜像: ${_cpdi_reg} ...${NC}"
+            msg "${CYAN}   -> 尝试拉取精确版本镜像: ${_cpdi_reg} ...${NC}"
             _cpdi_pull_ok=0
             if command -v timeout >/dev/null 2>&1; then
                 if timeout 1 true >/dev/null 2>&1; then
@@ -752,11 +780,12 @@ cubex_pull_or_load_docker_image() {
                 docker pull "$_cpdi_reg" >/dev/null 2>&1 && _cpdi_pull_ok=1
             fi
             if [ "$_cpdi_pull_ok" -eq 1 ]; then
+                docker tag "$_cpdi_reg" "$_cpdi_exact_target" 2>/dev/null || true
                 docker tag "$_cpdi_reg" "fyasshole/cubex:latest" 2>/dev/null || true
                 docker tag "$_cpdi_reg" "cubex:latest" 2>/dev/null || true
                 docker tag "$_cpdi_reg" "$_cpdi_target" 2>/dev/null || true
                 if docker image inspect "$_cpdi_target" >/dev/null 2>&1; then
-                    msg "${GREEN}   ✓ 镜像拉取就绪: ${_cpdi_reg}${NC}"
+                    msg "${GREEN}   ✓ 精确版本镜像拉取就绪: ${_cpdi_reg} -> ${_cpdi_target}${NC}"
                     _cpdi_loaded=1
                     break
                 fi
@@ -766,15 +795,22 @@ cubex_pull_or_load_docker_image() {
 
     # 3. GitHub Release .tar.gz via domestic mirrors
     if [ "$_cpdi_loaded" -eq 0 ] && [ "$_cpdi_offline" -ne 1 ]; then
-        msg "${YELLOW}   -> 在线 Registry 拉取受阻，切换为 GitHub Release 离线压缩包镜像下载...${NC}"
+        msg "${YELLOW}   -> 在线 Registry 拉取受阻或加速站尚未同步 ${_cpdi_tag_ver}，切换为 GitHub Release 离线镜像包下载...${NC}"
         cubex_resolve_latest_tag "$_cpdi_ver"
+        _cpdi_tag_ver="${REL_TAG:-${_cpdi_tag_ver}}"
+        _cpdi_exact_target="fyasshole/cubex:${_cpdi_tag_ver}"
         _cpdi_tmp_tar="/tmp/cubex-docker-${_cpdi_arch}.tar.gz"
         _cpdi_raw_url="https://github.com/zyeyefyass/CubeX/releases/download/${REL_TAG}/CubeX-${REL_TAG}-docker-${_cpdi_arch}.tar.gz"
         if cubex_download_with_mirrors "$_cpdi_raw_url" "$_cpdi_tmp_tar" "gzip_is_valid" "1200" "1"; then
-            if docker load -i "$_cpdi_tmp_tar"; then
+            _cpdi_load_out=$(docker load -i "$_cpdi_tmp_tar" 2>&1) && _cpdi_load_rc=0 || _cpdi_load_rc=$?
+            if [ "$_cpdi_load_rc" -eq 0 ]; then
                 rm -f "$_cpdi_tmp_tar"
-                _cpdi_tag=$(docker images --format '{{.Repository}}:{{.Tag}}' | grep -E '^(cubex|fyasshole/cubex|ghcr\.io/zyeyefyass/cubex):' | head -n 1 || true)
+                _cpdi_tag=$(_cubex_extract_loaded_image_ref "$_cpdi_load_out" || true)
+                if [ -z "$_cpdi_tag" ]; then
+                    _cpdi_tag=$(docker images --format '{{.Repository}}:{{.Tag}}' | grep -E "^(cubex|fyasshole/cubex|ghcr\.io/zyeyefyass/cubex):(${_cpdi_tag_ver}|latest)$" | head -n 1 || true)
+                fi
                 if [ -n "$_cpdi_tag" ]; then
+                    docker tag "$_cpdi_tag" "$_cpdi_exact_target" 2>/dev/null || true
                     docker tag "$_cpdi_tag" "fyasshole/cubex:latest" 2>/dev/null || true
                     docker tag "$_cpdi_tag" "cubex:latest" 2>/dev/null || true
                     docker tag "$_cpdi_tag" "$_cpdi_target" 2>/dev/null || true
@@ -785,15 +821,20 @@ cubex_pull_or_load_docker_image() {
         rm -f "$_cpdi_tmp_tar" 2>/dev/null || true
     fi
 
-    # 4. Offline mode fallback: reuse preloaded local image if already present
+    # 4. Offline mode fallback: reuse preloaded local image if already present (prefer exact version)
     if [ "$_cpdi_loaded" -eq 0 ] && [ "$_cpdi_offline" -eq 1 ]; then
-        if docker image inspect "$_cpdi_target" >/dev/null 2>&1 || docker image inspect "fyasshole/cubex:latest" >/dev/null 2>&1 || docker image inspect "cubex:latest" >/dev/null 2>&1; then
-            _cpdi_tag=$(docker images --format '{{.Repository}}:{{.Tag}}' | grep -E '^(cubex|fyasshole/cubex|ghcr\.io/zyeyefyass/cubex):' | head -n 1 || true)
-            if [ -n "$_cpdi_tag" ]; then
-                docker tag "$_cpdi_tag" "fyasshole/cubex:latest" 2>/dev/null || true
-                docker tag "$_cpdi_tag" "cubex:latest" 2>/dev/null || true
-                docker tag "$_cpdi_tag" "$_cpdi_target" 2>/dev/null || true
+        _cpdi_tag=""
+        for _cpdi_cand in "$_cpdi_exact_target" "$_cpdi_target" "fyasshole/cubex:latest" "cubex:latest"; do
+            if [ -n "$_cpdi_cand" ] && docker image inspect "$_cpdi_cand" >/dev/null 2>&1; then
+                _cpdi_tag="$_cpdi_cand"
+                break
             fi
+        done
+        if [ -n "$_cpdi_tag" ]; then
+            docker tag "$_cpdi_tag" "$_cpdi_exact_target" 2>/dev/null || true
+            docker tag "$_cpdi_tag" "fyasshole/cubex:latest" 2>/dev/null || true
+            docker tag "$_cpdi_tag" "cubex:latest" 2>/dev/null || true
+            docker tag "$_cpdi_tag" "$_cpdi_target" 2>/dev/null || true
             docker image inspect "$_cpdi_target" >/dev/null 2>&1 && _cpdi_loaded=1
         fi
     fi
@@ -877,7 +918,9 @@ if command -v nft >/dev/null 2>&1; then
 fi
 if command -v ip >/dev/null 2>&1; then
     while ip rule del table 2022 >/dev/null 2>&1; do :; done
-    while ip rule del iif cubex-tun >/dev/null 2>&1; do :; done
+    for _u_tdev in cubex-tun cubex-tun-a cubex-tun-b $(ip -o link show 2>/dev/null | awk -F': ' '{print $2}' | cut -d@ -f1 | grep -E '^cubex-tun' || true); do
+        while ip rule del iif "$_u_tdev" >/dev/null 2>&1; do :; done
+    done
     for _u_pref in $(ip rule show 2>/dev/null | awk -F: '/suppress_prefixlength 0|from all nop/ {gsub(/^[[:space:]]+/,"",$1); if ($1+0 >= 9000 && $1+0 <= 9020) print $1}'); do
         ip rule del pref "$_u_pref" >/dev/null 2>&1 || true
     done
@@ -887,14 +930,19 @@ if command -v ip >/dev/null 2>&1; then
     done
     ip route flush table 2022 >/dev/null 2>&1 || true
     ip -6 route flush table 2022 >/dev/null 2>&1 || true
+    for _u_tdev in cubex-tun cubex-tun-a cubex-tun-b $(ip -o link show 2>/dev/null | awk -F': ' '{print $2}' | cut -d@ -f1 | grep -E '^cubex-tun' || true); do
+        for _u_cidr in 198.18.0.0/15 198.18.0.0/16 198.19.0.0/16; do
+            ip route del "$_u_cidr" dev "$_u_tdev" >/dev/null 2>&1 || true
+        done
+        ip -6 route del fc00::/18 dev "$_u_tdev" >/dev/null 2>&1 || true
+        ip link del "$_u_tdev" >/dev/null 2>&1 || true
+    done
     for _u_cidr in 198.18.0.0/15 198.18.0.0/16 198.19.0.0/16; do
-        ip route del "$_u_cidr" dev cubex-tun >/dev/null 2>&1 || true
         ip route del "$_u_cidr" >/dev/null 2>&1 || true
     done
-    ip -6 route del fc00::/18 dev cubex-tun >/dev/null 2>&1 || true
     ip -6 route del fc00::/18 >/dev/null 2>&1 || true
-    ip link del cubex-tun >/dev/null 2>&1 || true
 fi
+rm -rf /run/cubex 2>/dev/null || true
 if command -v conntrack >/dev/null 2>&1; then
     for _u_ct in 198.18.0.0/15 198.18.0.0/16 198.19.0.0/16; do
         conntrack -D -d "$_u_ct" >/dev/null 2>&1 || true
@@ -932,6 +980,12 @@ if [ "$PURGE_DATA" -eq 1 ]; then
             fi
         fi
     done
+    if [ -f /etc/systemd/resolved.conf.d/99-cubex.conf ]; then
+        rm -f /etc/systemd/resolved.conf.d/99-cubex.conf 2>/dev/null || true
+        if command -v systemctl >/dev/null 2>&1 && systemctl is-active --quiet systemd-resolved 2>/dev/null; then
+            systemctl restart systemd-resolved >/dev/null 2>&1 || true
+        fi
+    fi
     if command -v systemctl >/dev/null 2>&1 && systemctl is-active --quiet dhcpcd 2>/dev/null; then
         systemctl reload-or-restart dhcpcd >/dev/null 2>&1 || true
     fi

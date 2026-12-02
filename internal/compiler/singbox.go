@@ -186,7 +186,12 @@ func buildSingboxFakeIPBypassRules(ir *schema.ConfigIR) (suffixes []string, rege
 
 // BuildSingBox transcompiles CubeX Universal IR to sing-box v1.14.5+ config.json
 func BuildSingBox(ir *schema.ConfigIR) ([]byte, error) {
-	return BuildSingBoxWithResolvConf(ir, "/etc/resolv.conf", nil, schema.DetectDefaultGateway())
+	return BuildSingBoxWithResolvConfAndSlot(ir, "/etc/resolv.conf", nil, schema.DetectDefaultGateway(), nil)
+}
+
+// BuildSingBoxWithSlot 支持传入 Make-Before-Break 瞬态双槽隔离参数（绝不污染持久化 config.ir.json）
+func BuildSingBoxWithSlot(ir *schema.ConfigIR, slot *SlotCompileOptions) ([]byte, error) {
+	return BuildSingBoxWithResolvConfAndSlot(ir, "/etc/resolv.conf", nil, schema.DetectDefaultGateway(), slot)
 }
 
 // resolveSafeLocalDNSServer builds the dns-local server entry while preventing DNS self-loops
@@ -213,6 +218,10 @@ func resolveSafeLocalDNSServer(resolvConfPath string, localIPs []string, gateway
 // BuildSingBoxWithResolvConf compiles CubeX IR into sing-box JSON using the supplied resolv.conf path,
 // local interface IP list, and upstream gateway IP for deterministic DNS self-loop immunity.
 func BuildSingBoxWithResolvConf(ir *schema.ConfigIR, resolvConfPath string, localIPs []string, gatewayIP string) ([]byte, error) {
+	return BuildSingBoxWithResolvConfAndSlot(ir, resolvConfPath, localIPs, gatewayIP, nil)
+}
+
+func BuildSingBoxWithResolvConfAndSlot(ir *schema.ConfigIR, resolvConfPath string, localIPs []string, gatewayIP string, slot *SlotCompileOptions) ([]byte, error) {
 
 	if ir == nil {
 
@@ -236,6 +245,24 @@ func BuildSingBoxWithResolvConf(ir *schema.ConfigIR, resolvConfPath string, loca
 	}
 	if net.ClashAPIPort <= 0 {
 		net.ClashAPIPort = 9090
+	}
+	slotActive := slot != nil && slot.Enabled
+	if slotActive {
+		if slot.TunInterface != "" {
+			net.TunInterface = slot.TunInterface
+		}
+		if slot.TunIPv4 != "" {
+			net.TunIPv4 = slot.TunIPv4
+		}
+		if slot.DNSPort > 0 {
+			net.DNSPort = slot.DNSPort
+		}
+		if slot.MixedPort > 0 {
+			net.MixedPort = slot.MixedPort
+		}
+		if slot.ClashAPIPort > 0 {
+			net.ClashAPIPort = slot.ClashAPIPort
+		}
 	}
 
 	dns := ir.DNS
@@ -794,13 +821,17 @@ func BuildSingBoxWithResolvConf(ir *schema.ConfigIR, resolvConfPath string, loca
 	}
 
 	if !tunDisabledByEnv && (runtime.GOOS != "windows" || strings.TrimSpace(os.Getenv("CUBEX_KERNEL_RELEASE")) != "") {
+		tunAutoRoute := true
+		if slotActive && slot.DisableAutoRoute {
+			tunAutoRoute = false
+		}
 		tunInbound := map[string]any{
 			"type":                     "tun",
 			"tag":                      "tun-in",
 			"interface_name":           net.TunInterface,
 			"address":                  []string{net.TunIPv4},
 			"mtu":                      tunMTU,
-			"auto_route":               true,
+			"auto_route":               tunAutoRoute,
 			"auto_redirect":            false,
 			"strict_route":             false,
 			"stack":                    tunStack,
@@ -829,24 +860,30 @@ func BuildSingBoxWithResolvConf(ir *schema.ConfigIR, resolvConfPath string, loca
 			}
 		}
 
-		inbounds = append(inbounds,
-			tunInbound,
-			map[string]any{
-				"type": "tproxy",
-				"tag": "tproxy-in",
-				"listen": "0.0.0.0",
-				"listen_port": tproxyPort,
-				"network": []string{"tcp", "udp"},
-			},
-			map[string]any{
-				"type": "redirect",
-				"tag": "redir-in",
-				"listen": "0.0.0.0",
-				"listen_port": redirPort,
-			},
-		)
+		inbounds = append(inbounds, tunInbound)
+		if !slotActive || !slot.DisableTProxy {
+			inbounds = append(inbounds,
+				map[string]any{
+					"type":        "tproxy",
+					"tag":         "tproxy-in",
+					"listen":      "0.0.0.0",
+					"listen_port": tproxyPort,
+					"network":     []string{"tcp", "udp"},
+				},
+				map[string]any{
+					"type":        "redirect",
+					"tag":         "redir-in",
+					"listen":      "0.0.0.0",
+					"listen_port": redirPort,
+				},
+			)
+		}
 	}
 
+	listenBind := "0.0.0.0"
+	if slotActive {
+		listenBind = "127.0.0.1"
+	}
 	inbounds = append(inbounds,
 
 		map[string]any{
@@ -855,7 +892,7 @@ func BuildSingBoxWithResolvConf(ir *schema.ConfigIR, resolvConfPath string, loca
 
 			"tag": "mixed-in",
 
-			"listen": "0.0.0.0",
+			"listen": listenBind,
 
 			"listen_port": net.MixedPort,
 		},
@@ -866,7 +903,7 @@ func BuildSingBoxWithResolvConf(ir *schema.ConfigIR, resolvConfPath string, loca
 
 			"tag": "dns-in",
 
-			"listen": "0.0.0.0",
+			"listen": listenBind,
 
 			"listen_port": dnsPort,
 
@@ -3034,15 +3071,20 @@ func BuildSingBoxWithResolvConf(ir *schema.ConfigIR, resolvConfPath string, loca
 			"final":                   "direct",
 		}
 		clashDefaultMode := string(schema.ModeDirect)
+		memProf := ResolveMemoryTierProfile()
+		clashCtrlHost := "0.0.0.0"
+		if slotActive {
+			clashCtrlHost = "127.0.0.1"
+		}
 		cfg["experimental"] = map[string]any{
 			"cache_file": map[string]any{
 				"enabled":      true,
-				"path":         "singbox_cache.db",
+				"path":         memProf.SingboxCacheDBPath,
 				"store_fakeip": false,
 				"store_dns":    true,
 			},
 			"clash_api": map[string]any{
-				"external_controller": fmt.Sprintf("0.0.0.0:%d", net.ClashAPIPort),
+				"external_controller": fmt.Sprintf("%s:%d", clashCtrlHost, net.ClashAPIPort),
 				"secret":              net.ClashSecret,
 				"default_mode":        clashDefaultMode,
 			},
@@ -3098,24 +3140,29 @@ func BuildSingBoxWithResolvConf(ir *schema.ConfigIR, resolvConfPath string, loca
 		"final": finalOutbound,
 	}
 
-	// 5. Experimental Clash API & Cache DB (with persistent store_fakeip)
+	// 5. Experimental Clash API & Cache DB (闪存延寿：>256MB 优先迁入 /run/cubex/cache；<=256MB 关闭 store_fakeip)
+	memProf := ResolveMemoryTierProfile()
 
+	clashCtrlHost := "0.0.0.0"
+	if slotActive {
+		clashCtrlHost = "127.0.0.1"
+	}
 	cfg["experimental"] = map[string]any{
 
 		"cache_file": map[string]any{
 
 			"enabled": true,
 
-			"path": "singbox_cache.db",
+			"path": memProf.SingboxCacheDBPath,
 
-			"store_fakeip": true,
+			"store_fakeip": memProf.StoreFakeIPPersist,
 
 			"store_dns": true,
 		},
 
 		"clash_api": map[string]any{
 
-			"external_controller": fmt.Sprintf("0.0.0.0:%d", net.ClashAPIPort),
+			"external_controller": fmt.Sprintf("%s:%d", clashCtrlHost, net.ClashAPIPort),
 
 			"secret": net.ClashSecret,
 

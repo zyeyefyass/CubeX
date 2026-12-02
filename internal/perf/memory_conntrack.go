@@ -12,6 +12,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/zyeyefyass/CubeX/internal/schema"
 )
 
 // MemoryConntrackStatus 内存回收与连接池清洗遥测
@@ -90,10 +92,7 @@ func (m *MemoryConntrackManager) persist() {
 		TotalConntrackFlushed: m.totalConntrackFlushed,
 	}
 	if b, err := json.MarshalIndent(s, "", "  "); err == nil {
-		tmp := m.persistPath + ".tmp"
-		if os.WriteFile(tmp, b, 0644) == nil {
-			_ = os.Rename(tmp, m.persistPath)
-		}
+		_ = schema.WriteFileAtomicSecure(m.persistPath, b)
 	}
 }
 

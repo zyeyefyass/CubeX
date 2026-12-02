@@ -119,8 +119,10 @@ type Manager struct {
 	topBlocked   []TopBlockedItem
 	dataDir      string
 	filterConfig FilterConfig
-	stopCh       chan struct{}
-	stopOnce     sync.Once
+	stopCh         chan struct{}
+	stopOnce       sync.Once
+	lastStatsSave  time.Time
+	statsDirty     bool
 
 	// 🛡️ 战场三：极轻量无锁原子计数器 (0 内存开销、0 锁竞争)
 	catAds       uint64
@@ -270,7 +272,7 @@ func (m *Manager) saveFilterConfigLocked() error {
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(cfgPath, b, 0644)
+	return schema.WriteFileAtomicSecure(cfgPath, b)
 }
 
 // GetFilterConfig returns current domain filter configuration.
@@ -488,11 +490,18 @@ func (m *Manager) StartScheduler(onUpdate func(msg string)) {
 	}()
 }
 
-// Close stops the background scheduler goroutine idempotently.
+// Close stops the background scheduler goroutine idempotently and flushes throttled stats to disk.
 func (m *Manager) Close() {
 	if m == nil {
 		return
 	}
+	m.mu.Lock()
+	if m.statsDirty {
+		_ = m.saveStatsLocked()
+		m.statsDirty = false
+		m.lastStatsSave = time.Now()
+	}
+	m.mu.Unlock()
 	m.stopOnce.Do(func() {
 		if m.stopCh != nil {
 			close(m.stopCh)
@@ -558,8 +567,13 @@ func (m *Manager) RecordBlocked(domain, clientIP, rule string) {
 		m.records = m.records[:m.maxRecords]
 	}
 
-	// 触发原子落盘，保障跨进程重启与发版升级拦截数据不丢失
-	_ = m.saveStatsLocked()
+	// 低频内存节流落盘（至少间隔 2 分钟落盘一次，退出时 Close() 兜底刷盘，大幅减少闪存写放大）
+	m.statsDirty = true
+	if time.Since(m.lastStatsSave) >= 2*time.Minute {
+		_ = m.saveStatsLocked()
+		m.statsDirty = false
+		m.lastStatsSave = time.Now()
+	}
 }
 
 // ClearRecords clears recent records.

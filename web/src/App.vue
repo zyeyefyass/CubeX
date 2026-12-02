@@ -360,6 +360,30 @@
 
     </div>
 
+    <!-- 20 秒防失联自动回滚保护横幅（Commit-Confirm） -->
+    <div
+      v-if="commitConfirmBanner && commitConfirmBanner.state === 'pending_confirm'"
+      role="status"
+      aria-live="polite"
+      class="w-full px-4 sm:px-6 py-2.5 border-b flex flex-wrap items-center justify-between gap-3 text-xs"
+      style="background: var(--cbx-warn-bg); border-color: var(--cbx-warn-border); color: var(--cbx-warn-fg);"
+    >
+      <div class="flex items-center gap-2 min-w-0 font-mono tabular-nums">
+        <span class="cbx-dot shrink-0" style="background: var(--cbx-warn-fg);" aria-hidden="true"></span>
+        <span class="font-bold">防失联保护生效中 · {{ commitConfirmBanner.action || '高危网络变更' }}</span>
+        <span class="font-semibold">剩余 {{ commitConfirmBanner.remaining_seconds }} 秒</span>
+        <span class="hidden md:inline opacity-90">（{{ commitConfirmBanner.gateway_healthy ? '网关与 DNS 自检正常，可自动确认' : (commitConfirmBanner.health_detail || '如失联将自动回滚') }}）</span>
+      </div>
+      <div class="flex items-center gap-2 shrink-0">
+        <button type="button" @click="confirmPendingCommit" :disabled="commitConfirmBusy" class="px-3 py-1 rounded-lg cbx-btn-primary text-xs font-bold cursor-pointer whitespace-nowrap disabled:opacity-50">
+          确认生效
+        </button>
+        <button type="button" @click="rollbackPendingCommit" :disabled="commitConfirmBusy" class="px-3 py-1 rounded-lg cbx-btn-ghost text-xs font-bold cursor-pointer whitespace-nowrap disabled:opacity-50">
+          立即回退
+        </button>
+      </div>
+    </div>
+
       <!-- Main Body Content Views -->
 
       <main :class="['flex-1 pb-28 md:pb-8 w-full max-w-[1440px] mx-auto transition-all duration-300', densityMode === 'compact' ? 'density-compact p-2 sm:p-3 lg:p-3.5 space-y-2.5' : 'p-3 sm:p-4 lg:p-5 space-y-4']">
@@ -21485,6 +21509,67 @@ provide('cubexApp', reactive({
   needsAuthUnlock, colorMode, toggleColorMode, showToast, isBackendOnline, checkBackendHeartbeat, activeEngine, adblockStats, addFakeIpFilter, addWhitelistItem, aiActionResult, aiActions, aiConfig, aiLoading, aiPresetQuestions, aiPrompt, aiProviders, aiReply, authState, batchAddingNodes, batchImportingSubs, batchNodeText, batchSubText, chaosDrillReport, chaosReportModal, checkHostUpgrade, checkingGeoUpgrade, checkingHostUpgrade, cleanActionLabelMap, cleaningRosFirewall, clearSystemLogs, confirmSystemReboot, copyDiagnosticMarkdown, copyText, coreUpgradeFrozen, coreUpgradeLog, creatingGithubIssue, customNodes, deleteDnsRewriteRule, deleteNode, deleteSourceItem, deleteSubscription, diagnosticModal, displayedLogs, dnsBlockedLastY, dnsBlockedPath, dnsFilterStats, dnsLatencyLastY, dnsLatencyPath, dnsQueryLastY, dnsQueryPath, dnsRewriteConfig, editingDnsRewriteRule, editingRuleSource, executeAIAction, executeHostUpgrade, executingAIActionId, executingHostUpgrade, executionModal, exportBackup, exportingBackup, fakeIpBuiltinCount, fakeIpBuiltinEnabled, fakeIpFilters, fakeIpLoading, fetchDnsFilterStats, fetchRouterHardware, fetchSystemLogs, filterConfig, filteredGeodataFiles, formatExpire, geoAutoUpdateEnabled, geoUpdateLog, geodataFilterCategory, geodataFilterEngine, geodataLastUpdateText, geodataSearchQuery, geodataStatus, getNodeDelayClass, getSubRegions, hasAnyUpdate, healingSteps, hostBadge, hostConfig, hostInfo, hostLastExecution, hostUpgradeDetails, hostUpgradeResult, localRuntimeDisplay, importBackup, importingBackup, inspectAndCleanReapplyRos, ir, isHotRestarting, isIKuai, isOpenWrt, isProbingAll, isRouterOS, isSubDrawerExpanded, isUpdatingSource, lockConsoleNow, logContainerRef, logFilterLevel, logFilterModule, logSearchQuery, newFakeIpInput, newWhitelistDomain, openAddDnsRewriteModal, openAddSourceModal, openEditDnsRewriteModal, openEditSourceModal, openGitHubIssuePrompt, openProbeModal, openSourcePreview, openUpgradeModal, onHostPlatformChange, panelUpgradeLog, parsedBatchNodes, parsedBatchSubs, previewingSource, probeAllFourDimensions, probeChecked, probeLastTime, refreshSourceItem, removeFakeIpFilter, removeWhitelistItem, resetDnsRewriteDefaults, routerHW, routerHWMemoryDisplay, runSecurityAudit, runSubSpeedTest, saveAIConfig, saveDnsRewriteRule, saveFilterAutoUpdate, saveRuleSource, savingAndLinkingHost, savingAndLinkingStage, securityAudit, selectAIProvider, sendAIChat, setNodeAsPrimaryOutbound, showAISettingsModal, showAuthManageModal, showDnsRewriteModal, showImportModal, showLogsModal, showProbeModal, showGeodataDetailModal, showRuleSourceModal, showSourcePreviewModal, saveCredentialsAndLinkHost, subHealthMap, subMetaMap, subModalTab, subNodesMap, subQuotaMap, subSpeedTesting, submitBatchNodes, submitBatchSubs, systemOverview, systemStatus, toggleCoreUpgradeFreeze, toggleDnsRewriteMaster, toggleDnsRewriteRule, toggleFakeIpBuiltin, toggleFilterMaster, toggleGeoAutoUpdate, toggleSourceItem, toggleSubDrawer, toggleSubscription, triggerFastSelfHeal, triggerHotRestart, triggerWANHeal, triggerQuickAIPrompt, updateAllSubscriptions, updateDetailText, updateGeoData, updateSubscription, updateSummaryText, updatingGeo, upgradeCore, upgradePanel, upgradingCoreMihomo, upgradingCoreSingbox, upgradingPanel, uploadToGithubIssue, withdrawHostBypass, withdrawingHostBypass
 }))
 
+const commitConfirmBanner = ref(null)
+const commitConfirmBusy = ref(false)
+let commitConfirmTimer = null
+let commitAutoConfirmSeenTx = ''
+
+async function pollCommitConfirmStatus() {
+  if (typeof document !== 'undefined' && document.hidden) return
+  if (needsAuthUnlock.value) return
+  try {
+    const res = await apiFetch('/api/v1/safety/commit-confirm/status', { timeoutMs: 2500 })
+    if (!res.ok) return
+    const json = await res.json().catch(() => null)
+    const st = json?.data || null
+    commitConfirmBanner.value = st
+    if (st && st.state === 'pending_confirm' && st.auto_confirm_eligible && st.tx_id && st.remaining_seconds <= (st.ttl_seconds || 20) - 3 && commitAutoConfirmSeenTx !== st.tx_id) {
+      commitAutoConfirmSeenTx = st.tx_id
+      await confirmPendingCommit(true)
+    }
+  } catch (e) {}
+}
+
+async function confirmPendingCommit(isAuto = false) {
+  const txId = commitConfirmBanner.value?.tx_id || ''
+  if (!txId || commitConfirmBusy.value) return
+  commitConfirmBusy.value = true
+  try {
+    const res = await apiFetch('/api/v1/safety/commit-confirm', {
+      method: 'POST',
+      json: { tx_id: txId }
+    })
+    const json = await res.json().catch(() => ({}))
+    if (json?.ok) {
+      commitConfirmBanner.value = json.data || null
+      if (!isAuto) showToast('变更已确认生效，防失联回滚定时器已安全解除')
+    }
+  } catch (e) {
+    if (!isAuto) showToast('确认请求失败: ' + (e.message || '网络异常'), true)
+  } finally {
+    commitConfirmBusy.value = false
+  }
+}
+
+async function rollbackPendingCommit() {
+  const txId = commitConfirmBanner.value?.tx_id || ''
+  if (!txId || commitConfirmBusy.value) return
+  commitConfirmBusy.value = true
+  try {
+    const res = await apiFetch('/api/v1/safety/commit-rollback', {
+      method: 'POST',
+      json: { tx_id: txId, reason: '用户在控制台防失联横幅点击立即回退' }
+    })
+    const json = await res.json().catch(() => ({}))
+    commitConfirmBanner.value = json?.data || null
+    showToast('已立即回退至变更前配置快照')
+  } catch (e) {
+    showToast('立即回退失败: ' + (e.message || '网络异常'), true)
+  } finally {
+    commitConfirmBusy.value = false
+  }
+}
+
 onMounted(async () => {
   window.addEventListener('mouseup', handleGlobalMouseUp)
 
@@ -21497,6 +21582,76 @@ onMounted(async () => {
       }
       if (showCommandPalette.value || commandController.isOpen) {
         closeCommandPalette()
+        e.preventDefault()
+        return
+      }
+      if (showAddGroupModal.value) {
+        showAddGroupModal.value = false
+        e.preventDefault()
+        return
+      }
+      if (showLogsModal.value) {
+        showLogsModal.value = false
+        e.preventDefault()
+        return
+      }
+      if (showAuthManageModal.value) {
+        showAuthManageModal.value = false
+        e.preventDefault()
+        return
+      }
+      if (showFullHealthModal.value) {
+        showFullHealthModal.value = false
+        e.preventDefault()
+        return
+      }
+      if (showAISettingsModal.value) {
+        showAISettingsModal.value = false
+        e.preventDefault()
+        return
+      }
+      if (showImportModal.value) {
+        showImportModal.value = false
+        e.preventDefault()
+        return
+      }
+      if (showProbeModal.value) {
+        showProbeModal.value = false
+        e.preventDefault()
+        return
+      }
+      if (showGeodataDetailModal.value) {
+        showGeodataDetailModal.value = false
+        e.preventDefault()
+        return
+      }
+      if (showSourcePreviewModal.value) {
+        showSourcePreviewModal.value = false
+        e.preventDefault()
+        return
+      }
+      if (showRuleSourceModal.value) {
+        showRuleSourceModal.value = false
+        e.preventDefault()
+        return
+      }
+      if (showDnsRewriteModal.value) {
+        showDnsRewriteModal.value = false
+        e.preventDefault()
+        return
+      }
+      if (diagnosticModal.value?.visible) {
+        diagnosticModal.value.visible = false
+        e.preventDefault()
+        return
+      }
+      if (chaosReportModal.value) {
+        chaosReportModal.value = false
+        e.preventDefault()
+        return
+      }
+      if (executionModal.value?.visible) {
+        executionModal.value.visible = false
         e.preventDefault()
         return
       }
@@ -21525,6 +21680,8 @@ onMounted(async () => {
   window.addEventListener('keydown', handleGlobalKeyDown)
 
   backendHeartbeatTimer = setInterval(checkBackendHeartbeat, 4000)
+  pollCommitConfirmStatus()
+  commitConfirmTimer = setInterval(pollCommitConfirmStatus, 2500)
 
   const _authInit = await refreshConsoleAuthStatus()
   fetchThemes()
@@ -21623,6 +21780,7 @@ onUnmounted(() => {
     unbindGeekCommandPalette = null
   }
   if (backendHeartbeatTimer) clearInterval(backendHeartbeatTimer)
+  if (commitConfirmTimer) clearInterval(commitConfirmTimer)
   if (pollingResumeTimer) clearTimeout(pollingResumeTimer)
   if (scrollStopTimer) clearTimeout(scrollStopTimer)
   if (toastTimer) clearTimeout(toastTimer)

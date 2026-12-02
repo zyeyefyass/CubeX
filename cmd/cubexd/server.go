@@ -198,6 +198,7 @@ func NewServer(dir string, listenAddr string) (*Server, error) {
 
 	})
 
+	runtimeTmpfsDir, _ := config.ResolveRuntimeTmpfsDir(dataDir)
 	srv := &Server{
 
 		workDir: dir,
@@ -249,8 +250,8 @@ func NewServer(dir string, listenAddr string) (*Server, error) {
 		lanGuardianMgr:     security.GetLANGuardianManager(dataDir),
 		dnsPrefetchMgr:     dnsradar.NewDNSPrefetchManager(dataDir),
 		shadowAuditorMgr:   host.NewShadowAuditorManager(dataDir),
-		sessionAffinityMgr: affinity.NewSessionAffinityManager(filepath.Join(dataDir, "session_affinity.json")),
-		memoryConntrackMgr: perf.NewMemoryConntrackManager(filepath.Join(dataDir, "memory_conntrack.json")),
+		sessionAffinityMgr: affinity.NewSessionAffinityManager(filepath.Join(runtimeTmpfsDir, "session_affinity.json")),
+		memoryConntrackMgr: perf.NewMemoryConntrackManager(filepath.Join(runtimeTmpfsDir, "memory_conntrack.json")),
 		happyEyeballsMgr:   happyeyeballs.NewManager(),
 		spliceMgr:          splice.NewManager(),
 		bidirHeartbeatMgr:  bidirheartbeat.NewManager(),
@@ -293,6 +294,7 @@ func NewServer(dir string, listenAddr string) (*Server, error) {
 	}
 
 	srv.mcpServer = mcp.NewServer(srv, version)
+	srv.commitConfirmMgr = NewCommitConfirmManager(dir, srv.executeCommitConfirmRollback, nil)
 	srv.monthlyLedger = traffic.NewMonthlyLedger(dir)
 	srv.autoSyncGuard = sub.NewAutoSyncGuard()
 	if cfgIR != nil && len(cfgIR.Proxies) > 0 {
@@ -973,6 +975,7 @@ type Server struct {
 	quicPassthroughMgr *netstack.QUICPassthroughManager
 	multiWANRacingMgr  *netstack.MultiWANRacingManager
 	authMgr            *ConsoleAuthManager
+	commitConfirmMgr   *CommitConfirmManager
 	ewmaMgr            *probe.EWMAManager
 	ewmaSched          *probe.EWMAScheduler
 	coordinator        *RuntimeCoordinator
@@ -1126,6 +1129,9 @@ func (s *Server) Close() {
 	}
 	if s.rosMgr != nil {
 		s.rosMgr.Close()
+	}
+	if s.commitConfirmMgr != nil {
+		s.commitConfirmMgr.Close()
 	}
 	s.stopOnce.Do(func() {
 		if s.stopCh != nil {

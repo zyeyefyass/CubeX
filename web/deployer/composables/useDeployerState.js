@@ -66,6 +66,9 @@ export function useDeployerState() {
   const startingJob = ref(false)
   const rollingBack = ref(false)
   const loadingDoctor = ref(false)
+  const fixingDoctor = ref(false)
+  const doctorFixReport = ref(null)
+  const hostManuallyEdited = ref(false)
   const actionError = ref('')
 
   const bootstrap = ref({
@@ -123,6 +126,32 @@ export function useDeployerState() {
 
   const isManualPlatform = computed(() => Boolean(selectedPlatformMeta.value?.manualOnly))
 
+  function isValidLanIP(ip) {
+    const s = String(ip || '').trim()
+    return /^(?:\d{1,3}\.){3}\d{1,3}$/.test(s) && !s.startsWith('127.') && s !== '0.0.0.0'
+  }
+
+  function autoFillHostFromGateway(platformId = targetForm.platform) {
+    if (hostManuallyEdited.value) return
+    if (!['routeros', 'ikuai', 'openwrt'].includes(platformId)) return
+    const gw = String(bootstrap.value.gateway_ip || '').trim()
+    if (!String(targetForm.host || '').trim() && isValidLanIP(gw)) {
+      targetForm.host = gw
+    }
+  }
+
+  function markHostManuallyEdited() {
+    hostManuallyEdited.value = true
+  }
+
+  function applyDetectedGatewayToHost() {
+    const gw = String(bootstrap.value.gateway_ip || '').trim()
+    if (isValidLanIP(gw)) {
+      targetForm.host = gw
+      hostManuallyEdited.value = false
+    }
+  }
+
   function selectPlatform(platformId) {
     const meta = PLATFORM_CATALOG.find(p => p.id === platformId)
     if (!meta) return
@@ -146,14 +175,16 @@ export function useDeployerState() {
     }
     if (platformId === 'routeros' || platformId === 'ikuai') {
       targetForm.username = 'admin'
-      if (!targetForm.host && bootstrap.value.gateway_ip) {
-        targetForm.host = bootstrap.value.gateway_ip
-      }
+      autoFillHostFromGateway(platformId)
       if (!targetForm.container_ip && bootstrap.value.local_ip) {
         targetForm.container_ip = bootstrap.value.local_ip
       }
     } else {
       targetForm.username = 'root'
+      autoFillHostFromGateway(platformId)
+      if (!targetForm.container_ip && bootstrap.value.local_ip) {
+        targetForm.container_ip = bootstrap.value.local_ip
+      }
     }
     preflightReport.value = null
     deployPlan.value = null
@@ -274,6 +305,7 @@ export function useDeployerState() {
       if (json.data.gateway_ip && !targetForm.gateway_ip) {
         targetForm.gateway_ip = json.data.gateway_ip
       }
+      autoFillHostFromGateway(targetForm.platform)
       if (json.data.local_ip && !targetForm.container_ip) {
         targetForm.container_ip = json.data.local_ip
       }
@@ -512,6 +544,32 @@ export function useDeployerState() {
     return false
   }
 
+  async function runDoctorAutoFix(checkIds = []) {
+    fixingDoctor.value = true
+    doctorFixReport.value = null
+    try {
+      const res = await apiFetch('/api/v1/doctor/auto-fix', {
+        method: 'POST',
+        timeoutMs: 12000,
+        json: { check_ids: Array.isArray(checkIds) ? checkIds : [] },
+      })
+      const json = await res.json().catch(() => ({}))
+      const data = json?.data || null
+      if (data) {
+        doctorFixReport.value = data
+        if (data.doctor_after) {
+          doctorData.report = data.doctor_after
+        }
+        return true
+      }
+    } catch (_) {
+      checkHeartbeat()
+    } finally {
+      fixingDoctor.value = false
+    }
+    return false
+  }
+
   function onVisibilityChange() {
     if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
       checkHeartbeat()
@@ -558,6 +616,8 @@ export function useDeployerState() {
     startingJob,
     rollingBack,
     loadingDoctor,
+    fixingDoctor,
+    doctorFixReport,
     actionError,
     bootstrap,
     targetForm,
@@ -569,6 +629,8 @@ export function useDeployerState() {
     logLines,
     doctorData,
     selectPlatform,
+    markHostManuallyEdited,
+    applyDetectedGatewayToHost,
     checkHeartbeat,
     submitSessionToken,
     runPreflight,
@@ -576,5 +638,6 @@ export function useDeployerState() {
     startJob,
     triggerRollback,
     fetchDoctorReport,
+    runDoctorAutoFix,
   }
 }

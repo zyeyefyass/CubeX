@@ -335,8 +335,8 @@ func (l *MonthlyLedger) backgroundWorker() {
 			l.monthMu.Lock()
 			rolled := l.checkMonthRolloverLocked(now)
 			flushTicks++
-			// 若发生每月 1 日跨月重置，或每 5 分钟 (5 个 tick) 周期到达，执行刷盘
-			if rolled || flushTicks >= 5 {
+			// 若发生每月 1 日跨月重置，或每 15 分钟 (15 个 tick) 周期到达，执行低频节流刷盘（退出时 Flush() 兜底）
+			if rolled || flushTicks >= 15 {
 				_ = l.saveToDiskLocked()
 				flushTicks = 0
 			}

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 )
@@ -667,7 +668,24 @@ func WriteFileAtomicSecure(destPath string, data []byte) error {
 	if err := tmpFile.Close(); err != nil {
 		return err
 	}
-	return os.Rename(tmpPath, destPath)
+	if err := os.Rename(tmpPath, destPath); err != nil {
+		return err
+	}
+	syncParentDir(dir)
+	return nil
+}
+
+// syncParentDir 补齐 os.Rename 后的父目录 fsync，防断电拔电导致目录项丢失或 0 字节文件（POSIX/Linux 生效）
+func syncParentDir(dir string) {
+	if runtime.GOOS == "windows" {
+		return
+	}
+	d, err := os.Open(dir)
+	if err != nil {
+		return
+	}
+	_ = d.Sync()
+	_ = d.Close()
 }
 
 type DNSRewriteType string

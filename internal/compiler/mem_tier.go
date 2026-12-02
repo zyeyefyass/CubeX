@@ -2,9 +2,11 @@ package compiler
 
 import (
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 
+	"github.com/zyeyefyass/CubeX/internal/config"
 	"github.com/zyeyefyass/CubeX/internal/perf"
 )
 
@@ -15,6 +17,8 @@ type MemoryTierProfile struct {
 	MihomoDNSCacheSize  int
 	SingboxDNSCacheCap  int
 	MihomoGeodataLoader string
+	StoreFakeIPPersist  bool
+	SingboxCacheDBPath  string
 }
 
 // ResolveMemoryTierProfile detects host/container RAM (with optional CUBEX_HOST_RAM_MB override for tests)
@@ -27,6 +31,13 @@ func ResolveMemoryTierProfile() MemoryTierProfile {
 		}
 	}
 
+	cacheDir, useTmpfs, disableFakeIPPersist := config.ResolveCacheDBPolicy("", ramMB)
+	sbCachePath := "singbox_cache.db"
+	if useTmpfs && cacheDir != "" {
+		sbCachePath = filepath.Join(cacheDir, "singbox_cache.db")
+	}
+	storeFakeIP := !disableFakeIPPersist
+
 	switch {
 	case ramMB < 512:
 		return MemoryTierProfile{
@@ -35,6 +46,8 @@ func ResolveMemoryTierProfile() MemoryTierProfile {
 			MihomoDNSCacheSize:  512,
 			SingboxDNSCacheCap:  512,
 			MihomoGeodataLoader: "memconservative",
+			StoreFakeIPPersist:  storeFakeIP,
+			SingboxCacheDBPath:  sbCachePath,
 		}
 	case ramMB < 1024:
 		return MemoryTierProfile{
@@ -43,6 +56,8 @@ func ResolveMemoryTierProfile() MemoryTierProfile {
 			MihomoDNSCacheSize:  1024,
 			SingboxDNSCacheCap:  1024,
 			MihomoGeodataLoader: "memconservative",
+			StoreFakeIPPersist:  storeFakeIP,
+			SingboxCacheDBPath:  sbCachePath,
 		}
 	case ramMB < 2048:
 		return MemoryTierProfile{
@@ -51,6 +66,8 @@ func ResolveMemoryTierProfile() MemoryTierProfile {
 			MihomoDNSCacheSize:  1536,
 			SingboxDNSCacheCap:  1536,
 			MihomoGeodataLoader: "memconservative",
+			StoreFakeIPPersist:  storeFakeIP,
+			SingboxCacheDBPath:  sbCachePath,
 		}
 	default:
 		return MemoryTierProfile{
@@ -59,6 +76,8 @@ func ResolveMemoryTierProfile() MemoryTierProfile {
 			MihomoDNSCacheSize:  2048,
 			SingboxDNSCacheCap:  2048,
 			MihomoGeodataLoader: "memconservative",
+			StoreFakeIPPersist:  storeFakeIP,
+			SingboxCacheDBPath:  sbCachePath,
 		}
 	}
 }

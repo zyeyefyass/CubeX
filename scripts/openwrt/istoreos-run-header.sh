@@ -5,7 +5,7 @@ set -e
 # CubeX iStoreOS / OpenWrt Self-Extracting .run Installer Module (Strict POSIX sh / ash)
 # Zero bashisms: no [[, no declare, no source, no local, no arrays, no &>, no <<<.
 
-CUBEX_RUN_VERSION="v10.0.8"
+CUBEX_RUN_VERSION="v10.0.9"
 CUBEX_RUN_ARCH="@@CUBEX_ARCH@@"
 CUBEX_PAYLOAD_SHA256="@@CUBEX_PAYLOAD_SHA256@@"
 CUBEX_PAYLOAD_SIZE="@@CUBEX_PAYLOAD_SIZE@@"
@@ -131,17 +131,23 @@ if [ "$ACTION_MODE" = "uninstall" ]; then
     fi
     if command -v ip >/dev/null 2>&1; then
         while ip rule del table 2022 >/dev/null 2>&1; do :; done
-        while ip rule del iif cubex-tun >/dev/null 2>&1; do :; done
+        for _fb_tdev in cubex-tun cubex-tun-a cubex-tun-b $(ip -o link show 2>/dev/null | awk -F': ' '{print $2}' | cut -d@ -f1 | grep -E '^cubex-tun' || true); do
+            while ip rule del iif "$_fb_tdev" >/dev/null 2>&1; do :; done
+        done
         while ip -6 rule del table 2022 >/dev/null 2>&1; do :; done
         ip route flush table 2022 >/dev/null 2>&1 || true
         ip -6 route flush table 2022 >/dev/null 2>&1 || true
+        for _fb_tdev in cubex-tun cubex-tun-a cubex-tun-b $(ip -o link show 2>/dev/null | awk -F': ' '{print $2}' | cut -d@ -f1 | grep -E '^cubex-tun' || true); do
+            for _fb_cidr in 198.18.0.0/15 198.18.0.0/16 198.19.0.0/16; do
+                ip route del "$_fb_cidr" dev "$_fb_tdev" >/dev/null 2>&1 || true
+            done
+            ip -6 route del fc00::/18 dev "$_fb_tdev" >/dev/null 2>&1 || true
+            ip link del "$_fb_tdev" >/dev/null 2>&1 || true
+        done
         for _fb_cidr in 198.18.0.0/15 198.18.0.0/16 198.19.0.0/16; do
-            ip route del "$_fb_cidr" dev cubex-tun >/dev/null 2>&1 || true
             ip route del "$_fb_cidr" >/dev/null 2>&1 || true
         done
-        ip -6 route del fc00::/18 dev cubex-tun >/dev/null 2>&1 || true
         ip -6 route del fc00::/18 >/dev/null 2>&1 || true
-        ip link del cubex-tun >/dev/null 2>&1 || true
     fi
     if command -v conntrack >/dev/null 2>&1; then
         for _fb_ct in 198.18.0.0/15 198.18.0.0/16 198.19.0.0/16; do

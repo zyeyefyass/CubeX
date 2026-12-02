@@ -189,12 +189,15 @@ if scanned_vue_count > 0:
         results["checks"]["frontend_template"] = {"status": "PASS", "vue_files": scanned_vue_count}
         results["passed"] += 1
 
-# Check npm build
-print("  • Verifying production bundle compilation with Vite...")
+# Check npm build (清零式构建：强制先清空 cmd/cubexd/dist 杜绝旧 hash 残余入包)
+print("  • Verifying zero-residue production bundle compilation with Vite...")
 if not os.path.exists(os.path.join(ROOT, "web", "node_modules")):
     print("  • web/node_modules not found, skipping Vite build in lightweight worktree.")
     results["checks"]["frontend_build"] = {"status": "SKIP", "reason": "node_modules not found"}
 else:
+    dist_dir = os.path.join(ROOT, "cmd", "cubexd", "dist")
+    if os.path.isdir(dist_dir):
+        shutil.rmtree(dist_dir, ignore_errors=True)
     code, out = run_cmd("npm.cmd run build", cwd=os.path.join(ROOT, "web"))
     if code == 0:
         print("  ✓ Vite production build succeeded.")
@@ -685,6 +688,117 @@ else:
         "direct_coverage_pct": direct_cov_pct,
         "contract_alignment_pct": contract_align_pct,
     }
+    results["passed"] += 1
+
+# -------------------------------------------------------------
+# CHECK 12: Zero-Orphan Vue Component & Clean Dist Assets Gate
+# -------------------------------------------------------------
+log_header("CHECK 12: Zero-Orphan Vue Components & Clean Dist Asset Gate")
+all_fe_sources = {}
+for fe_root in fe_scan_roots:
+    if not os.path.isdir(fe_root):
+        continue
+    for walk_root, _, fnames in os.walk(fe_root):
+        for fn in fnames:
+            if fn.endswith((".vue", ".js", ".ts")):
+                fullp = os.path.join(walk_root, fn)
+                all_fe_sources[fullp] = open(fullp, "r", encoding="utf-8", errors="ignore").read()
+
+orphan_components = []
+comp_roots = [
+    os.path.join(ROOT, "web", "src", "components"),
+    os.path.join(ROOT, "web", "deployer", "components"),
+]
+comp_total = 0
+for croot in comp_roots:
+    if not os.path.isdir(croot):
+        continue
+    for walk_root, _, fnames in os.walk(croot):
+        for fn in sorted(fnames):
+            if not fn.endswith(".vue"):
+                continue
+            comp_total += 1
+            comp_path = os.path.join(walk_root, fn)
+            comp_name = os.path.splitext(fn)[0]
+            referenced = False
+            for src_path, src_txt in all_fe_sources.items():
+                if os.path.normpath(src_path) == os.path.normpath(comp_path):
+                    continue
+                if comp_name in src_txt:
+                    referenced = True
+                    break
+            if not referenced:
+                orphan_components.append(os.path.relpath(comp_path, ROOT).replace("\\", "/"))
+
+# Check that dist/assets has no stale unreferenced uncompressed leftovers
+dist_leftovers = []
+dist_assets_dir = os.path.join(ROOT, "cmd", "cubexd", "dist", "assets")
+if os.path.isdir(dist_assets_dir):
+    for fn in sorted(os.listdir(dist_assets_dir)):
+        if fn.endswith((".js", ".css")):
+            dist_leftovers.append(fn)
+
+if orphan_components or dist_leftovers:
+    for oc in orphan_components:
+        print(f"  ✗ Orphan unused Vue component: {oc}")
+    for dl in dist_leftovers[:10]:
+        print(f"  ✗ Uncompressed leftover in dist/assets (run precompress_dist.py): {dl}")
+    results["checks"]["frontend_hygiene_gate"] = {
+        "status": "FAIL",
+        "orphan_components": orphan_components,
+        "dist_leftovers": dist_leftovers,
+    }
+    results["failures"] += 1
+else:
+    print(f"  ✓ Zero-Orphan Vue Component Gate PASSED ({comp_total} components 100% referenced, dist/assets clean).")
+    results["checks"]["frontend_hygiene_gate"] = {"status": "PASS", "components": comp_total}
+    results["passed"] += 1
+
+# -------------------------------------------------------------
+# CHECK 13: Site-Wide Modal Three-Close Contract & Zero-Fake-Chrome Gate
+# -------------------------------------------------------------
+log_header("CHECK 13: Site-Wide Modal Close Contract (✕ + Esc) & Zero-Fake-Chrome Gate")
+modal_violations = []
+modal_files = []
+for mdir in (
+    os.path.join(ROOT, "web", "src", "components", "modals"),
+    os.path.join(ROOT, "web", "deployer", "components"),
+):
+    if not os.path.isdir(mdir):
+        continue
+    for fn in sorted(os.listdir(mdir)):
+        if not fn.endswith(".vue"):
+            continue
+        if "Modal" in fn or "Dialog" in fn:
+            modal_files.append(os.path.join(mdir, fn))
+
+for mf in modal_files:
+    rel = os.path.relpath(mf, ROOT).replace("\\", "/")
+    txt = open(mf, "r", encoding="utf-8", errors="ignore").read()
+    # 1. Explicit close button check
+    has_close_btn = bool(
+        re.search(r'(?:aria-label="[^"]*关闭|✕|&times;|>关闭<|closeDialog|closeModal|resolveConfirmDialog|cancel)', txt)
+    )
+    if not has_close_btn:
+        modal_violations.append(f"{rel}: missing explicit close button")
+    # 2. Escape key dismiss contract (native <dialog> @cancel or Escape keydown listener)
+    has_esc = bool(
+        re.search(r'<dialog\b|Escape|@keydown\.esc|@cancel', txt)
+    )
+    if not has_esc:
+        modal_violations.append(f"{rel}: missing Escape key close contract")
+    # 3. Forbid fake macOS decorative traffic-light dots in modal headers
+    if "bg-rose-500/80" in txt and "bg-amber-500/80" in txt and "bg-emerald-500/80" in txt:
+        modal_violations.append(f"{rel}: contains forbidden fake macOS decorative traffic-light dots")
+
+if modal_violations:
+    for mv in modal_violations:
+        print(f"  ✗ Modal contract violation: {mv}")
+    results["checks"]["modal_close_contract"] = {"status": "FAIL", "violations": modal_violations}
+    results["failures"] += 1
+else:
+    print(f"  ✓ Modal Three-Close Contract & Zero-Fake-Chrome Gate PASSED ({len(modal_files)} modal components verified).")
+    results["checks"]["modal_close_contract"] = {"status": "PASS", "modals": len(modal_files)}
     results["passed"] += 1
 
 

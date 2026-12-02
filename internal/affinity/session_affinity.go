@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"sync"
 	"time"
+
+	"github.com/zyeyefyass/CubeX/internal/schema"
 )
 
 // SessionAffinityStatus 会话粘滞与防风控调度状态
@@ -98,10 +100,7 @@ func (m *SessionAffinityManager) persist() {
 		FallbackMigrations: m.fallbackMigrations,
 	}
 	if b, err := json.MarshalIndent(s, "", "  "); err == nil {
-		tmp := m.persistPath + ".tmp"
-		if os.WriteFile(tmp, b, 0644) == nil {
-			_ = os.Rename(tmp, m.persistPath)
-		}
+		_ = schema.WriteFileAtomicSecure(m.persistPath, b)
 	}
 }
 

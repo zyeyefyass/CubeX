@@ -163,7 +163,16 @@
 </template>
 
 <script setup>
-import { inject } from 'vue'
+import { inject, onMounted, onUnmounted } from 'vue'
 import CbxIcon from '../CbxIcon.vue'
 const app = inject('cubexApp')
+
+function onKeyDown(e) {
+  if (e.key === 'Escape' && app?.showAISettingsModal) {
+    app.showAISettingsModal = false
+  }
+}
+
+onMounted(() => window.addEventListener('keydown', onKeyDown))
+onUnmounted(() => window.removeEventListener('keydown', onKeyDown))
 </script>

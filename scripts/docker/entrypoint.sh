@@ -316,8 +316,10 @@ while true; do
     pkill -x mihomo 2>/dev/null || killall mihomo 2>/dev/null || true
     pkill -x sing-box 2>/dev/null || killall sing-box 2>/dev/null || true
     if command -v ip >/dev/null 2>&1; then
-        for _ep_cidr in 198.18.0.0/15 198.18.0.0/16 198.19.0.0/16; do
-            ip route del "$_ep_cidr" dev cubex-tun >/dev/null 2>&1 || true
+        for _ep_tdev in cubex-tun cubex-tun-a cubex-tun-b $(ip -o link show 2>/dev/null | awk -F': ' '{print $2}' | cut -d@ -f1 | grep -E '^cubex-tun' || true); do
+            for _ep_cidr in 198.18.0.0/15 198.18.0.0/16 198.19.0.0/16; do
+                ip route del "$_ep_cidr" dev "$_ep_tdev" >/dev/null 2>&1 || true
+            done
         done
     fi
     if command -v conntrack >/dev/null 2>&1; then

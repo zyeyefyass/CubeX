@@ -1,17 +1,18 @@
 <template>
-  <dialog ref="dialogEl" class="modern-dialog w-full max-w-2xl p-4" @close="$emit('close')" @click="onBackdropClick">
+  <dialog ref="dialogEl" closedby="any" aria-labelledby="doctor-modal-title" class="modern-dialog w-full max-w-2xl p-4" @close="$emit('close')" @cancel.prevent="closeDialog" @click="onBackdropClick">
     <div class="cbx-modal-shell overflow-hidden flex flex-col max-h-[85dvh]">
       <div class="cbx-modal-header px-5 py-3.5 flex items-center justify-between gap-3">
         <div class="flex items-center gap-2 min-w-0">
           <CbxIcon name="shield" :size="18" style="color: var(--cbx-accent-fg);" class="shrink-0" />
-          <h2 class="text-sm sm:text-base font-semibold cbx-text-main truncate">一键网络与环境体检</h2>
+          <h2 id="doctor-modal-title" class="text-sm sm:text-base font-semibold cbx-text-main truncate">一键网络与环境体检</h2>
           <span v-if="report" class="cbx-dot-badge font-mono whitespace-nowrap shrink-0">
             <span class="cbx-dot" :style="{ background: report.all_ready ? 'var(--cbx-ok-fg)' : 'var(--cbx-warn-fg)' }" aria-hidden="true"></span>
             <span>{{ report.all_ready ? '全部就绪' : '有待处理项' }}</span>
           </span>
         </div>
-        <button type="button" @click="closeDialog" class="px-2.5 py-1 rounded-md cbx-btn-ghost text-xs font-mono cursor-pointer whitespace-nowrap shrink-0">
-          关闭
+        <button type="button" @click="closeDialog" aria-label="关闭体检弹窗" class="px-2.5 py-1 rounded-md cbx-btn-ghost text-xs font-mono cursor-pointer whitespace-nowrap shrink-0 inline-flex items-center gap-1">
+          <span aria-hidden="true">✕</span>
+          <span>关闭</span>
         </button>
       </div>
 
@@ -41,6 +42,16 @@
             </div>
           </div>
 
+          <div v-if="fixReport && fixReport.results && fixReport.results.length" class="p-3 rounded-lg border text-xs space-y-1.5" style="border-color: var(--cbx-border); background: var(--cbx-surface-sub);">
+            <div class="font-semibold cbx-text-main flex items-center justify-between gap-2">
+              <span>安全代修结果（已修复 {{ fixReport.fixed_count || 0 }} 项，已自动完成三灯复检）</span>
+              <span class="cbx-dot-badge font-mono">{{ fixReport.transparent_forward_after?.ok ? '透明转发正常' : '请按提示人工核对' }}</span>
+            </div>
+            <div v-for="item in fixReport.results" :key="item.id" class="text-[11px] font-mono cbx-text-sub leading-relaxed">
+              <strong class="cbx-text-main">{{ item.id }}:</strong> {{ item.message }}
+            </div>
+          </div>
+
           <div class="rounded-lg border divide-y" style="border-color: var(--cbx-border);">
             <div v-for="chk in report.checks" :key="chk.id" class="p-3.5 space-y-1.5" style="border-color: var(--cbx-border-soft);">
               <div class="flex items-center justify-between gap-2 flex-wrap">
@@ -52,9 +63,20 @@
                   ></span>
                   <span class="text-xs sm:text-sm font-semibold cbx-text-main">{{ chk.title }}</span>
                 </div>
-                <span class="cbx-dot-badge font-mono whitespace-nowrap shrink-0">
-                  {{ chk.passed ? '正常' : (chk.severity === 'REQUIRED' ? '必须处理' : '建议优化') }}
-                </span>
+                <div class="flex items-center gap-2 shrink-0">
+                  <button
+                    v-if="!chk.passed && chk.auto_fixable"
+                    type="button"
+                    :disabled="fixing"
+                    @click="$emit('auto-fix', [chk.id])"
+                    class="px-2.5 py-1 rounded-md cbx-btn-primary text-[11px] font-semibold cursor-pointer disabled:opacity-50 whitespace-nowrap"
+                  >
+                    {{ fixing ? '修复中...' : '一键代修' }}
+                  </button>
+                  <span class="cbx-dot-badge font-mono whitespace-nowrap shrink-0">
+                    {{ chk.passed ? '正常' : (chk.severity === 'REQUIRED' ? '必须处理' : '建议优化') }}
+                  </span>
+                </div>
               </div>
               <p class="text-xs cbx-text-sub font-mono">{{ chk.detail }}</p>
               <pre v-if="!chk.passed && chk.remediation" class="cbx-terminal-box p-2.5 text-[11px] font-mono whitespace-pre-wrap overflow-x-auto">{{ chk.remediation }}</pre>
@@ -65,7 +87,16 @@
 
       <div class="cbx-modal-footer px-5 py-3 flex items-center justify-between gap-3">
         <span class="text-[11px] cbx-text-muted font-mono">自动屏蔽订阅链接、私人节点与内网敏感 IP</span>
-        <div class="flex items-center gap-2 shrink-0">
+        <div class="flex items-center gap-2 shrink-0 flex-wrap justify-end">
+          <button
+            v-if="hasAutoFixableFailure"
+            type="button"
+            @click="$emit('auto-fix', [])"
+            :disabled="fixing || loading"
+            class="px-3 py-1.5 rounded-lg cbx-btn-primary text-xs font-semibold cursor-pointer disabled:opacity-50 whitespace-nowrap shrink-0"
+          >
+            {{ fixing ? '正在安全代修...' : '一键代修可修项' }}
+          </button>
           <button type="button" @click="$emit('refresh')" :disabled="loading" class="px-3 py-1.5 rounded-lg cbx-btn-ghost text-xs font-semibold cursor-pointer disabled:opacity-50 whitespace-nowrap shrink-0">
             重新诊断
           </button>
@@ -80,18 +111,24 @@
 </template>
 
 <script setup>
-import { ref, watch } from 'vue'
+import { ref, computed, watch } from 'vue'
 import CbxIcon from '../../src/components/CbxIcon.vue'
 import { copyTextToClipboard } from '../../src/utils/clipboard'
 
 const props = defineProps({
   open: { type: Boolean, default: false },
   loading: { type: Boolean, default: false },
+  fixing: { type: Boolean, default: false },
+  fixReport: { type: Object, default: null },
   report: { type: Object, default: null },
   markdown: { type: String, default: '' },
 })
 
-const emit = defineEmits(['close', 'refresh'])
+const emit = defineEmits(['close', 'refresh', 'auto-fix'])
+
+const hasAutoFixableFailure = computed(() =>
+  Boolean(props.report?.checks?.some((c) => !c.passed && c.auto_fixable))
+)
 
 const dialogEl = ref(null)
 const copied = ref(false)

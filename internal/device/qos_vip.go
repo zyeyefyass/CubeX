@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"sync"
 	"time"
+
+	"github.com/zyeyefyass/CubeX/internal/schema"
 )
 
 // DevicePriorityLevel defines the QoS classification priority.
@@ -93,16 +95,11 @@ func (m *DeviceQoSManager) load() {
 }
 
 func (m *DeviceQoSManager) save() error {
-	_ = os.MkdirAll(filepath.Dir(m.storePath), 0755)
 	data, err := json.MarshalIndent(m.policies, "", "  ")
 	if err != nil {
 		return err
 	}
-	tmp := m.storePath + ".tmp"
-	if err := os.WriteFile(tmp, data, 0644); err != nil {
-		return err
-	}
-	return os.Rename(tmp, m.storePath)
+	return schema.WriteFileAtomicSecure(m.storePath, data)
 }
 
 // SetDevicePriority updates a device's QoS priority level.

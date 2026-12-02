@@ -67,8 +67,19 @@ run_platform_fnos() {
     fi
     modprobe tun 2>/dev/null || true
 
-    msg "${GREEN}🚀 正在准备运行镜像 (离线包 -> 国内 Registry -> GitHub 镜像)...${NC}"
-    if ! cubex_pull_or_load_docker_image "$TARGET_ARCH" "${CUSTOM_PKG:-}" "${CUSTOM_VER:-}" "${OFFLINE_MODE:-0}" "fyasshole/cubex:latest"; then
+    _fnos_tag="${CUSTOM_VER:-${REL_TAG:-}}"
+    if [ -z "$_fnos_tag" ] && [ "${OFFLINE_MODE:-0}" -ne 1 ]; then
+        cubex_resolve_latest_tag ""
+        _fnos_tag="${REL_TAG:-${CUBEX_DEFAULT_TAG}}"
+    fi
+    [ -z "$_fnos_tag" ] && _fnos_tag="${CUBEX_DEFAULT_TAG}"
+    case "$_fnos_tag" in
+        [0-9]*) _fnos_tag="v${_fnos_tag}" ;;
+    esac
+    _fnos_img="fyasshole/cubex:${_fnos_tag}"
+
+    msg "${GREEN}🚀 正在准备运行镜像 ${_fnos_img} (离线包 -> 精确版本 Registry -> GitHub 镜像)...${NC}"
+    if ! cubex_pull_or_load_docker_image "$TARGET_ARCH" "${CUSTOM_PKG:-}" "$_fnos_tag" "${OFFLINE_MODE:-0}" "$_fnos_img"; then
         msg "${RED}❌ 无法获取 CubeX 运行镜像！(已保留现有运行容器不变)${NC}"
         msg "${YELLOW}💡 建议: 请上传 CubeX-*-docker-${TARGET_ARCH}.tar.gz 至 /tmp 后通过 --pkg=... 或 --offline 安装。${NC}"
         exit 1
@@ -115,7 +126,7 @@ run_platform_fnos() {
       -e GOGC="${HOST_GOGC}" \
       -e CUBEX_PORT=${_fnos_port} \
       -e CUBEX_LISTEN=:${_fnos_port} \
-      fyasshole/cubex:latest
+      "${_fnos_img}"
 
     cubex_write_unix_uninstaller "$_fnos_storage" "docker" "cubex" "${_fnos_storage}/install.manifest.json"
 
@@ -133,6 +144,17 @@ run_platform_fnos() {
     msg "${GREEN}=================================================================${NC}"
     msg "👉 Web 控制台访问入口: ${CYAN}http://${_fnos_host_ip:-127.0.0.1}:${_fnos_port}${NC}"
     msg "👉 干净卸载器已落盘  : ${YELLOW}sh ${_fnos_storage}/uninstall.sh [--purge]${NC}"
+    _fnos_5666_ok=0
+    if command -v curl >/dev/null 2>&1 && curl -fsS -m 2 -o /dev/null "http://127.0.0.1:5666/" 2>/dev/null; then
+        _fnos_5666_ok=1
+    elif command -v ss >/dev/null 2>&1 && ss -ltn 2>/dev/null | grep -Eq ':5666[[:space:]]'; then
+        _fnos_5666_ok=1
+    fi
+    if [ "$_fnos_5666_ok" -eq 1 ]; then
+        msg "👉 飞牛管理页存活检查: ${GREEN}http://${_fnos_host_ip:-127.0.0.1}:5666 运行正常（CubeX 严守不占用 :80/:5666）${NC}"
+    else
+        msg "${YELLOW}⚠️ 检测到飞牛管理页 :5666 当前未监听（若升级前曾误用旧版镜像占用了 :80，请执行：systemctl restart trim_nginx 即可恢复飞牛桌面）${NC}"
+    fi
     msg "👉 主路由联动两步法:"
     msg "   1. 登录控制台【宿主共生】输入 RouterOS / 爱快凭据，点击一键自愈；"
     msg "   2. 全屋终端保持默认 DHCP，网关+DNS全指主路由，永不断线！"

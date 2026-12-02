@@ -450,7 +450,9 @@ func (s *Server) handleEngineMode(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var req struct {
-		Mode string `json:"mode"`
+		Mode        string `json:"mode"`
+		ConfirmMode string `json:"confirm_mode"`
+		TTLSeconds  int    `json:"ttl_seconds"`
 	}
 
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
@@ -471,6 +473,7 @@ func (s *Server) handleEngineMode(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "IR not initialized", http.StatusInternalServerError)
 		return
 	}
+	prevIRJSON := s.snapshotCurrentIRJSON()
 
 	ir.Meta.ProxyMode = schema.ProxyMode(mode)
 	if ir.Meta.ProxyMode == schema.ModeDirect {
@@ -493,7 +496,13 @@ func (s *Server) handleEngineMode(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	sendJSON(w, map[string]any{"status": "ok", "mode": ir.Meta.ProxyMode, "proxy_paused": ir.Meta.ProxyPaused})
+	cc := s.armCommitConfirm(r, req.ConfirmMode, "代理模式切换 ("+mode+")", "ir_only", "", prevIRJSON, req.TTLSeconds)
+	resp := map[string]any{"status": "ok", "mode": ir.Meta.ProxyMode, "proxy_paused": ir.Meta.ProxyPaused}
+	if cc != nil {
+		w.Header().Set("X-CubeX-Commit-Tx", cc.TxID)
+		resp["commit_confirm"] = cc
+	}
+	sendJSON(w, resp)
 
 }
 
@@ -607,6 +616,11 @@ func (s *Server) handleSystemHeal(w http.ResponseWriter, r *http.Request) {
 
 func shouldListenPort80(listenAddr string) bool {
 	if listenAddr == ":80" || listenAddr == "0.0.0.0:80" {
+		return false
+	}
+	// 飞牛 fnOS 等 NAS 宿主的 Web 门户（如 trim_nginx :80/:5666）共进程监听 80 端口，严禁抢占
+	hostPlatform := strings.ToLower(strings.TrimSpace(os.Getenv("CUBEX_HOST_PLATFORM")))
+	if hostPlatform == "fnos" {
 		return false
 	}
 	v := strings.ToLower(strings.TrimSpace(os.Getenv("CUBEX_ENABLE_PORT80")))

@@ -86,6 +86,27 @@ func (s *Server) RegisterRoutes(mux *http.ServeMux) {
 			},
 		})
 	})
+	mux.HandleFunc("/api/v1/doctor/auto-fix", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		var req diagnostics.DoctorAutoFixRequest
+		_ = json.NewDecoder(r.Body).Decode(&req)
+		panelPort := 2026
+		if _, pStr, err := net.SplitHostPort(r.Host); err == nil {
+			if p, pErr := strconv.Atoi(pStr); pErr == nil && p > 0 && p <= 65535 {
+				panelPort = p
+			}
+		}
+		report := diagnostics.RunDoctorAutoFix(r.Context(), detectOutboundIP(), panelPort, s.workDir, req)
+		s.logBuffer.Add("INFO", "DOCTOR_AUTOFIX", fmt.Sprintf("体检安全一键代修完成: 已修复 %d 项 (复检通过=%v)", report.FixedCount, report.TransparentForwardAfter.OK))
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"code": 0,
+			"data": report,
+		})
+	})
 	mux.HandleFunc("/api/v1/auth/status", s.handleAuthStatus)
 	mux.HandleFunc("/api/v1/auth/login", s.handleAuthLogin)
 	mux.HandleFunc("/api/v1/auth/logout", s.handleAuthLogout)
@@ -102,6 +123,9 @@ func (s *Server) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/v1/themes/", s.handleThemesSub)
 
 	mux.HandleFunc("/api/v1/system/panic", s.handleSystemPanic)
+	mux.HandleFunc("/api/v1/safety/commit-confirm/status", s.handleCommitConfirmStatus)
+	mux.HandleFunc("/api/v1/safety/commit-confirm", s.handleCommitConfirm)
+	mux.HandleFunc("/api/v1/safety/commit-rollback", s.handleCommitRollback)
 
 	mux.HandleFunc("/api/v1/system/reload-config", s.handleReloadConfig)
 

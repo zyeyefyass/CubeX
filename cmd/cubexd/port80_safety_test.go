@@ -21,6 +21,12 @@ func TestShouldListenPort80_DefaultDisabled(t *testing.T) {
 	if shouldListenPort80(":80") || shouldListenPort80("0.0.0.0:80") {
 		t.Fatal("listenAddr already on :80 must not spawn duplicate port 80 listener")
 	}
+
+	t.Setenv("CUBEX_HOST_PLATFORM", "fnos")
+	t.Setenv("CUBEX_ENABLE_PORT80", "1")
+	if shouldListenPort80(":2026") {
+		t.Fatal("fnOS host platform must force shouldListenPort80 to false even when CUBEX_ENABLE_PORT80=1")
+	}
 }
 
 func TestBuildLinuxStartupNetCmd_NoGlobalMasquerade(t *testing.T) {

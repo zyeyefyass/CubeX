@@ -1426,7 +1426,7 @@ func (m *Manager) TriggerROSFirmwareUpgrade() error {
 // ──────────────────────────────────────────────
 
 func (m *Manager) getLocalPanelVersion() string {
-	return "v10.0.8"
+	return "v10.0.9"
 
 }
 
@@ -2607,12 +2607,34 @@ func classifyArchiveDownloadTarget(rawURL string) (cleanGitHubURL string, isGitH
 	return cleanGitHubURL, isGitHubHost, isLoopbackOrPrivate
 }
 
+// resolveActiveCubexTunIface 动态识别当前 UP 状态的 CubeX TUN 网卡（兼容 cubex-tun / cubex-tun-a / cubex-tun-b）
+func resolveActiveCubexTunIface() string {
+	ifaces, err := net.Interfaces()
+	if err != nil {
+		return "cubex-tun"
+	}
+	fallback := ""
+	for _, iface := range ifaces {
+		if strings.HasPrefix(iface.Name, "cubex-tun") {
+			if iface.Flags&net.FlagUp != 0 {
+				return iface.Name
+			}
+			if fallback == "" {
+				fallback = iface.Name
+			}
+		}
+	}
+	return fallback
+}
+
 func (m *Manager) downloadAndDecompress(rawURL, destPath string) error {
 
 	if runtime.GOOS == "linux" {
-
-		_ = exec.Command("ip", "route", "replace", "198.18.0.0/15", "dev", "cubex-tun").Run()
-
+		// 兼容 Make-Before-Break 双槽 TUN 命名 (cubex-tun / cubex-tun-a / cubex-tun-b)，不盲目写死 cubex-tun
+		tunDev := resolveActiveCubexTunIface()
+		if tunDev != "" {
+			_ = exec.Command("ip", "route", "replace", "198.18.0.0/15", "dev", tunDev).Run()
+		}
 	}
 
 	cleanGitHubURL, isGitHubHost, isLoopbackOrPrivate := classifyArchiveDownloadTarget(rawURL)

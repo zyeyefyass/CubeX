@@ -193,8 +193,18 @@ EOF
         fi
         cubex_converge_single_store_links "$INSTALL_DIR" "$DOCKER_STORE_DIR" || true
 
-        msg "${CYAN}💡 正在准备最新版 Docker 镜像 (本地离线包 -> 国内 Registry -> GitHub Release)...${NC}"
-        if ! cubex_pull_or_load_docker_image "$TARGET_ARCH" "${CUSTOM_PKG:-}" "${CUSTOM_VER:-}" "${OFFLINE_MODE:-0}" "fyasshole/cubex:latest"; then
+        _pl_tag="${CUSTOM_VER:-${REL_TAG:-}}"
+        if [ -z "$_pl_tag" ] && [ "${OFFLINE_MODE:-0}" -ne 1 ]; then
+            cubex_resolve_latest_tag ""
+            _pl_tag="${REL_TAG:-${CUBEX_DEFAULT_TAG}}"
+        fi
+        [ -z "$_pl_tag" ] && _pl_tag="${CUBEX_DEFAULT_TAG}"
+        case "$_pl_tag" in
+            [0-9]*) _pl_tag="v${_pl_tag}" ;;
+        esac
+        _pl_img="fyasshole/cubex:${_pl_tag}"
+        msg "${CYAN}💡 正在准备精确版本 Docker 镜像 ${_pl_img} (本地离线包 -> 国内 Registry -> GitHub Release)...${NC}"
+        if ! cubex_pull_or_load_docker_image "$TARGET_ARCH" "${CUSTOM_PKG:-}" "$_pl_tag" "${OFFLINE_MODE:-0}" "$_pl_img"; then
             msg "${RED}❌ 无法获取 CubeX Docker 运行镜像！(已保留现有运行容器不变)${NC}"
             msg "${YELLOW}💡 建议: 请检查网络或下载 CubeX-*-docker-${TARGET_ARCH}.tar.gz 后通过 --pkg= 指定离线安装。${NC}"
             exit 1
@@ -219,7 +229,7 @@ EOF
         cat <<EOF > "$INSTALL_DIR/docker-compose.yml"
 services:
   cubex:
-    image: fyasshole/cubex:latest
+    image: ${_pl_img}
     container_name: cubex
     restart: unless-stopped
     network_mode: host
@@ -275,7 +285,7 @@ EOF
               -e CUBEX_DEPLOY_METHOD=docker \
               -e GOMEMLIMIT=${HOST_GOMEMLIMIT} \
               -e GOGC=${HOST_GOGC} \
-              "fyasshole/cubex:latest" || true
+              "${_pl_img}" || true
         fi
     else
         msg "${PURPLE}⚡ [3/4] 正在配置原生单二进制 Systemd/OpenRC 守护进程 (v10 单卷存储)...${NC}"

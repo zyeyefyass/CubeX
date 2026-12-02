@@ -8,6 +8,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/zyeyefyass/CubeX/internal/schema"
 )
 
 // IoTDeviceCategory 智能设备类别
@@ -270,17 +272,12 @@ func (g *IoTBehaviorGuard) persist() error {
 	if g.storePath == "" {
 		return nil
 	}
-	_ = os.MkdirAll(filepath.Dir(g.storePath), 0755)
 	status := g.getStatusLocked()
 	data, err := json.MarshalIndent(status, "", "  ")
 	if err != nil {
 		return err
 	}
-	tmp := g.storePath + ".tmp"
-	if err := os.WriteFile(tmp, data, 0644); err != nil {
-		return err
-	}
-	return os.Rename(tmp, g.storePath)
+	return schema.WriteFileAtomicSecure(g.storePath, data)
 }
 
 func (g *IoTBehaviorGuard) loadPersisted() error {

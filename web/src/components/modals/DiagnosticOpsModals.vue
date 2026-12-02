@@ -564,7 +564,20 @@
 </template>
 
 <script setup>
-import { inject } from 'vue'
+import { inject, onMounted, onUnmounted } from 'vue'
 import CbxIcon from '../CbxIcon.vue'
 const app = inject('cubexApp')
+
+function onKeyDown(e) {
+  if (e.key !== 'Escape' || !app) return
+  if (app.showSourcePreviewModal) app.showSourcePreviewModal = false
+  else if (app.showRuleSourceModal) app.showRuleSourceModal = false
+  else if (app.showDnsRewriteModal) app.showDnsRewriteModal = false
+  else if (app.diagnosticModal?.visible) app.diagnosticModal.visible = false
+  else if (app.chaosReportModal) app.chaosReportModal = false
+  else if (app.executionModal?.visible) app.executionModal.visible = false
+}
+
+onMounted(() => window.addEventListener('keydown', onKeyDown))
+onUnmounted(() => window.removeEventListener('keydown', onKeyDown))
 </script>

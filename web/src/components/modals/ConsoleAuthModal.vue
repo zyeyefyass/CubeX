@@ -141,7 +141,7 @@
 </template>
 
 <script setup>
-import { ref, watch } from 'vue'
+import { ref, watch, onMounted, onUnmounted } from 'vue'
 import { apiFetch } from '../../utils/apiFetch.js'
 import CbxIcon from '../CbxIcon.vue'
 
@@ -239,4 +239,13 @@ async function lockNow() {
     submitting.value = false
   }
 }
+
+function handleEscClose(e) {
+  if (e.key === 'Escape' && props.mode === 'manage' && props.visible) {
+    emit('close')
+  }
+}
+
+onMounted(() => window.addEventListener('keydown', handleEscClose))
+onUnmounted(() => window.removeEventListener('keydown', handleEscClose))
 </script>

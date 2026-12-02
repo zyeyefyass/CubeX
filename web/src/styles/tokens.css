@@ -508,20 +508,26 @@ button, a, input, select, textarea, [role="button"] {
   contain: layout style;
 }
 
-/* 原生 <dialog> 顶层壳 */
+/* 原生 <dialog> 顶层壳（遵循现代 Web 规范防背景滚穿与 dvw/dvh 视口单位） */
 dialog.modern-dialog {
   margin: auto;
   border: none;
   background: transparent;
   padding: 0;
   overflow: visible;
-  max-width: 100vw;
-  max-height: 100vh;
+  max-width: 100dvw;
+  max-height: 100dvh;
   outline: none;
+}
+
+dialog.modern-dialog:modal {
+  overscroll-behavior: contain;
 }
 
 dialog.modern-dialog::backdrop {
   background: rgba(18, 22, 30, 0.62);
+  overflow: hidden;
+  overscroll-behavior: contain;
 }
 
 /* Windows 高对比度 / Forced Colors Mode 关键边界与选中态回退 */

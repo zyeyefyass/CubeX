@@ -177,6 +177,14 @@ type Manager struct {
 	lifecycleUpdatedAt time.Time
 	lifecycleSeq       uint64
 	lifecycleHistory   []CoreLifecycleState
+
+	// v10.0.9 Make-Before-Break 双槽零断流与前置分派状态
+	mbbMu          sync.Mutex
+	frontDisp      *FrontDispatcher
+	activeSlot     string
+	activeTunIface string
+	draining       *drainingSlotState
+	drainGen       atomic.Uint64
 }
 
 // NewManager creates a dual-engine manager.
@@ -696,7 +704,6 @@ func (m *Manager) GetLastResult() *SwitchResult {
 
 func (m *Manager) snapshotNetMeta() (clashAPI, clashSecret, tunIface string) {
 	m.mu.RLock()
-	defer m.mu.RUnlock()
 	clashAPI = m.clashAPI
 	tunIface = "cubex-tun"
 	if m.ir != nil {
@@ -705,6 +712,12 @@ func (m *Manager) snapshotNetMeta() (clashAPI, clashSecret, tunIface string) {
 			tunIface = m.ir.Network.TunInterface
 		}
 	}
+	m.mu.RUnlock()
+	m.mbbMu.Lock()
+	if m.activeTunIface != "" {
+		tunIface = m.activeTunIface
+	}
+	m.mbbMu.Unlock()
 	return clashAPI, clashSecret, tunIface
 }
 
@@ -1322,7 +1335,8 @@ func (m *Manager) waitEngineProcess(eng schema.EngineType, cmd *exec.Cmd, pipeWG
 		}
 	}
 	state := cmd.ProcessState
-	if err != nil || (state != nil && !state.Success()) {
+	isCurrentLive := m.currentProc != nil && cmd.Process != nil && m.currentProc.Pid == cmd.Process.Pid
+	if isCurrentLive && (err != nil || (state != nil && !state.Success())) {
 		detail := m.summarizeRecentStderr()
 		if detail != "" {
 			errMsg := fmt.Sprintf("%s (PID %d) 异常退出 (%v): %s", eng, pid, err, detail)
@@ -1450,7 +1464,14 @@ func (m *Manager) Stop() {
 	m.setLifecycleState(LifecycleStopping, "正在停止代理核心")
 	active := m.activeEngine
 	waitPorts := collectCorePorts(m.ir, m.lastKnownGoodIR)
+	m.reapDrainingSlot("")
 	m.stopCurrentCoreWithGrace(active, ShutdownGracePeriod)
+	m.mbbMu.Lock()
+	if m.frontDisp != nil {
+		m.frontDisp.Close()
+		m.frontDisp = nil
+	}
+	m.mbbMu.Unlock()
 	if len(waitPorts) > 0 && !m.waitForPortsRelease(waitPorts, 2*time.Second) {
 		log.Printf("⚠️ [Engine] Timeout waiting for ports %v release during Stop()", waitPorts)
 	}
@@ -1899,6 +1920,11 @@ func (m *Manager) SwitchEngine(target schema.EngineType) (*SwitchResult, error) 
 		}
 	}
 
+	// v10.0.9 Make-Before-Break 双槽零断流快车道（Linux 下前置分派器成功接管 :53/:7890/:9090 时自动启用）
+	if m.ensureFrontDispatcher(m.ir) {
+		return m.switchEngineMBBLocked(target, fromEngine, switchEpoch, startTime, layout, etcDir, snapshot, dSnapshot, res)
+	}
+
 	// Step 2: Compile target config (checking pre-compiled standby cache first)
 	m.setLifecycleState(LifecycleRendering, fmt.Sprintf("编译渲染 %s 配置与规则集", target))
 	tCompStart := time.Now()
@@ -2047,6 +2073,9 @@ func (m *Manager) SwitchEngine(target schema.EngineType) (*SwitchResult, error) 
 	// Step 3.5: On cross-engine hot-swap, purge target core's dormant Fake-IP cache DB before spawn
 	// (prevents loading hours/days-old stale Fake-IP mappings like CN=tzcdn.ksc-test.com while keeping
 	// fromEngine's cache DB intact for rollback safety; active proxy selections are restored in Step 1/7).
+	if target == schema.EngineMihomo {
+		prepareMihomoTmpfsCacheDB(etcDir)
+	}
 	if fromEngine != "" && fromEngine != target {
 		if removed := purgeTargetStaleFakeIPCache(etcDir, target); len(removed) > 0 {
 			log.Printf("🧹 [Engine] Purged stale Fake-IP cache DB before cross-core switch (%s -> %s): %v", fromEngine, target, removed)
@@ -2246,12 +2275,15 @@ func (m *Manager) prewarmEngineForEpoch(target schema.EngineType, epoch uint64) 
 		ipv6Enabled := m.ir != nil && m.ir.Network.IPv6
 		m.mu.RUnlock()
 
-		conntrackExecMu.Lock()
-		if m.isSwitchEpochActive(epoch, target) {
-			_ = exec.Command("ip", "route", "replace", "198.18.0.0/15", "dev", tunIface).Run()
-			flushFakeIPConntrackLocked(ipv6Enabled)
+		// Make-Before-Break 排空窗口期内严禁清空 conntrack 或覆盖正在排空的旧核 /16 路由
+		if !m.hasDrainingSlot() {
+			conntrackExecMu.Lock()
+			if m.isSwitchEpochActive(epoch, target) {
+				_ = exec.Command("ip", "route", "replace", "198.18.0.0/15", "dev", tunIface).Run()
+				flushFakeIPConntrackLocked(ipv6Enabled)
+			}
+			conntrackExecMu.Unlock()
 		}
-		conntrackExecMu.Unlock()
 	}
 
 	// 优先从当前 IR 抽取业务策略组进行预热，不写死固定分组名
@@ -2797,13 +2829,46 @@ func purgeTargetStaleFakeIPCache(etcDir string, target schema.EngineType) []stri
 		return nil
 	}
 	var removed []string
-	for _, name := range baseNames {
-		full := filepath.Join(etcDir, name)
-		if err := os.Remove(full); err == nil {
-			removed = append(removed, name)
+	searchDirs := []string{etcDir}
+	if rtDir, isTmpfs := config.ResolveRuntimeTmpfsDir(etcDir); isTmpfs {
+		searchDirs = append(searchDirs, filepath.Join(rtDir, "cache"))
+	}
+	for _, dir := range searchDirs {
+		for _, name := range baseNames {
+			full := filepath.Join(dir, name)
+			if err := os.Remove(full); err == nil {
+				removed = append(removed, name)
+			}
 		}
 	}
 	return removed
+}
+
+// prepareMihomoTmpfsCacheDB 在 Linux (>256MB 且 /run/cubex 可用空间 >=32MiB) 时将 Mihomo 的 etc/cache.db 软链至 /run/cubex/cache/cache.db，减少闪存写磨损
+func prepareMihomoTmpfsCacheDB(etcDir string) {
+	if runtime.GOOS != "linux" || strings.TrimSpace(etcDir) == "" {
+		return
+	}
+	ramMB := perf.DetectTotalRAMMb()
+	cacheDir, useTmpfs, _ := config.ResolveCacheDBPolicy(etcDir, ramMB)
+	if !useTmpfs || cacheDir == "" || cacheDir == etcDir {
+		return
+	}
+	_ = os.MkdirAll(cacheDir, 0755)
+	target := filepath.Join(cacheDir, "cache.db")
+	linkPath := filepath.Join(etcDir, "cache.db")
+	if fi, err := os.Lstat(linkPath); err == nil {
+		if fi.Mode()&os.ModeSymlink != 0 {
+			if dest, rErr := os.Readlink(linkPath); rErr == nil && dest == target {
+				return
+			}
+			_ = os.Remove(linkPath)
+		} else {
+			// 若已有旧版闪存 cache.db，移除并切换至 tmpfs 软链，避免双写闪存
+			_ = os.Remove(linkPath)
+		}
+	}
+	_ = os.Symlink(target, linkPath)
 }
 
 // flushFakeIPConntrack clears stale Linux netfilter conntrack entries targeting or sourced from

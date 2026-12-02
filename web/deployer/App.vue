@@ -33,8 +33,8 @@
       </button>
     </div>
 
-    <!-- 主内容视区 -->
-    <main class="flex-1 w-full max-w-6xl mx-auto px-4 sm:px-6 py-6 space-y-6">
+    <!-- 主内容视区（宽屏 max-w-7xl / 2xl:max-w-[1400px] 均衡舒展，消除左右大黑边） -->
+    <main class="flex-1 w-full max-w-7xl 2xl:max-w-[1400px] mx-auto px-4 sm:px-6 py-6 space-y-6">
       <!-- 独立模式启动令牌解锁门禁 -->
       <section v-if="authRequired && !authenticated" class="max-w-md mx-auto cbx-card p-6 space-y-4">
         <div class="flex items-center gap-2.5">
@@ -75,8 +75,8 @@
         </form>
       </section>
 
-      <!-- 已鉴权主工作台：左 8 列编排流 + 右 4 列实时底座快照 -->
-      <div v-else class="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+      <!-- 已鉴权主工作台：左 8 列编排流 + 右 4 列吸顶实时底座快照与速查排障 -->
+      <div v-else class="grid grid-cols-1 lg:grid-cols-12 gap-5 lg:gap-6 items-start">
         <div class="lg:col-span-8 space-y-5 min-w-0">
           <!-- 全局错误提示条 -->
           <div
@@ -240,8 +240,8 @@
                   </div>
                 </div>
 
-                <!-- 不支持 /15 时的双 /16 拆分备选 -->
-                <div class="p-4 space-y-2.5" style="border-color: var(--cbx-border-soft);">
+                <!-- 不支持 /15 时的双 /16 拆分备选（紧凑两列排布） -->
+                <div class="px-4 py-3 space-y-2" style="border-color: var(--cbx-border-soft);">
                   <div class="flex items-center gap-2 text-xs font-semibold cbx-text-main">
                     <CbxIcon name="bulb" :size="14" style="color: var(--cbx-warn-fg);" class="shrink-0" />
                     <span>如果路由器不支持 /15（提示掩码 255.254.0.0 无效），拆成下面 2 条 /16 路由即可：</span>
@@ -250,10 +250,10 @@
                     <div
                       v-for="row in manualSplitRoutes"
                       :key="row.key"
-                      class="px-3 py-2.5 flex flex-wrap items-center justify-between gap-2"
+                      class="px-3 py-2 flex flex-wrap items-center justify-between gap-2"
                       style="border-color: var(--cbx-border-soft);"
                     >
-                      <div class="flex flex-wrap items-center gap-x-4 gap-y-1 min-w-0">
+                      <div class="flex flex-wrap items-center gap-x-3 gap-y-1 min-w-0">
                         <span class="font-semibold cbx-text-main">{{ row.title }}</span>
                         <span class="cbx-text-sub">目标: <strong class="cbx-text-main">{{ row.dest }}</strong></span>
                         <span class="cbx-text-sub">掩码: <strong class="cbx-text-main">{{ row.mask }}</strong></span>
@@ -324,110 +324,7 @@
                 </div>
               </div>
 
-              <!-- 步骤 C：常见品牌后台路径速查 + 纯 IP 应用补充 -->
-              <div class="rounded-lg border divide-y" style="border-color: var(--cbx-border);">
-                <div class="px-4 py-3 flex flex-wrap items-center justify-between gap-2" style="background: var(--cbx-surface-sub); border-color: var(--cbx-border-soft);">
-                  <span class="text-xs sm:text-sm font-semibold cbx-text-main">常见品牌路由器后台路径速查</span>
-                  <span class="text-[11px] cbx-text-muted">按机型固件略有差异</span>
-                </div>
-                <div
-                  v-for="brand in ROUTER_BRAND_PATHS"
-                  :key="brand.id"
-                  class="px-4 py-2.5 text-xs space-y-1"
-                  style="border-color: var(--cbx-border-soft);"
-                >
-                  <div class="font-semibold cbx-text-main">{{ brand.name }}</div>
-                  <div class="cbx-text-sub leading-relaxed">
-                    <span class="font-medium cbx-text-main">静态路由：</span>{{ brand.routePath }}
-                  </div>
-                  <div class="cbx-text-sub leading-relaxed">
-                    <span class="font-medium cbx-text-main">DHCP DNS：</span>{{ brand.dnsPath }}
-                  </div>
-                </div>
-                <div class="px-4 py-3 text-xs space-y-1" style="background: var(--cbx-surface-sub); border-color: var(--cbx-border-soft);">
-                  <div class="font-semibold cbx-text-main flex items-center gap-1.5">
-                    <CbxIcon name="tip" :size="14" style="color: var(--cbx-accent-fg);" class="shrink-0" />
-                    <span>补充提示：极少数纯 IP 直连应用（如 TG 等）</span>
-                  </div>
-                  <p class="cbx-text-sub leading-relaxed">
-                    绝大多数网页、视频、AI 应用通过域名访问，配好上面 2 步就会自动生效；极少数直接连硬编码 IP 的客户端（如 TG）不走 DNS 域名解析，若遇到无法直连，可在该应用内置代理里填写 SOCKS5/HTTP 代理（服务器填 <span class="font-mono font-semibold cbx-text-main tabular-nums">{{ displayCubeXIP }}</span>，端口见主控台设置），或仅将需要使用的单台设备网关手动指向 <span class="font-mono font-semibold cbx-text-main tabular-nums">{{ displayCubeXIP }}</span>。
-                  </p>
-                </div>
-              </div>
-
-              <!-- 默认折叠：常见硬路由高级排障（小米 / Redmi 原生固件等） -->
-              <details class="rounded-lg border overflow-hidden" style="border-color: var(--cbx-border); background: var(--cbx-surface-sub);">
-                <summary class="px-4 py-3 text-xs sm:text-sm font-semibold cbx-text-main cursor-pointer select-none flex items-center justify-between gap-2">
-                  <span class="inline-flex items-center gap-2 min-w-0">
-                    <CbxIcon name="terminal" :size="15" style="color: var(--cbx-accent-fg);" class="shrink-0" />
-                    <span>常见硬路由排障（小米 / Redmi 原生固件等）</span>
-                  </span>
-                  <span class="text-[11px] font-mono cbx-text-muted shrink-0">点击展开 SSH / DHCP Option 模板</span>
-                </summary>
-
-                <div class="px-4 pb-4 pt-3 border-t space-y-4 text-xs" style="border-color: var(--cbx-border-soft); background: var(--cbx-surface-card, transparent);">
-                  <div class="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] font-mono tabular-nums cbx-text-sub">
-                    <span>当前探测变量：</span>
-                    <span>CubeX IP = <strong class="cbx-text-main">{{ templateCubeXIP }}</strong></span>
-                    <span>主路由网关 = <strong class="cbx-text-main">{{ templateGatewayIP }}</strong></span>
-                    <span>局域网段 = <strong class="cbx-text-main">{{ templateSubnetCIDR }}</strong></span>
-                  </div>
-
-                  <!-- 1. 小米 / Redmi 已开 SSH 固件：顶层 POSTROUTING 1 回环伪装豁免 -->
-                  <div class="space-y-2">
-                    <div class="flex flex-wrap items-center justify-between gap-2">
-                      <span class="font-semibold cbx-text-main">1. 小米 / Redmi（已开 SSH）顶层 POSTROUTING 1 回环伪装豁免</span>
-                      <button
-                        type="button"
-                        @click="copyManualValue('xiaomi-postrouting', xiaomiPostroutingCmd)"
-                        class="px-2.5 py-1 rounded-md cbx-btn-ghost text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0"
-                      >
-                        <CbxIcon :name="copiedFieldKey === 'xiaomi-postrouting' ? 'check' : 'clipboard'" :size="12" class="shrink-0" />
-                        <span>{{ copiedFieldKey === 'xiaomi-postrouting' ? '已复制命令' : '复制命令' }}</span>
-                      </button>
-                    </div>
-                    <p class="cbx-text-sub leading-relaxed">
-                      若小米/红米原厂 fw3 固件开启硬件加速或防火墙把同网段旁路回包误判为 <span class="font-mono cbx-text-main">INVALID</span> 导致能通 DNS 但打不开海外网页，可在路由器 SSH 注入顶层放行与 <span class="font-mono cbx-text-main">POSTROUTING 1</span> 回环伪装规则（如需重启持久化，可同步追加至 <span class="font-mono cbx-text-main">/etc/firewall.user</span>）：
-                    </p>
-                    <pre class="cbx-terminal-box p-3 text-[11px] font-mono cbx-term-text overflow-x-auto whitespace-pre-wrap break-all leading-relaxed">{{ xiaomiPostroutingCmd }}</pre>
-                  </div>
-
-                  <!-- 2. DHCP Option 121 / 249 命令模板 -->
-                  <div class="space-y-2.5 pt-2 border-t" style="border-color: var(--cbx-border-soft);">
-                    <div class="flex flex-wrap items-center justify-between gap-2">
-                      <span class="font-semibold cbx-text-main">2. DHCP Option 121 / 249 静态路由下发模板（无后台静态路由入口时）</span>
-                      <button
-                        type="button"
-                        @click="copyManualValue('dhcp-opt-121', dhcpOption121Cmd)"
-                        class="px-2.5 py-1 rounded-md cbx-btn-ghost text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0"
-                      >
-                        <CbxIcon :name="copiedFieldKey === 'dhcp-opt-121' ? 'check' : 'clipboard'" :size="12" class="shrink-0" />
-                        <span>{{ copiedFieldKey === 'dhcp-opt-121' ? '已复制模板' : '复制模板' }}</span>
-                      </button>
-                    </div>
-
-                    <!-- 醒目警告：Option 121/249 必须保留 0.0.0.0/0 默认网关 -->
-                    <div
-                      role="alert"
-                      class="p-3 rounded-lg border flex items-start gap-2.5 text-xs leading-relaxed"
-                      style="background: var(--cbx-warn-bg); border-color: var(--cbx-warn-border); color: var(--cbx-warn-fg);"
-                    >
-                      <CbxIcon name="alert" :size="16" class="shrink-0 mt-0.5" />
-                      <div>
-                        <strong class="font-bold">重要防断网警告：</strong>
-                        配置 DHCP Option 121 / 249 时，<strong>必须同时保留 <span class="font-mono">0.0.0.0/0</span> 默认网关</strong>（指向主路由 <span class="font-mono tabular-nums">{{ templateGatewayIP }}</span>），否则终端设备会按协议忽略原本的默认网关，导致全屋或单机直接断网！
-                      </div>
-                    </div>
-
-                    <pre class="cbx-terminal-box p-3 text-[11px] font-mono cbx-term-text overflow-x-auto whitespace-pre-wrap break-all leading-relaxed">{{ dhcpOption121Cmd }}</pre>
-                    <p class="text-[11px] cbx-text-muted leading-relaxed">
-                      若路由器直接编辑 <span class="font-mono">/etc/dnsmasq.conf</span>（非 UCI），对应两行写法为：<span class="font-mono cbx-text-sub">dhcp-option=121,198.18.0.0/15,{{ templateCubeXIP }},0.0.0.0/0,{{ templateGatewayIP }}</span> 与 <span class="font-mono cbx-text-sub">dhcp-option=249,198.18.0.0/15,{{ templateCubeXIP }},0.0.0.0/0,{{ templateGatewayIP }}</span>（若不识别 <span class="font-mono">/15</span>，拆成 <span class="font-mono">198.18.0.0/16</span> + <span class="font-mono">198.19.0.0/16</span> 两条并保留 <span class="font-mono">0.0.0.0/0</span>）。
-                    </p>
-                  </div>
-                </div>
-              </details>
-
-              <!-- 底部操作区：一键体检验证 + 前往主控台 -->
+              <!-- 底部操作区：一键体检验证 + 前往主控台（品牌速查与硬路由排障已均衡移入右侧吸顶对照栏） -->
               <div class="flex flex-wrap items-center justify-between gap-3 pt-1">
                 <span class="text-xs cbx-text-muted">配置保存并重连 Wi-Fi 后，可立即运行体检验证链路是否畅通</span>
                 <div class="flex flex-wrap items-center gap-2.5 shrink-0">
@@ -487,9 +384,20 @@
                 class="grid grid-cols-1 sm:grid-cols-2 gap-3.5"
               >
                 <div class="space-y-1">
-                  <label for="field-host" class="block text-xs font-medium cbx-text-main">
-                    目标宿主机 / 主路由 IP <span aria-hidden="true" style="color: var(--cbx-danger-fg);">*</span>
-                  </label>
+                  <div class="flex items-center justify-between gap-2">
+                    <label for="field-host" class="block text-xs font-medium cbx-text-main">
+                      目标宿主机 / 主路由 IP <span aria-hidden="true" style="color: var(--cbx-danger-fg);">*</span>
+                    </label>
+                    <button
+                      v-if="detectedGatewayIP && targetForm.host !== detectedGatewayIP"
+                      type="button"
+                      @click="onUseDetectedGateway"
+                      class="text-[11px] font-mono underline cursor-pointer shrink-0"
+                      style="color: var(--cbx-accent-fg);"
+                    >
+                      带入探测网关 ({{ detectedGatewayIP }})
+                    </button>
+                  </div>
                   <input
                     id="field-host"
                     ref="hostInputRef"
@@ -501,10 +409,10 @@
                     autocapitalize="none"
                     spellcheck="false"
                     :aria-invalid="Boolean(fieldErrors.host)"
-                    placeholder="动态探测或输入局域网 IP"
+                    placeholder="已自动探测或输入主路由局域网 IP"
                     class="w-full px-3 py-2 text-xs font-mono tabular-nums"
                     @blur="validateHostField"
-                    @input="fieldErrors.host = ''"
+                    @input="onHostInput"
                   />
                   <span v-if="fieldErrors.host" class="block text-[11px]" style="color: var(--cbx-danger-fg);">{{ fieldErrors.host }}</span>
                 </div>
@@ -841,8 +749,8 @@
           </section>
         </div>
 
-        <!-- 右侧 4 列：当前运行环境信息 -->
-        <aside class="lg:col-span-4 space-y-4 min-w-0">
+        <!-- 右侧 4 列（桌面吸顶）：当前运行环境信息 + 速查对照 / 两层守护原则 -->
+        <aside class="lg:col-span-4 lg:sticky lg:top-20 space-y-4 min-w-0">
           <div class="cbx-card p-5 space-y-4">
             <div class="flex items-center justify-between gap-2 border-b pb-3" style="border-color: var(--cbx-border-soft);">
               <span class="text-sm font-semibold cbx-text-main">当前运行环境</span>
@@ -868,7 +776,7 @@
               </div>
               <div class="py-2 flex items-center justify-between gap-2">
                 <span class="cbx-text-sub">数据存放模式</span>
-                <span class="cbx-text-main font-semibold">{{ bootstrap.storage_layout?.mode === 'single_store' ? '单文件夹集中存放' : (bootstrap.storage_layout?.mode || '单文件夹集中存放') }}</span>
+                <span class="cbx-text-main font-semibold font-sans">{{ storageModeLabel }}</span>
               </div>
               <div class="py-2 flex items-center justify-between gap-2">
                 <span class="cbx-text-sub">sing-box 内核</span>
@@ -883,23 +791,120 @@
             <div v-if="bootstrap.existing_manifest" class="p-3 rounded-lg border text-xs space-y-1 font-mono" style="border-color: var(--cbx-border); background: var(--cbx-surface-sub);">
               <div class="font-semibold cbx-text-main flex items-center gap-1.5">
                 <span class="cbx-dot" style="background: var(--cbx-ok-fg);" aria-hidden="true"></span>
-                <span>已检出 install.manifest.json</span>
+                <span>已识别历史安装记录</span>
               </div>
-              <div class="cbx-text-sub">平台: {{ bootstrap.existing_manifest.platform_id }} · 版本: {{ bootstrap.existing_manifest.version }}</div>
+              <div class="cbx-text-sub font-sans">运行环境：{{ manifestPlatformLabel }} · 版本：{{ bootstrap.existing_manifest.version }}</div>
             </div>
+          </div>
+
+          <!-- 普通硬路由模式右栏：品牌后台路径速查 + 纯 IP 补充 + 可折叠排障模板，与左栏第 1/2 步并排对照 -->
+          <template v-if="isManualPlatform">
+            <div class="cbx-card overflow-hidden divide-y" style="border-color: var(--cbx-border);">
+              <div class="px-4 py-3 flex items-center justify-between gap-2" style="background: var(--cbx-surface-sub); border-color: var(--cbx-border-soft);">
+                <span class="text-xs sm:text-sm font-semibold cbx-text-main">常见品牌后台路径速查</span>
+                <span class="text-[11px] cbx-text-muted">按固件略有差异</span>
+              </div>
+              <div
+                v-for="brand in ROUTER_BRAND_PATHS"
+                :key="brand.id"
+                class="px-4 py-2.5 text-xs space-y-1"
+                style="border-color: var(--cbx-border-soft);"
+              >
+                <div class="font-semibold cbx-text-main">{{ brand.name }}</div>
+                <div class="cbx-text-sub leading-relaxed">
+                  <span class="font-medium cbx-text-main">静态路由：</span>{{ brand.routePath }}
+                </div>
+                <div class="cbx-text-sub leading-relaxed">
+                  <span class="font-medium cbx-text-main">DHCP DNS：</span>{{ brand.dnsPath }}
+                </div>
+              </div>
+              <div class="px-4 py-3 text-xs space-y-1" style="background: var(--cbx-surface-sub); border-color: var(--cbx-border-soft);">
+                <div class="font-semibold cbx-text-main flex items-center gap-1.5">
+                  <CbxIcon name="tip" :size="14" style="color: var(--cbx-accent-fg);" class="shrink-0" />
+                  <span>补充提示：极少数纯 IP 直连应用</span>
+                </div>
+                <p class="cbx-text-sub leading-relaxed">
+                  绝大多数网页、视频与 AI 应用走域名解析，配好左栏 2 步即自动生效；少数直连固定 IP 的客户端可在应用内置代理填写 <span class="font-mono font-semibold cbx-text-main tabular-nums">{{ displayCubeXIP }}</span>（端口见主控台设置），或仅把该台设备网关指向本机。
+                </p>
+              </div>
+            </div>
+
+            <details class="cbx-card overflow-hidden">
+              <summary class="px-4 py-3 text-xs font-semibold cbx-text-main cursor-pointer select-none flex items-center justify-between gap-2" style="background: var(--cbx-surface-sub);">
+                <span class="inline-flex items-center gap-1.5 min-w-0">
+                  <CbxIcon name="terminal" :size="14" style="color: var(--cbx-accent-fg);" class="shrink-0" />
+                  <span class="truncate">常见硬路由排障（小米 / Redmi 原生固件）</span>
+                </span>
+                <span class="text-[11px] font-mono cbx-text-muted shrink-0">展开模板</span>
+              </summary>
+              <div class="p-4 border-t space-y-3.5 text-xs" style="border-color: var(--cbx-border-soft);">
+                <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] font-mono tabular-nums cbx-text-sub">
+                  <span>CubeX = <strong class="cbx-text-main">{{ templateCubeXIP }}</strong></span>
+                  <span>主路由 = <strong class="cbx-text-main">{{ templateGatewayIP }}</strong></span>
+                </div>
+                <div class="space-y-1.5">
+                  <div class="flex items-center justify-between gap-2">
+                    <span class="font-semibold cbx-text-main">1. 小米 / Redmi（已开 SSH）顶层回环豁免</span>
+                    <button
+                      type="button"
+                      @click="copyManualValue('xiaomi-postrouting', xiaomiPostroutingCmd)"
+                      class="px-2 py-0.5 rounded-md cbx-btn-ghost text-[11px] font-semibold cursor-pointer whitespace-nowrap shrink-0"
+                    >
+                      {{ copiedFieldKey === 'xiaomi-postrouting' ? '已复制' : '复制命令' }}
+                    </button>
+                  </div>
+                  <p class="text-[11px] cbx-text-sub leading-relaxed">
+                    若能通解析但打不开海外网页，可在路由器 SSH 注入顶层放行与 <span class="font-mono cbx-text-main">POSTROUTING 1</span> 豁免：
+                  </p>
+                  <pre class="cbx-terminal-box p-2.5 text-[11px] font-mono cbx-term-text overflow-x-auto whitespace-pre-wrap break-all leading-relaxed">{{ xiaomiPostroutingCmd }}</pre>
+                </div>
+                <div class="space-y-2 pt-2 border-t" style="border-color: var(--cbx-border-soft);">
+                  <div class="flex items-center justify-between gap-2">
+                    <span class="font-semibold cbx-text-main">2. DHCP Option 121 / 249 静态路由模板</span>
+                    <button
+                      type="button"
+                      @click="copyManualValue('dhcp-opt-121', dhcpOption121Cmd)"
+                      class="px-2 py-0.5 rounded-md cbx-btn-ghost text-[11px] font-semibold cursor-pointer whitespace-nowrap shrink-0"
+                    >
+                      {{ copiedFieldKey === 'dhcp-opt-121' ? '已复制' : '复制模板' }}
+                    </button>
+                  </div>
+                  <div role="alert" class="p-2.5 rounded-lg border text-[11px] leading-relaxed" style="background: var(--cbx-warn-bg); border-color: var(--cbx-warn-border); color: var(--cbx-warn-fg);">
+                    <strong>防断网提醒：</strong>下发 Option 121 / 249 时必须同时保留 <span class="font-mono">0.0.0.0/0</span> 指向主路由 <span class="font-mono tabular-nums">{{ templateGatewayIP }}</span>，否则终端会丢失默认网关。
+                  </div>
+                  <pre class="cbx-terminal-box p-2.5 text-[11px] font-mono cbx-term-text overflow-x-auto whitespace-pre-wrap break-all leading-relaxed">{{ dhcpOption121Cmd }}</pre>
+                </div>
+              </div>
+            </details>
+          </template>
+
+          <!-- 三大主路由一键共生模式右栏：轻量两层架构守护原则卡片，消除右栏空洞 -->
+          <div v-else class="cbx-card p-5 space-y-3 text-xs">
+            <div class="flex items-center gap-2 font-semibold cbx-text-main">
+              <CbxIcon name="shield" :size="15" style="color: var(--cbx-ok-fg);" class="shrink-0" />
+              <span>两层共生防断网原则</span>
+            </div>
+            <ul class="space-y-2 cbx-text-sub leading-relaxed list-disc pl-4">
+              <li><strong class="cbx-text-main">国内流量满血直出</strong>：全屋设备默认网关保持主路由不变，国内影音、游戏、NAS 传输零绕路。</li>
+              <li><strong class="cbx-text-main">仅需精准回指</strong>：只将 <span class="font-mono cbx-text-main">198.18.0.0/15</span> 虚拟分流网段指向 CubeX，容器重启或停机自动切回主路由不断网。</li>
+              <li><strong class="cbx-text-main">20 秒失联自动回滚</strong>：高危联动下发前自动快照，若失联或未确认会在 20 秒内自动还原。</li>
+            </ul>
           </div>
         </aside>
       </div>
     </main>
 
-    <!-- 原生 <dialog> 一键体检弹窗 -->
+    <!-- 原生 <dialog> 一键体检与安全代修弹窗 -->
     <DoctorDrawerModal
       :open="doctorModalOpen"
       :loading="loadingDoctor"
+      :fixing="fixingDoctor"
+      :fix-report="doctorFixReport"
       :report="doctorData.report"
       :markdown="doctorData.markdown"
       @close="doctorModalOpen = false"
       @refresh="fetchDoctorReport"
+      @auto-fix="runDoctorAutoFix"
     />
   </div>
 </template>
@@ -974,6 +979,8 @@ const {
   startingJob,
   rollingBack,
   loadingDoctor,
+  fixingDoctor,
+  doctorFixReport,
   actionError,
   bootstrap,
   targetForm,
@@ -985,6 +992,8 @@ const {
   logLines,
   doctorData,
   selectPlatform,
+  markHostManuallyEdited,
+  applyDetectedGatewayToHost,
   checkHeartbeat,
   submitSessionToken,
   runPreflight,
@@ -992,7 +1001,33 @@ const {
   startJob,
   triggerRollback,
   fetchDoctorReport,
+  runDoctorAutoFix,
 } = useDeployerState()
+
+const STORAGE_MODE_LABELS = {
+  single_store: '单目录标准模式',
+  legacy_dual: '双目录兼容模式',
+}
+
+const PLATFORM_DISPLAY_LABELS = {
+  routeros: 'RouterOS 主路由',
+  ikuai: '爱快 iKuai 主路由',
+  openwrt: 'OpenWrt / iStoreOS',
+  pve_lxc: 'PVE LXC 轻量容器',
+  fnos: '飞牛 fnOS',
+  linux: 'Linux 宿主机',
+  docker: 'Docker 容器',
+}
+
+const storageModeLabel = computed(() => {
+  const mode = String(bootstrap.value.storage_layout?.mode || 'single_store').trim()
+  return STORAGE_MODE_LABELS[mode] || '单目录标准模式'
+})
+
+const manifestPlatformLabel = computed(() => {
+  const pid = String(bootstrap.value.existing_manifest?.platform_id || '').trim().toLowerCase()
+  return PLATFORM_DISPLAY_LABELS[pid] || '标准 Linux 环境'
+})
 
 const bootTokenInput = ref('')
 const doctorModalOpen = ref(false)
@@ -1082,6 +1117,16 @@ onUnmounted(() => {
 function onChoosePlatform(id) {
   fieldErrors.host = ''
   selectPlatform(id)
+}
+
+function onHostInput() {
+  fieldErrors.host = ''
+  markHostManuallyEdited()
+}
+
+function onUseDetectedGateway() {
+  fieldErrors.host = ''
+  applyDetectedGatewayToHost()
 }
 
 function needsHostInput() {

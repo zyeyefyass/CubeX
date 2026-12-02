@@ -8,6 +8,9 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/zyeyefyass/CubeX/internal/config"
+	"github.com/zyeyefyass/CubeX/internal/perf"
 )
 
 var (
@@ -27,9 +30,11 @@ const defaultDiagLogMaxBytes int64 = 2 * 1024 * 1024 // 2 MiB active + 2 MiB rot
 // boundedDiagLogger persists critical core diagnostics (DNS/DoH/dial failures & abnormal exits)
 // into <workDir>/data/logs/core-diag.log with strict bounded size rotation to prevent disk bloat.
 type boundedDiagLogger struct {
-	mu       sync.Mutex
-	path     string
-	maxBytes int64
+	mu            sync.Mutex
+	path          string
+	maxBytes      int64
+	quotaDir      string
+	quotaMaxBytes int64
 }
 
 func newBoundedDiagLogger(logPath string, maxBytes int64) *boundedDiagLogger {
@@ -60,6 +65,9 @@ func (l *boundedDiagLogger) WriteLine(level, module, msg string) {
 		backup := l.path + ".1"
 		_ = os.Remove(backup)
 		_ = os.Rename(l.path, backup)
+		if l.quotaDir != "" && l.quotaMaxBytes > 0 {
+			config.EnforceRuntimeTmpfsQuota(l.quotaDir, l.quotaMaxBytes)
+		}
 	}
 
 	f, err := os.OpenFile(l.path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0600)
@@ -75,8 +83,24 @@ func (m *Manager) writeDiagLog(level, module, msg string) {
 		return
 	}
 	m.diagLogOnce.Do(func() {
-		logPath := filepath.Join(m.storageLayout().DataDir, "logs", "core-diag.log")
-		m.diagLogger = newBoundedDiagLogger(logPath, defaultDiagLogMaxBytes)
+		fallbackLogDir := filepath.Join(m.storageLayout().DataDir, "logs")
+		rtDir, isTmpfs := config.ResolveRuntimeTmpfsDir(fallbackLogDir)
+		logPath := filepath.Join(fallbackLogDir, "core-diag.log")
+		maxBytes := defaultDiagLogMaxBytes
+		quotaDir := ""
+		var quotaMax int64
+		if isTmpfs {
+			logPath = filepath.Join(rtDir, "logs", "core-diag.log")
+			if ram := perf.DetectTotalRAMMb(); ram > 0 && ram <= 256 {
+				maxBytes = 1 * 1024 * 1024 // <=256MB 设备收紧为 1MiB 轮转，并受 /run/cubex 8MiB 总上限约束
+				quotaDir = rtDir
+				quotaMax = config.LowMemTmpfsHardLimitBytes
+			}
+		}
+		logger := newBoundedDiagLogger(logPath, maxBytes)
+		logger.quotaDir = quotaDir
+		logger.quotaMaxBytes = quotaMax
+		m.diagLogger = logger
 	})
 	if m.diagLogger != nil {
 		m.diagLogger.WriteLine(level, module, msg)

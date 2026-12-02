@@ -19,6 +19,24 @@ if len(sys.argv) < 2 or not sys.argv[1].strip():
 RAW_ARG = sys.argv[1]
 CLEAN_NUM = re.sub(r"^(?:Test[-_\s]*)?v?", "", RAW_ARG.strip(), flags=re.IGNORECASE)
 
+# 永久规约：minor / patch 必须为 0-9 单数字十进制进位（例如 v10.0.9 -> v10.1.0，严禁 v10.0.10）
+_ver_parts = CLEAN_NUM.split(".")
+if not re.fullmatch(r"[0-9]+\.[0-9]+(?:\.[0-9]+)?", CLEAN_NUM):
+    print(f"❌ 非法版本号格式: {RAW_ARG}（仅支持如 v10.0.9 或 v10.1.0）", file=sys.stderr)
+    sys.exit(2)
+if len(_ver_parts) >= 2 and (len(_ver_parts[1]) != 1 or not _ver_parts[1].isdigit()):
+    print(
+        f"❌ 违反单数字进位铁律: minor='{_ver_parts[1]}' 必须为 0-9 单数字（如 v10.9.9 之后应进位为 v11.0.0）",
+        file=sys.stderr,
+    )
+    sys.exit(2)
+if len(_ver_parts) == 3 and (len(_ver_parts[2]) != 1 or not _ver_parts[2].isdigit()):
+    print(
+        f"❌ 违反单数字进位铁律: patch='{_ver_parts[2]}' 必须为 0-9 单数字（例如 v10.0.9 之后必须进位为 v10.1.0，严禁 v10.0.10）",
+        file=sys.stderr,
+    )
+    sys.exit(2)
+
 TARGET_VER = f"v{CLEAN_NUM}"
 TARGET_TAG = f"v{CLEAN_NUM}"
 TARGET_WEB = CLEAN_NUM
@@ -66,6 +84,7 @@ if os.path.exists("scripts/fnos/app.json"):
     replace_in_file("scripts/fnos/app.json", r'"version":\s*"(?:Test\s+)?v?[0-9]+\.[0-9]+(?:\.[0-9]+)?"', f'"version": "{TARGET_VER}"', count=1)
 if os.path.exists("scripts/fnos/docker-compose.yml"):
     replace_in_file("scripts/fnos/docker-compose.yml", r'\(v[0-9]+\.[0-9]+(?:\.[0-9]+)?\)', f'({TARGET_VER})')
+    replace_in_file("scripts/fnos/docker-compose.yml", r'image:\s*fyasshole/cubex:(?:latest|v[0-9]+\.[0-9]+(?:\.[0-9]+)?)', f'image: fyasshole/cubex:{TARGET_TAG}')
 
 # 6.5 README.md static Version badge (H1 title remains evergreen)
 replace_in_file(

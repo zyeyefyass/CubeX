@@ -25,6 +25,11 @@ func isMRSAvailable(ruleFilename string) bool {
 // BuildMihomo transcompiles CubeX Universal IR to production Mihomo config.yaml
 
 func BuildMihomo(ir *schema.ConfigIR) ([]byte, error) {
+	return BuildMihomoWithSlot(ir, nil)
+}
+
+// BuildMihomoWithSlot 支持传入 Make-Before-Break 瞬态双槽隔离参数（绝不污染持久化 config.ir.json）
+func BuildMihomoWithSlot(ir *schema.ConfigIR, slot *SlotCompileOptions) ([]byte, error) {
 
 	if ir == nil {
 
@@ -49,6 +54,24 @@ func BuildMihomo(ir *schema.ConfigIR) ([]byte, error) {
 	if net.ClashAPIPort <= 0 {
 		net.ClashAPIPort = 9090
 	}
+	slotActive := slot != nil && slot.Enabled
+	if slotActive {
+		if slot.TunInterface != "" {
+			net.TunInterface = slot.TunInterface
+		}
+		if slot.TunIPv4 != "" {
+			net.TunIPv4 = slot.TunIPv4
+		}
+		if slot.DNSPort > 0 {
+			net.DNSPort = slot.DNSPort
+		}
+		if slot.MixedPort > 0 {
+			net.MixedPort = slot.MixedPort
+		}
+		if slot.ClashAPIPort > 0 {
+			net.ClashAPIPort = slot.ClashAPIPort
+		}
+	}
 
 	dns := ir.DNS
 	if strings.TrimSpace(dns.FakeIPRange) == "" {
@@ -72,13 +95,13 @@ func BuildMihomo(ir *schema.ConfigIR) ([]byte, error) {
 
 	}
 
+	extCtrlHost := "0.0.0.0"
+	if slotActive {
+		extCtrlHost = "127.0.0.1"
+	}
 	cfg := map[string]any{
 
 		"mixed-port": net.MixedPort,
-
-		"redir-port": net.RedirPort,
-
-		"tproxy-port": net.TProxyPort,
 
 		"allow-lan": net.AllowLAN,
 
@@ -88,7 +111,7 @@ func BuildMihomo(ir *schema.ConfigIR) ([]byte, error) {
 
 		"ipv6": net.IPv6,
 
-		"external-controller": fmt.Sprintf("0.0.0.0:%d", net.ClashAPIPort),
+		"external-controller": fmt.Sprintf("%s:%d", extCtrlHost, net.ClashAPIPort),
 
 		"secret": net.ClashSecret,
 
@@ -105,6 +128,13 @@ func BuildMihomo(ir *schema.ConfigIR) ([]byte, error) {
 		"keep-alive-idle": 30,
 
 		"keep-alive-interval": 15,
+	}
+	if slotActive {
+		cfg["bind-address"] = "127.0.0.1"
+	}
+	if !slotActive || !slot.DisableTProxy {
+		cfg["redir-port"] = net.RedirPort
+		cfg["tproxy-port"] = net.TProxyPort
 	}
 
 	tunMTU := net.TunMTU
@@ -139,11 +169,15 @@ func BuildMihomo(ir *schema.ConfigIR) ([]byte, error) {
 	if envDisable := strings.ToLower(strings.TrimSpace(os.Getenv("CUBEX_DISABLE_TUN"))); envDisable == "1" || envDisable == "true" {
 		tunEnabled = false
 	}
+	tunAutoRoute := true
+	if slotActive && slot.DisableAutoRoute {
+		tunAutoRoute = false
+	}
 	tunCfg := map[string]any{
 		"enable":                   tunEnabled,
 		"stack":                    tunStack,
 		"device":                   net.TunInterface,
-		"auto-route":               true,
+		"auto-route":               tunAutoRoute,
 		"auto-redirect":            false,
 		"auto-detect-interface":    true,
 		"strict-route":             false,
@@ -153,6 +187,9 @@ func BuildMihomo(ir *schema.ConfigIR) ([]byte, error) {
 		"gso-max-size":             65536,
 		"udp-timeout":              60,
 		"endpoint-independent-nat": tunEndpointIndepNAT,
+	}
+	if slotActive && net.TunIPv4 != "" {
+		tunCfg["inet4-address"] = []string{net.TunIPv4}
 	}
 
 	// 飞牛 / NAS 宿主机共生零冲突架构：
@@ -214,10 +251,11 @@ func BuildMihomo(ir *schema.ConfigIR) ([]byte, error) {
 		},
 	}
 
-	// Profile for persistent selection storage
+	// Profile for persistent selection storage (<=256MB 关闭 store-fake-ip 防双倍占用物理内存)
+	memProf := ResolveMemoryTierProfile()
 	cfg["profile"] = map[string]any{
 		"store-selected": true,
-		"store-fake-ip":  true,
+		"store-fake-ip":  memProf.StoreFakeIPPersist,
 	}
 
 	// Determine outbound proxy group for remote DoH queries
@@ -330,6 +368,10 @@ func BuildMihomo(ir *schema.ConfigIR) ([]byte, error) {
 	dnsPolicy := ResolveDomainDNSPolicy(ir, hasCNDomainMRS)
 	cleanFakeIPFilterRules := dnsPolicy.MihomoFakeIPFilterRules
 
+	dnsListenHost := "0.0.0.0"
+	if slotActive {
+		dnsListenHost = "127.0.0.1"
+	}
 	dnsMap := map[string]any{
 
 		"enable": true,
@@ -346,7 +388,7 @@ func BuildMihomo(ir *schema.ConfigIR) ([]byte, error) {
 
 		"strategy": "prefer_ipv4",
 
-		"listen": fmt.Sprintf("0.0.0.0:%d", dnsPort),
+		"listen": fmt.Sprintf("%s:%d", dnsListenHost, dnsPort),
 
 		"ipv6": net.IPv6,
 

@@ -15,7 +15,7 @@
 <a href="#"><img src="https://img.shields.io/badge/断网保底-秒级自动切回原网-7B2CBF?style=for-the-badge&logo=shield" alt="Fail-Open" /></a>
 <a href="#"><img src="https://img.shields.io/badge/双核切换-Mihomo_%C3%97_sing--box-0077B6?style=for-the-badge&logo=go" alt="Dual-Core" /></a>
 <a href="#"><img src="https://img.shields.io/badge/一键体检-网络故障秒查清-10B981?style=for-the-badge&logo=checkmarx" alt="Doctor" /></a>
-<a href="https://github.com/zyeyefyass/CubeX/releases/latest"><img src="https://img.shields.io/badge/Version-v10.0.8-007AFF?style=for-the-badge&logo=github" alt="Version" /></a>
+<a href="https://github.com/zyeyefyass/CubeX/releases/latest"><img src="https://img.shields.io/badge/Version-v10.0.9-007AFF?style=for-the-badge&logo=github" alt="Version" /></a>
 
 </p>
 
@@ -369,16 +369,16 @@
 ## 📢 核心演进与最新亮点 (完整记录见 [CHANGELOG.md](CHANGELOG.md) 与 [Releases 最新发布页](https://github.com/zyeyefyass/CubeX/releases/latest))
 
 > [!IMPORTANT]
-> ### 【v10.0.8 · 安装稳固与透明转发自愈更新】
+> ### 【v10.0.9 · 零感热切底座、防失联回滚与飞牛端口护航更新】
 >
 > | 这次升级了什么？ | 小白也能看懂的真实体验 |
 > | :--- | :--- |
-> | **彻底解决本机 `127.0.0.1:53` 解析超时隐患** | 移除 Linux 启动时默认写入的多余全局地址伪装规则，避免本机回环查 DNS 丢包超时；「一键网络体检」新增全局伪装冲突与反向路径过滤异常提醒 |
-> | **纯国内联网安装不断流 + 防 DNS 被覆盖** | 优化 `install.sh` 国内镜像顺序、慢速死链 20 秒切换与大包 1200 秒超时上限；补齐 `dhcpcd`/`dhclient` 防覆盖自动配置（支持 `CUBEX_FIX_DNS=1` 幂等写入与 `--purge` 干净还原）及免改主路由默认网关安装指引 |
-> | **双核细节对称加固（Mihomo + sing-box）** | 取消 Mihomo 节点默认强开连接快开避免老旧光猫丢包，自动清理无效 Hysteria2 空混淆防启动报错，补齐双核一致的 NTP 校时直连规则 |
-> | **三灯体检、部署向导与顶栏打磨** | 三灯体检自动匹配当前内核虚拟地址池并增加本地代理端口并发对照；`/deploy` 普通硬路由卡补全双网段与小米/红米折叠排障面板；移除顶栏多余搜索按钮，保留键盘 `Ctrl+K` 唤起 |
+> | **双核先启后停热切与切核 `:53` 零闪断** | 新内核先在独立通道预热就绪后再原子切流，旧内核优雅排空不强杀存量连接；小内存设备自动走安全快切并保底 `:53` 解析，切核不卡顿不掉线 |
+> | **20 秒防失联自动回滚** | 改动高风险网络或主路由联动配置后若失联或体检异常，20 秒超时自动退回上一份完好配置与规则，改错也不怕把网络锁死 |
+> | **体检一键代修与闪存延寿保护** | 体检中心新增安全一键代修白名单项（修完自动连跑三灯复检）；高频日志与运行缓存迁入内存临时目录，低内存自动关闭虚拟地址落盘，减少闪存磨损 |
+> | **飞牛 `:80` 零抢占与界面交互打磨** | 锁定明确镜像版本标签并禁止飞牛环境占用 `:80` 端口；修复日志弹窗缺少关闭按钮与窄屏截断，升级 `/deploy` 宽屏双栏布局并支持主路由地址自动带入 |
 >
-> **前序亮点回顾 (v10.0.7 ~ v10.0)**：严守只监听 `2026` 绝不抢占宿主 80 口、热更弹窗修复与老配置双核自动分池、OpenWrt `fw3`/`fw4` 严格隔离、内置 `sing-box v1.14.7`、双核热切自动清旧缓存防错配、通透深浅双主题与单文件夹 `/opt/cubex/store` 统一存储。
+> **前序亮点回顾 (v10.0.8 ~ v10.0)**：本机 `127.0.0.1:53` 回环解析修复与 `dhcpcd` 防覆盖、纯国内镜像自动换源不断流、OpenWrt `fw3`/`fw4` 严格隔离、内置 `sing-box v1.14.7`、双核虚拟地址池隔离、通透深浅双主题与单文件夹 `/opt/cubex/store` 统一存储。
 
 ---
 
@@ -792,6 +792,37 @@ sh install.sh --uninstall --purge      # 彻底卸载并清空服务、规则与
 | `--port=<port>` | 自定义 Web 控制台监听端口（默认 `2026`） |
 | `--uninstall [--purge]` | 干净卸载服务；追加 `--purge` 同步清空持久化配置与数据 |
 | `-y \| --yes` | 非交互自动确认模式 |
+
+---
+
+<a id="deploy-wizard-guide"></a>
+
+## 网页部署向导（`/deploy`）图文使用指南
+
+部署完 CubeX 后，直接访问 `http://<你的设备IP>:2026/deploy` 即可打开独立「网页部署向导」。向导会自动探测当前设备局域网 IP、上级主路由 IP、网段与双核版本，并在右侧吸顶卡片实时展示运行环境（中文直观标识，零底层术语）。
+
+### 一、三大软路由（RouterOS / 爱快 iKuai / OpenWrt）一键共生自愈
+
+1. 在向导第 1 步选中对应的主路由系统（`MikroTik RouterOS v7`、`爱快 iKuai 3.x / 4.0` 或 `OpenWrt / iStoreOS`），页面会自动预填探测到的主路由网关 IP（如 `192.168.1.1`），也可一键带入或手动修改。
+2. 填入主路由管理员账号与密码（仅在当前内存会话中使用，绝不落盘）并确认 CubeX 节点 IP，点击「环境预检」生成原子变更计划。
+3. 确认后自动执行全链路下发（`198.18.0.0/15` 静态回指路由、DNS 联动与看门狗逃生），默认自带 **20 秒防失联自动回滚** 保护：若下发后失联或未确认，系统将在 20 秒内自动还原主路由与本机配置。
+
+![CubeX /deploy 三大主路由一键共生向导](docs/assets/deploy-router-guide.png)
+
+### 二、普通家用硬路由（小米 / 华硕 / 梅林 / TP-Link / 华为等）两步免密引导
+
+无需填写路由器密码、不改动路由器系统，在向导中选择 **「普通 / 传统硬路由（手动引导）」** 后，左侧参数卡与右侧吸顶「常见品牌后台路径速查 + 排障模板」并排对照，照填 2 步即可：
+
+1. **添加静态回指路由**：在主路由添加 `198.18.0.0/15`（掩码 `255.254.0.0`）指向本机 CubeX IP；若路由固件提示 `/15` 掩码无效，直接按向导拆成 `198.18.0.0/16` 与 `198.19.0.0/16`（掩码 `255.255.0.0`）两条添加。
+2. **设置 LAN DHCP 首选 DNS**：将主路由局域网 DHCP 首选 DNS 指向 CubeX IP，**默认网关保持主路由不变**（国内流量满速直出，CubeX 停机不拖垮全屋网络）。保存后重连设备 Wi-Fi，点击「打开一键体检验证生效」即可（白名单底层异常还支持「一键代修」）。
+3. **常见排障**：若小米 / Redmi 原厂固件遇到能解析但网页打不开，或无静态路由入口需用 DHCP Option 121 / 249，直接展开右侧「常见硬路由排障」一键复制已自动代入本机 IP 的命令模板即可（下发 Option 121 / 249 时务必保留 `0.0.0.0/0` 指向主路由）。
+
+![CubeX /deploy 普通硬路由两步手动引导](docs/assets/deploy-manual-guide.png)
+
+### 三、飞牛 fnOS / PVE LXC / Linux 沙盒部署要点
+
+- **飞牛 fnOS**：优先通过应用中心安装对应架构 `.fpk` 套件，或使用精确版本标签镜像（如 `fyasshole/cubex:v10.0.9`）配合单卷 `/app/store` 启动；CubeX 在 fnOS 宿主下强制禁用 `:80`，绝不与飞牛 `:5666` 管理页 (`trim_nginx`) 冲突。
+- **PVE LXC / Linux 宿主**：推荐使用单目录统一持久化 `/app/store`（宿主机高频日志与缓存自动隔离至 `/run/cubex` tmpfs 延寿闪存，`<=256MB` 内存设备自动关闭内核磁盘缓存落盘并施加 `8MiB` 硬上限，严防 OOM）。
 
 ---
 

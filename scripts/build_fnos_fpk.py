@@ -35,7 +35,7 @@ DESC = "12MB 单文件主程序 · 自动防断网双核网关 · 影音刮削/P
 MAINTAINER = "CubeX Lab"
 DISTRIBUTOR = "CubeX Lab"
 WEBSITE = "https://github.com/zyeyefyass/CubeX"
-GHCR_IMAGE = "fyasshole/cubex:latest"
+GHCR_IMAGE = f"fyasshole/cubex:v{VERSION}"
 
 def ensure_fnpack_cli():
     """检测或自动下载官方 fnpack 命令行打包工具"""

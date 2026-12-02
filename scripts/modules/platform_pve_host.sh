@@ -739,7 +739,9 @@ if command -v nft >/dev/null 2>&1; then
 fi
 if command -v ip >/dev/null 2>&1; then
     while ip rule del table 2022 >/dev/null 2>&1; do :; done
-    while ip rule del iif cubex-tun >/dev/null 2>&1; do :; done
+    for _u_tdev in cubex-tun cubex-tun-a cubex-tun-b $(ip -o link show 2>/dev/null | awk -F': ' '{print $2}' | cut -d@ -f1 | grep -E '^cubex-tun' || true); do
+        while ip rule del iif "$_u_tdev" >/dev/null 2>&1; do :; done
+    done
     for _u_pref in $(ip rule show 2>/dev/null | awk -F: '/suppress_prefixlength 0|from all nop/ {gsub(/^[[:space:]]+/,"",$1); if ($1+0 >= 9000 && $1+0 <= 9020) print $1}'); do
         ip rule del pref "$_u_pref" >/dev/null 2>&1 || true
     done
@@ -749,13 +751,17 @@ if command -v ip >/dev/null 2>&1; then
     done
     ip route flush table 2022 >/dev/null 2>&1 || true
     ip -6 route flush table 2022 >/dev/null 2>&1 || true
+    for _u_tdev in cubex-tun cubex-tun-a cubex-tun-b $(ip -o link show 2>/dev/null | awk -F': ' '{print $2}' | cut -d@ -f1 | grep -E '^cubex-tun' || true); do
+        for _u_cidr in 198.18.0.0/15 198.18.0.0/16 198.19.0.0/16; do
+            ip route del "$_u_cidr" dev "$_u_tdev" >/dev/null 2>&1 || true
+        done
+        ip -6 route del fc00::/18 dev "$_u_tdev" >/dev/null 2>&1 || true
+        ip link del "$_u_tdev" >/dev/null 2>&1 || true
+    done
     for _u_cidr in 198.18.0.0/15 198.18.0.0/16 198.19.0.0/16; do
-        ip route del "$_u_cidr" dev cubex-tun >/dev/null 2>&1 || true
         ip route del "$_u_cidr" >/dev/null 2>&1 || true
     done
-    ip -6 route del fc00::/18 dev cubex-tun >/dev/null 2>&1 || true
     ip -6 route del fc00::/18 >/dev/null 2>&1 || true
-    ip link del cubex-tun >/dev/null 2>&1 || true
 fi
 if command -v conntrack >/dev/null 2>&1; then
     for _u_ct in 198.18.0.0/15 198.18.0.0/16 198.19.0.0/16; do
@@ -948,17 +954,23 @@ if command -v nft >/dev/null 2>&1; then
 fi
 if command -v ip >/dev/null 2>&1; then
     while ip rule del table 2022 >/dev/null 2>&1; do :; done
-    while ip rule del iif cubex-tun >/dev/null 2>&1; do :; done
+    for _f_tdev in cubex-tun cubex-tun-a cubex-tun-b $(ip -o link show 2>/dev/null | awk -F': ' '{print $2}' | cut -d@ -f1 | grep -E '^cubex-tun' || true); do
+        while ip rule del iif "$_f_tdev" >/dev/null 2>&1; do :; done
+    done
     while ip -6 rule del table 2022 >/dev/null 2>&1; do :; done
     ip route flush table 2022 >/dev/null 2>&1 || true
     ip -6 route flush table 2022 >/dev/null 2>&1 || true
+    for _f_tdev in cubex-tun cubex-tun-a cubex-tun-b $(ip -o link show 2>/dev/null | awk -F': ' '{print $2}' | cut -d@ -f1 | grep -E '^cubex-tun' || true); do
+        for _f_cidr in 198.18.0.0/15 198.18.0.0/16 198.19.0.0/16; do
+            ip route del "$_f_cidr" dev "$_f_tdev" >/dev/null 2>&1 || true
+        done
+        ip -6 route del fc00::/18 dev "$_f_tdev" >/dev/null 2>&1 || true
+        ip link del "$_f_tdev" >/dev/null 2>&1 || true
+    done
     for _f_cidr in 198.18.0.0/15 198.18.0.0/16 198.19.0.0/16; do
-        ip route del "$_f_cidr" dev cubex-tun >/dev/null 2>&1 || true
         ip route del "$_f_cidr" >/dev/null 2>&1 || true
     done
-    ip -6 route del fc00::/18 dev cubex-tun >/dev/null 2>&1 || true
     ip -6 route del fc00::/18 >/dev/null 2>&1 || true
-    ip link del cubex-tun >/dev/null 2>&1 || true
 fi
 if command -v conntrack >/dev/null 2>&1; then
     for _f_ct in 198.18.0.0/15 198.18.0.0/16 198.19.0.0/16; do

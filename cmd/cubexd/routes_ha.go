@@ -1057,9 +1057,14 @@ func (s *Server) handleHostFirewallApply(w http.ResponseWriter, r *http.Request)
 		Mode string `json:"mode"`
 
 		EnablePenetration *bool `json:"enable_penetration"`
+
+		ConfirmMode string `json:"confirm_mode"`
+
+		TTLSeconds int `json:"ttl_seconds"`
 	}
 
 	_ = json.NewDecoder(r.Body).Decode(&req)
+	prevIRJSON := s.snapshotCurrentIRJSON()
 
 	if req.Mode == "" {
 
@@ -1130,6 +1135,10 @@ func (s *Server) handleHostFirewallApply(w http.ResponseWriter, r *http.Request)
 
 	}
 
+	if cc := s.armCommitConfirm(r, req.ConfirmMode, "宿主机防火墙与安全基线加固", "host_firewall", "", prevIRJSON, req.TTLSeconds); cc != nil {
+		w.Header().Set("X-CubeX-Commit-Tx", cc.TxID)
+	}
+
 	sendJSON(w, res)
 
 }
@@ -1170,10 +1179,13 @@ func (s *Server) handleROSApply(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var req struct {
-		TargetIP string `json:"target_ip"`
+		TargetIP    string `json:"target_ip"`
+		ConfirmMode string `json:"confirm_mode"`
+		TTLSeconds  int    `json:"ttl_seconds"`
 	}
 
 	_ = json.NewDecoder(r.Body).Decode(&req)
+	prevIRJSON := s.snapshotCurrentIRJSON()
 
 	res, err := s.rosMgr.ApplyRouting(req.TargetIP)
 
@@ -1183,6 +1195,10 @@ func (s *Server) handleROSApply(w http.ResponseWriter, r *http.Request) {
 
 		return
 
+	}
+
+	if cc := s.armCommitConfirm(r, req.ConfirmMode, "RouterOS 策略路由下发", "ros_bypass", req.TargetIP, prevIRJSON, req.TTLSeconds); cc != nil {
+		w.Header().Set("X-CubeX-Commit-Tx", cc.TxID)
 	}
 
 	sendJSON(w, res)
@@ -1224,10 +1240,13 @@ func (s *Server) handleROSCleanAndReapply(w http.ResponseWriter, r *http.Request
 	}
 
 	var req struct {
-		TargetIP string `json:"target_ip"`
+		TargetIP    string `json:"target_ip"`
+		ConfirmMode string `json:"confirm_mode"`
+		TTLSeconds  int    `json:"ttl_seconds"`
 	}
 
 	_ = json.NewDecoder(r.Body).Decode(&req)
+	prevIRJSON := s.snapshotCurrentIRJSON()
 
 	// 1. 本端核心安全基线与双核规则自愈 (原按钮 2 核心功能全量合并入总线)
 
@@ -1354,6 +1373,10 @@ func (s *Server) handleROSCleanAndReapply(w http.ResponseWriter, r *http.Request
 
 		res.Actions = append(localRemediations, res.Actions...)
 
+	}
+
+	if cc := s.armCommitConfirm(r, req.ConfirmMode, "RouterOS 策略路由全量自愈重配", "ros_bypass", req.TargetIP, prevIRJSON, req.TTLSeconds); cc != nil {
+		w.Header().Set("X-CubeX-Commit-Tx", cc.TxID)
 	}
 
 	sendJSON(w, res)
@@ -2186,13 +2209,27 @@ func (s *Server) handleIkuaiSync(w http.ResponseWriter, r *http.Request) {
 		sendJSON(w, map[string]any{"ok": false, "error": "宿主管理器未就绪"})
 		return
 	}
+	var req struct {
+		ConfirmMode string `json:"confirm_mode"`
+		TTLSeconds  int    `json:"ttl_seconds"`
+	}
+	if r.Body != nil {
+		_ = json.NewDecoder(r.Body).Decode(&req)
+	}
+	prevIRJSON := s.snapshotCurrentIRJSON()
 	logs, err := s.hostMgr.SyncHostBypass()
 	if err != nil {
 		sendJSON(w, map[string]any{"ok": false, "error": err.Error(), "logs": logs})
 		return
 	}
 	s.logBuffer.Add("INFO", "IKUAI", "爱快 Web-RPC 静态回指路由与 DHCP 联动同步完成")
-	sendJSON(w, map[string]any{"ok": true, "message": "爱快静态回指路由与 DHCP Option 6 联动同步加固成功", "logs": logs})
+	cc := s.armCommitConfirm(r, req.ConfirmMode, "爱快静态回指路由与 DHCP 联动", "host_bypass", "", prevIRJSON, req.TTLSeconds)
+	resp := map[string]any{"ok": true, "message": "爱快静态回指路由与 DHCP Option 6 联动同步加固成功", "logs": logs}
+	if cc != nil {
+		w.Header().Set("X-CubeX-Commit-Tx", cc.TxID)
+		resp["commit_confirm"] = cc
+	}
+	sendJSON(w, resp)
 }
 
 func (s *Server) handleHostBypassRemove(w http.ResponseWriter, r *http.Request) {
@@ -2485,6 +2522,15 @@ func (s *Server) handleOpenWrtApply(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	var req struct {
+		ConfirmMode string `json:"confirm_mode"`
+		TTLSeconds  int    `json:"ttl_seconds"`
+	}
+	if r.Body != nil {
+		_ = json.NewDecoder(r.Body).Decode(&req)
+	}
+	prevIRJSON := s.snapshotCurrentIRJSON()
+
 	hostIP := ""
 	port := 80
 	user := "root"
@@ -2540,12 +2586,19 @@ func (s *Server) handleOpenWrtApply(w http.ResponseWriter, r *http.Request) {
 		errMsg = err2.Error()
 	}
 
-	sendJSON(w, map[string]any{
+	resp := map[string]any{
 		"success":  success,
 		"logs":     allLogs,
 		"error":    errMsg,
 		"cubex_ip": cubexIP,
-	})
+	}
+	if success {
+		if cc := s.armCommitConfirm(r, req.ConfirmMode, "OpenWrt 旁路路由与防火墙加固", "host_bypass", cubexIP, prevIRJSON, req.TTLSeconds); cc != nil {
+			w.Header().Set("X-CubeX-Commit-Tx", cc.TxID)
+			resp["commit_confirm"] = cc
+		}
+	}
+	sendJSON(w, resp)
 }
 
 

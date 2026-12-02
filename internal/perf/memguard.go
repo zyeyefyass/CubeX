@@ -64,6 +64,70 @@ func DetectTotalRAMMb() int64 {
 	return totalMb
 }
 
+// DetectAvailableRAMMb 探测当前容器或宿主机实时可用物理内存（MiB），优先取 cgroup 剩余余量与 /proc/meminfo MemAvailable 的较小值。
+func DetectAvailableRAMMb() int64 {
+	if raw := strings.TrimSpace(os.Getenv("CUBEX_AVAIL_RAM_MB")); raw != "" {
+		if parsed, err := strconv.ParseInt(raw, 10, 64); err == nil && parsed > 0 {
+			return parsed
+		}
+	}
+	availMb := int64(0)
+	updateMin := func(mb int64) {
+		if mb > 0 && (availMb == 0 || mb < availMb) {
+			availMb = mb
+		}
+	}
+
+	// 1. cgroups v2: memory.max - memory.current
+	if maxRaw, err := os.ReadFile("/sys/fs/cgroup/memory.max"); err == nil {
+		maxStr := strings.TrimSpace(string(maxRaw))
+		if maxStr != "" && maxStr != "max" {
+			if maxBytes, e1 := strconv.ParseInt(maxStr, 10, 64); e1 == nil && maxBytes > 0 {
+				if curRaw, e2 := os.ReadFile("/sys/fs/cgroup/memory.current"); e2 == nil {
+					if curBytes, e3 := strconv.ParseInt(strings.TrimSpace(string(curRaw)), 10, 64); e3 == nil && maxBytes > curBytes {
+						updateMin((maxBytes - curBytes) / (1024 * 1024))
+					}
+				}
+			}
+		}
+	}
+
+	// 2. cgroups v1: memory.limit_in_bytes - memory.usage_in_bytes
+	if limRaw, err := os.ReadFile("/sys/fs/cgroup/memory/memory.limit_in_bytes"); err == nil {
+		if limBytes, e1 := strconv.ParseInt(strings.TrimSpace(string(limRaw)), 10, 64); e1 == nil && limBytes > 0 && limBytes < (1<<60) {
+			if useRaw, e2 := os.ReadFile("/sys/fs/cgroup/memory/memory.usage_in_bytes"); e2 == nil {
+				if useBytes, e3 := strconv.ParseInt(strings.TrimSpace(string(useRaw)), 10, 64); e3 == nil && limBytes > useBytes {
+					updateMin((limBytes - useBytes) / (1024 * 1024))
+				}
+			}
+		}
+	}
+
+	// 3. /proc/meminfo MemAvailable
+	if data, err := os.ReadFile("/proc/meminfo"); err == nil {
+		for _, line := range strings.Split(string(data), "\n") {
+			if strings.HasPrefix(line, "MemAvailable:") {
+				fields := strings.Fields(line)
+				if len(fields) >= 2 {
+					if kb, err := strconv.ParseInt(fields[1], 10, 64); err == nil && kb > 0 {
+						updateMin(kb / 1024)
+					}
+				}
+				break
+			}
+		}
+	}
+
+	if availMb <= 0 {
+		total := DetectTotalRAMMb()
+		if total > 0 {
+			return total / 2
+		}
+		return 512
+	}
+	return availMb
+}
+
 // GlobalBufferPool 全链路零分配 Buffer 复用池
 // 特性：统一从全局 sync.Pool 借用 bytes.Buffer，并在归还时拦截超过 16KB 的异常大 Buffer 防止池膨胀
 var GlobalBufferPool = sync.Pool{

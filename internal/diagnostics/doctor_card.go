@@ -31,6 +31,7 @@ type CheckItemStatus struct {
 	Severity    string `json:"severity"` // "REQUIRED" | "RECOMMENDED"
 	Detail      string `json:"detail"`
 	Remediation string `json:"remediation"`
+	AutoFixable bool   `json:"auto_fixable,omitempty"`
 }
 
 // DoctorCardReport aggregates environment diagnostics for desensitized export.
@@ -80,6 +81,11 @@ func RunDoctorCardWithWorkDir(ctx context.Context, hostIP string, controlPort in
 	checks = append(checks, checkPort53Listener(ctx))
 	checks = append(checks, checkCARootCerts())
 	checks = append(checks, checkDiskFreeSpace(workDir))
+	for i := range checks {
+		if IsDoctorAutoFixAllowed(checks[i].ID) {
+			checks[i].AutoFixable = true
+		}
+	}
 
 	return &DoctorCardReport{
 		GeneratedAt:  time.Now(),
