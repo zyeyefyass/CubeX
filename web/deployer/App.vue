@@ -355,6 +355,78 @@
                 </div>
               </div>
 
+              <!-- 默认折叠：常见硬路由高级排障（小米 / Redmi 原生固件等） -->
+              <details class="rounded-lg border overflow-hidden" style="border-color: var(--cbx-border); background: var(--cbx-surface-sub);">
+                <summary class="px-4 py-3 text-xs sm:text-sm font-semibold cbx-text-main cursor-pointer select-none flex items-center justify-between gap-2">
+                  <span class="inline-flex items-center gap-2 min-w-0">
+                    <CbxIcon name="terminal" :size="15" style="color: var(--cbx-accent-fg);" class="shrink-0" />
+                    <span>常见硬路由排障（小米 / Redmi 原生固件等）</span>
+                  </span>
+                  <span class="text-[11px] font-mono cbx-text-muted shrink-0">点击展开 SSH / DHCP Option 模板</span>
+                </summary>
+
+                <div class="px-4 pb-4 pt-3 border-t space-y-4 text-xs" style="border-color: var(--cbx-border-soft); background: var(--cbx-surface-card, transparent);">
+                  <div class="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] font-mono tabular-nums cbx-text-sub">
+                    <span>当前探测变量：</span>
+                    <span>CubeX IP = <strong class="cbx-text-main">{{ templateCubeXIP }}</strong></span>
+                    <span>主路由网关 = <strong class="cbx-text-main">{{ templateGatewayIP }}</strong></span>
+                    <span>局域网段 = <strong class="cbx-text-main">{{ templateSubnetCIDR }}</strong></span>
+                  </div>
+
+                  <!-- 1. 小米 / Redmi 已开 SSH 固件：顶层 POSTROUTING 1 回环伪装豁免 -->
+                  <div class="space-y-2">
+                    <div class="flex flex-wrap items-center justify-between gap-2">
+                      <span class="font-semibold cbx-text-main">1. 小米 / Redmi（已开 SSH）顶层 POSTROUTING 1 回环伪装豁免</span>
+                      <button
+                        type="button"
+                        @click="copyManualValue('xiaomi-postrouting', xiaomiPostroutingCmd)"
+                        class="px-2.5 py-1 rounded-md cbx-btn-ghost text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0"
+                      >
+                        <CbxIcon :name="copiedFieldKey === 'xiaomi-postrouting' ? 'check' : 'clipboard'" :size="12" class="shrink-0" />
+                        <span>{{ copiedFieldKey === 'xiaomi-postrouting' ? '已复制命令' : '复制命令' }}</span>
+                      </button>
+                    </div>
+                    <p class="cbx-text-sub leading-relaxed">
+                      若小米/红米原厂 fw3 固件开启硬件加速或防火墙把同网段旁路回包误判为 <span class="font-mono cbx-text-main">INVALID</span> 导致能通 DNS 但打不开海外网页，可在路由器 SSH 注入顶层放行与 <span class="font-mono cbx-text-main">POSTROUTING 1</span> 回环伪装规则（如需重启持久化，可同步追加至 <span class="font-mono cbx-text-main">/etc/firewall.user</span>）：
+                    </p>
+                    <pre class="cbx-terminal-box p-3 text-[11px] font-mono cbx-term-text overflow-x-auto whitespace-pre-wrap break-all leading-relaxed">{{ xiaomiPostroutingCmd }}</pre>
+                  </div>
+
+                  <!-- 2. DHCP Option 121 / 249 命令模板 -->
+                  <div class="space-y-2.5 pt-2 border-t" style="border-color: var(--cbx-border-soft);">
+                    <div class="flex flex-wrap items-center justify-between gap-2">
+                      <span class="font-semibold cbx-text-main">2. DHCP Option 121 / 249 静态路由下发模板（无后台静态路由入口时）</span>
+                      <button
+                        type="button"
+                        @click="copyManualValue('dhcp-opt-121', dhcpOption121Cmd)"
+                        class="px-2.5 py-1 rounded-md cbx-btn-ghost text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0"
+                      >
+                        <CbxIcon :name="copiedFieldKey === 'dhcp-opt-121' ? 'check' : 'clipboard'" :size="12" class="shrink-0" />
+                        <span>{{ copiedFieldKey === 'dhcp-opt-121' ? '已复制模板' : '复制模板' }}</span>
+                      </button>
+                    </div>
+
+                    <!-- 醒目警告：Option 121/249 必须保留 0.0.0.0/0 默认网关 -->
+                    <div
+                      role="alert"
+                      class="p-3 rounded-lg border flex items-start gap-2.5 text-xs leading-relaxed"
+                      style="background: var(--cbx-warn-bg); border-color: var(--cbx-warn-border); color: var(--cbx-warn-fg);"
+                    >
+                      <CbxIcon name="alert" :size="16" class="shrink-0 mt-0.5" />
+                      <div>
+                        <strong class="font-bold">重要防断网警告：</strong>
+                        配置 DHCP Option 121 / 249 时，<strong>必须同时保留 <span class="font-mono">0.0.0.0/0</span> 默认网关</strong>（指向主路由 <span class="font-mono tabular-nums">{{ templateGatewayIP }}</span>），否则终端设备会按协议忽略原本的默认网关，导致全屋或单机直接断网！
+                      </div>
+                    </div>
+
+                    <pre class="cbx-terminal-box p-3 text-[11px] font-mono cbx-term-text overflow-x-auto whitespace-pre-wrap break-all leading-relaxed">{{ dhcpOption121Cmd }}</pre>
+                    <p class="text-[11px] cbx-text-muted leading-relaxed">
+                      若路由器直接编辑 <span class="font-mono">/etc/dnsmasq.conf</span>（非 UCI），对应两行写法为：<span class="font-mono cbx-text-sub">dhcp-option=121,198.18.0.0/15,{{ templateCubeXIP }},0.0.0.0/0,{{ templateGatewayIP }}</span> 与 <span class="font-mono cbx-text-sub">dhcp-option=249,198.18.0.0/15,{{ templateCubeXIP }},0.0.0.0/0,{{ templateGatewayIP }}</span>（若不识别 <span class="font-mono">/15</span>，拆成 <span class="font-mono">198.18.0.0/16</span> + <span class="font-mono">198.19.0.0/16</span> 两条并保留 <span class="font-mono">0.0.0.0/0</span>）。
+                    </p>
+                  </div>
+                </div>
+              </details>
+
               <!-- 底部操作区：一键体检验证 + 前往主控台 -->
               <div class="flex flex-wrap items-center justify-between gap-3 pt-1">
                 <span class="text-xs cbx-text-muted">配置保存并重连 Wi-Fi 后，可立即运行体检验证链路是否畅通</span>
@@ -934,6 +1006,25 @@ const fieldErrors = reactive({
 const detectedCubeXIP = computed(() => String(bootstrap.value.local_ip || '').trim())
 const detectedGatewayIP = computed(() => String(bootstrap.value.gateway_ip || '').trim())
 const displayCubeXIP = computed(() => detectedCubeXIP.value || '填入本机 CubeX IP')
+const templateCubeXIP = computed(() => detectedCubeXIP.value || '<CubeX_IP>')
+const templateGatewayIP = computed(() => detectedGatewayIP.value || '<主路由网关_IP>')
+const templateSubnetCIDR = computed(() => String(bootstrap.value.subnet_cidr || '').trim() || '<局域网网段_CIDR>')
+
+const xiaomiPostroutingCmd = computed(() => [
+  'iptables -C FORWARD -d 198.18.0.0/15 -j ACCEPT 2>/dev/null || iptables -I FORWARD 1 -d 198.18.0.0/15 -j ACCEPT',
+  'iptables -C FORWARD -s 198.18.0.0/15 -j ACCEPT 2>/dev/null || iptables -I FORWARD 1 -s 198.18.0.0/15 -j ACCEPT',
+  'iptables -t nat -C POSTROUTING -d 198.18.0.0/15 -j MASQUERADE 2>/dev/null || iptables -t nat -I POSTROUTING 1 -d 198.18.0.0/15 -j MASQUERADE',
+].join('\n'))
+
+const dhcpOption121Cmd = computed(() => {
+  const cubex = templateCubeXIP.value
+  const gw = templateGatewayIP.value
+  return [
+    `uci add_list dhcp.lan.dhcp_option="121,198.18.0.0/15,${cubex},0.0.0.0/0,${gw}"`,
+    `uci add_list dhcp.lan.dhcp_option="249,198.18.0.0/15,${cubex},0.0.0.0/0,${gw}"`,
+    'uci commit dhcp && /etc/init.d/dnsmasq restart',
+  ].join('\n')
+})
 
 const manualPrimaryRouteFields = computed(() => [
   { key: 'cidr-15', label: '目标网段 (CIDR 写法)', value: '198.18.0.0/15', copyValue: '198.18.0.0/15' },
@@ -943,8 +1034,8 @@ const manualPrimaryRouteFields = computed(() => [
 ])
 
 const manualSplitRoutes = computed(() => [
-  { key: 'split-1', title: '路由 1 (/16)', dest: '198.18.0.0', mask: '255.255.0.0', destKey: 'split-1-dest', maskKey: 'split-1-mask' },
-  { key: 'split-2', title: '路由 2 (/16)', dest: '198.19.0.0', mask: '255.255.0.0', destKey: 'split-2-dest', maskKey: 'split-2-mask' },
+  { key: 'split-1', title: '路由 1 (198.18.0.0/16)', dest: '198.18.0.0', mask: '255.255.0.0', destKey: 'split-1-dest', maskKey: 'split-1-mask' },
+  { key: 'split-2', title: '路由 2 (198.19.0.0/16)', dest: '198.19.0.0', mask: '255.255.0.0', destKey: 'split-2-dest', maskKey: 'split-2-mask' },
 ])
 
 const manualDnsFields = computed(() => [

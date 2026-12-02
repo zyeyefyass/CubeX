@@ -179,7 +179,6 @@
         :active-engine="activeEngine"
         :is-switching-engine="switchingEngine"
         :color-mode="colorMode"
-        @open-search="showCommandPalette = true"
         @switch-engine="switchEngine"
         @toggle-color-mode="toggleColorMode"
         @open-logs="showLogsModal = !showLogsModal"
@@ -4035,6 +4034,7 @@ watch(geekCommands, (cmds) => {
 })
 
 function openCommandPalette() {
+  if (needsAuthUnlock.value) return
   commandPaletteQuery.value = ''
   commandController.filter('')
   commandController.isOpen = true
@@ -4047,6 +4047,14 @@ function openCommandPalette() {
 function closeCommandPalette() {
   commandController.isOpen = false
   showCommandPalette.value = false
+}
+
+function toggleCommandPalette() {
+  if (showCommandPalette.value || commandController.isOpen) {
+    closeCommandPalette()
+  } else {
+    openCommandPalette()
+  }
 }
 
 function onCommandPaletteInput() {
@@ -21471,6 +21479,7 @@ async function runAuthorizedMountLoad() {
 const appLifecycleTimers = []
 let handleGlobalKeyDown = null
 let handleHashChange = null
+let unbindGeekCommandPalette = null
 
 provide('cubexApp', reactive({
   needsAuthUnlock, colorMode, toggleColorMode, showToast, isBackendOnline, checkBackendHeartbeat, activeEngine, adblockStats, addFakeIpFilter, addWhitelistItem, aiActionResult, aiActions, aiConfig, aiLoading, aiPresetQuestions, aiPrompt, aiProviders, aiReply, authState, batchAddingNodes, batchImportingSubs, batchNodeText, batchSubText, chaosDrillReport, chaosReportModal, checkHostUpgrade, checkingGeoUpgrade, checkingHostUpgrade, cleanActionLabelMap, cleaningRosFirewall, clearSystemLogs, confirmSystemReboot, copyDiagnosticMarkdown, copyText, coreUpgradeFrozen, coreUpgradeLog, creatingGithubIssue, customNodes, deleteDnsRewriteRule, deleteNode, deleteSourceItem, deleteSubscription, diagnosticModal, displayedLogs, dnsBlockedLastY, dnsBlockedPath, dnsFilterStats, dnsLatencyLastY, dnsLatencyPath, dnsQueryLastY, dnsQueryPath, dnsRewriteConfig, editingDnsRewriteRule, editingRuleSource, executeAIAction, executeHostUpgrade, executingAIActionId, executingHostUpgrade, executionModal, exportBackup, exportingBackup, fakeIpBuiltinCount, fakeIpBuiltinEnabled, fakeIpFilters, fakeIpLoading, fetchDnsFilterStats, fetchRouterHardware, fetchSystemLogs, filterConfig, filteredGeodataFiles, formatExpire, geoAutoUpdateEnabled, geoUpdateLog, geodataFilterCategory, geodataFilterEngine, geodataLastUpdateText, geodataSearchQuery, geodataStatus, getNodeDelayClass, getSubRegions, hasAnyUpdate, healingSteps, hostBadge, hostConfig, hostInfo, hostLastExecution, hostUpgradeDetails, hostUpgradeResult, localRuntimeDisplay, importBackup, importingBackup, inspectAndCleanReapplyRos, ir, isHotRestarting, isIKuai, isOpenWrt, isProbingAll, isRouterOS, isSubDrawerExpanded, isUpdatingSource, lockConsoleNow, logContainerRef, logFilterLevel, logFilterModule, logSearchQuery, newFakeIpInput, newWhitelistDomain, openAddDnsRewriteModal, openAddSourceModal, openEditDnsRewriteModal, openEditSourceModal, openGitHubIssuePrompt, openProbeModal, openSourcePreview, openUpgradeModal, onHostPlatformChange, panelUpgradeLog, parsedBatchNodes, parsedBatchSubs, previewingSource, probeAllFourDimensions, probeChecked, probeLastTime, refreshSourceItem, removeFakeIpFilter, removeWhitelistItem, resetDnsRewriteDefaults, routerHW, routerHWMemoryDisplay, runSecurityAudit, runSubSpeedTest, saveAIConfig, saveDnsRewriteRule, saveFilterAutoUpdate, saveRuleSource, savingAndLinkingHost, savingAndLinkingStage, securityAudit, selectAIProvider, sendAIChat, setNodeAsPrimaryOutbound, showAISettingsModal, showAuthManageModal, showDnsRewriteModal, showImportModal, showLogsModal, showProbeModal, showGeodataDetailModal, showRuleSourceModal, showSourcePreviewModal, saveCredentialsAndLinkHost, subHealthMap, subMetaMap, subModalTab, subNodesMap, subQuotaMap, subSpeedTesting, submitBatchNodes, submitBatchSubs, systemOverview, systemStatus, toggleCoreUpgradeFreeze, toggleDnsRewriteMaster, toggleDnsRewriteRule, toggleFakeIpBuiltin, toggleFilterMaster, toggleGeoAutoUpdate, toggleSourceItem, toggleSubDrawer, toggleSubscription, triggerFastSelfHeal, triggerHotRestart, triggerWANHeal, triggerQuickAIPrompt, updateAllSubscriptions, updateDetailText, updateGeoData, updateSubscription, updateSummaryText, updatingGeo, upgradeCore, upgradePanel, upgradingCoreMihomo, upgradingCoreSingbox, upgradingPanel, uploadToGithubIssue, withdrawHostBypass, withdrawingHostBypass
@@ -21486,17 +21495,11 @@ onMounted(async () => {
         e.preventDefault()
         return
       }
-      if (showCommandPalette.value) {
-        showCommandPalette.value = false
+      if (showCommandPalette.value || commandController.isOpen) {
+        closeCommandPalette()
         e.preventDefault()
         return
       }
-      return
-    }
-
-    if ((e.metaKey || e.ctrlKey) && (e.key === 'k' || e.key === 'K')) {
-      e.preventDefault()
-      showCommandPalette.value = !showCommandPalette.value
       return
     }
 
@@ -21606,7 +21609,7 @@ onMounted(async () => {
 
   handleHashChange()
   window.addEventListener('hashchange', handleHashChange)
-  bindGeekCommandPalette(openCommandPalette)
+  unbindGeekCommandPalette = bindGeekCommandPalette(toggleCommandPalette)
 })
 
 onUnmounted(() => {
@@ -21614,6 +21617,10 @@ onUnmounted(() => {
     window.removeEventListener('mouseup', handleGlobalMouseUp)
     if (handleGlobalKeyDown) window.removeEventListener('keydown', handleGlobalKeyDown)
     if (handleHashChange) window.removeEventListener('hashchange', handleHashChange)
+  }
+  if (unbindGeekCommandPalette) {
+    unbindGeekCommandPalette()
+    unbindGeekCommandPalette = null
   }
   if (backendHeartbeatTimer) clearInterval(backendHeartbeatTimer)
   if (pollingResumeTimer) clearTimeout(pollingResumeTimer)

@@ -125,21 +125,8 @@
       </span>
     </div>
 
-    <!-- 右侧：快捷搜索命令舱 + 部署向导 + 主路由胶囊 + 主题切换 -->
+    <!-- 右侧：部署向导 + 主路由胶囊 + 主题切换 -->
     <div class="flex items-center gap-1.5 sm:gap-2 shrink-0">
-      <button
-        type="button"
-        @click="$emit('open-search')"
-        class="h-8 w-8 sm:h-10 sm:w-10 lg:w-auto lg:px-3 rounded-full macos-capsule text-xs md:text-[13px] font-medium cbx-text-main inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0 cbx-touch-extend"
-        aria-label="打开快捷指令搜索 (Ctrl+K)"
-        title="快捷搜索与指令面板 (Ctrl+K)"
-      >
-        <CbxIcon name="search" :size="17" style="color: var(--cbx-accent-fg);" class="shrink-0" />
-        <kbd class="hidden lg:inline-block font-mono text-[11px] font-semibold px-1.5 py-0.5 rounded border leading-none cbx-text-sub" style="background: var(--cbx-surface-sub); border-color: var(--cbx-border);">
-          Ctrl+K
-        </kbd>
-      </button>
-
       <a
         href="/deploy"
         class="h-8 w-8 sm:w-auto sm:h-10 sm:px-3.5 rounded-full macos-capsule text-[13px] md:text-sm font-semibold cbx-text-main inline-flex items-center justify-center gap-2 transition-colors cursor-pointer whitespace-nowrap shrink-0 cbx-touch-extend"
@@ -212,7 +199,7 @@ const props = defineProps({
   }
 })
 
-defineEmits(['switch-engine', 'toggle-color-mode', 'open-logs', 'open-search'])
+defineEmits(['switch-engine', 'toggle-color-mode', 'open-logs'])
 
 function normalizeCoreVersion(raw) {
   if (!raw || typeof raw !== 'string') return ''
