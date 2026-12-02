@@ -42,7 +42,7 @@
             <button @click="refreshHW"
               class="px-3 py-1.5 rounded-xl cbx-btn-ghost text-xs font-bold font-mono transition-all flex items-center gap-1.5 cursor-pointer">
               <CbxIcon name="refresh" :size="14" :class="{'animate-spin': refreshingHW}" />
-              <span>刷新硬件遥测</span>
+              <span>刷新设备状态</span>
             </button>
             <a v-if="app.routerHW.lan_ip || app.hostConfig.host" :href="`http://${app.routerHW.lan_ip || app.hostConfig.host}/`" target="_blank" rel="noopener noreferrer"
               class="px-3 py-1.5 rounded-xl cbx-badge-info text-xs font-bold font-mono transition-all flex items-center gap-1.5">
@@ -245,8 +245,8 @@
         </div>
       </div>
 
-      <!-- 2. 2×2 等高版本与升级矩阵 -->
-      <div class="space-y-4">
+      <!-- 2. 2×2 等高版本与升级矩阵（专家模式展示底层组件热更矩阵） -->
+      <div v-if="viewMode === 'expert'" class="space-y-4">
         <div class="border-b pb-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3" style="border-color: var(--cbx-border-soft);">
           <div>
             <h3 class="text-base sm:text-lg font-bold cbx-text-main tracking-wide flex items-center gap-2 flex-wrap">
@@ -766,6 +766,19 @@
           </div>
         </div>
       </div>
+      <!-- 极简模式底部柔和过渡提示 -->
+      <div v-if="viewMode === 'simple'" class="cbx-card px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs">
+        <div class="cbx-text-sub">
+          当前为<strong class="cbx-text-main">极简模式</strong>，已为您收起底层双核版本与规则库进阶热更矩阵；需要检查或手动更新组件时可随时切换。
+        </div>
+        <button
+          type="button"
+          @click="$emit('switch-expert')"
+          class="px-3 py-1.5 rounded-lg cbx-btn-ghost font-semibold cursor-pointer whitespace-nowrap shrink-0 self-start sm:self-auto"
+        >
+          切换至专家模式
+        </button>
+      </div>
     </div>
   </div>
 </template>
@@ -773,6 +786,14 @@
 <script setup>
 import { inject, ref } from 'vue'
 import CbxIcon from '../CbxIcon.vue'
+
+defineProps({
+  viewMode: {
+    type: String,
+    default: 'simple'
+  }
+})
+defineEmits(['switch-expert'])
 
 const app = inject('cubexApp')
 const refreshingHW = ref(false)

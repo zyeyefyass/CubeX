@@ -44,7 +44,7 @@
               <button type="button" @click="app.fetchSystemLogs(true)" class="px-2 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 border border-white/20 cbx-term-text hover:text-white active:scale-95 transition cursor-pointer inline-flex items-center justify-center whitespace-nowrap shrink-0" title="立即刷新日志" aria-label="刷新日志">
                 <CbxIcon name="refresh" :size="13" class="shrink-0" />
               </button>
-              <button type="button" @click="app.copyDiagnosticMarkdown" class="px-2.5 py-1 rounded-xl text-[11px] font-bold bg-white/10 hover:bg-white/20 border border-white/20 cbx-term-text hover:text-white active:scale-95 transition inline-flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0" title="复制脱敏报告">
+              <button type="button" @click="handleCopyReport" class="px-2.5 py-1 rounded-xl text-[11px] font-bold bg-white/10 hover:bg-white/20 border border-white/20 cbx-term-text hover:text-white active:scale-95 transition inline-flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0" title="复制脱敏报告">
                 <CbxIcon name="clipboard" :size="12" class="shrink-0" />
                 <span>复制报告</span>
               </button>
@@ -596,6 +596,20 @@ function showToast(msg) {
   toastTimer = setTimeout(() => {
     toastMessage.value = ''
   }, 4000)
+}
+
+async function handleCopyReport() {
+  showToast('正在生成并复制脱敏排障报告...')
+  try {
+    const res = await app.copyDiagnosticMarkdown({ silent: true })
+    if (res && res.ok) {
+      showToast(res.message || '脱敏排障报告已复制到剪贴板，可直接粘贴！')
+    } else {
+      showToast((res && res.message) || '复制失败，请检查浏览器剪贴板权限后重试')
+    }
+  } catch (e) {
+    showToast('生成或复制报告失败: ' + (e?.message || e))
+  }
 }
 
 // One-Click Non-Destructive Override (Modern Web Zero-Jank & INP < 50ms)

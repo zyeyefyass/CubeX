@@ -17,14 +17,18 @@ export async function copyTextToClipboard(text) {
     el.setAttribute('readonly', '')
     el.style.position = 'fixed'
     el.style.left = '-9999px'
-    el.style.top = '-9999px'
+    el.style.top = '0'
     el.style.opacity = '0'
-    document.body.appendChild(el)
-    el.focus()
+    // When a native modal <dialog> is open (top-layer), document.body is inert and cannot receive focus.
+    // Mount the fallback textarea inside the active open <dialog> so focus()/select()/execCommand('copy') work.
+    const openDialogs = typeof document !== 'undefined' ? document.querySelectorAll('dialog[open]') : []
+    const container = (openDialogs.length > 0 ? openDialogs[openDialogs.length - 1] : null) || document.body
+    container.appendChild(el)
+    el.focus({ preventScroll: true })
     el.select()
     el.setSelectionRange(0, el.value.length)
     const copied = document.execCommand('copy')
-    document.body.removeChild(el)
+    container.removeChild(el)
     return !!copied
   } catch {
     return false

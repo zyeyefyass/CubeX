@@ -2,10 +2,13 @@ package device
 
 import (
 	"bufio"
+	"encoding/binary"
 	"encoding/json"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -249,22 +252,136 @@ func (m *Manager) SetDeviceMode(ip, mac, mode string) error {
 
 // ToggleDeviceProxy switches a single device between CubeX proxy acceleration and router direct.
 func (m *Manager) ToggleDeviceProxy(ip, mac string, enable bool) error {
-	targetMode := "direct"
+	targetMode := "bypass"
 	if enable {
 		targetMode = "proxy"
 	}
 	return m.SetPolicy(ip, mac, targetMode, "")
 }
 
-// BatchSetDeviceProxy enables or disables proxy for all discovered devices or given IPs.
-func (m *Manager) BatchSetDeviceProxy(enable bool) error {
-	devices := m.GetDevices()
-	for _, d := range devices {
+// BatchPolicyResult summarizes an atomic batch policy update across LAN devices.
+type BatchPolicyResult struct {
+	Updated      int      `json:"updated"`
+	SkippedMedia int      `json:"skipped_media"`
+	AffectedIPs  []string `json:"affected_ips"`
+}
+
+// BatchSetDevicePolicies atomically updates policies for the given IPs (or all discovered devices when ips is empty)
+// with a single store write, unified "proxy"/"bypass" semantics, and optional preservation of "media" devices.
+func (m *Manager) BatchSetDevicePolicies(ips []string, enable bool, preserveMedia bool) (BatchPolicyResult, error) {
+	targetMode := "bypass"
+	if enable {
+		targetMode = "proxy"
+	}
+
+	discovered := m.GetDevices()
+	ipToMAC := make(map[string]string, len(discovered))
+	for _, d := range discovered {
 		if d.IP != "" && d.IP != "-" {
-			_ = m.ToggleDeviceProxy(d.IP, d.MAC, enable)
+			if d.MAC != "" && d.MAC != "-" {
+				ipToMAC[d.IP] = strings.ToUpper(strings.TrimSpace(d.MAC))
+			}
 		}
 	}
-	return nil
+
+	type targetEntry struct {
+		ip  string
+		mac string
+	}
+	targets := make([]targetEntry, 0, len(discovered))
+	seen := make(map[string]bool)
+	if len(ips) > 0 {
+		for _, rawIP := range ips {
+			ip := strings.TrimSpace(rawIP)
+			if ip == "" || ip == "-" || seen[ip] {
+				continue
+			}
+			seen[ip] = true
+			targets = append(targets, targetEntry{ip: ip, mac: ipToMAC[ip]})
+		}
+	} else {
+		for _, d := range discovered {
+			ip := strings.TrimSpace(d.IP)
+			if ip == "" || ip == "-" || seen[ip] {
+				continue
+			}
+			seen[ip] = true
+			mac := strings.ToUpper(strings.TrimSpace(d.MAC))
+			if mac == "-" {
+				mac = ""
+			}
+			targets = append(targets, targetEntry{ip: ip, mac: mac})
+		}
+	}
+
+	var res BatchPolicyResult
+	type rosSyncItem struct {
+		ip    string
+		alias string
+	}
+	rosItems := make([]rosSyncItem, 0, len(targets))
+
+	m.mu.Lock()
+	if m.store.Policies == nil {
+		m.store.Policies = make(map[string]DevicePolicy)
+	}
+	for _, t := range targets {
+		if preserveMedia {
+			existingMode := ""
+			if pol, ok := m.store.Policies[t.ip]; ok {
+				existingMode = strings.ToLower(strings.TrimSpace(pol.Mode))
+			} else if t.mac != "" {
+				if pol, ok := m.store.Policies[t.mac]; ok {
+					existingMode = strings.ToLower(strings.TrimSpace(pol.Mode))
+				}
+			}
+			if existingMode == "media" {
+				res.SkippedMedia++
+				continue
+			}
+		}
+		pol := DevicePolicy{
+			Mode:   targetMode,
+			LastIP: t.ip,
+		}
+		m.store.Policies[t.ip] = pol
+		if t.mac != "" {
+			m.store.Policies[t.mac] = pol
+		}
+		res.Updated++
+		res.AffectedIPs = append(res.AffectedIPs, t.ip)
+		aliasName := ""
+		if t.mac != "" {
+			aliasName = m.store.Aliases[t.mac]
+		}
+		if aliasName == "" {
+			aliasName = m.store.Aliases[t.ip]
+		}
+		rosItems = append(rosItems, rosSyncItem{ip: t.ip, alias: aliasName})
+	}
+	var saveErr error
+	if res.Updated > 0 {
+		saveErr = m.saveStoreLocked()
+	}
+	rosMgr := m.rosMgr
+	m.mu.Unlock()
+
+	if saveErr != nil {
+		return res, saveErr
+	}
+
+	if rosMgr != nil {
+		for _, item := range rosItems {
+			_ = rosMgr.SetClientProxy(item.ip, enable, item.alias)
+		}
+	}
+	return res, nil
+}
+
+// BatchSetDeviceProxy enables or disables proxy for all discovered devices atomically.
+func (m *Manager) BatchSetDeviceProxy(enable bool) error {
+	_, err := m.BatchSetDevicePolicies(nil, enable, false)
+	return err
 }
 
 // GetPolicies returns all stored routing policies.
@@ -618,5 +735,57 @@ func (m *Manager) GetDevices() []Device {
 		}
 	}
 
+	// Deterministic ordering prevents UI cards from jumping randomly across refreshes:
+	// 1. Online first -> 2. Custom alias or non-default mode first -> 3. IPv4 numeric asc -> 4. MAC lexical -> 5. Name
+	sortDevicesDeterministically(result)
+
 	return result
+}
+
+func isCustomOrNonDefaultMode(d Device) bool {
+	if d.IsCustom {
+		return true
+	}
+	mode := strings.ToLower(strings.TrimSpace(d.Mode))
+	return mode == "media" || mode == "bypass" || mode == "direct" || mode == "node"
+}
+
+func ipv4OrderKey(ipStr string) (uint32, bool) {
+	ip := net.ParseIP(strings.TrimSpace(ipStr))
+	if ip == nil {
+		return 0, false
+	}
+	v4 := ip.To4()
+	if v4 == nil {
+		return 0, false
+	}
+	return binary.BigEndian.Uint32(v4), true
+}
+
+func sortDevicesDeterministically(list []Device) {
+	sort.SliceStable(list, func(i, j int) bool {
+		a, b := list[i], list[j]
+		if a.Online != b.Online {
+			return a.Online
+		}
+		aPri := isCustomOrNonDefaultMode(a)
+		bPri := isCustomOrNonDefaultMode(b)
+		if aPri != bPri {
+			return aPri
+		}
+		aIP, aHasIP := ipv4OrderKey(a.IP)
+		bIP, bHasIP := ipv4OrderKey(b.IP)
+		if aHasIP != bHasIP {
+			return aHasIP
+		}
+		if aHasIP && aIP != bIP {
+			return aIP < bIP
+		}
+		aMAC := strings.ToUpper(strings.TrimSpace(a.MAC))
+		bMAC := strings.ToUpper(strings.TrimSpace(b.MAC))
+		if aMAC != bMAC {
+			return aMAC < bMAC
+		}
+		return strings.ToLower(a.Name) < strings.ToLower(b.Name)
+	})
 }

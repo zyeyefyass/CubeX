@@ -10,7 +10,7 @@ RED='\033[0;31m'
 NC='\033[0m'
 BOLD='\033[1m'
 
-CUBEX_DEFAULT_TAG="v10.1.2"
+CUBEX_DEFAULT_TAG="v10.1.3"
 CUBEX_GH_MIRRORS="https://gh-proxy.com DIRECT https://ghfast.top https://ghproxy.net https://gh.ddlc.top"
 CUBEX_FASTEST_MIRROR=""
 
@@ -1259,6 +1259,22 @@ apply_linux_netstack_tuning() {
 
     sysctl -w net.ipv4.ip_forward=1 >/dev/null 2>&1 || true
     sysctl -w net.ipv6.conf.all.forwarding=1 >/dev/null 2>&1 || true
+    sysctl -w net.ipv4.conf.all.rp_filter=0 >/dev/null 2>&1 || true
+    sysctl -w net.ipv4.conf.default.rp_filter=0 >/dev/null 2>&1 || true
+    CUBEX_IP_FORWARD_PERSISTED=0
+    if [ -d /etc/sysctl.d ] || mkdir -p /etc/sysctl.d 2>/dev/null; then
+        if {
+            printf '# CubeX managed IPv4/IPv6 transparent gateway sysctl baseline\n'
+            printf 'net.ipv4.ip_forward=1\n'
+            printf 'net.ipv6.conf.all.forwarding=1\n'
+            printf 'net.ipv4.conf.all.rp_filter=0\n'
+            printf 'net.ipv4.conf.default.rp_filter=0\n'
+        } > /etc/sysctl.d/99-cubex.conf 2>/dev/null; then
+            CUBEX_IP_FORWARD_PERSISTED=1
+            sysctl -p /etc/sysctl.d/99-cubex.conf >/dev/null 2>&1 || true
+        fi
+    fi
+    CUBEX_IP_FORWARD_VALUE=$(cat /proc/sys/net/ipv4/ip_forward 2>/dev/null | tr -d ' \t\r\n' || echo "")
     if [ "$TOTAL_MEM_KB" -le 600000 ]; then
         sysctl -w net.core.somaxconn=4096 >/dev/null 2>&1 || true
         sysctl -w net.core.netdev_max_backlog=8192 >/dev/null 2>&1 || true
@@ -1402,6 +1418,21 @@ cubex_apply_dns_self_loop_fix() {
                 _cadf_changed=1
             else
                 msg "${YELLOW}  ⚠️  无法写入 /etc/dhcp/dhclient.conf，请手动按指引配置。${NC}"
+            fi
+        fi
+    fi
+
+    if command -v systemctl >/dev/null 2>&1 && systemctl is-active --quiet systemd-resolved 2>/dev/null; then
+        if mkdir -p /etc/systemd/resolved.conf.d 2>/dev/null; then
+            if {
+                printf '# cubex-managed systemd-resolved anti-loop upstream\n'
+                printf '[Resolve]\n'
+                printf 'DNS=%s 223.5.5.5\n' "$_cadf_gw"
+                printf 'FallbackDNS=119.29.29.29\n'
+            } > /etc/systemd/resolved.conf.d/99-cubex.conf 2>/dev/null; then
+                systemctl restart systemd-resolved >/dev/null 2>&1 || true
+                msg "${GREEN}  ✓ 已幂等写入 /etc/systemd/resolved.conf.d/99-cubex.conf 并重载 systemd-resolved${NC}"
+                _cadf_changed=1
             fi
         fi
     fi

@@ -277,6 +277,9 @@
                       </div>
                     </div>
                   </div>
+                  <div class="px-3 py-2 rounded-lg border text-[11px] leading-relaxed cbx-text-sub" style="background: var(--cbx-surface-sub); border-color: var(--cbx-border-soft);">
+                    <strong class="cbx-text-main">路由器 Web 后台没有「静态路由」入口？</strong>如小米 / Redmi 路由器已开启 SSH，请直接展开右侧<strong class="cbx-text-main">「硬路由 SSH 静态回指与排障命令」</strong>，一键复制静态路由写入与开机持久化指令。
+                  </div>
                 </div>
               </div>
 
@@ -316,9 +319,11 @@
                       </button>
                     </div>
                   </div>
+                  <div role="alert" class="p-2.5 rounded-lg border text-xs leading-relaxed" style="background: var(--cbx-warn-bg); border-color: var(--cbx-warn-border); color: var(--cbx-warn-fg);">
+                    <strong>防 DNS 抢答警示（备用 DNS 强烈建议留空）：</strong>多数手机与电脑在同时收到主、备两个 DNS 时会<strong>并发请求或随机轮询</strong>，而非等主 DNS 宕机才切换。若填写主路由或运营商 IP 作为备用 DNS，容易触发抢答并返回真实 IP、绕过 <span class="font-mono">198.18.0.0/15</span> 映射，表现为<strong>国际站点时好时坏、偶发打不开</strong>。如非必须，请务必将备用 DNS 留空。
+                  </div>
                   <ul class="text-xs cbx-text-sub space-y-1.5 list-disc pl-4 leading-relaxed">
                     <li><strong class="cbx-text-main">默认网关不要改</strong>：继续保持主路由自身网关不变，国内网站/视频/下载直接走主路由物理线速直出，完全不绕路。</li>
-                    <li><strong class="cbx-text-main">停机无感保底</strong>：如果 CubeX 停机、断电或重启，内网设备会自动退回主路由与原宽带直连，不会拖垮全屋网络。</li>
                     <li><strong class="cbx-text-main">立即生效办法</strong>：路由器点「保存」后，把手机/电脑的 Wi-Fi 断开重连一次（或重启路由器），即可拿到新 DNS。</li>
                   </ul>
                 </div>
@@ -856,9 +861,9 @@
               <summary class="px-4 py-3 text-xs font-semibold cbx-text-main cursor-pointer select-none flex items-center justify-between gap-2" style="background: var(--cbx-surface-sub);">
                 <span class="inline-flex items-center gap-1.5 min-w-0">
                   <CbxIcon name="terminal" :size="14" style="color: var(--cbx-accent-fg);" class="shrink-0" />
-                  <span class="truncate">常见硬路由排障（小米 / Redmi 原生固件）</span>
+                  <span class="truncate">硬路由 SSH 静态回指与排障命令（小米 / Redmi）</span>
                 </span>
-                <span class="text-[11px] font-mono cbx-text-muted shrink-0">展开模板</span>
+                <span class="text-[11px] font-mono cbx-text-muted shrink-0">展开命令</span>
               </summary>
               <div class="p-4 border-t space-y-3.5 text-xs" style="border-color: var(--cbx-border-soft);">
                 <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] font-mono tabular-nums cbx-text-sub">
@@ -867,7 +872,23 @@
                 </div>
                 <div class="space-y-1.5">
                   <div class="flex items-center justify-between gap-2">
-                    <span class="font-semibold cbx-text-main">1. 小米 / Redmi（已开 SSH）顶层回环豁免</span>
+                    <span class="font-semibold cbx-text-main">1. SSH 添加并持久化 198.18.0.0/15 静态回指路由</span>
+                    <button
+                      type="button"
+                      @click="copyManualValue('xiaomi-static-route', xiaomiStaticRouteCmd)"
+                      class="px-2 py-0.5 rounded-md cbx-btn-ghost text-[11px] font-semibold cursor-pointer whitespace-nowrap shrink-0"
+                    >
+                      {{ copiedFieldKey === 'xiaomi-static-route' ? '已复制' : '复制命令' }}
+                    </button>
+                  </div>
+                  <p class="text-[11px] cbx-text-sub leading-relaxed">
+                    若小米 / Redmi 等硬路由管理网页无「静态路由」入口，登录路由器 SSH 后可直接写入并持久化（重启生效）：
+                  </p>
+                  <pre class="cbx-terminal-box p-2.5 text-[11px] font-mono cbx-term-text overflow-x-auto whitespace-pre-wrap break-all leading-relaxed">{{ xiaomiStaticRouteCmd }}</pre>
+                </div>
+                <div class="space-y-1.5 pt-2 border-t" style="border-color: var(--cbx-border-soft);">
+                  <div class="flex items-center justify-between gap-2">
+                    <span class="font-semibold cbx-text-main">2. 小米 / Redmi（已开 SSH）顶层回环豁免</span>
                     <button
                       type="button"
                       @click="copyManualValue('xiaomi-postrouting', xiaomiPostroutingCmd)"
@@ -883,7 +904,7 @@
                 </div>
                 <div class="space-y-2 pt-2 border-t" style="border-color: var(--cbx-border-soft);">
                   <div class="flex items-center justify-between gap-2">
-                    <span class="font-semibold cbx-text-main">2. DHCP Option 121 / 249 静态路由模板</span>
+                    <span class="font-semibold cbx-text-main">3. DHCP Option 121 / 249 静态路由模板</span>
                     <button
                       type="button"
                       @click="copyManualValue('dhcp-opt-121', dhcpOption121Cmd)"
@@ -1068,6 +1089,20 @@ const templateCubeXIP = computed(() => detectedCubeXIP.value || '<CubeX_IP>')
 const templateGatewayIP = computed(() => detectedGatewayIP.value || '<主路由网关_IP>')
 const templateSubnetCIDR = computed(() => String(bootstrap.value.subnet_cidr || '').trim() || '<局域网网段_CIDR>')
 
+const xiaomiStaticRouteCmd = computed(() => {
+  const cubex = templateCubeXIP.value
+  return [
+    `# 立即生效（临时写入内核路由表）`,
+    `ip route replace 198.18.0.0/15 via ${cubex}`,
+    `# 小米 / OpenWrt 类固件持久化（重启不丢）`,
+    `uci set network.cubex_fakeip=route`,
+    `uci set network.cubex_fakeip.interface='lan'`,
+    `uci set network.cubex_fakeip.target='198.18.0.0/15'`,
+    `uci set network.cubex_fakeip.gateway='${cubex}'`,
+    `uci commit network && /etc/init.d/network reload`,
+  ].join('\n')
+})
+
 const xiaomiPostroutingCmd = computed(() => [
   'iptables -C FORWARD -d 198.18.0.0/15 -j ACCEPT 2>/dev/null || iptables -I FORWARD 1 -d 198.18.0.0/15 -j ACCEPT',
   'iptables -C FORWARD -s 198.18.0.0/15 -j ACCEPT 2>/dev/null || iptables -I FORWARD 1 -s 198.18.0.0/15 -j ACCEPT',
@@ -1100,9 +1135,9 @@ const manualDnsFields = computed(() => [
   { key: 'dns-primary', label: 'LAN DHCP 首选 DNS', value: displayCubeXIP.value, copyValue: detectedCubeXIP.value },
   {
     key: 'dns-backup',
-    label: '备用 DNS（可选，旁路停机保底）',
-    value: detectedGatewayIP.value || '留空或填主路由自身 IP',
-    copyValue: detectedGatewayIP.value,
+    label: '备用 DNS（强烈建议留空 · 防 DNS 抢答）',
+    value: '留空（推荐，避免绕过分流）',
+    copyValue: '',
   },
 ])
 

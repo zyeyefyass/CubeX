@@ -2,7 +2,7 @@ version: "3.8"
 
 services:
   cubex:
-    image: fyasshole/cubex:v10.1.2
+    image: fyasshole/cubex:v10.1.3
     container_name: cubex
     restart: unless-stopped
     network_mode: host

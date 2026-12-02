@@ -11,20 +11,25 @@ import (
 )
 
 func TestRunDoctorCardWithWorkDirAndGenerateCard(t *testing.T) {
-	origProber := dohEndpointProber
+	origDom := domesticConnectivityProber
+	origPrx := proxyConnectivityProber
 	origIPFwd := readIPForwardFunc
 	origRPF := readRPFilterSysctlFunc
 	origRoute := readDefaultRouteFunc
 	origNAT := listNatPostroutingFunc
 	defer func() {
-		dohEndpointProber = origProber
+		domesticConnectivityProber = origDom
+		proxyConnectivityProber = origPrx
 		readIPForwardFunc = origIPFwd
 		readRPFilterSysctlFunc = origRPF
 		readDefaultRouteFunc = origRoute
 		listNatPostroutingFunc = origNAT
 	}()
-	dohEndpointProber = func(ctx context.Context, ipLiteral, port, serverName, queryDomain string) DoHProbeResult {
-		return DoHProbeResult{Endpoint: ipLiteral + ":" + port, Reachable: true, HTTPStatus: 200, LatencyMs: 12}
+	domesticConnectivityProber = func(ctx context.Context) ConnectivityProbeResult {
+		return ConnectivityProbeResult{Target: "domestic", Reachable: true, HTTPStatus: 204, LatencyMs: 12}
+	}
+	proxyConnectivityProber = func(ctx context.Context) ConnectivityProbeResult {
+		return ConnectivityProbeResult{Target: "overseas", ProxyUp: true, Reachable: true, HTTPStatus: 204, LatencyMs: 85}
 	}
 	readIPForwardFunc = func() (string, error) { return "1", nil }
 	readRPFilterSysctlFunc = func(iface string) (string, error) { return "2", nil }
@@ -40,13 +45,13 @@ func TestRunDoctorCardWithWorkDirAndGenerateCard(t *testing.T) {
 		t.Fatalf("expected >= 14 diagnostic checks, got %d", len(rep.Checks))
 	}
 	wantIDs := map[string]bool{
-		"doh_tcp443_comparison": false,
-		"host_ip_forward":       false,
-		"host_rp_filter":        false,
-		"host_nat_masquerade":   false,
-		"port_53_listener":      false,
-		"ca_root_certs":         false,
-		"disk_free_space":       false,
+		"domestic_proxy_connectivity": false,
+		"host_ip_forward":             false,
+		"host_rp_filter":              false,
+		"host_nat_masquerade":         false,
+		"port_53_listener":            false,
+		"ca_root_certs":               false,
+		"disk_free_space":             false,
 	}
 	for _, c := range rep.Checks {
 		if _, ok := wantIDs[c.ID]; ok {
@@ -97,66 +102,72 @@ func TestDoctorPersistSingleStoreAndDesensitize(t *testing.T) {
 	}
 }
 
-func TestV10_DoctorDoHTCP443ComparisonMatrixAndRealTLS(t *testing.T) {
-	origProber := dohEndpointProber
-	defer func() { dohEndpointProber = origProber }()
+func TestV1013_DoctorDomesticVsProxyConnectivityMatrix(t *testing.T) {
+	origDom := domesticConnectivityProber
+	origPrx := proxyConnectivityProber
+	defer func() {
+		domesticConnectivityProber = origDom
+		proxyConnectivityProber = origPrx
+	}()
 
-	// 1. Real httptest.NewTLSServer RFC 8484 test
-	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Header.Get("Content-Type") != "application/dns-message" {
-			w.WriteHeader(http.StatusUnsupportedMediaType)
-			return
-		}
-		w.WriteHeader(http.StatusOK)
-		_, _ = w.Write(make([]byte, 16))
+	// 1. Real httptest server probe (direct + HTTP proxy style)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusNoContent)
 	}))
 	defer srv.Close()
 	u, _ := url.Parse(srv.URL)
-	host, port := u.Hostname(), u.Port()
-	// Note: probeDoHEndpointDirect uses system TLS verification, so self-signed cert fails TLS as expected;
-	// verify buildRFC8484Query generates a valid DNS header + QNAME.
-	pkt := buildRFC8484Query("www.baidu.com")
-	if len(pkt) < 20 || pkt[2] != 0x01 || pkt[5] != 0x01 {
-		t.Fatalf("invalid RFC8484 query packet: %x", pkt)
+	directRes := probeHTTPTargets(context.Background(), []string{srv.URL}, "")
+	if !directRes.Reachable || directRes.HTTPStatus != http.StatusNoContent {
+		t.Fatalf("expected direct httptest probe to pass, got %+v", directRes)
 	}
-	_ = host
-	_ = port
+	proxyRes := probeHTTPTargets(context.Background(), []string{"http://example.invalid/generate_204"}, u.Host)
+	if !proxyRes.ProxyUp || !proxyRes.Reachable || proxyRes.HTTPStatus != http.StatusNoContent {
+		t.Fatalf("expected proxy httptest probe to pass, got %+v", proxyRes)
+	}
 
 	// 2. Both OK
-	dohEndpointProber = func(ctx context.Context, ipLiteral, p, sni, dom string) DoHProbeResult {
-		return DoHProbeResult{Endpoint: ipLiteral, Reachable: true, HTTPStatus: 200, LatencyMs: 15}
+	domesticConnectivityProber = func(ctx context.Context) ConnectivityProbeResult {
+		return ConnectivityProbeResult{Reachable: true, HTTPStatus: 204, LatencyMs: 14}
 	}
-	if st := checkDoHTCP443Comparison(context.Background()); !st.Passed {
+	proxyConnectivityProber = func(ctx context.Context) ConnectivityProbeResult {
+		return ConnectivityProbeResult{ProxyUp: true, Reachable: true, HTTPStatus: 204, LatencyMs: 92}
+	}
+	if st := checkDomesticVsProxyConnectivity(context.Background()); !st.Passed || !strings.Contains(st.Detail, "均畅通") {
 		t.Fatalf("expected BothOK to pass, got %+v", st)
 	}
 
-	// 3. Domestic OK + Overseas FAIL
-	dohEndpointProber = func(ctx context.Context, ipLiteral, p, sni, dom string) DoHProbeResult {
-		if ipLiteral == "223.5.5.5" {
-			return DoHProbeResult{Endpoint: ipLiteral, Reachable: true, HTTPStatus: 200, LatencyMs: 10}
-		}
-		return DoHProbeResult{Endpoint: ipLiteral, Reachable: false, Err: "i/o timeout"}
+	// 3. Domestic OK + Proxy port down
+	proxyConnectivityProber = func(ctx context.Context) ConnectivityProbeResult {
+		return ConnectivityProbeResult{ProxyUp: false, Reachable: false, Err: "本地代理端口 127.0.0.1:7890 未就绪"}
 	}
-	if st := checkDoHTCP443Comparison(context.Background()); st.Passed || !strings.Contains(st.Detail, "海外加密解析不通") {
-		t.Fatalf("expected DomesticOK_OverseasFail diagnosis, got %+v", st)
+	if st := checkDomesticVsProxyConnectivity(context.Background()); st.Passed || !strings.Contains(st.Detail, "尚未就绪") || !strings.Contains(st.Remediation, "排查顺序") {
+		t.Fatalf("expected ProxyDown diagnosis with remediation, got %+v", st)
 	}
 
-	// 4. Domestic FAIL + Overseas OK
-	dohEndpointProber = func(ctx context.Context, ipLiteral, p, sni, dom string) DoHProbeResult {
-		if ipLiteral == "223.5.5.5" {
-			return DoHProbeResult{Endpoint: ipLiteral, Reachable: false, Err: "timeout"}
-		}
-		return DoHProbeResult{Endpoint: ipLiteral, Reachable: true, HTTPStatus: 200, LatencyMs: 40}
+	// 4. Domestic OK + Proxy port up but outbound unreachable
+	proxyConnectivityProber = func(ctx context.Context) ConnectivityProbeResult {
+		return ConnectivityProbeResult{ProxyUp: true, Reachable: false, Err: "i/o timeout"}
 	}
-	if st := checkDoHTCP443Comparison(context.Background()); st.Passed || !strings.Contains(st.Detail, "国内加密解析异常") {
-		t.Fatalf("expected DomesticFail_OverseasOK diagnosis, got %+v", st)
+	if st := checkDomesticVsProxyConnectivity(context.Background()); st.Passed || !strings.Contains(st.Detail, "无法连通国际目标") || !strings.Contains(st.Remediation, "自建") {
+		t.Fatalf("expected ProxyOutboundFail diagnosis with tiered guidance, got %+v", st)
 	}
 
-	// 5. Both FAIL
-	dohEndpointProber = func(ctx context.Context, ipLiteral, p, sni, dom string) DoHProbeResult {
-		return DoHProbeResult{Endpoint: ipLiteral, Reachable: false, Err: "network unreachable"}
+	// 5. Domestic FAIL + Proxy OK
+	domesticConnectivityProber = func(ctx context.Context) ConnectivityProbeResult {
+		return ConnectivityProbeResult{Reachable: false, Err: "timeout"}
 	}
-	if st := checkDoHTCP443Comparison(context.Background()); st.Passed || !strings.Contains(st.Detail, "均不通") {
+	proxyConnectivityProber = func(ctx context.Context) ConnectivityProbeResult {
+		return ConnectivityProbeResult{ProxyUp: true, Reachable: true, HTTPStatus: 204, LatencyMs: 66}
+	}
+	if st := checkDomesticVsProxyConnectivity(context.Background()); st.Passed || !strings.Contains(st.Detail, "国内直连检测异常") {
+		t.Fatalf("expected DomesticFail_ProxyOK diagnosis, got %+v", st)
+	}
+
+	// 6. Both FAIL
+	proxyConnectivityProber = func(ctx context.Context) ConnectivityProbeResult {
+		return ConnectivityProbeResult{ProxyUp: false, Reachable: false, Err: "network unreachable"}
+	}
+	if st := checkDomesticVsProxyConnectivity(context.Background()); st.Passed || !strings.Contains(st.Detail, "均不通") {
 		t.Fatalf("expected BothFail diagnosis, got %+v", st)
 	}
 }

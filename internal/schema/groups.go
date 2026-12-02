@@ -96,14 +96,14 @@ var StandardRegions = []RegionDef{
 
 // RegionalFailoverOrder defines the cross-region multi-active disaster failover priority
 var RegionalFailoverOrder = map[string][]string{
-	"HK":     {"TW", "SG", "JP", "KR", "US"},
-	"TW":     {"HK", "JP", "SG", "KR", "US"},
-	"JP":     {"KR", "SG", "HK", "TW", "US"},
-	"KR":     {"JP", "HK", "SG", "TW", "US"},
-	"SG":     {"HK", "JP", "TW", "KR", "US"},
-	"US":     {"TW", "JP", "KR"},
-	"CUSTOM": {"HK", "JP", "SG", "TW", "KR", "US"},
-	"OTHERS": {"HK", "JP", "SG", "TW", "KR", "US"},
+	"HK":     {"TW", "SG", "JP", "KR", "US", "CUSTOM", "OTHERS"},
+	"TW":     {"HK", "JP", "SG", "KR", "US", "CUSTOM", "OTHERS"},
+	"JP":     {"KR", "SG", "HK", "TW", "US", "CUSTOM", "OTHERS"},
+	"KR":     {"JP", "HK", "SG", "TW", "US", "CUSTOM", "OTHERS"},
+	"SG":     {"HK", "JP", "TW", "KR", "US", "CUSTOM", "OTHERS"},
+	"US":     {"TW", "JP", "KR", "SG", "CUSTOM", "OTHERS"},
+	"CUSTOM": {"HK", "JP", "SG", "TW", "KR", "US", "OTHERS"},
+	"OTHERS": {"HK", "JP", "SG", "TW", "KR", "US", "CUSTOM"},
 }
 
 // StandardBusinessGroups defines standard application routing groups matching user's config.yaml.
@@ -465,6 +465,9 @@ func SyncAllStrategyGroups(ir *ConfigIR) {
 		}
 
 		hasNativeNodes := func(groupName string) bool {
+			if groupName == "" || groupName == "DIRECT" || groupName == "REJECT" || groupName == "block" {
+				return false
+			}
 			for _, reg := range StandardRegions {
 				if reg.AutoName == groupName || reg.FallName == groupName || reg.DisasterName == groupName {
 					return len(regionNodes[reg.ID]) > 0
@@ -473,56 +476,42 @@ func SyncAllStrategyGroups(ir *ConfigIR) {
 			return true
 		}
 
+		pickPreferredDefault := func(prefs []string) string {
+			// Pass 1: strictly choose preferred regional auto group that owns real native nodes
+			for _, pref := range prefs {
+				if containsString(candidates, pref) && hasNativeNodes(pref) {
+					return pref
+				}
+			}
+			// Pass 2: pick any candidate with real non-DIRECT nodes (covers custom/other/single nodes)
+			for _, c := range candidates {
+				if c == "DIRECT" || c == "REJECT" || c == "block" {
+					continue
+				}
+				if hasNativeNodes(c) {
+					return c
+				}
+			}
+			// Pass 3: only when zero real nodes exist anywhere, fall back to first preferred candidate
+			for _, pref := range prefs {
+				if containsString(candidates, pref) {
+					return pref
+				}
+			}
+			return candidates[0]
+		}
+
 		defaultNow := candidates[0]
 		if bg.Name == "Apple 服务" || bg.Name == "Microsoft" || bg.Name == "🎯 国内流量" {
 			defaultNow = "DIRECT"
 		} else if bg.Name == "AI" || bg.Name == "Gemini & Antigravity" {
-			// Prioritize low-latency Asia-Pacific AI-unlocked regions first (SG -> JP -> TW -> US)
-			for _, pref := range []string{"🇸🇬 新加坡自动", "🇯🇵 日本自动", "🇹🇼 台湾自动", "🇺🇸 美国自动"} {
-				if containsString(candidates, pref) && hasNativeNodes(pref) {
-					defaultNow = pref
-					break
-				}
-			}
-			if defaultNow == candidates[0] {
-				for _, pref := range []string{"🇸🇬 新加坡自动", "🇯🇵 日本自动", "🇹🇼 台湾自动", "🇺🇸 美国自动"} {
-					if containsString(candidates, pref) {
-						defaultNow = pref
-						break
-					}
-				}
-			}
+			// Prioritize low-latency Asia-Pacific AI-unlocked regions first (SG -> JP -> TW -> US -> CUSTOM -> OTHERS)
+			defaultNow = pickPreferredDefault([]string{"🇸🇬 新加坡自动", "🇯🇵 日本自动", "🇹🇼 台湾自动", "🇺🇸 美国自动", "🏠 自建自动", "🌐 其它自动"})
 		} else if bg.Name == "YouTube" || bg.Name == "Netflix & 流媒体" || bg.Name == "Google" {
-			for _, pref := range []string{"🇯🇵 日本自动", "🇭🇰 香港自动", "🇸🇬 新加坡自动", "🇹🇼 台湾自动"} {
-				if containsString(candidates, pref) && hasNativeNodes(pref) {
-					defaultNow = pref
-					break
-				}
-			}
-			if defaultNow == candidates[0] {
-				for _, pref := range []string{"🇯🇵 日本自动", "🇭🇰 香港自动", "🇸🇬 新加坡自动", "🇹🇼 台湾自动"} {
-					if containsString(candidates, pref) {
-						defaultNow = pref
-						break
-					}
-				}
-			}
+			defaultNow = pickPreferredDefault([]string{"🇯🇵 日本自动", "🇭🇰 香港自动", "🇸🇬 新加坡自动", "🇹🇼 台湾自动", "🇺🇸 美国自动", "🏠 自建自动", "🌐 其它自动"})
 		} else {
 			// All other foreign groups (🌐 国外流量, 🐟 漏网之鱼, Telegram, Twitter, GitHub, etc.)
-			for _, pref := range []string{"🇭🇰 香港自动", "🇯🇵 日本自动", "🇸🇬 新加坡自动", "🇹🇼 台湾自动", "🇺🇸 美国自动"} {
-				if containsString(candidates, pref) && hasNativeNodes(pref) {
-					defaultNow = pref
-					break
-				}
-			}
-			if defaultNow == candidates[0] {
-				for _, pref := range []string{"🇭🇰 香港自动", "🇯🇵 日本自动", "🇸🇬 新加坡自动", "🇹🇼 台湾自动", "🇺🇸 美国自动"} {
-					if containsString(candidates, pref) {
-						defaultNow = pref
-						break
-					}
-				}
-			}
+			defaultNow = pickPreferredDefault([]string{"🇭🇰 香港自动", "🇯🇵 日本自动", "🇸🇬 新加坡自动", "🇹🇼 台湾自动", "🇺🇸 美国自动", "🏠 自建自动", "🌐 其它自动"})
 		}
 
 		bizGrp := StrategyGroup{

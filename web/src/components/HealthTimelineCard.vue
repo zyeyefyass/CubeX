@@ -9,7 +9,7 @@
             <span>24 小时网络健康时间轴</span>
           </h3>
           <span class="cbx-dot-badge text-[11px] tabular-nums">
-            <span class="cbx-dot" :style="{ background: hasAlert ? 'var(--cbx-warn-fg, #f59e0b)' : 'var(--cbx-ok-fg)' }" aria-hidden="true"></span>
+            <span class="cbx-dot" :style="{ background: hasCrit ? '#ef4444' : (hasAlert ? 'var(--cbx-warn-fg, #f59e0b)' : 'var(--cbx-ok-fg)') }" aria-hidden="true"></span>
             <span>{{ timeline.total_24h || 0 }} 条记录</span>
           </span>
           <span v-if="viewMode === 'expert'" class="text-[11px] font-mono tabular-nums cbx-text-muted">
@@ -233,6 +233,8 @@ const activeCategory = ref('all')
 const timeline = ref({
   headline: '过去 24 小时网络运行平稳，未检测到异常抖动或切线',
   total_24h: 0,
+  warn_24h: 0,
+  crit_24h: 0,
   capacity: 256,
   ram_tier_mb: 256,
   est_memory_kb: 80,
@@ -242,7 +244,17 @@ const timeline = ref({
 
 let pollTimer = null
 
+const hasCrit = computed(() => {
+  if (typeof timeline.value.crit_24h === 'number') {
+    return timeline.value.crit_24h > 0
+  }
+  return (timeline.value.events || []).some((e) => e.level === 'CRIT')
+})
+
 const hasAlert = computed(() => {
+  if (typeof timeline.value.warn_24h === 'number' || typeof timeline.value.crit_24h === 'number') {
+    return ((timeline.value.warn_24h || 0) + (timeline.value.crit_24h || 0)) > 0
+  }
   const evs = timeline.value.events || []
   return evs.some((e) => e.level === 'WARN' || e.level === 'CRIT')
 })
@@ -271,11 +283,18 @@ function formatLocalTime(tsMs, withSeconds = false) {
   if (!tsMs) return '--:--'
   try {
     const d = new Date(tsMs)
+    const now = new Date()
     const hh = String(d.getHours()).padStart(2, '0')
     const mm = String(d.getMinutes()).padStart(2, '0')
-    if (!withSeconds) return `${hh}:${mm}`
-    const ss = String(d.getSeconds()).padStart(2, '0')
-    return `${hh}:${mm}:${ss}`
+    const timeStr = withSeconds ? `${hh}:${mm}:${String(d.getSeconds()).padStart(2, '0')}` : `${hh}:${mm}`
+    const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime()
+    const targetStart = new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime()
+    const dayDiff = Math.round((todayStart - targetStart) / 86400000)
+    if (dayDiff === 0) return timeStr
+    if (dayDiff === 1) return `昨天 ${timeStr}`
+    const mon = String(d.getMonth() + 1).padStart(2, '0')
+    const day = String(d.getDate()).padStart(2, '0')
+    return `${mon}-${day} ${timeStr}`
   } catch {
     return '--:--'
   }
@@ -285,7 +304,10 @@ async function fetchTimeline(fullLimit = false) {
   if (loading.value) return
   loading.value = true
   try {
-    const lim = fullLimit ? 256 : 30
+    const isModalOpen = Boolean(dialogRef.value && dialogRef.value.open)
+    const useFull = fullLimit || isModalOpen
+    const cap = Math.max(Number(timeline.value.capacity) || 256, 256)
+    const lim = useFull ? cap : 30
     const url = `/api/v1/telemetry/timeline?hours=24&category=${encodeURIComponent(activeCategory.value)}&limit=${lim}`
     const res = await apiFetch(url, { cache: 'no-store', skipWhenHidden: true, timeoutMs: 4000 })
     if (res.ok) {
@@ -328,7 +350,7 @@ function handleVisibilityChange() {
   } else {
     fetchTimeline(Boolean(dialogRef.value && dialogRef.value.open))
     if (pollTimer) clearInterval(pollTimer)
-    pollTimer = setInterval(() => fetchTimeline(false), 30000)
+    pollTimer = setInterval(() => fetchTimeline(Boolean(dialogRef.value && dialogRef.value.open)), 30000)
   }
 }
 
@@ -337,7 +359,7 @@ onMounted(() => {
   if (typeof document !== 'undefined') {
     document.addEventListener('visibilitychange', handleVisibilityChange)
     if (document.visibilityState === 'visible') {
-      pollTimer = setInterval(() => fetchTimeline(false), 30000)
+      pollTimer = setInterval(() => fetchTimeline(Boolean(dialogRef.value && dialogRef.value.open)), 30000)
     }
   }
 })

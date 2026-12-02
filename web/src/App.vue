@@ -424,7 +424,7 @@
                     </span>
                   </div>
                   <p class="text-xs cbx-text-sub mt-1">
-                    Universal IR 中间层驱动 · 遇到卡顿自动换线 · 故障保底直通不断网 · 零感自愈
+                    智能统一规则驱动 · 遇到卡顿自动换线 · 故障保底直通不断网 · 零感自愈
                   </p>
                 </div>
               </div>
@@ -582,7 +582,7 @@
                     </div>
                   </label>
                 </div>
-                <p class="text-xs cbx-text-sub mt-1">国内外主流业务实时多域延迟探针遥测 · 绿色秒开 / 蓝色顺畅 / 故障自动换线</p>
+                <p class="text-xs cbx-text-sub mt-1">国内外主流网站实时测速监控 · 绿色秒开 / 蓝色顺畅 / 故障自动换线</p>
               </div>
 
               <button @click="triggerAllServiceProbes" :disabled="probingServiceLatencies" title="立即刷新全部测速探针"
@@ -703,12 +703,12 @@
                 </div>
 
                 <div class="inline-flex items-center gap-1.5">
-                  <button @click="batchSetClients('all_proxy')" :disabled="batchProcessingClients"
+                  <button @click="openBatchClientsDialog('all_proxy')" :disabled="batchProcessingClients"
                     class="px-3 py-1.5 rounded-lg cbx-btn-ghost font-semibold text-xs flex items-center gap-1 cursor-pointer disabled:opacity-50">
                     <CbxIcon name="bolt" :size="13" /><span>全屋加速</span>
                   </button>
 
-                  <button @click="batchSetClients('all_direct')" :disabled="batchProcessingClients"
+                  <button @click="openBatchClientsDialog('all_direct')" :disabled="batchProcessingClients"
                     class="px-3 py-1.5 rounded-lg cbx-btn-ghost font-semibold text-xs flex items-center gap-1 cursor-pointer disabled:opacity-50">
                     <CbxIcon name="home" :size="13" /><span>全体直连</span>
                   </button>
@@ -812,7 +812,13 @@
                   :class="['px-2.5 py-1 rounded-md transition-colors font-medium cursor-pointer inline-flex items-center gap-1.5 border', clientFilterMode === 'online' ? 'cbx-text-main font-semibold' : 'border-transparent cbx-text-sub hover:cbx-text-main']"
                   :style="clientFilterMode === 'online' ? { background: 'var(--cbx-surface-elevated)', borderColor: 'var(--cbx-border)' } : {}">
                   <span class="cbx-dot" style="background: var(--cbx-accent-fg);" aria-hidden="true"></span>
-                  <span>在线</span>
+                  <span>在线 ({{ onlineClientsCount }})</span>
+                </button>
+                <button v-if="offlineClientsCount > 0" @click="clientFilterMode = 'offline'"
+                  :class="['px-2.5 py-1 rounded-md transition-colors font-medium cursor-pointer inline-flex items-center gap-1.5 border', clientFilterMode === 'offline' ? 'cbx-text-main font-semibold' : 'border-transparent cbx-text-sub hover:cbx-text-main']"
+                  :style="clientFilterMode === 'offline' ? { background: 'var(--cbx-surface-elevated)', borderColor: 'var(--cbx-border)' } : {}">
+                  <span class="cbx-dot" style="background: var(--cbx-text-muted);" aria-hidden="true"></span>
+                  <span>离线 ({{ offlineClientsCount }})</span>
                 </button>
               </div>
 
@@ -824,11 +830,12 @@
               </div>
             </div>
 
-            <!-- 全家设备卡片流 (去除单侧粗色条 · 统一 6px 语义圆点) -->
-            <div v-if="filteredLanClients.length > 0" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
-              <div v-for="dev in filteredLanClients" :key="dev.mac || dev.ip"
+            <!-- 全家设备卡片流 (去除单侧粗色条 · 统一 6px 语义圆点 · content-visibility 60FPS 优化) -->
+            <template v-if="filteredLanClients.length > 0">
+            <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+              <div v-for="dev in visibleLanClients" :key="dev.mac || dev.ip"
                 class="p-4 rounded-lg border transition-colors duration-150 relative group flex flex-col justify-between"
-                style="background: var(--cbx-surface-sub); border-color: var(--cbx-border);">
+                style="background: var(--cbx-surface-sub); border-color: var(--cbx-border); content-visibility: auto; contain: layout style paint; contain-intrinsic-size: 0 132px;">
 
                 <!-- 设备头部 -->
                 <div class="flex items-start gap-3">
@@ -867,13 +874,13 @@
                     <div class="text-xs font-semibold cbx-text-main flex items-center gap-1.5">
                       <span
                         class="cbx-dot"
-                        :style="{ background: (dev.mode === 'media' || dev.is_media) ? 'var(--cbx-purple-fg)' : (dev.is_proxied && dev.mode !== 'direct') ? 'var(--cbx-ok-fg)' : 'var(--cbx-text-muted)' }"
+                        :style="{ background: (dev.mode === 'media' || dev.is_media) ? 'var(--cbx-purple-fg)' : (dev.is_proxied && dev.mode !== 'direct' && dev.mode !== 'bypass') ? 'var(--cbx-ok-fg)' : 'var(--cbx-text-muted)' }"
                         aria-hidden="true"
                       ></span>
-                      <span>{{ (dev.mode === 'media' || dev.is_media) ? '影音/NAS专属' : (dev.is_proxied && dev.mode !== 'direct') ? '旁路加速' : (hostInfo.platform_type === 'routeros' ? '主路由直连' : '网关内核直连') }}</span>
+                      <span>{{ (dev.mode === 'media' || dev.is_media) ? '影音/NAS专属' : (dev.is_proxied && dev.mode !== 'direct' && dev.mode !== 'bypass') ? '旁路加速' : (hostInfo.platform_type === 'routeros' ? '主路由直连' : '网关内核直连') }}</span>
                     </div>
                     <div class="text-[10px] cbx-text-muted mt-0.5 truncate">
-                      {{ (dev.mode === 'media' || dev.is_media) ? '刮削与镜像加速 · PT与下载全直通' : (dev.is_proxied && dev.mode !== 'direct') ? '智能分流与防泄露' : (hostInfo.platform_type === 'routeros' ? '走主路由默认物理网关' : '经网关内核规则强制直出') }}
+                      {{ (dev.mode === 'media' || dev.is_media) ? '刮削与镜像加速 · PT与下载全直通' : (dev.is_proxied && dev.mode !== 'direct' && dev.mode !== 'bypass') ? '智能分流与防泄露' : (hostInfo.platform_type === 'routeros' ? '走主路由默认物理网关' : '经网关内核规则强制直出') }}
                     </div>
                   </div>
 
@@ -881,7 +888,7 @@
                     <div class="inline-flex items-center p-0.5 rounded-lg border shrink-0" style="background: var(--cbx-surface-card); border-color: var(--cbx-border);">
                       <button @click="setClientMode(dev, 'proxy')" :disabled="togglingClientIP === dev.ip"
                         class="px-2 py-1 rounded-md text-xs transition-colors cursor-pointer flex items-center gap-1 font-medium"
-                        :class="(dev.is_proxied && dev.mode !== 'media' && dev.mode !== 'direct') ? 'cbx-btn-primary' : 'cbx-text-sub hover:cbx-text-main'">
+                        :class="(dev.is_proxied && dev.mode !== 'media' && dev.mode !== 'direct' && dev.mode !== 'bypass') ? 'cbx-btn-primary' : 'cbx-text-sub hover:cbx-text-main'">
                         <CbxIcon v-if="togglingClientIP === dev.ip && targetTogglingMode === 'proxy'" name="refresh" :size="12" class="animate-spin" />
                         <span>旁路</span>
                       </button>
@@ -895,7 +902,7 @@
 
                       <button @click="setClientMode(dev, 'direct')" :disabled="togglingClientIP === dev.ip"
                         class="px-2 py-1 rounded-md text-xs transition-colors cursor-pointer flex items-center gap-1 font-medium"
-                        :class="(!dev.is_proxied || dev.mode === 'direct') ? 'cbx-btn-primary' : 'cbx-text-sub hover:cbx-text-main'">
+                        :class="(!dev.is_proxied || dev.mode === 'direct' || dev.mode === 'bypass') ? 'cbx-btn-primary' : 'cbx-text-sub hover:cbx-text-main'">
                         <CbxIcon v-if="togglingClientIP === dev.ip && targetTogglingMode === 'direct'" name="refresh" :size="12" class="animate-spin" />
                         <span>直连</span>
                       </button>
@@ -941,12 +948,89 @@
               </div>
             </div>
 
+            <!-- 超 12 台默认折叠与展开全部控制条 -->
+            <div v-if="hasHiddenLanClients || (showAllLanClients && filteredLanClients.length > LAN_CLIENTS_COLLAPSE_LIMIT)" class="flex items-center justify-center pt-1">
+              <button
+                type="button"
+                @click="showAllLanClients = !showAllLanClients"
+                class="px-4 py-1.5 rounded-lg border text-xs font-semibold cbx-btn-ghost cursor-pointer inline-flex items-center gap-1.5 tabular-nums"
+              >
+                <span>{{ showAllLanClients ? `收起设备列表（仅展示前 ${LAN_CLIENTS_COLLAPSE_LIMIT} 台）` : `展开全部剩余 ${filteredLanClients.length - LAN_CLIENTS_COLLAPSE_LIMIT} 台设备（共 ${filteredLanClients.length} 台）` }}</span>
+              </button>
+            </div>
+            </template>
+
             <!-- 空状态提示 -->
             <div v-else class="text-center py-8 space-y-1.5 rounded-lg border flex flex-col items-center" style="border-color: var(--cbx-border); background: var(--cbx-surface-sub);">
               <CbxIcon name="search" :size="24" class="cbx-text-muted" />
               <div class="text-sm font-semibold cbx-text-main">未找到匹配的局域网终端</div>
               <div class="text-xs cbx-text-muted">点击右上角刷新，或清除搜索条件</div>
             </div>
+
+            <!-- 原生 <dialog> 全屋批量切换二次确认弹窗（三关契约：✕ + Esc + 遮罩点击） -->
+            <dialog
+              ref="batchClientsDialogRef"
+              closedby="any"
+              aria-label="确认批量调整全屋设备分流档位"
+              class="p-0 rounded-2xl border shadow-2xl max-w-md w-[92vw] overflow-hidden backdrop:bg-slate-950/65 backdrop:backdrop-blur-sm"
+              style="background: var(--cbx-surface-card, #00223e); border-color: var(--cbx-border-strong, rgba(56,189,248,0.28)); color: var(--cbx-text-main, #e2e8f0);"
+              @cancel.prevent="closeBatchClientsDialog"
+              @click.self="closeBatchClientsDialog"
+            >
+              <div class="p-5 space-y-4" @click.stop>
+                <div class="flex items-start justify-between gap-3 border-b pb-3" style="border-color: var(--cbx-border-soft);">
+                  <div>
+                    <h4 class="text-sm sm:text-base font-bold cbx-text-main">
+                      {{ pendingBatchAction === 'all_proxy' ? '确认一键「全屋加速」？' : '确认一键「全体直连」？' }}
+                    </h4>
+                    <p class="text-xs cbx-text-sub mt-1 leading-relaxed">
+                      {{ pendingBatchAction === 'all_proxy'
+                        ? '将把局域网内所有设备统一切换为旁路智能分流加速，并立即原子重载双核规则与清理旧连接。'
+                        : '将把局域网内所有设备统一切换为直连上网（不走代理），并立即原子重载规则与清理旧连接。' }}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    aria-label="关闭批量确认弹窗"
+                    @click="closeBatchClientsDialog"
+                    class="w-7 h-7 rounded-lg border cbx-btn-ghost flex items-center justify-center text-xs cursor-pointer shrink-0"
+                  >
+                    ✕
+                  </button>
+                </div>
+
+                <label class="flex items-start gap-2.5 p-3 rounded-xl border cursor-pointer select-none" style="border-color: var(--cbx-border); background: var(--cbx-surface-sub);">
+                  <input type="checkbox" v-model="batchPreserveMedia" class="mt-0.5 rounded cursor-pointer accent-sky-500" />
+                  <div class="text-xs leading-relaxed">
+                    <div class="font-semibold cbx-text-main">
+                      保留已设为【影音/NAS】的设备档位（推荐）
+                      <span v-if="mediaClientsCount > 0" class="ml-1 font-mono tabular-nums cbx-text-muted">当前 {{ mediaClientsCount }} 台</span>
+                    </div>
+                    <div class="text-[11px] cbx-text-sub mt-0.5">
+                      防止误覆盖 NAS 刮削加速与 PT 下载直通策略。
+                    </div>
+                  </div>
+                </label>
+
+                <div class="flex items-center justify-end gap-2 pt-1">
+                  <button
+                    type="button"
+                    @click="closeBatchClientsDialog"
+                    class="px-3.5 py-1.5 rounded-lg border text-xs font-semibold cbx-btn-ghost cursor-pointer"
+                  >
+                    取消
+                  </button>
+                  <button
+                    type="button"
+                    :disabled="batchProcessingClients"
+                    @click="confirmBatchSetClients"
+                    class="px-4 py-1.5 rounded-lg text-xs font-semibold cbx-btn-primary cursor-pointer disabled:opacity-50"
+                  >
+                    {{ batchProcessingClients ? '正在执行...' : (pendingBatchAction === 'all_proxy' ? '确认全屋加速' : '确认全体直连') }}
+                  </button>
+                </div>
+              </div>
+            </dialog>
           </section>
 
           <!-- 极简模式底部柔和过渡提示 -->
@@ -1078,30 +1162,6 @@
 
               <div class="flex items-center gap-2 flex-wrap min-w-0">
 
-                <!-- 极简 / 完整视图 快捷切换（持久化） -->
-                <div class="inline-flex items-center p-1 cbx-sub-card gap-1" role="group" aria-label="策略视图模式切换">
-                  <button
-                    type="button"
-                    @click="setRoutingViewMode('minimal')"
-                    :class="[
-                      'px-3 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer select-none',
-                      routingViewMode === 'minimal' ? 'cbx-badge-info shadow-sm' : 'cbx-text-sub hover:cbx-text-main'
-                    ]"
-                  >
-                    极简视图
-                  </button>
-                  <button
-                    type="button"
-                    @click="setRoutingViewMode('full')"
-                    :class="[
-                      'px-3 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer select-none',
-                      routingViewMode === 'full' ? 'cbx-badge-info shadow-sm' : 'cbx-text-sub hover:cbx-text-main'
-                    ]"
-                  >
-                    完整视图
-                  </button>
-                </div>
-
                 <button @click="runAllLatencyTest" :disabled="testingLatency"
 
                   class="min-h-[40px] px-3.5 rounded-2xl text-xs font-bold cbx-btn-ghost transition flex items-center gap-1.5 shadow-sm active:scale-95 whitespace-nowrap cursor-pointer">
@@ -1203,17 +1263,26 @@
                 <div class="flex flex-wrap items-center justify-between gap-2">
                   <div class="flex items-center gap-2 flex-wrap">
                     <span class="px-2 py-0.5 rounded-full text-[11px] font-bold cbx-badge-info border">极简聚焦</span>
-                    <span class="text-xs font-bold cbx-text-main">仅凸显 Proxy / Streaming / AI 等核心策略</span>
+                    <span class="text-xs font-bold cbx-text-main">仅聚焦国外流量 / 流媒体 / AI 等核心常用分流策略</span>
                     <span class="text-[11px] font-mono tabular-nums cbx-text-muted">({{ displayedPolicies.length }} 组)</span>
                   </div>
-                  <button
-                    v-if="routingRegionFilter !== 'ALL'"
-                    type="button"
-                    @click="applyRegionToCorePolicies(routingRegionFilter)"
-                    class="px-3 py-1 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-[11px] font-bold transition active:scale-95 cursor-pointer"
-                  >
-                    一键将核心策略切至「{{ selectedRegionFilterLabel }}」
-                  </button>
+                  <div class="flex items-center gap-2 flex-wrap">
+                    <button
+                      v-if="routingRegionFilter !== 'ALL'"
+                      type="button"
+                      @click="applyRegionToCorePolicies(routingRegionFilter)"
+                      class="px-3 py-1 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-[11px] font-bold transition active:scale-95 cursor-pointer"
+                    >
+                      一键将核心策略切至「{{ selectedRegionFilterLabel }}」
+                    </button>
+                    <button
+                      type="button"
+                      @click="setUiViewMode('expert')"
+                      class="px-2.5 py-1 rounded-lg cbx-btn-ghost text-[11px] font-semibold cursor-pointer whitespace-nowrap"
+                    >
+                      展开全部（专家模式）
+                    </button>
+                  </div>
                 </div>
 
                 <div class="flex items-center gap-1.5 flex-wrap">
@@ -3338,8 +3407,8 @@
 
         <!-- ════════════════════════════════════════════════════════════════ -->
 
-        <RulesTab v-else-if="activeMasterTab === 'rules'" />
-        <SystemTab v-else-if="activeMasterTab === 'system'" />
+        <RulesTab v-else-if="activeMasterTab === 'rules'" :view-mode="uiViewMode" @switch-expert="setUiViewMode('expert')" />
+        <SystemTab v-else-if="activeMasterTab === 'system'" :view-mode="uiViewMode" @switch-expert="setUiViewMode('expert')" />
 
       </main>
 
@@ -10360,24 +10429,26 @@ async function getDesensitizedDiagnosticData() {
 
 }
 
-async function copyDiagnosticMarkdown() {
-
-  showToast('正在生成脱敏排障报告...')
-
+async function copyDiagnosticMarkdown(options = {}) {
+  const silent = Boolean(options && options.silent)
+  if (!silent) showToast('正在生成脱敏排障报告...')
   try {
-
     const data = await getDesensitizedDiagnosticData()
-
     const md = buildDiagnosticMarkdown(data)
-
-    await copyToClipboard(md, '📋 脱敏排障报告已复制到剪贴板，可直接粘贴！')
-
+    const copied = await copyTextToClipboard(md)
+    if (copied) {
+      const msg = '脱敏排障报告已复制到剪贴板，可直接粘贴！'
+      if (!silent) showToast(msg)
+      return { ok: true, message: msg, text: md }
+    }
+    const failMsg = '浏览器拦截了自动复制，请重试或改用「问题反馈」导出'
+    if (!silent) showToast(failMsg, true)
+    return { ok: false, message: failMsg, text: md }
   } catch (e) {
-
-    showToast('生成报告失败: ' + e.message, true)
-
+    const errMsg = '生成报告失败: ' + (e?.message || e)
+    if (!silent) showToast(errMsg, true)
+    return { ok: false, message: errMsg }
   }
-
 }
 
 function buildDiagnosticMarkdown(data) {
@@ -12328,7 +12399,7 @@ let toastTimer = null
 function sanitizeUserNotice(raw) {
   let text = String(raw || '').trim()
   if (!text) return ''
-  text = text.replace(/[⚡🛡️🚀🔥🎉⚠️❌✅💎👑🔻⚖️📋🔀⏸️]/g, '').replace(/\s{2,}/g, ' ').trim()
+  text = text.replace(/[\u26A1\u{1F6E1}\u{1F680}\u{1F525}\u{1F389}\u26A0\u274C\u2705\u{1F48E}\u{1F451}\u{1F53B}\u2696\u{1F4CB}\u{1F500}\u23F8\u{1F50D}\u{1F3E0}\u{1F512}\u{1F510}\u{1F513}\u{1F3AF}\u2728\u{1F504}\uFE0F]/gu, '').replace(/\s{2,}/g, ' ').trim()
   const lower = text.toLowerCase()
   if (lower.includes('passwordless_guard') || lower.includes('http 403') || lower === '403') {
     return '为防误改主路由，请先在系统页设置后台登录密码'
@@ -12400,7 +12471,7 @@ async function runSecurityAudit() {
 
   securityAudit.value.loading = true
 
-  showToast('⚡ 正在执行全维度硬核安全防泄露渗透测试...')
+  showToast('正在执行 6 项网络防泄露安全检查...')
 
   try {
 
@@ -12969,48 +13040,54 @@ async function toggleClientProxy(client) {
   await setClientMode(client, isCurrentlyProxied ? 'direct' : 'proxy')
 }
 
-async function batchSetClients(action) {
+const LAN_CLIENTS_COLLAPSE_LIMIT = 12
+const showAllLanClients = ref(false)
+const batchClientsDialogRef = ref(null)
+const pendingBatchAction = ref('all_proxy')
+const batchPreserveMedia = ref(true)
 
-  if (batchProcessingClients.value) return
-
-  batchProcessingClients.value = true
-
-  try {
-
-    const res = await apiFetch('/api/v1/host/router/clients/batch', {
-
-      method: 'POST',
-
-      headers: { 'Content-Type': 'application/json' },
-
-      body: JSON.stringify({ action })
-
-    })
-
-    const data = await res.json()
-
-    if (data.status === 'ok') {
-
-      showToast(action === 'all_proxy' ? '⚡ 已一键将全家设备接入 CubeX 旁路加速！' : '🏠 已一键将全家设备回归主路由直连！')
-
-      await fetchLanClients(true)
-
-    } else {
-
-      showToast('⚠️ 批量操作失败: ' + (data.error || '未知错误'), true)
-
-    }
-
-  } catch (e) {
-
-    showToast('⚠️ 请求异常: ' + e.message, true)
-
-  } finally {
-
-    batchProcessingClients.value = false
-
+function openBatchClientsDialog(action) {
+  pendingBatchAction.value = action === 'all_direct' ? 'all_direct' : 'all_proxy'
+  batchPreserveMedia.value = true
+  if (batchClientsDialogRef.value && !batchClientsDialogRef.value.open) {
+    batchClientsDialogRef.value.showModal()
   }
+}
 
+function closeBatchClientsDialog() {
+  if (batchClientsDialogRef.value && batchClientsDialogRef.value.open) {
+    batchClientsDialogRef.value.close()
+  }
+}
+
+async function confirmBatchSetClients() {
+  const action = pendingBatchAction.value
+  const preserveMedia = batchPreserveMedia.value
+  closeBatchClientsDialog()
+  await batchSetClients(action, preserveMedia)
+}
+
+async function batchSetClients(action, preserveMedia = true) {
+  if (batchProcessingClients.value) return
+  batchProcessingClients.value = true
+  try {
+    const res = await apiFetch('/api/v1/host/router/clients/batch', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action, preserve_media: Boolean(preserveMedia) })
+    })
+    const data = await res.json()
+    if (data.status === 'ok') {
+      showToast(data.message || (action === 'all_proxy' ? '已一键将全家设备接入 CubeX 旁路加速！' : '已一键将全家设备回归直连！'))
+      await fetchLanClients(true)
+    } else {
+      showToast('批量操作失败: ' + (data.error || '未知错误'), true)
+    }
+  } catch (e) {
+    showToast('请求异常: ' + e.message, true)
+  } finally {
+    batchProcessingClients.value = false
+  }
 }
 
 async function saveClientAlias(client) {
@@ -13084,20 +13161,42 @@ const filteredLanClients = computed(() => {
   }
 
   if (clientFilterMode.value === 'proxy') {
-    list = list.filter(c => c.is_proxied && c.mode !== 'media' && c.mode !== 'direct')
+    list = list.filter(c => c.is_proxied && c.mode !== 'media' && c.mode !== 'direct' && c.mode !== 'bypass')
   } else if (clientFilterMode.value === 'media') {
     list = list.filter(c => c.mode === 'media' || c.is_media)
   } else if (clientFilterMode.value === 'direct') {
-    list = list.filter(c => !c.is_proxied || c.mode === 'direct')
+    list = list.filter(c => !c.is_proxied || c.mode === 'direct' || c.mode === 'bypass')
   } else if (clientFilterMode.value === 'online') {
     list = list.filter(c => c.online)
+  } else if (clientFilterMode.value === 'offline') {
+    list = list.filter(c => !c.online)
   }
 
   return list
 })
 
+const visibleLanClients = computed(() => {
+  const list = filteredLanClients.value
+  if (showAllLanClients.value || clientSearchQuery.value.trim() !== '' || list.length <= LAN_CLIENTS_COLLAPSE_LIMIT) {
+    return list
+  }
+  return list.slice(0, LAN_CLIENTS_COLLAPSE_LIMIT)
+})
+
+const hasHiddenLanClients = computed(() => {
+  return !showAllLanClients.value && clientSearchQuery.value.trim() === '' && filteredLanClients.value.length > LAN_CLIENTS_COLLAPSE_LIMIT
+})
+
+const onlineClientsCount = computed(() => {
+  return (lanClients.value || []).filter(c => c.online).length
+})
+
+const offlineClientsCount = computed(() => {
+  return (lanClients.value || []).filter(c => !c.online).length
+})
+
 const proxiedClientsCount = computed(() => {
-  return (lanClients.value || []).filter(c => c.is_proxied && c.mode !== 'media' && c.mode !== 'direct').length
+  return (lanClients.value || []).filter(c => c.is_proxied && c.mode !== 'media' && c.mode !== 'direct' && c.mode !== 'bypass').length
 })
 
 const mediaClientsCount = computed(() => {
@@ -13105,7 +13204,7 @@ const mediaClientsCount = computed(() => {
 })
 
 const directClientsCount = computed(() => {
-  return (lanClients.value || []).filter(c => !c.is_proxied || c.mode === 'direct').length
+  return (lanClients.value || []).filter(c => !c.is_proxied || c.mode === 'direct' || c.mode === 'bypass').length
 })
 
 function getDeviceIcon(client) {
@@ -18538,22 +18637,8 @@ const filteredPolicies = computed(() => {
 
 })
 
-const ROUTING_VIEW_MODE_KEY = 'cubex_routing_view_mode'
-const routingViewMode = ref((() => {
-  try {
-    const saved = localStorage.getItem(ROUTING_VIEW_MODE_KEY)
-    if (saved === 'minimal' || saved === 'full') return saved
-  } catch (e) {}
-  return 'full'
-})())
-
-function setRoutingViewMode(mode) {
-  const normalized = mode === 'minimal' ? 'minimal' : 'full'
-  routingViewMode.value = normalized
-  try {
-    localStorage.setItem(ROUTING_VIEW_MODE_KEY, normalized)
-  } catch (e) {}
-}
+// 顶栏「极简 / 专家」总控统一驱动策略视图（彻底消除局部重复视图开关）
+const routingViewMode = computed(() => (uiViewMode.value === 'simple' ? 'minimal' : 'full'))
 
 const routingRegionFilter = ref('ALL')
 

@@ -131,3 +131,56 @@ func TestSSEBroadcasterDisconnectZeroLeak(t *testing.T) {
 	b.CloseAll()
 	b.CloseAll()
 }
+
+func TestV1013_Timeline24HClampFoldingAndWarnCritCounts(t *testing.T) {
+	rec := NewFlightRecorderWithCapacity(256, 256)
+
+	// 1. Interleaved WARN events within 60s across last 5 slots should fold cleanly
+	rec.Record(CatDNSJitter, "WARN", "DNS 波动 #1", 120)
+	rec.Record(CatEngineSwitch, "INFO", "双核热切 Mihomo -> sing-box", 800)
+	rec.Record(CatDNSJitter, "WARN", "DNS 波动 #2", 140)
+	rec.Record(CatConfigLKG, "CRIT", "核心配置异常已回滚至保底存档", 250)
+
+	snap := rec.Timeline24H(24, "all", 999)
+	if snap.Total24h != 3 {
+		t.Fatalf("expected 3 folded events (DNS WARN folded across interleaved INFO), got %d", snap.Total24h)
+	}
+	if snap.Warn24h != 1 || snap.Crit24h != 1 {
+		t.Fatalf("expected warn_24h=1 crit_24h=1, got warn=%d crit=%d", snap.Warn24h, snap.Crit24h)
+	}
+	if !strings.Contains(snap.Headline, "严重告警") {
+		t.Fatalf("expected honest CRIT headline, got %q", snap.Headline)
+	}
+
+	// Verify repeat_count incremented on folded DNS jitter event
+	foundFolded := false
+	for _, ev := range snap.Events {
+		if ev.Category == CatDNSJitter && ev.RepeatCount == 2 {
+			foundFolded = true
+		}
+	}
+	if !foundFolded {
+		t.Fatalf("expected folded DNS jitter event with repeat_count=2, got %+v", snap.Events)
+	}
+
+	// 2. Verify limit > cap clamps to cap (not 100!)
+	recLarge := NewFlightRecorderWithCapacity(256, 256)
+	for i := 0; i < 150; i++ {
+		recLarge.Record(CatEngineSwitch, "INFO", "常规热切验证", 500)
+	}
+	fullSnap := recLarge.Timeline24H(24, "all", 512)
+	if len(fullSnap.Events) != 150 {
+		t.Fatalf("expected limit>cap clamped to cap returning all 150 events (not 100), got %d", len(fullSnap.Events))
+	}
+
+	// 3. Verify expired events (>24h ago) naturally age out of warn_24h / crit_24h
+	recAge := NewFlightRecorderWithCapacity(64, 256)
+	recAge.Record(CatConfigLKG, "CRIT", "25 小时前的旧告警", 100)
+	recAge.mu.Lock()
+	recAge.ring[0].Timestamp = time.Now().Add(-25 * time.Hour).UnixMilli()
+	recAge.mu.Unlock()
+	ageSnap := recAge.Timeline24H(24, "all", 64)
+	if ageSnap.Total24h != 0 || ageSnap.Warn24h != 0 || ageSnap.Crit24h != 0 {
+		t.Fatalf("expected aged-out CRIT event to decay to 0, got total=%d warn=%d crit=%d", ageSnap.Total24h, ageSnap.Warn24h, ageSnap.Crit24h)
+	}
+}

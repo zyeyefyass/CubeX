@@ -12,7 +12,7 @@
             </span>
           </div>
           <p class="text-xs cbx-text-sub">
-            本地直出三路探针并发验收：国内直连、国外加速与 Fake-IP DNS 映射
+            本地三路并发验收：国内直连、国际加速与虚拟分流解析
           </p>
         </div>
 

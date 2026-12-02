@@ -1,14 +1,13 @@
 package diagnostics
 
 import (
-	"bytes"
 	"context"
-	"crypto/tls"
 	"crypto/x509"
 	"fmt"
 	"io"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -74,7 +73,7 @@ func RunDoctorCardWithWorkDir(ctx context.Context, hostIP string, controlPort in
 	checks = append(checks, checkResolvConfSelfLoop(hostIP))
 	persistCheck := checkPersistMount(workDir)
 	checks = append(checks, persistCheck)
-	checks = append(checks, checkDoHTCP443Comparison(ctx))
+	checks = append(checks, checkDomesticVsProxyConnectivity(ctx))
 	checks = append(checks, checkHostIPForward())
 	checks = append(checks, checkHostRPFilter(ctx))
 	checks = append(checks, checkHostNatPostroutingMasquerade(ctx))
@@ -345,18 +344,21 @@ func checkPersistMountWithStore(storeDir, etcDir, dataDir, mountInfo string, inD
 	return item
 }
 
-// DoHProbeResult records the outcome of a direct TCP-443 RFC 8484 DoH probe bypassing Fake-IP.
-type DoHProbeResult struct {
-	Endpoint   string
-	Reachable  bool
-	HTTPStatus int
-	LatencyMs  int64
-	Err        string
+// ConnectivityProbeResult records the outcome of a lightweight HTTP connectivity check.
+type ConnectivityProbeResult struct {
+	Target      string
+	ViaProxy    string
+	Reachable   bool
+	ProxyUp     bool
+	HTTPStatus  int
+	LatencyMs   int64
+	Err         string
 }
 
 var (
-	dohEndpointProber = probeDoHEndpointDirect
-	readIPForwardFunc = func() (string, error) {
+	domesticConnectivityProber = probeDomesticDirectHTTP
+	proxyConnectivityProber    = probeProxyOutboundHTTP
+	readIPForwardFunc          = func() (string, error) {
 		b, err := os.ReadFile("/proc/sys/net/ipv4/ip_forward")
 		return strings.TrimSpace(string(b)), err
 	}
@@ -368,116 +370,143 @@ var (
 	diskFreeBytesFunc      = getFreeDiskBytesOS
 )
 
-func buildRFC8484Query(domain string) []byte {
-	var pkt bytes.Buffer
-	// Header: ID=0x1337, RD=1, QDCOUNT=1
-	pkt.Write([]byte{0x13, 0x37, 0x01, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00})
-	for _, lbl := range strings.Split(strings.TrimSuffix(domain, "."), ".") {
-		if len(lbl) == 0 || len(lbl) > 63 {
+func probeHTTPTargets(ctx context.Context, targets []string, proxyAddr string) ConnectivityProbeResult {
+	res := ConnectivityProbeResult{ViaProxy: proxyAddr}
+	var proxyURL *url.URL
+	if strings.TrimSpace(proxyAddr) != "" {
+		// Verify local mixed proxy port is listening before attempting HTTP over proxy.
+		dialer := &net.Dialer{Timeout: 600 * time.Millisecond}
+		conn, err := dialer.DialContext(ctx, "tcp", proxyAddr)
+		if err != nil {
+			res.Target = targets[0]
+			res.ProxyUp = false
+			res.Err = fmt.Sprintf("本地代理端口 %s 未就绪 (%v)", proxyAddr, err)
+			return res
+		}
+		_ = conn.Close()
+		res.ProxyUp = true
+		u, err := url.Parse("http://" + proxyAddr)
+		if err != nil {
+			res.Target = targets[0]
+			res.Err = err.Error()
+			return res
+		}
+		proxyURL = u
+	}
+
+	var lastErr string
+	for _, target := range targets {
+		res.Target = target
+		pCtx, cancel := context.WithTimeout(ctx, 2200*time.Millisecond)
+		tr := &http.Transport{
+			Proxy: func(_ *http.Request) (*url.URL, error) {
+				return proxyURL, nil
+			},
+			DialContext: (&net.Dialer{
+				Timeout: 1600 * time.Millisecond,
+			}).DialContext,
+			DisableKeepAlives: true,
+		}
+		client := &http.Client{
+			Transport: tr,
+			Timeout:   2200 * time.Millisecond,
+			CheckRedirect: func(_ *http.Request, _ []*http.Request) error {
+				return http.ErrUseLastResponse
+			},
+		}
+		req, err := http.NewRequestWithContext(pCtx, http.MethodGet, target, nil)
+		if err != nil {
+			tr.CloseIdleConnections()
+			cancel()
+			lastErr = err.Error()
 			continue
 		}
-		pkt.WriteByte(byte(len(lbl)))
-		pkt.WriteString(lbl)
-	}
-	pkt.Write([]byte{0x00, 0x00, 0x01, 0x00, 0x01}) // root label, QTYPE=A, QCLASS=IN
-	return pkt.Bytes()
-}
+		req.Header.Set("User-Agent", "CubeX-Doctor/10")
+		t0 := time.Now()
+		resp, err := client.Do(req)
+		elapsed := time.Since(t0).Milliseconds()
+		if err != nil {
+			tr.CloseIdleConnections()
+			cancel()
+			lastErr = err.Error()
+			continue
+		}
+		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 512))
+		_ = resp.Body.Close()
+		tr.CloseIdleConnections()
+		cancel()
 
-func probeDoHEndpointDirect(ctx context.Context, ipLiteral, port, serverName, queryDomain string) DoHProbeResult {
-	if strings.TrimSpace(port) == "" {
-		port = "443"
+		res.LatencyMs = elapsed
+		res.HTTPStatus = resp.StatusCode
+		if resp.StatusCode >= 200 && resp.StatusCode < 400 {
+			res.Reachable = true
+			res.Err = ""
+			return res
+		}
+		lastErr = fmt.Sprintf("HTTP %d", resp.StatusCode)
 	}
-	res := DoHProbeResult{Endpoint: net.JoinHostPort(ipLiteral, port) + " (" + serverName + ")"}
-	pCtx, cancel := context.WithTimeout(ctx, 1800*time.Millisecond)
-	defer cancel()
-
-	dialer := &net.Dialer{Timeout: 1500 * time.Millisecond}
-	tr := &http.Transport{
-		Proxy: nil,
-		DialContext: func(dCtx context.Context, network, _ string) (net.Conn, error) {
-			return dialer.DialContext(dCtx, "tcp4", net.JoinHostPort(ipLiteral, port))
-		},
-		TLSClientConfig: &tls.Config{
-			ServerName: serverName,
-			MinVersion: tls.VersionTLS12,
-		},
-		DisableKeepAlives: true,
-	}
-	defer tr.CloseIdleConnections()
-
-	client := &http.Client{Transport: tr, Timeout: 1800 * time.Millisecond}
-	wire := buildRFC8484Query(queryDomain)
-	req, err := http.NewRequestWithContext(pCtx, http.MethodPost, "https://"+net.JoinHostPort(ipLiteral, port)+"/dns-query", bytes.NewReader(wire))
-	if err != nil {
-		res.Err = err.Error()
-		return res
-	}
-	req.Host = serverName
-	req.Header.Set("Content-Type", "application/dns-message")
-	req.Header.Set("Accept", "application/dns-message")
-
-	t0 := time.Now()
-	resp, err := client.Do(req)
-	res.LatencyMs = time.Since(t0).Milliseconds()
-	if err != nil {
-		res.Err = err.Error()
-		return res
-	}
-	defer resp.Body.Close()
-	res.HTTPStatus = resp.StatusCode
-	body, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
-	if resp.StatusCode == http.StatusOK && len(body) >= 12 {
-		res.Reachable = true
-	} else {
-		res.Err = fmt.Sprintf("HTTP %d (bytes=%d)", resp.StatusCode, len(body))
-	}
+	res.Err = lastErr
 	return res
 }
 
-func checkDoHTCP443Comparison(ctx context.Context) CheckItemStatus {
+func probeDomesticDirectHTTP(ctx context.Context) ConnectivityProbeResult {
+	return probeHTTPTargets(ctx, []string{
+		"http://connect.rom.miui.com/generate_204",
+		"http://connectivitycheck.platform.hicloud.com/generate_204",
+	}, "")
+}
+
+func probeProxyOutboundHTTP(ctx context.Context) ConnectivityProbeResult {
+	proxyAddr := config.ResolveMixedProxyAddr(0)
+	return probeHTTPTargets(ctx, []string{
+		"http://cp.cloudflare.com/generate_204",
+		"http://www.gstatic.com/generate_204",
+	}, proxyAddr)
+}
+
+func checkDomesticVsProxyConnectivity(ctx context.Context) CheckItemStatus {
 	item := CheckItemStatus{
-		ID:       "doh_tcp443_comparison",
-		Title:    "国内 / 海外加密解析连通性对比",
+		ID:       "domestic_proxy_connectivity",
+		Title:    "国内直连 vs 当前分流出口连通性",
 		Severity: "RECOMMENDED",
 	}
-	pCtx, cancel := context.WithTimeout(ctx, 2200*time.Millisecond)
+	pCtx, cancel := context.WithTimeout(ctx, 3500*time.Millisecond)
 	defer cancel()
 
-	var domRes, ovRes DoHProbeResult
+	var domRes, prxRes ConnectivityProbeResult
 	var wg sync.WaitGroup
 	wg.Add(2)
 	go func() {
 		defer wg.Done()
-		domRes = dohEndpointProber(pCtx, "223.5.5.5", "443", "dns.alidns.com", "www.baidu.com")
+		domRes = domesticConnectivityProber(pCtx)
 	}()
 	go func() {
 		defer wg.Done()
-		ovRes = dohEndpointProber(pCtx, "1.1.1.1", "443", "cloudflare-dns.com", "www.google.com")
-		if !ovRes.Reachable {
-			fb := dohEndpointProber(pCtx, "8.8.8.8", "443", "dns.google", "www.google.com")
-			if fb.Reachable {
-				ovRes = fb
-			}
-		}
+		prxRes = proxyConnectivityProber(pCtx)
 	}()
 	wg.Wait()
 
 	switch {
-	case domRes.Reachable && ovRes.Reachable:
+	case domRes.Reachable && prxRes.Reachable:
 		item.Passed = true
-		item.Detail = fmt.Sprintf("国内与海外加密解析均正常：国内 %s（%d 毫秒）| 海外 %s（%d 毫秒）", domRes.Endpoint, domRes.LatencyMs, ovRes.Endpoint, ovRes.LatencyMs)
-	case domRes.Reachable && !ovRes.Reachable:
+		item.Detail = fmt.Sprintf("国内直连与当前分流出口均畅通：国内直连 %d ms | 国际分流出口 %d ms", domRes.LatencyMs, prxRes.LatencyMs)
+	case domRes.Reachable && !prxRes.Reachable:
 		item.Passed = false
-		item.Detail = fmt.Sprintf("国内加密解析正常（%s，%d 毫秒），但直连海外加密解析不通（%s: %s）——如未走代理将导致海外网站打不开", domRes.Endpoint, domRes.LatencyMs, ovRes.Endpoint, ovRes.Err)
-		item.Remediation = "请先在后台导入有效节点并保持代理模式开启；纯国内网络环境无法直连海外加密解析属于正常现象，保持海外解析走代理出口即可。"
-	case !domRes.Reachable && ovRes.Reachable:
+		if !prxRes.ProxyUp {
+			item.Detail = fmt.Sprintf("国内直连正常（%d ms），但本地代理分流端口尚未就绪（%s）", domRes.LatencyMs, prxRes.Err)
+			item.Remediation = "排查顺序：① 确认后台代理内核已启动且未处于「暂停代理」状态；② 检查是否已导入订阅或自建节点；③ 查看系统日志排查内核启动异常。"
+		} else {
+			item.Detail = fmt.Sprintf("国内直连正常（%d ms），但当前分流出口无法连通国际目标（%s）", domRes.LatencyMs, prxRes.Err)
+			item.Remediation = "排查顺序：① 在「应用分流」确认『国外流量』未停留在空地域组或 DIRECT（纯自建节点需选『自建』组）；② 点击「全员测速」确认所选节点延迟正常；③ 若本机可通但手机/电脑不通，再检查宿主 ip_forward=1、主路由 198.18.0.0/15 静态回指与备用 DNS 留空。"
+		}
+	case !domRes.Reachable && prxRes.Reachable:
 		item.Passed = false
-		item.Detail = fmt.Sprintf("海外加密解析正常（%s，%d 毫秒），但国内加密解析异常（%s: %s）", ovRes.Endpoint, ovRes.LatencyMs, domRes.Endpoint, domRes.Err)
-		item.Remediation = "请检查宽带或本地防火墙是否拦住了 223.5.5.5 的 443 端口，并核对系统时间是否准确。"
+		item.Detail = fmt.Sprintf("分流出口可通（%d ms），但宿主机国内直连检测异常（%s）", prxRes.LatencyMs, domRes.Err)
+		item.Remediation = "排查顺序：① 检查宿主机默认网关与宽带连通性；② 检查 /etc/resolv.conf 是否误指本机造成 DNS 自环；③ 排查宿主机防火墙是否拦截本机出站。"
 	default:
 		item.Passed = false
-		item.Detail = fmt.Sprintf("国内与海外加密解析均不通：国内（%s）| 海外（%s）", domRes.Err, ovRes.Err)
-		item.Remediation = "请检查设备是否连上外网、系统时间是否准确（时间偏差会导致安全校验失败），以及系统根证书是否完整。"
+		item.Detail = fmt.Sprintf("国内直连与分流出口均不通：国内（%s）| 分流出口（%s）", domRes.Err, prxRes.Err)
+		item.Remediation = "排查顺序：① 检查宿主机网口与默认路由（ip route show default）；② 检查 /etc/resolv.conf 是否指向有效上游 DNS（严禁指向本机造成自环）；③ 核对系统时间与节点订阅状态。"
 	}
 	return item
 }

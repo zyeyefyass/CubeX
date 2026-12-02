@@ -593,6 +593,17 @@ EOF
     msg "  ⚡ ${BOLD}双核心代理架构:${NC}   ${GREEN}Mihomo Meta ⇄ sing-box v1.14+ (毫秒级零断网热切)${NC}"
     msg "  🛡️  ${BOLD}权威规则数据库:${NC}   ${CYAN}217heidai MRS 广告拦截 + 隐私反追踪 + 0 明文 DNS 阻断${NC}"
     msg "  💾 ${BOLD}宿主自适应内存:${NC}   ${YELLOW}GOMEMLIMIT=${HOST_GOMEMLIMIT} (物理内存分级防护)${NC}"
+    _cubex_ipfwd_now=$(cat /proc/sys/net/ipv4/ip_forward 2>/dev/null | tr -d ' \t\r\n' || echo "${CUBEX_IP_FORWARD_VALUE:-}")
+    if [ "$_cubex_ipfwd_now" = "1" ]; then
+        if [ "${CUBEX_IP_FORWARD_PERSISTED:-0}" = "1" ] || [ -f /etc/sysctl.d/99-cubex.conf ]; then
+            msg "  🔀 ${BOLD}IPv4 透明转发:${NC}    ${GREEN}已开启 (net.ipv4.ip_forward=1) 并持久化至 /etc/sysctl.d/99-cubex.conf${NC}"
+        else
+            msg "  🔀 ${BOLD}IPv4 透明转发:${NC}    ${GREEN}已临时开启 (net.ipv4.ip_forward=1)${NC} ${YELLOW}（建议执行 echo 'net.ipv4.ip_forward=1' > /etc/sysctl.d/99-cubex.conf 持久化）${NC}"
+        fi
+    else
+        msg "  🔀 ${BOLD}IPv4 透明转发:${NC}    ${RED}未开启 (当前值: ${_cubex_ipfwd_now:-未知})${NC} ${YELLOW}— 旁路由需执行:${NC}"
+        msg "     ${YELLOW}sysctl -w net.ipv4.ip_forward=1 && mkdir -p /etc/sysctl.d && printf 'net.ipv4.ip_forward=1\\nnet.ipv4.conf.all.rp_filter=0\\n' > /etc/sysctl.d/99-cubex.conf && sysctl --system${NC}"
+    fi
     echo ""
     msg "${BOLD}常用运维指令:${NC}"
     msg "  • 查看运行状态:   ${YELLOW}cubex status${NC}"
@@ -651,7 +662,13 @@ EOF
         fi
     else
         echo ""
-        msg "${CYAN}💡 [防 DNS 自环提示] 若后续将主路由 DHCP DNS 设为本机 (${LOCAL_IP})，请确保本机 /etc/resolv.conf 固定指向独立 DNS (${RESOLV_SAFE_GW})（切勿使用 chattr +i；dhcpcd 用户可执行 CUBEX_FIX_DNS=1 自动固化）。${NC}"
+        msg "${CYAN}💡 [防 DNS 自环排查与固化指引] 若后续将主路由 DHCP DNS 设为本机 (${LOCAL_IP})，请确保本机 /etc/resolv.conf 固定指向独立 DNS (${RESOLV_SAFE_GW})，切勿使用 chattr +i：${NC}"
+        msg "   • ${BOLD}排查当前指向:${NC} ${YELLOW}cat /etc/resolv.conf${NC}（确认不含 127.0.0.1 或 ${LOCAL_IP}）"
+        msg "   • ${BOLD}Debian / dhclient:${NC} ${YELLOW}grep -q 'supersede domain-name-servers' /etc/dhcp/dhclient.conf || printf '\\n# cubex-managed-next\\nsupersede domain-name-servers ${RESOLV_SAFE_GW}, 223.5.5.5;\\n' >> /etc/dhcp/dhclient.conf${NC}"
+        msg "   • ${BOLD}Armbian / dhcpcd:${NC} ${YELLOW}grep -q 'nohook resolv.conf' /etc/dhcpcd.conf || printf '\\n# cubex-managed-next\\nnohook resolv.conf\\n' >> /etc/dhcpcd.conf${NC}"
+        msg "   • ${BOLD}NetworkManager:${NC} ${YELLOW}nmcli con mod <连接名> ipv4.dns \"${RESOLV_SAFE_GW} 223.5.5.5\" ipv4.ignore-auto-dns yes && nmcli con up <连接名>${NC}"
+        msg "   • ${BOLD}systemd-resolved:${NC} ${YELLOW}mkdir -p /etc/systemd/resolved.conf.d && printf '[Resolve]\\nDNS=${RESOLV_SAFE_GW} 223.5.5.5\\n' > /etc/systemd/resolved.conf.d/99-cubex.conf && systemctl restart systemd-resolved${NC}"
+        msg "   • ${BOLD}一键自动固化:${NC} 重跑安装命令时前置 ${YELLOW}CUBEX_FIX_DNS=1${NC} 即可自动幂等写入上述防覆盖配置。"
     fi
     msg "${GREEN}═════════════════════════════════════════════════════════════════════════${NC}"
 }

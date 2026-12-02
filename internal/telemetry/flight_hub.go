@@ -63,6 +63,8 @@ type FlightEvent struct {
 type TimelineSnapshot struct {
 	Headline      string         `json:"headline"`
 	Total24h      int            `json:"total_24h"`
+	Warn24h       int            `json:"warn_24h"`
+	Crit24h       int            `json:"crit_24h"`
 	Capacity      int            `json:"capacity"`
 	RAMTierMB     int64          `json:"ram_tier_mb"`
 	EstMemoryKB   int            `json:"est_memory_kb"`
@@ -160,27 +162,39 @@ func (r *FlightRecorder) Record(cat EventCategory, level, summary string, costMs
 	grp := NormalizeTimelineGroup(cat)
 
 	r.mu.Lock()
-	// 60s burst folding for high-frequency jitter alerts (DNS_JITTER): collapse bursts into RepeatCount
-	// while keeping discrete milestone events (engine switches, failovers, doctor fixes) individually visible.
-	if cat == CatDNSJitter && r.count > 0 {
-		lastIdx := (r.head - 1 + r.cap) % r.cap
-		last := &r.ring[lastIdx]
-		if last.Category == cat && last.Summary == cleanSummary && nowMs-last.Timestamp < 60_000 {
-			if last.RepeatCount <= 0 {
-				last.RepeatCount = 1
+	// 60s sliding-window burst folding across the last 5 slots for WARN/CRIT and high-frequency DNS jitter:
+	// prevents alert storms from evicting useful 24h milestones while preserving discrete INFO milestones.
+	if r.count > 0 && (cat == CatDNSJitter || level == "WARN" || level == "CRIT") {
+		lookback := 5
+		if r.count < lookback {
+			lookback = r.count
+		}
+		for i := 0; i < lookback; i++ {
+			idx := (r.head - 1 - i + r.cap) % r.cap
+			cand := &r.ring[idx]
+			if nowMs-cand.Timestamp >= 60_000 {
+				break
 			}
-			last.RepeatCount++
-			last.Timestamp = nowMs
-			if costMs > 0 {
-				last.CostMs = costMs
+			if cand.Category == cat && cand.Group == grp && cand.Level == level {
+				if cand.RepeatCount <= 0 {
+					cand.RepeatCount = 1
+				}
+				cand.RepeatCount++
+				cand.Timestamp = nowMs
+				if cleanSummary != "" {
+					cand.Summary = cleanSummary
+				}
+				if costMs > 0 {
+					cand.CostMs = costMs
+				}
+				evCopy := *cand
+				shouldBroadcast := r.broadcast
+				r.mu.Unlock()
+				if shouldBroadcast {
+					GetGlobalSSEBroadcaster().BroadcastPayload("timeline_event", evCopy)
+				}
+				return
 			}
-			evCopy := *last
-			shouldBroadcast := r.broadcast
-			r.mu.Unlock()
-			if shouldBroadcast {
-				GetGlobalSSEBroadcaster().BroadcastPayload("timeline_event", evCopy)
-			}
-			return
 		}
 	}
 
@@ -229,8 +243,10 @@ func (r *FlightRecorder) Timeline24H(hours int, groupFilter string, limit int) T
 	if hours <= 0 || hours > 24 {
 		hours = 24
 	}
-	if limit <= 0 || limit > r.cap {
+	if limit <= 0 {
 		limit = 100
+	} else if limit > r.cap {
+		limit = r.cap
 	}
 	filter := strings.ToLower(strings.TrimSpace(groupFilter))
 	if filter == "" {
@@ -252,7 +268,8 @@ func (r *FlightRecorder) Timeline24H(hours int, groupFilter string, limit int) T
 	r.mu.RLock()
 	events := make([]FlightEvent, 0, limit)
 	total24h := 0
-	warnOrCrit := 0
+	warn24h := 0
+	crit24h := 0
 	for i := 0; i < r.count; i++ {
 		idx := (r.head - 1 - i + r.cap) % r.cap
 		ev := r.ring[idx]
@@ -266,8 +283,11 @@ func (r *FlightRecorder) Timeline24H(hours int, groupFilter string, limit int) T
 			ev.Group = grp
 		}
 		counts[grp]++
-		if ev.Level == "WARN" || ev.Level == "CRIT" {
-			warnOrCrit++
+		switch ev.Level {
+		case "CRIT":
+			crit24h++
+		case "WARN":
+			warn24h++
 		}
 		if (filter == "all" || filter == grp) && len(events) < limit {
 			events = append(events, ev)
@@ -279,16 +299,23 @@ func (r *FlightRecorder) Timeline24H(hours int, groupFilter string, limit int) T
 
 	headline := "过去 24 小时网络运行平稳，未检测到异常抖动或切线"
 	if total24h > 0 {
-		if warnOrCrit == 0 {
+		switch {
+		case crit24h > 0 && warn24h > 0:
+			headline = fmt.Sprintf("过去 24 小时检测到 %d 次严重告警与 %d 次预警（共 %d 条事件），建议查看详情或执行一键自愈", crit24h, warn24h, total24h)
+		case crit24h > 0:
+			headline = fmt.Sprintf("过去 24 小时检测到 %d 次严重告警（共 %d 条事件），建议展开排查或执行一键自愈", crit24h, total24h)
+		case warn24h > 0:
+			headline = fmt.Sprintf("过去 24 小时已自动为您拦截并自愈 %d 次网络波动（共 %d 条事件），上网未受影响", warn24h, total24h)
+		default:
 			headline = fmt.Sprintf("过去 24 小时运行平稳，共记录 %d 次常规优化与维护，全程无断流", total24h)
-		} else {
-			headline = fmt.Sprintf("过去 24 小时已自动为您拦截并自愈 %d 次网络波动（共 %d 条事件），上网未受影响", warnOrCrit, total24h)
 		}
 	}
 
 	return TimelineSnapshot{
 		Headline:      headline,
 		Total24h:      total24h,
+		Warn24h:       warn24h,
+		Crit24h:       crit24h,
 		Capacity:      capVal,
 		RAMTierMB:     ramMB,
 		EstMemoryKB:   (capVal * 320) / 1024,

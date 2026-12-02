@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"github.com/zyeyefyass/CubeX/internal/device"
@@ -2065,8 +2066,9 @@ func (s *Server) handleDeviceBatch(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req struct {
-		Action string   `json:"action"` // "all_proxy" | "all_direct"
-		IPs    []string `json:"ips,omitempty"`
+		Action        string   `json:"action"` // "all_proxy" | "all_direct"
+		IPs           []string `json:"ips,omitempty"`
+		PreserveMedia bool     `json:"preserve_media,omitempty"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
@@ -2077,22 +2079,62 @@ func (s *Server) handleDeviceBatch(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	enable := req.Action == "all_proxy"
-	if len(req.IPs) > 0 {
-		for _, ip := range req.IPs {
-			_ = s.devMgr.ToggleDeviceProxy(ip, "", enable)
-		}
-	} else {
-		_ = s.devMgr.BatchSetDeviceProxy(enable)
+	batchRes, err := s.devMgr.BatchSetDevicePolicies(req.IPs, enable, req.PreserveMedia)
+	if err != nil {
+		sendJSON(w, map[string]any{"status": "error", "error": err.Error()})
+		return
 	}
+
+	reloaded := false
+	var reloadErr error
+	if s.engMgr != nil && batchRes.Updated > 0 {
+		ir := s.engMgr.GetIR()
+		if ir != nil {
+			s.syncDevicePoliciesToIR(ir)
+			s.engMgr.UpdateIR(ir)
+			if _, sErr := s.engMgr.SwitchEngine(s.engMgr.GetActiveEngine()); sErr != nil {
+				reloadErr = sErr
+				log.Printf("⚠️ [DeviceBatch] 双核热重载失败 (action=%s updated=%d): %v", req.Action, batchRes.Updated, sErr)
+			} else {
+				reloaded = true
+			}
+		}
+	}
+
+	if s.staleFlowKiller != nil && len(batchRes.AffectedIPs) > 0 {
+		affected := append([]string(nil), batchRes.AffectedIPs...)
+		SafeGo("KillBatchClientConns", func() {
+			ctx, cancel := context.WithTimeout(context.Background(), 2500*time.Millisecond)
+			defer cancel()
+			for _, ip := range affected {
+				if ip == "" || ip == "-" {
+					continue
+				}
+				_, _ = s.staleFlowKiller.KillClientConnections(ctx, ip)
+			}
+		})
+	}
+
 	actionName := "全部设备切换为旁路加速"
 	if !enable {
-		actionName = "全部设备回归主路由直连"
+		actionName = "全部设备回归直连"
 	}
-	sendJSON(w, map[string]any{
-		"status":  "ok",
-		"action":  req.Action,
-		"message": fmt.Sprintf("已成功完成：%s", actionName),
-	})
+	msg := fmt.Sprintf("已成功完成：%s（生效 %d 台）", actionName, batchRes.Updated)
+	if batchRes.SkippedMedia > 0 {
+		msg = fmt.Sprintf("已成功完成：%s（生效 %d 台，已保留 %d 台影音/NAS 档位）", actionName, batchRes.Updated, batchRes.SkippedMedia)
+	}
+	resp := map[string]any{
+		"status":        "ok",
+		"action":        req.Action,
+		"updated":       batchRes.Updated,
+		"skipped_media": batchRes.SkippedMedia,
+		"reloaded":      reloaded,
+		"message":       msg,
+	}
+	if reloadErr != nil {
+		resp["warning"] = reloadErr.Error()
+	}
+	sendJSON(w, resp)
 }
 
 

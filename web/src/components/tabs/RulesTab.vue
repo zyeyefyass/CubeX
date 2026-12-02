@@ -11,7 +11,7 @@
           </h2>
         </div>
         <p class="text-xs cbx-text-sub tracking-normal font-medium">
-          6 维硬核渗透测试 · 0 明文回退熔断 · Apple Type 65 清洗 · WebRTC Fake-IP 隔离 · ECS 隐私剥离 · 一键闭环自愈加固
+          6 项网络防泄露体检 · 0 明文回退保护 · Apple 与 WebRTC 防泄露加固 · 一键闭环自愈
         </p>
       </div>
 
@@ -178,8 +178,8 @@
       </div>
     </div>
 
-    <!-- 3. 六大硬核安全测试 (6-Vector Hardcore Test Matrix) -->
-    <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+    <!-- 3. 6 项防泄露安全体检明细（专家模式展开） -->
+    <div v-if="viewMode === 'expert'" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
       <div v-for="item in (app.securityAudit.report?.items || [])" :key="item.id"
         class="p-4 cbx-sub-card shadow-sm transition-all duration-300 flex flex-col justify-between space-y-3"
         :class="item.status === 'PASS' ? '' : (item.status === 'WARN' ? 'border-amber-400/60' : 'border-rose-400/60')">
@@ -239,7 +239,7 @@
             <span class="flex items-center gap-2"><CbxIcon name="rules" :size="20" class="shrink-0" style="color: var(--cbx-ok-fg);" /><span>217heidai 去广告&隐私追踪拦截</span></span>
           </h2>
           <p class="text-xs cbx-text-sub mt-1 font-medium font-sans">
-            基于 217heidai MRS 规则库的高精度广告与隐私追踪拦截 · 最近 24 小时 DNS 耗时、查询吞吐与恶意威胁拦截遥测
+            基于 217heidai 规则库的高精度广告与隐私追踪拦截 · 最近 24 小时解析耗时、查询统计与恶意域名拦截监控
           </p>
         </div>
 
@@ -461,7 +461,7 @@
         <!-- Card 1: 平均解析耗时 -->
         <div class="p-4 cbx-card shadow-lg space-y-2 relative overflow-hidden">
           <div class="flex items-center justify-between text-xs cbx-text-sub font-medium gap-2">
-            <span>平均解析耗时 (24h 遥测)</span>
+            <span>平均解析耗时 (24h 统计)</span>
             <span class="text-[10px] cbx-badge-ok px-2 py-0.5 rounded-full border font-mono font-bold flex items-center gap-1 shadow-sm">
               <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
               0 泄露极速响应
@@ -598,8 +598,8 @@
       </div>
     </div>
 
-    <!-- 6. Fake-IP 白名单与真实 IP 直连解析中枢 -->
-    <div class="p-5 sm:p-6 cbx-card shadow-lg space-y-4">
+    <!-- 6. Fake-IP 白名单与真实 IP 直连解析中枢（专家模式展开） -->
+    <div v-if="viewMode === 'expert'" class="p-5 sm:p-6 cbx-card shadow-lg space-y-4">
       <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div class="space-y-1">
           <div class="flex items-center gap-2 flex-wrap">
@@ -680,6 +680,20 @@
       </div>
     </div>
 
+    <!-- 极简模式底部柔和过渡提示 -->
+    <div v-if="viewMode === 'simple'" class="cbx-card px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs">
+      <div class="cbx-text-sub">
+        当前为<strong class="cbx-text-main">极简模式</strong>，已为您收起 6 项底层安全体检明细与真实 IP 直连白名单；需要精细调校时可随时切换。
+      </div>
+      <button
+        type="button"
+        @click="$emit('switch-expert')"
+        class="px-3 py-1.5 rounded-lg cbx-btn-ghost font-semibold cursor-pointer whitespace-nowrap shrink-0 self-start sm:self-auto"
+      >
+        切换至专家模式
+      </button>
+    </div>
+
   </div>
 </template>
 
@@ -687,6 +701,15 @@
 import { inject, ref, computed, onMounted } from 'vue'
 import CbxIcon from '../CbxIcon.vue'
 import { apiFetch } from '../../utils/apiFetch'
+
+defineProps({
+  viewMode: {
+    type: String,
+    default: 'simple'
+  }
+})
+defineEmits(['switch-expert'])
+
 const app = inject('cubexApp')
 const showWhitelistSection = ref(false)
 

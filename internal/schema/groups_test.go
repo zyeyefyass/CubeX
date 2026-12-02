@@ -302,3 +302,51 @@ func TestConfigIR_CloneDeepIsolation(t *testing.T) {
 		t.Fatalf("orig UserOverrides mutated")
 	}
 }
+
+func TestV1013_CustomOnlyAndOthersOnlyDefaultSelection(t *testing.T) {
+	// Case 1: Only self-hosted custom node imported (Issue #19 bug reproduction).
+	irCustom := NewDefaultIR()
+	irCustom.Proxies = []ProxyNode{
+		{Name: "MyVPS-01", Type: "vless", Server: "198.51.100.10", Port: 443, SubID: "custom"},
+	}
+	SyncAllStrategyGroups(irCustom)
+
+	for _, gName := range []string{"🌐 国外流量", "YouTube", "AI", "🐟 漏网之鱼"} {
+		found := false
+		for _, g := range irCustom.Groups {
+			if g.Name == gName {
+				found = true
+				if g.Now != "🏠 自建自动" {
+					t.Fatalf("group %q expected defaultNow=🏠 自建自动 for custom-only setup, got %q", gName, g.Now)
+				}
+			}
+		}
+		if !found {
+			t.Fatalf("missing expected business group %q", gName)
+		}
+	}
+
+	// Verify HK regional failover also borrows custom node instead of falling back to DIRECT
+	for _, g := range irCustom.Groups {
+		if g.Name == "🇭🇰 香港自动" {
+			if len(g.Proxies) == 1 && g.Proxies[0] == "DIRECT" {
+				t.Fatalf("🇭🇰 香港自动 should borrow available custom node rather than DIRECT when custom nodes exist")
+			}
+		}
+	}
+
+	// Case 2: Only non-major-region nodes (e.g. Germany/UK -> OTHERS)
+	irOthers := NewDefaultIR()
+	irOthers.Proxies = []ProxyNode{
+		{Name: "德国-Frankfurt-01", Type: "trojan", Server: "198.51.100.20", Port: 443, SubID: "sub1"},
+	}
+	SyncAllStrategyGroups(irOthers)
+
+	for _, gName := range []string{"🌐 国外流量", "YouTube", "AI", "🐟 漏网之鱼"} {
+		for _, g := range irOthers.Groups {
+			if g.Name == gName && g.Now != "🌐 其它自动" {
+				t.Fatalf("group %q expected defaultNow=🌐 其它自动 for others-only setup, got %q", gName, g.Now)
+			}
+		}
+	}
+}
