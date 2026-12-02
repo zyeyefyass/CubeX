@@ -422,23 +422,22 @@ func (c *Client) Call(funcName, action string, param any) (*RPCResponse, error) 
 		c.recordFailure()
 		return nil, fmt.Errorf("爱快接口请求失败: %w", err)
 	}
-	defer resp.Body.Close()
-
-	respBytes, err := io.ReadAll(resp.Body)
-	if err != nil {
+	respBytes, readErr := io.ReadAll(resp.Body)
+	statusCode := resp.StatusCode
+	resp.Body.Close()
+	if readErr != nil {
 		c.recordFailure()
-		return nil, err
+		return nil, readErr
 	}
 
 	var rpcResp RPCResponse
-	if err := json.Unmarshal(respBytes, &rpcResp); err != nil {
-		c.recordFailure()
-		return nil, fmt.Errorf("解析响应失败: %w", err)
-	}
+	unmarshalErr := json.Unmarshal(respBytes, &rpcResp)
 
-	// 3. 🛡️ 师父防雷补丁 4: 会话失效自动单飞重登重试 (HTTP 401/403 或 10001/10003)
-	if rpcResp.Result == 10001 || rpcResp.Result == 10003 || rpcResp.Code == 10001 || rpcResp.Code == 10003 ||
-		strings.Contains(rpcResp.ErrorMessage(), "登录") || strings.Contains(rpcResp.ErrorMessage(), "authentication") {
+	// 3. 🛡️ 师父防雷补丁 4: 会话失效自动单飞重登重试 (HTTP 401/403、非 JSON 登录跳转或 10001/10003)
+	needRelogin := statusCode == http.StatusUnauthorized || statusCode == http.StatusForbidden || unmarshalErr != nil ||
+		rpcResp.Result == 10001 || rpcResp.Result == 10003 || rpcResp.Code == 10001 || rpcResp.Code == 10003 ||
+		strings.Contains(rpcResp.ErrorMessage(), "登录") || strings.Contains(rpcResp.ErrorMessage(), "authentication")
+	if needRelogin {
 		newSess, errRelogin := c.forceRelogin(sess)
 		if errRelogin == nil && newSess != "" {
 			ctx2, cancel2 := context.WithTimeout(context.Background(), 3*time.Second)
@@ -453,13 +452,20 @@ func (c *Client) Call(funcName, action string, param any) (*RPCResponse, error) 
 				if err2 == nil {
 					defer resp2.Body.Close()
 					var rpcResp2 RPCResponse
-					if errDecode := json.NewDecoder(resp2.Body).Decode(&rpcResp2); errDecode == nil && rpcResp2.IsSuccess() {
-						c.recordSuccess()
+					if errDecode := json.NewDecoder(resp2.Body).Decode(&rpcResp2); errDecode == nil {
+						if rpcResp2.IsSuccess() {
+							c.recordSuccess()
+						}
 						return &rpcResp2, nil
 					}
 				}
 			}
 		}
+	}
+
+	if unmarshalErr != nil {
+		c.recordFailure()
+		return nil, fmt.Errorf("解析响应失败 (HTTP %d): %w", statusCode, unmarshalErr)
 	}
 
 	if rpcResp.IsSuccess() {
@@ -1003,20 +1009,18 @@ func (c *Client) ApplyBypass(cubexIP string) ([]string, error) {
 			currDNS2, _ := d["dns2"].(string)
 			gw, _ := d["gateway"].(string)
 
-			if currDNS1 != cubexIP && idVal != nil {
-				// Pre-flight preserve: if currDNS2 is empty and currDNS1 had a valid upstream DNS,
-				// preserve it into dns2 as failover backup so clients never lose internet if CubeX is down!
-				if currDNS2 == "" && currDNS1 != "" && currDNS1 != cubexIP && currDNS1 != gw {
-					d["dns2"] = currDNS1
-				} else if currDNS2 == "" {
-					d["dns2"] = "223.5.5.5"
-				}
-
-				// Update primary DNS to CubeX
+			if (currDNS1 != cubexIP || currDNS2 != "") && idVal != nil {
+				// Never populate dns2 during active CubeX takeover to prevent dual-DNS race bypassing Fake-IP.
+				clearedBackup := currDNS2
 				d["dns1"] = cubexIP
+				d["dns2"] = ""
 				editResp, editErr := c.Call(fnDHCP, "edit", d)
 				if editErr == nil && editResp.IsSuccess() {
-					logs = append(logs, fmt.Sprintf("成功更新爱快 DHCP 首选 DNS 为 CubeX 独立 IP: %s (备用DNS保持: %v, 网关保持: %s, 接口: %s)", cubexIP, d["dns2"], gw, entryLanIf))
+					if clearedBackup != "" {
+						logs = append(logs, fmt.Sprintf("成功更新爱快 DHCP 首选 DNS 为 CubeX (%s)，并清空原备用 DNS (%s) 防终端抢答绕过 Fake-IP (网关: %s, 接口: %s)", cubexIP, clearedBackup, gw, entryLanIf))
+					} else {
+						logs = append(logs, fmt.Sprintf("成功更新爱快 DHCP 首选 DNS 为 CubeX 独立 IP: %s (备用DNS保持留空防抢答, 网关: %s, 接口: %s)", cubexIP, gw, entryLanIf))
+					}
 				} else {
 					errMsg := "未知错误"
 					if editErr != nil {
@@ -1027,7 +1031,7 @@ func (c *Client) ApplyBypass(cubexIP string) ([]string, error) {
 					logs = append(logs, fmt.Sprintf("更新爱快 DHCP (%s) 失败: %s", entryLanIf, errMsg))
 				}
 			} else if currDNS1 == cubexIP {
-				logs = append(logs, fmt.Sprintf("爱快 DHCP 首选 DNS 已是 CubeX IP (%s)，备用DNS: %s，接口: %s，状态健康", cubexIP, currDNS2, entryLanIf))
+				logs = append(logs, fmt.Sprintf("爱快 DHCP 首选 DNS 已是 CubeX IP (%s)，备用DNS已留空防抢答，接口: %s，状态健康", cubexIP, entryLanIf))
 			}
 		}
 	}
@@ -1528,15 +1532,13 @@ func (c *Client) SetBypassEscape(cubexIP, backupDNS string, escape bool) ([]stri
 					errs = append(errs, fmt.Sprintf("dhcp escape err: %v", eErr))
 				}
 			} else {
-				if currDNS1 == cubexIP {
+				if currDNS1 == cubexIP && currDNS2 == "" {
 					continue
 				}
-				if currDNS2 == "" {
-					d["dns2"] = backupDNS
-				}
 				d["dns1"] = cubexIP
+				d["dns2"] = ""
 				if eResp, eErr := c.Call(fnDHCP, "edit", d); eErr == nil && eResp != nil && eResp.IsSuccess() {
-					logs = append(logs, fmt.Sprintf("爱快 DHCP 首选 DNS 已自动恢复指向 CubeX (%s)", cubexIP))
+					logs = append(logs, fmt.Sprintf("爱快 DHCP 首选 DNS 已自动恢复指向 CubeX (%s) 且备用DNS保持留空", cubexIP))
 				} else if eErr != nil {
 					errs = append(errs, fmt.Sprintf("dhcp restore err: %v", eErr))
 				}
@@ -1565,7 +1567,50 @@ func (c *Client) RemoveBypass(cubexIP, backupDNS string) ([]string, error) {
 		}
 	}
 
-	// 1. Restore DHCP server dns1 if pointing to cubexIP
+	cubexIP = strings.TrimSpace(cubexIP)
+	// When cubexIP is empty, infer historic CubeX gateway from existing 198.18.0.0/15 static routes first
+	// so we never accidentally overwrite an unrelated DHCP primary DNS.
+	inferredCubexIP := cubexIP
+	if inferredCubexIP == "" {
+		if r4, e4 := c.Call("static_rt", "show", map[string]string{"TYPE": "data,total", "limit": "0,100"}); e4 == nil && r4.IsSuccess() {
+			var rData struct {
+				Data []struct {
+					DstAddr string `json:"dst_addr"`
+					Gateway string `json:"gateway"`
+					TagName string `json:"tagname"`
+				} `json:"data"`
+			}
+			if json.Unmarshal(r4.Payload(), &rData) == nil {
+				for _, r := range rData.Data {
+					if (strings.HasPrefix(r.DstAddr, "198.18.0.0") || strings.Contains(r.TagName, "CubeX")) && strings.TrimSpace(r.Gateway) != "" {
+						inferredCubexIP = strings.TrimSpace(r.Gateway)
+						break
+					}
+				}
+			}
+		}
+		if inferredCubexIP == "" {
+			if r3, e3 := c.Call("route_static", "show", map[string]string{"TYPE": "data,total", "limit": "0,100"}); e3 == nil && r3.IsSuccess() {
+				var rData struct {
+					Data []struct {
+						IP      string `json:"ip"`
+						Gateway string `json:"gateway"`
+						Comment string `json:"comment"`
+					} `json:"data"`
+				}
+				if json.Unmarshal(r3.Payload(), &rData) == nil {
+					for _, r := range rData.Data {
+						if (r.IP == "198.18.0.0" || strings.Contains(r.Comment, "CubeX")) && strings.TrimSpace(r.Gateway) != "" {
+							inferredCubexIP = strings.TrimSpace(r.Gateway)
+							break
+						}
+					}
+				}
+			}
+		}
+	}
+
+	// 1. Restore DHCP server dns1 if pointing to cubexIP (or inferred historic CubeX gateway)
 	fnDHCP, dhcpList, errDHCP := c.getDHCPConfig()
 	if errDHCP != nil {
 		recordErr(errDHCP)
@@ -1573,9 +1618,9 @@ func (c *Client) RemoveBypass(cubexIP, backupDNS string) ([]string, error) {
 		for _, d := range dhcpList {
 			currDNS1, _ := d["dns1"].(string)
 			currDNS2, _ := d["dns2"].(string)
-			if currDNS1 != "" && (cubexIP == "" || currDNS1 == cubexIP) {
+			if currDNS1 != "" && inferredCubexIP != "" && currDNS1 == inferredCubexIP {
 				targetDNS := backupDNS
-				if currDNS2 != "" && currDNS2 != cubexIP {
+				if currDNS2 != "" && currDNS2 != inferredCubexIP {
 					targetDNS = currDNS2
 				}
 				d["dns1"] = targetDNS
@@ -1605,7 +1650,7 @@ func (c *Client) RemoveBypass(cubexIP, backupDNS string) ([]string, error) {
 							break
 						}
 					}
-					if strings.Contains(comment, "CubeX") || (cubexIP != "" && val == cubexIP) {
+					if strings.Contains(comment, "CubeX") || (inferredCubexIP != "" && val == inferredCubexIP) {
 						idVal := item["id"]
 						if idVal == nil {
 							idVal = item["rowid"]

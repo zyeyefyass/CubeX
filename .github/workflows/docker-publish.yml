@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
   packages: write
 
 jobs:
@@ -120,24 +120,3 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           python3 scripts/enforce_10_version_retention.py --dockerhub-only
-
-      - name: Build & Save Offline Docker Image (for fnOS / Offline Users)
-        if: startsWith(github.ref, 'refs/tags/')
-        run: |
-          mkdir -p dist/docker
-          TAG_NAME="${GITHUB_REF#refs/tags/}"
-          
-          # Build single-arch amd64 image for local export
-          docker buildx build --platform linux/amd64 -t cubex:${TAG_NAME} -t cubex:latest -f ./Dockerfile --output type=docker,dest=dist/docker/CubeX-${TAG_NAME}-docker-amd64.tar .
-          
-          echo "Compressing Docker offline image for fnOS..."
-          gzip -9 dist/docker/CubeX-${TAG_NAME}-docker-amd64.tar
-
-      - name: Upload Docker Image to GitHub Release
-        if: startsWith(github.ref, 'refs/tags/')
-        uses: softprops/action-gh-release@v2
-        with:
-          files: |
-            dist/docker/*.tar.gz
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

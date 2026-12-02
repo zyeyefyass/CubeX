@@ -289,8 +289,11 @@
                     <span class="cbx-text-main text-[11px] truncate">{{ node.name }}</span>
                   </div>
                   <div class="flex items-center gap-1.5 shrink-0">
-                    <span :class="['px-1.5 py-0.5 rounded text-[11px] font-bold border tabular-nums', app.getNodeDelayClass(node.delay, node.delay_status)]">
-                      {{ node.delay > 0 ? `${node.delay}ms` : (node.delay_text || '未测速') }}
+                    <span
+                      :class="['px-1.5 py-0.5 rounded text-[11px] font-bold border tabular-nums', app.getNodeDelayClass(node.delay, node.delay_status)]"
+                      :title="app.getNodeDelayTooltip(node.delay, node.delay_status, node.delay_text)"
+                    >
+                      {{ node.delay > 0 ? app.formatNodeDelayLabel(node.delay, node.delay_status) : (node.delay_text || '未测速') }}
                     </span>
                     <button @click="app.setNodeAsPrimaryOutbound(node.name)" class="px-2 py-0.5 rounded cbx-badge-ok border text-[11px] font-bold cursor-pointer">
                       设为出口

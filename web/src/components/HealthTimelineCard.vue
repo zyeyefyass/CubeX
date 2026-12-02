@@ -12,9 +12,6 @@
             <span class="cbx-dot" :style="{ background: hasCrit ? '#ef4444' : (hasAlert ? 'var(--cbx-warn-fg, #f59e0b)' : 'var(--cbx-ok-fg)') }" aria-hidden="true"></span>
             <span>{{ timeline.total_24h || 0 }} 条记录</span>
           </span>
-          <span v-if="viewMode === 'expert'" class="text-[11px] font-mono tabular-nums cbx-text-muted">
-            纯内存环形上限 {{ timeline.capacity || 256 }} 条 · 零闪存磨损
-          </span>
         </div>
         <p class="text-xs cbx-text-sub leading-relaxed">
           {{ timeline.headline || '过去 24 小时网络运行平稳，未检测到异常抖动或切线' }}
@@ -43,22 +40,7 @@
       </div>
     </div>
 
-    <!-- Expert Mode Category Filter Pills -->
-    <div v-if="viewMode === 'expert'" class="flex items-center gap-1.5 flex-wrap">
-      <button
-        v-for="cat in categoryTabs"
-        :key="cat.id"
-        type="button"
-        @click="selectCategory(cat.id)"
-        class="px-2.5 py-1 rounded-md border text-xs transition-colors cursor-pointer whitespace-nowrap tabular-nums"
-        :class="activeCategory === cat.id ? 'cbx-badge-info font-semibold' : 'cbx-btn-ghost'"
-      >
-        <span>{{ cat.label }}</span>
-        <span v-if="cat.id !== 'all'" class="ml-1 opacity-75">{{ (timeline.counts && timeline.counts[cat.id]) || 0 }}</span>
-      </button>
-    </div>
-
-    <!-- Compact Preview Event List (3-5 items in simple mode, up to 6 in expert mode) -->
+    <!-- Compact Preview Event List (Top 5 summary items; full filter & cost details inside 24h modal) -->
     <div v-if="previewEvents.length > 0" class="space-y-2">
       <div
         v-for="ev in previewEvents"
@@ -79,9 +61,6 @@
               </span>
               <span v-if="ev.repeat_count > 1" class="text-[11px] font-mono tabular-nums cbx-text-muted">
                 ×{{ ev.repeat_count }}
-              </span>
-              <span v-if="viewMode === 'expert' && ev.cost_ms > 0" class="text-[11px] font-mono tabular-nums cbx-text-muted">
-                {{ ev.cost_ms }}ms
               </span>
             </div>
             <p class="text-xs cbx-text-main leading-relaxed break-words">{{ ev.summary }}</p>
@@ -201,13 +180,6 @@ import { ref, computed, onMounted, onUnmounted } from 'vue'
 import CbxIcon from './CbxIcon.vue'
 import { apiFetch } from '../utils/apiFetch.js'
 
-const props = defineProps({
-  viewMode: {
-    type: String,
-    default: 'simple'
-  }
-})
-
 const categoryTabs = [
   { id: 'all', label: '全部' },
   { id: 'engine_switch', label: '内核热切' },
@@ -261,8 +233,7 @@ const hasAlert = computed(() => {
 
 const previewEvents = computed(() => {
   const evs = timeline.value.events || []
-  const maxItems = props.viewMode === 'expert' ? 6 : 4
-  return evs.slice(0, maxItems)
+  return evs.slice(0, 5)
 })
 
 const modalEvents = computed(() => {

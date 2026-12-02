@@ -179,10 +179,8 @@
         :active-engine="activeEngine"
         :is-switching-engine="switchingEngine"
         :color-mode="colorMode"
-        :view-mode="uiViewMode"
         @switch-engine="switchEngine"
         @toggle-color-mode="toggleColorMode"
-        @toggle-view-mode="setUiViewMode"
         @open-logs="showLogsModal = !showLogsModal"
       />
 
@@ -399,7 +397,7 @@
         <div v-if="activeMasterTab === 'overview'" class="space-y-6 animate-in fade-in">
 
           <!-- ════════════════════════════════════════════════════════════════ -->
-          <!-- 视区 1: 双核全息主控驾驶舱 (Calm Precision Cockpit)                   -->
+          <!-- 视区 1: 全屋网络状态总览 (Calm Precision Overview)                -->
           <!-- ════════════════════════════════════════════════════════════════ -->
           <section class="p-5 sm:p-6 cbx-card">
             <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-4 border-b" style="border-color: var(--cbx-border-soft);">
@@ -409,7 +407,7 @@
                 </div>
                 <div>
                   <div class="flex items-center gap-2.5 flex-wrap">
-                    <h2 class="text-base sm:text-lg font-semibold cbx-text-main tracking-wide">双核全息主控驾驶舱</h2>
+                    <h2 class="text-base sm:text-lg font-semibold cbx-text-main tracking-wide">全屋网络状态</h2>
                     <span v-if="!isBackendOnline" class="cbx-dot-badge font-mono">
                       <span class="cbx-dot" style="background: var(--cbx-danger-fg);" aria-hidden="true"></span>
                       <span>离线静态快照 · 等待重连</span>
@@ -501,10 +499,10 @@
               </div>
             </div>
 
-            <!-- 4 格扁平状态条 (消除 Card-in-Card) -->
+            <!-- 4 格扁平状态条 (100% 后端真源驱动，零静态假指标) -->
             <div class="mt-4 grid grid-cols-2 lg:grid-cols-4 divide-y lg:divide-y-0 lg:divide-x rounded-lg border" style="border-color: var(--cbx-border); background: var(--cbx-surface-sub);">
               <div class="px-3.5 py-3 flex items-center gap-2.5 min-w-0" style="border-color: var(--cbx-border-soft);">
-                <span class="cbx-dot" style="background: var(--cbx-ok-fg);" aria-hidden="true"></span>
+                <span class="cbx-dot" :style="{ background: currentActiveRoute.dotColor }" aria-hidden="true"></span>
                 <div class="min-w-0 leading-tight">
                   <div class="text-[11px] cbx-text-muted">网页响应速度</div>
                   <div class="text-xs font-semibold cbx-text-main truncate font-tabular mt-0.5">{{ currentActiveRoute.speedText }}</div>
@@ -512,28 +510,26 @@
               </div>
 
               <div class="px-3.5 py-3 flex items-center gap-2.5 min-w-0" style="border-color: var(--cbx-border-soft);">
-                <span class="cbx-dot" style="background: var(--cbx-ok-fg);" aria-hidden="true"></span>
+                <span class="cbx-dot" :style="{ background: cockpitStatusTiles.autoHeal.dotColor }" aria-hidden="true"></span>
                 <div class="min-w-0 leading-tight">
                   <div class="text-[11px] cbx-text-muted">遇到卡顿自动换线</div>
-                  <div class="text-xs font-semibold cbx-text-main truncate mt-0.5">已自动避开卡顿线路</div>
+                  <div class="text-xs font-semibold cbx-text-main truncate font-tabular mt-0.5">{{ cockpitStatusTiles.autoHeal.text }}</div>
                 </div>
               </div>
 
               <div class="px-3.5 py-3 flex items-center gap-2.5 min-w-0" style="border-color: var(--cbx-border-soft);">
-                <span class="cbx-dot" style="background: var(--cbx-accent-fg);" aria-hidden="true"></span>
+                <span class="cbx-dot" :style="{ background: cockpitStatusTiles.seamlessSwitch.dotColor }" aria-hidden="true"></span>
                 <div class="min-w-0 leading-tight">
                   <div class="text-[11px] cbx-text-muted">切换线路防卡死</div>
-                  <div class="text-xs font-semibold cbx-text-main truncate mt-0.5">极速重连已就绪</div>
+                  <div class="text-xs font-semibold cbx-text-main truncate mt-0.5">{{ cockpitStatusTiles.seamlessSwitch.text }}</div>
                 </div>
               </div>
 
               <div class="px-3.5 py-3 flex items-center gap-2.5 min-w-0" style="border-color: var(--cbx-border-soft);">
-                <span class="cbx-dot" :style="{ background: isFailOpenActive ? 'var(--cbx-warn-fg)' : 'var(--cbx-ok-fg)' }" aria-hidden="true"></span>
+                <span class="cbx-dot" :style="{ background: cockpitStatusTiles.failSafe.dotColor }" aria-hidden="true"></span>
                 <div class="min-w-0 leading-tight">
                   <div class="text-[11px] cbx-text-muted">故障保底不断网</div>
-                  <div class="text-xs font-semibold cbx-text-main truncate mt-0.5">
-                    {{ isFailOpenActive ? '已开启直连逃生' : '国内网络正常用' }}
-                  </div>
+                  <div class="text-xs font-semibold cbx-text-main truncate mt-0.5">{{ cockpitStatusTiles.failSafe.text }}</div>
                 </div>
               </div>
             </div>
@@ -557,11 +553,11 @@
             @notify="onFamilyScenesNotify"
           />
 
-          <!-- 24 小时网络健康时间轴（纯内存环形黑匣子 · 极简/专家双视图自适应） -->
-          <HealthTimelineCard :view-mode="uiViewMode" />
+          <!-- 24 小时网络健康时间轴（外层精简 5 条，筛选与详情置于 24h 弹窗） -->
+          <HealthTimelineCard />
 
-          <!-- 视区 2: 常用主流网站响应速度（专家模式展示，极简模式保持清爽聚焦） -->
-          <section v-if="uiViewMode === 'expert'" :class="['p-5 space-y-4 relative overflow-visible cbx-card', activeProbeDropdown !== null ? 'z-40' : 'z-20']">
+          <!-- 视区 2: 常用主流网站响应速度（常驻直达，便于随时排查内外网连通性） -->
+          <section :class="['p-5 space-y-4 relative overflow-visible cbx-card', activeProbeDropdown !== null ? 'z-40' : 'z-20']">
             <div class="flex items-center justify-between flex-wrap gap-3 pb-3 border-b" style="border-color: var(--cbx-border-soft);">
               <div>
                 <div class="flex items-center gap-3 flex-wrap">
@@ -1033,25 +1029,6 @@
             </dialog>
           </section>
 
-          <!-- 极简模式底部柔和过渡提示 -->
-          <div
-            v-if="uiViewMode === 'simple'"
-            class="cbx-card px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs"
-          >
-            <div class="cbx-text-sub">
-              当前为<strong class="cbx-text-main">极简模式</strong>，已为您收起底层测速走势与高阶参数；需要精细分流或深度网络排障时可随时切换。
-            </div>
-            <button
-              type="button"
-              @click="setUiViewMode('expert')"
-              class="px-3 py-1.5 rounded-lg cbx-btn-ghost font-semibold cursor-pointer whitespace-nowrap shrink-0 self-start sm:self-auto"
-            >
-              切换至专家模式
-            </button>
-          </div>
-
-
-
         </div>
 
         <!-- ════════════════════════════════════════════════════════════════ -->
@@ -1258,17 +1235,21 @@
 
             <div v-if="routingSubTab === 'policy'" class="space-y-4">
 
-              <!-- 极简模式：核心策略凸显与地区一键筛选 -->
-              <div v-if="routingViewMode === 'minimal'" class="cbx-card p-3.5 sm:p-4 space-y-2.5">
+              <!-- 本页内就地折叠与地区一键筛选 -->
+              <div class="cbx-card p-3.5 sm:p-4 space-y-2.5">
                 <div class="flex flex-wrap items-center justify-between gap-2">
                   <div class="flex items-center gap-2 flex-wrap">
-                    <span class="px-2 py-0.5 rounded-full text-[11px] font-bold cbx-badge-info border">极简聚焦</span>
-                    <span class="text-xs font-bold cbx-text-main">仅聚焦国外流量 / 流媒体 / AI 等核心常用分流策略</span>
-                    <span class="text-[11px] font-mono tabular-nums cbx-text-muted">({{ displayedPolicies.length }} 组)</span>
+                    <span class="px-2 py-0.5 rounded-full text-[11px] font-bold cbx-badge-info border">
+                      {{ routingShowAll ? '全部策略' : '核心聚焦' }}
+                    </span>
+                    <span class="text-xs font-bold cbx-text-main">
+                      {{ routingShowAll ? '已展开全部分流策略（支持拖拽排序）' : '默认聚焦国外流量 / 流媒体 / AI 等核心常用分流策略' }}
+                    </span>
+                    <span class="text-[11px] font-mono tabular-nums cbx-text-muted">({{ displayedPolicies.length }}/{{ filteredPolicies.length }} 组)</span>
                   </div>
                   <div class="flex items-center gap-2 flex-wrap">
                     <button
-                      v-if="routingRegionFilter !== 'ALL'"
+                      v-if="!routingShowAll && routingRegionFilter !== 'ALL'"
                       type="button"
                       @click="applyRegionToCorePolicies(routingRegionFilter)"
                       class="px-3 py-1 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-[11px] font-bold transition active:scale-95 cursor-pointer"
@@ -1277,15 +1258,16 @@
                     </button>
                     <button
                       type="button"
-                      @click="setUiViewMode('expert')"
-                      class="px-2.5 py-1 rounded-lg cbx-btn-ghost text-[11px] font-semibold cursor-pointer whitespace-nowrap"
+                      @click="toggleRoutingShowAll"
+                      class="px-2.5 py-1 rounded-lg cbx-btn-ghost text-[11px] font-semibold cursor-pointer whitespace-nowrap inline-flex items-center gap-1"
                     >
-                      展开全部（专家模式）
+                      <span>{{ routingShowAll ? '收起次要策略' : `展开全部策略 (${filteredPolicies.length})` }}</span>
+                      <span class="text-[10px] transition-transform duration-150" :class="routingShowAll ? 'rotate-180' : ''">▼</span>
                     </button>
                   </div>
                 </div>
 
-                <div class="flex items-center gap-1.5 flex-wrap">
+                <div v-if="!routingShowAll" class="flex items-center gap-1.5 flex-wrap">
                   <span class="text-[11px] font-bold cbx-text-sub mr-1">地区一键筛选:</span>
                   <button
                     v-for="pill in minimalRegionPills"
@@ -1312,7 +1294,7 @@
 
               <div v-for="(grp, grpIdx) in displayedPolicies" :key="grp.name"
 
-                :draggable="!grp.is_immutable && routingViewMode !== 'minimal'"
+                :draggable="!grp.is_immutable && routingShowAll"
 
                 @dragstart="onDragStart($event, grpIdx)"
 
@@ -2143,9 +2125,12 @@
 
                             </div>
 
-                            <span :class="['px-1.5 py-0.2 rounded font-bold font-tabular inline-flex items-center', getNodePillClass(node.delay, reg.winner === node.name, node.delay_status)]">
+                            <span
+                              :class="['px-1.5 py-0.2 rounded font-bold font-tabular inline-flex items-center', getNodePillClass(node.delay, reg.winner === node.name, node.delay_status)]"
+                              :title="getNodeDelayTooltip(node.delay, node.delay_status, node.delay_text)"
+                            >
 
-                              <span v-if="node.delay > 0">{{ node.delay }}ms</span>
+                              <span v-if="node.delay > 0">{{ formatNodeDelayLabel(node.delay, node.delay_status) }}</span>
                               <span v-else-if="node.delay_text">{{ node.delay_text }}</span>
                               <CbxIcon v-else name="bolt" :size="11" />
 
@@ -2522,9 +2507,12 @@
 
                       </div>
 
-                      <span :class="['px-1.5 py-0.2 rounded font-bold text-[11px] font-tabular inline-flex items-center', getNodePillClass(node.delay, false, node.delay_status)]">
+                      <span
+                        :class="['px-1.5 py-0.2 rounded font-bold text-[11px] font-tabular inline-flex items-center', getNodePillClass(node.delay, false, node.delay_status)]"
+                        :title="getNodeDelayTooltip(node.delay, node.delay_status, node.delay_text)"
+                      >
 
-                        <span v-if="node.delay > 0">{{ node.delay }}ms</span>
+                        <span v-if="node.delay > 0">{{ formatNodeDelayLabel(node.delay, node.delay_status) }}</span>
                         <span v-else-if="node.delay_text">{{ node.delay_text }}</span>
                         <CbxIcon v-else name="bolt" :size="11" />
 
@@ -3407,8 +3395,8 @@
 
         <!-- ════════════════════════════════════════════════════════════════ -->
 
-        <RulesTab v-else-if="activeMasterTab === 'rules'" :view-mode="uiViewMode" @switch-expert="setUiViewMode('expert')" />
-        <SystemTab v-else-if="activeMasterTab === 'system'" :view-mode="uiViewMode" @switch-expert="setUiViewMode('expert')" />
+        <RulesTab v-else-if="activeMasterTab === 'rules'" />
+        <SystemTab v-else-if="activeMasterTab === 'system'" />
 
       </main>
 
@@ -3980,60 +3968,234 @@ const topbarStatusText = computed(() => {
     if (isFailOpenActive.value) {
       return '⚠️ 故障保底不断网模式已启动（国内正常使用）'
     }
-    const days = Math.max(1, Math.floor((systemOverview.value?.uptime_seconds || 86400) / 86400))
-    const heals = (systemOverview.value?.auto_healed_count || 0) + (autopilotStatus.value?.circuit_breaker?.quarantined_count || 1)
-    return `全屋网络极速畅通 · 已稳定运行 ${days} 天（自动避障 ${heals} 次）`
+    const uptimeSec = Number(systemOverview.value?.uptime_seconds || 0)
+    const heals = Number(systemOverview.value?.auto_healed_count || 0) + Number(autopilotStatus.value?.circuit_breaker?.quarantined_count || 0)
+    const runLabel = uptimeSec >= 86400 ? `已稳定运行 ${Math.floor(uptimeSec / 86400)} 天` : (uptimeSec > 0 ? '今日稳定运行中' : '状态同步中')
+    return heals > 0
+      ? `全屋网络畅通 · ${runLabel}（已避障 ${heals} 次）`
+      : `全屋网络畅通 · ${runLabel}`
   } catch (e) {
-    return '全屋网络极速畅通 · 自动避障中'
+    return '全屋网络状态监测中'
   }
 })
 
+function resolveActiveLeafNodeName(startName, groups) {
+  const visited = new Set()
+  let cur = startName
+  for (let i = 0; i < 4 && cur; i++) {
+    if (visited.has(cur)) break
+    visited.add(cur)
+    const subGrp = (groups || []).find(g => g.name === cur)
+    if (!subGrp || !subGrp.now) break
+    cur = subGrp.now
+  }
+  return cur || ''
+}
+
 const currentActiveRoute = computed(() => {
   try {
-    const proxyGroup = (filteredPolicies.value || []).find(p => p.name === 'PROXY' || p.name === 'GLOBAL') || (filteredPolicies.value || [])[0]
-    const rawNodeName = proxyGroup?.now || '智能自动优选'
-    const nodeName = rawNodeName.replace(/\p{Regional_Indicator}{2}/gu, '').trim() || rawNodeName
-    let latency = 35
-    if (triangleScores.value && triangleScores.value[rawNodeName] && triangleScores.value[rawNodeName].median_ms) {
-      latency = triangleScores.value[rawNodeName].median_ms
+    const groups = ir.value?.groups || []
+    const proxyGroup =
+      groups.find(p => p.name === 'PROXY' || p.name === '国外流量' || p.name === 'GLOBAL') ||
+      (filteredPolicies.value || []).find(p => !isChinaGroup(p)) ||
+      (filteredPolicies.value || [])[0]
+    const rawTarget = proxyGroup?.now || ''
+    const leafNodeName = resolveActiveLeafNodeName(rawTarget, groups)
+    const nodeName = (leafNodeName || rawTarget || '待配置线路').replace(/\p{Regional_Indicator}{2}/gu, '').trim() || (leafNodeName || rawTarget || '待配置线路')
+
+    const match = (ir.value?.proxies || []).find(p => p.name === leafNodeName)
+    let latency = 0
+    let delayStatus = match?.delay_status || ''
+    let delayText = match?.delay_text || ''
+
+    if (leafNodeName && triangleScores.value?.[leafNodeName]?.median_ms > 0) {
+      latency = Math.round(triangleScores.value[leafNodeName].median_ms)
+    } else if (match && Number(match.delay) > 0) {
+      latency = Number(match.delay)
+    } else if (healthRadarLoaded.value && healthRadar.value?.metrics?.proxy?.ok && Number(healthRadar.value.metrics.proxy.latency_ms) > 0) {
+      latency = Math.round(Number(healthRadar.value.metrics.proxy.latency_ms))
     } else {
-      const match = (ir.value?.proxies || []).find(p => p.name === rawNodeName)
-      if (match && match.delay && match.delay > 0) {
-        latency = match.delay
+      const probedProxyTargets = (serviceProbes.value || []).filter(
+        t => t.probed && !t.error && t.id !== 'bilibili' && t.id !== 'baidu' && Number(t.latency) > 0 && Number(t.latency) < 999
+      )
+      if (probedProxyTargets.length > 0) {
+        const sum = probedProxyTargets.reduce((acc, t) => acc + Number(t.latency), 0)
+        latency = Math.round(sum / probedProxyTargets.length)
       }
     }
-    let speedText = '秒开 ' + latency + 'ms'
-    let speedClass = 'text-emerald-600 dark:text-emerald-300'
-    let signalBars = 3
-    if (latency > 150) {
-      speedText = '良好 ' + latency + 'ms'
-      speedClass = 'text-amber-600 dark:text-amber-300'
-      signalBars = 2
-    } else if (latency > 300) {
-      speedText = '较慢 ' + latency + 'ms'
-      speedClass = 'text-rose-600 dark:text-rose-300'
-      signalBars = 1
+
+    if (isProxyPaused.value) {
+      return {
+        groupName: proxyGroup?.name || '海外加速',
+        nodeName,
+        latency: 0,
+        speedText: '已暂停分流（直连）',
+        dotColor: 'var(--cbx-warn-fg)',
+        speedClass: 'text-amber-600 dark:text-amber-300',
+        signalBars: 2,
+        category: '海外加速'
+      }
     }
+
+    if (!isBackendOnline.value) {
+      return {
+        groupName: proxyGroup?.name || '海外加速',
+        nodeName,
+        latency: 0,
+        speedText: '后端连接断开',
+        dotColor: 'var(--cbx-danger-fg)',
+        speedClass: 'text-rose-600 dark:text-rose-300',
+        signalBars: 0,
+        category: '海外加速'
+      }
+    }
+
+    if (latency > 0) {
+      if (delayStatus === 'ok_suspect_low') {
+        return {
+          groupName: proxyGroup?.name || '海外加速',
+          nodeName,
+          latency,
+          speedText: `${latency}ms (疑似劫持)`,
+          dotColor: 'var(--cbx-warn-fg)',
+          speedClass: 'text-amber-600 dark:text-amber-300',
+          signalBars: 2,
+          category: '海外加速'
+        }
+      }
+      let speedText = `秒开 ${latency}ms`
+      let dotColor = 'var(--cbx-ok-fg)'
+      let speedClass = 'text-emerald-600 dark:text-emerald-300'
+      let signalBars = 3
+      if (latency > 280) {
+        speedText = `较慢 ${latency}ms`
+        dotColor = 'var(--cbx-danger-fg)'
+        speedClass = 'text-rose-600 dark:text-rose-300'
+        signalBars = 1
+      } else if (latency > 120) {
+        speedText = `良好 ${latency}ms`
+        dotColor = 'var(--cbx-warn-fg)'
+        speedClass = 'text-amber-600 dark:text-amber-300'
+        signalBars = 2
+      }
+      return {
+        groupName: proxyGroup?.name || '海外加速',
+        nodeName,
+        latency,
+        speedText,
+        dotColor,
+        speedClass,
+        signalBars,
+        category: '海外加速'
+      }
+    }
+
+    if (probingServiceLatencies.value) {
+      return {
+        groupName: proxyGroup?.name || '海外加速',
+        nodeName,
+        latency: 0,
+        speedText: '正在测速...',
+        dotColor: 'var(--cbx-accent-fg)',
+        speedClass: 'text-sky-600 dark:text-cyan-300',
+        signalBars: 2,
+        category: '海外加速'
+      }
+    }
+
+    if (match && delayStatus && delayStatus !== 'ok' && Number(match.delay) === 0) {
+      return {
+        groupName: proxyGroup?.name || '海外加速',
+        nodeName,
+        latency: 0,
+        speedText: delayText || '线路未测通',
+        dotColor: 'var(--cbx-danger-fg)',
+        speedClass: 'text-rose-600 dark:text-rose-300',
+        signalBars: 1,
+        category: '海外加速'
+      }
+    }
+
+    if (healthRadarLoaded.value && healthRadar.value?.metrics?.proxy && !healthRadar.value.metrics.proxy.ok) {
+      return {
+        groupName: proxyGroup?.name || '海外加速',
+        nodeName,
+        latency: 0,
+        speedText: healthRadar.value.metrics.proxy.status || '待测通',
+        dotColor: 'var(--cbx-warn-fg)',
+        speedClass: 'text-amber-600 dark:text-amber-300',
+        signalBars: 1,
+        category: '海外加速'
+      }
+    }
+
     return {
       groupName: proxyGroup?.name || '海外加速',
-      nodeName: nodeName,
-      latency: latency,
-      speedText: speedText,
-      speedClass: speedClass,
-      signalBars: signalBars,
+      nodeName,
+      latency: 0,
+      speedText: '待测速',
+      dotColor: 'var(--cbx-text-muted)',
+      speedClass: 'cbx-text-muted',
+      signalBars: 0,
       category: '海外加速'
     }
   } catch (e) {
     return {
       groupName: '海外加速',
-      nodeName: '智能自动优选',
-      latency: 35,
-      speedText: '秒开 35ms',
-      speedClass: 'text-emerald-600 dark:text-emerald-300',
-      signalBars: 3,
+      nodeName: '待测速',
+      latency: 0,
+      speedText: '待测速',
+      dotColor: 'var(--cbx-text-muted)',
+      speedClass: 'cbx-text-muted',
+      signalBars: 0,
       category: '海外加速'
     }
   }
+})
+
+const cockpitStatusTiles = computed(() => {
+  const truth = healthRadar.value?.state_truth || systemStatus.value?.state_truth || null
+  const cbCount = Number(autopilotStatus.value?.circuit_breaker?.quarantined_count || 0)
+
+  let autoHeal = { dotColor: 'var(--cbx-text-muted)', text: '状态同步中' }
+  if (!isBackendOnline.value) {
+    autoHeal = { dotColor: 'var(--cbx-danger-fg)', text: '后端离线' }
+  } else if (!autoPilotEnabled.value) {
+    autoHeal = { dotColor: 'var(--cbx-text-muted)', text: '自动巡航已暂停' }
+  } else if (cbCount > 0) {
+    autoHeal = { dotColor: 'var(--cbx-warn-fg)', text: `已自动屏蔽 ${cbCount} 条故障线` }
+  } else if (autopilotStatus.value) {
+    autoHeal = { dotColor: 'var(--cbx-ok-fg)', text: '自动巡航守护中' }
+  }
+
+  let seamlessSwitch = { dotColor: 'var(--cbx-text-muted)', text: '状态同步中' }
+  if (!isBackendOnline.value) {
+    seamlessSwitch = { dotColor: 'var(--cbx-danger-fg)', text: '等待重连' }
+  } else if (truth?.circuit_broken) {
+    seamlessSwitch = { dotColor: 'var(--cbx-danger-fg)', text: '熔断保护已触发' }
+  } else if (truth && truth.core_ready === false) {
+    seamlessSwitch = { dotColor: 'var(--cbx-warn-fg)', text: '核心恢复中' }
+  } else if (truth?.core_ready || healthRadarLoaded.value) {
+    const coreLabel = activeEngine.value === 'mihomo' ? 'Mihomo' : 'sing-box'
+    seamlessSwitch = { dotColor: 'var(--cbx-accent-fg)', text: `${coreLabel} 平滑热切就绪` }
+  }
+
+  let failSafe = { dotColor: 'var(--cbx-text-muted)', text: '状态同步中' }
+  if (!isBackendOnline.value) {
+    failSafe = { dotColor: 'var(--cbx-danger-fg)', text: '控制台离线' }
+  } else if (isFailOpenActive.value) {
+    failSafe = { dotColor: 'var(--cbx-warn-fg)', text: '已开启直连逃生' }
+  } else if (healthRadarLoaded.value && healthRadar.value?.metrics?.failover) {
+    const fo = healthRadar.value.metrics.failover
+    failSafe = {
+      dotColor: fo.ready ? 'var(--cbx-ok-fg)' : 'var(--cbx-warn-fg)',
+      text: fo.ready ? '国内网络正常用' : (fo.status || '恢复引导中')
+    }
+  } else if (autopilotStatus.value) {
+    failSafe = { dotColor: 'var(--cbx-ok-fg)', text: '国内网络正常用' }
+  }
+
+  return { autoHeal, seamlessSwitch, failSafe }
 })
 
 const triggerOneClickSpeedTest = async () => {
@@ -4317,25 +4479,6 @@ function getInitialTab() {
 
 const activeMasterTab = ref(getInitialTab())
 
-// v10.1.0 小白极简 / 极客专家双视图（首次默认进入极简模式）
-const uiViewMode = ref((() => {
-  try {
-    const saved = localStorage.getItem('cubex_ui_view_mode')
-    return saved === 'expert' ? 'expert' : 'simple'
-  } catch (_) {
-    return 'simple'
-  }
-})())
-
-function setUiViewMode(mode) {
-  const next = mode === 'expert' ? 'expert' : 'simple'
-  uiViewMode.value = next
-  try {
-    localStorage.setItem('cubex_ui_view_mode', next)
-  } catch (_) {}
-  showToast(next === 'simple' ? '已切换至极简模式（聚焦家庭场景与设备分流）' : '已切换至专家模式（展示全部高级策略与诊断）')
-}
-
 function onFamilyScenesNotify(payload) {
   if (!payload) return
   showToast(payload.message || '家庭场景配置已更新', Boolean(payload.isError))
@@ -4422,7 +4565,7 @@ watch(activeMasterTab, (newTab) => {
 })
 
 const navItems = [
-  { id: 'overview', label: '网络中枢', subtitle: '双核驾驶舱 · 终端拓扑', icon: 'overview' },
+  { id: 'overview', label: '网络中枢', subtitle: '全屋网络 · 终端分流', icon: 'overview' },
   { id: 'routing', label: '应用分流', subtitle: '策略路由 · 节点订阅', icon: 'routing' },
   { id: 'rules', label: '安全防护', subtitle: '防泄露雷达 · 广告拦截', icon: 'rules' },
   { id: 'system', label: '宿主共生', subtitle: '底座联动 · 灾备升级', icon: 'system' }
@@ -7448,11 +7591,11 @@ const isPanicked = ref(false)
 
 const activeSelectedNode = ref('')
 
-const globalLatency = ref(24)
+const globalLatency = ref(0)
 
-const directLatency = ref(24)
+const directLatency = ref(0)
 
-const overseasLatency = ref(68)
+const overseasLatency = ref(0)
 
 const testingLatency = ref(false)
 
@@ -7552,17 +7695,17 @@ function selectProbeTarget(index, target) {
 
   if (!target) return
 
-  const prevLat = serviceProbes.value[index]?.latency || 45
-
-  const mults = [0.92, 0.98, 1.05, 0.95, 1.02, 0.97, 1.01, 1.0]
-
   serviceProbes.value[index] = {
 
     ...target,
 
-    latency: prevLat,
+    latency: 0,
 
-    history: mults.map(m => Math.round(prevLat * m))
+    probed: false,
+
+    error: false,
+
+    history: []
 
   }
 
@@ -12899,9 +13042,11 @@ async function runAllLatencyTest() {
 
       }
 
-      globalLatency.value = data.min_delay || data.avg_delay || 28
+      globalLatency.value = data.min_delay || data.avg_delay || 0
 
-      showToast(`🎉 全员测速完成！在线 ${data.online_count || 0}/${data.tested_count || names.length}，最低延迟: ${globalLatency.value}ms`)
+      showToast(globalLatency.value > 0
+        ? `🎉 全员测速完成！在线 ${data.online_count || 0}/${data.tested_count || names.length}，最低延迟: ${globalLatency.value}ms`
+        : `🎉 全员测速完成！在线 ${data.online_count || 0}/${data.tested_count || names.length}`)
 
     } else {
 
@@ -18415,7 +18560,29 @@ function getLatencyBadgeClass(latency) {
 
 }
 
+function formatNodeDelayLabel(delay, status = '') {
+  if (!delay || delay <= 0) return ''
+  if (status === 'ok_suspect_low') return `${delay}ms ?`
+  if (status === 'ok_tcp_fallback') return `${delay}ms (TCP)`
+  return `${delay}ms`
+}
+
+function getNodeDelayTooltip(delay, status = '', text = '') {
+  if (status === 'ok_suspect_low') {
+    return `测出异常极低延迟 (${delay}ms)：公网节点通常受透明代理回环或测试探针被劫持影响，不代表真实外网速度`
+  }
+  if (status === 'ok_tcp_fallback') {
+    return `仅测得 TCP 握手延迟 (${delay}ms)：节点名称含斜杠，未走完整端到端 HTTP 测速`
+  }
+  if (delay > 0) return `端到端测速延迟: ${delay}ms`
+  return text || '点击发起测速'
+}
+
 function getNodePillClass(delay, isWinner = false, status = '') {
+
+  if (status === 'ok_suspect_low' || status === 'ok_tcp_fallback') {
+    return 'bg-amber-950/90 text-amber-300 border border-amber-500/40'
+  }
 
   if (isWinner) return 'bg-emerald-700/60 text-white font-bold'
 
@@ -18637,8 +18804,21 @@ const filteredPolicies = computed(() => {
 
 })
 
-// 顶栏「极简 / 专家」总控统一驱动策略视图（彻底消除局部重复视图开关）
-const routingViewMode = computed(() => (uiViewMode.value === 'simple' ? 'minimal' : 'full'))
+// 分流页本页内就地折叠控制（默认聚焦核心常用策略，记忆展开状态；搜索时自动检索全量策略）
+const routingShowAll = ref((() => {
+  try {
+    return localStorage.getItem('cubex_routing_show_all') === 'true'
+  } catch (_) {
+    return false
+  }
+})())
+
+function toggleRoutingShowAll() {
+  routingShowAll.value = !routingShowAll.value
+  try {
+    localStorage.setItem('cubex_routing_show_all', routingShowAll.value ? 'true' : 'false')
+  } catch (_) {}
+}
 
 const routingRegionFilter = ref('ALL')
 
@@ -18679,7 +18859,7 @@ function isCoreMinimalGroup(grp) {
 
 const displayedPolicies = computed(() => {
   const base = filteredPolicies.value
-  if (routingViewMode.value !== 'minimal') return base
+  if (routingShowAll.value || routingSearchQuery.value.trim() !== '') return base
   let list = base.filter(isCoreMinimalGroup)
   if (routingRegionFilter.value === 'ALL') return list
   if (routingRegionFilter.value === 'DIRECT') {
@@ -20410,7 +20590,12 @@ async function submitBatchSubs() {
 
     if (data.ok) {
 
-      showToast(`🎉 批量导入完成！成功添加 ${data.added_subs} 个订阅源，共收录 ${data.total_nodes} 个节点`)
+      if (data.failed_count > 0 && Array.isArray(data.failed_items)) {
+        const failedPreview = data.failed_items.slice(0, 2).map(it => it.domain || it.name || '未知订阅').join('、')
+        showToast(`已导入 ${data.added_subs} 个订阅（${data.total_nodes} 个节点），另有 ${data.failed_count} 条拉取失败已跳过（${failedPreview}）`, true)
+      } else {
+        showToast(`🎉 批量导入完成！成功添加 ${data.added_subs} 个订阅源，共收录 ${data.total_nodes} 个节点`)
+      }
 
       batchSubText.value = ''
 
@@ -21210,6 +21395,8 @@ function getNodeDelayClass(delay, status = '') {
 
   if (delay > 0) {
 
+    if (status === 'ok_suspect_low' || status === 'ok_tcp_fallback') return 'text-amber-300 bg-amber-950/80 border-amber-500/40 font-bold'
+
     if (delay < 80) return 'text-emerald-400 bg-emerald-950/80 border-emerald-500/40'
 
     if (delay < 180) return 'text-emerald-300 bg-emerald-500/15 border-emerald-400/30 font-bold'
@@ -21708,7 +21895,7 @@ let handleHashChange = null
 let unbindGeekCommandPalette = null
 
 provide('cubexApp', reactive({
-  needsAuthUnlock, colorMode, toggleColorMode, showToast, isBackendOnline, checkBackendHeartbeat, activeEngine, adblockStats, addFakeIpFilter, addWhitelistItem, aiActionResult, aiActions, aiConfig, aiLoading, aiPresetQuestions, aiPrompt, aiProviders, aiReply, authState, batchAddingNodes, batchImportingSubs, batchNodeText, batchSubText, chaosDrillReport, chaosReportModal, checkHostUpgrade, checkingGeoUpgrade, checkingHostUpgrade, cleanActionLabelMap, cleaningRosFirewall, clearSystemLogs, confirmSystemReboot, copyDiagnosticMarkdown, copyText, coreUpgradeFrozen, coreUpgradeLog, creatingGithubIssue, customNodes, deleteDnsRewriteRule, deleteNode, deleteSourceItem, deleteSubscription, diagnosticModal, displayedLogs, dnsBlockedLastY, dnsBlockedPath, dnsFilterStats, dnsLatencyLastY, dnsLatencyPath, dnsQueryLastY, dnsQueryPath, dnsRewriteConfig, editingDnsRewriteRule, editingRuleSource, executeAIAction, executeHostUpgrade, executingAIActionId, executingHostUpgrade, executionModal, exportBackup, exportingBackup, fakeIpBuiltinCount, fakeIpBuiltinEnabled, fakeIpFilters, fakeIpLoading, fetchDnsFilterStats, fetchRouterHardware, fetchSystemLogs, filterConfig, filteredGeodataFiles, formatExpire, geoAutoUpdateEnabled, geoUpdateLog, geodataFilterCategory, geodataFilterEngine, geodataLastUpdateText, geodataSearchQuery, geodataStatus, getNodeDelayClass, getSubRegions, hasAnyUpdate, healingSteps, hostBadge, hostConfig, hostInfo, hostLastExecution, hostUpgradeDetails, hostUpgradeResult, localRuntimeDisplay, importBackup, importingBackup, inspectAndCleanReapplyRos, ir, isHotRestarting, isIKuai, isOpenWrt, isProbingAll, isRouterOS, isSubDrawerExpanded, isUpdatingSource, lockConsoleNow, logContainerRef, logFilterLevel, logFilterModule, logSearchQuery, newFakeIpInput, newWhitelistDomain, openAddDnsRewriteModal, openAddSourceModal, openEditDnsRewriteModal, openEditSourceModal, openGitHubIssuePrompt, openProbeModal, openSourcePreview, openUpgradeModal, onHostPlatformChange, panelUpgradeLog, parsedBatchNodes, parsedBatchSubs, previewingSource, probeAllFourDimensions, probeChecked, probeLastTime, refreshSourceItem, removeFakeIpFilter, removeWhitelistItem, resetDnsRewriteDefaults, routerHW, routerHWMemoryDisplay, runSecurityAudit, runSubSpeedTest, saveAIConfig, saveDnsRewriteRule, saveFilterAutoUpdate, saveRuleSource, savingAndLinkingHost, savingAndLinkingStage, securityAudit, selectAIProvider, sendAIChat, setNodeAsPrimaryOutbound, showAISettingsModal, showAuthManageModal, showDnsRewriteModal, showImportModal, showLogsModal, showProbeModal, showGeodataDetailModal, showRuleSourceModal, showSourcePreviewModal, saveCredentialsAndLinkHost, subHealthMap, subMetaMap, subModalTab, subNodesMap, subQuotaMap, subSpeedTesting, submitBatchNodes, submitBatchSubs, systemOverview, systemStatus, toggleCoreUpgradeFreeze, toggleDnsRewriteMaster, toggleDnsRewriteRule, toggleFakeIpBuiltin, toggleFilterMaster, toggleGeoAutoUpdate, toggleSourceItem, toggleSubDrawer, toggleSubscription, triggerFastSelfHeal, triggerHotRestart, triggerWANHeal, triggerQuickAIPrompt, updateAllSubscriptions, updateDetailText, updateGeoData, updateSubscription, updateSummaryText, updatingGeo, upgradeCore, upgradePanel, upgradingCoreMihomo, upgradingCoreSingbox, upgradingPanel, uploadToGithubIssue, withdrawHostBypass, withdrawingHostBypass
+  needsAuthUnlock, colorMode, toggleColorMode, showToast, isBackendOnline, checkBackendHeartbeat, activeEngine, adblockStats, addFakeIpFilter, addWhitelistItem, aiActionResult, aiActions, aiConfig, aiLoading, aiPresetQuestions, aiPrompt, aiProviders, aiReply, authState, batchAddingNodes, batchImportingSubs, batchNodeText, batchSubText, chaosDrillReport, chaosReportModal, checkHostUpgrade, checkingGeoUpgrade, checkingHostUpgrade, cleanActionLabelMap, cleaningRosFirewall, clearSystemLogs, confirmSystemReboot, copyDiagnosticMarkdown, copyText, coreUpgradeFrozen, coreUpgradeLog, creatingGithubIssue, customNodes, deleteDnsRewriteRule, deleteNode, deleteSourceItem, deleteSubscription, diagnosticModal, displayedLogs, dnsBlockedLastY, dnsBlockedPath, dnsFilterStats, dnsLatencyLastY, dnsLatencyPath, dnsQueryLastY, dnsQueryPath, dnsRewriteConfig, editingDnsRewriteRule, editingRuleSource, executeAIAction, executeHostUpgrade, executingAIActionId, executingHostUpgrade, executionModal, exportBackup, exportingBackup, fakeIpBuiltinCount, fakeIpBuiltinEnabled, fakeIpFilters, fakeIpLoading, fetchDnsFilterStats, fetchRouterHardware, fetchSystemLogs, filterConfig, filteredGeodataFiles, formatExpire, geoAutoUpdateEnabled, geoUpdateLog, geodataFilterCategory, geodataFilterEngine, geodataLastUpdateText, geodataSearchQuery, geodataStatus, formatNodeDelayLabel, getNodeDelayClass, getNodeDelayTooltip, getSubRegions, hasAnyUpdate, healingSteps, hostBadge, hostConfig, hostInfo, hostLastExecution, hostUpgradeDetails, hostUpgradeResult, localRuntimeDisplay, importBackup, importingBackup, inspectAndCleanReapplyRos, ir, isHotRestarting, isIKuai, isOpenWrt, isProbingAll, isRouterOS, isSubDrawerExpanded, isUpdatingSource, lockConsoleNow, logContainerRef, logFilterLevel, logFilterModule, logSearchQuery, newFakeIpInput, newWhitelistDomain, openAddDnsRewriteModal, openAddSourceModal, openEditDnsRewriteModal, openEditSourceModal, openGitHubIssuePrompt, openProbeModal, openSourcePreview, openUpgradeModal, onHostPlatformChange, panelUpgradeLog, parsedBatchNodes, parsedBatchSubs, previewingSource, probeAllFourDimensions, probeChecked, probeLastTime, refreshSourceItem, removeFakeIpFilter, removeWhitelistItem, resetDnsRewriteDefaults, routerHW, routerHWMemoryDisplay, runSecurityAudit, runSubSpeedTest, saveAIConfig, saveDnsRewriteRule, saveFilterAutoUpdate, saveRuleSource, savingAndLinkingHost, savingAndLinkingStage, securityAudit, selectAIProvider, sendAIChat, setNodeAsPrimaryOutbound, showAISettingsModal, showAuthManageModal, showDnsRewriteModal, showImportModal, showLogsModal, showProbeModal, showGeodataDetailModal, showRuleSourceModal, showSourcePreviewModal, saveCredentialsAndLinkHost, subHealthMap, subMetaMap, subModalTab, subNodesMap, subQuotaMap, subSpeedTesting, submitBatchNodes, submitBatchSubs, systemOverview, systemStatus, toggleCoreUpgradeFreeze, toggleDnsRewriteMaster, toggleDnsRewriteRule, toggleFakeIpBuiltin, toggleFilterMaster, toggleGeoAutoUpdate, toggleSourceItem, toggleSubDrawer, toggleSubscription, triggerFastSelfHeal, triggerHotRestart, triggerWANHeal, triggerQuickAIPrompt, updateAllSubscriptions, updateDetailText, updateGeoData, updateSubscription, updateSummaryText, updatingGeo, upgradeCore, upgradePanel, upgradingCoreMihomo, upgradingCoreSingbox, upgradingPanel, uploadToGithubIssue, withdrawHostBypass, withdrawingHostBypass
 }))
 
 const commitConfirmBanner = ref(null)

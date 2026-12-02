@@ -245,8 +245,39 @@
         </div>
       </div>
 
-      <!-- 2. 2×2 等高版本与升级矩阵（专家模式展示底层组件热更矩阵） -->
-      <div v-if="viewMode === 'expert'" class="space-y-4">
+      <!-- 2. 2×2 等高版本与升级矩阵（本页内就地折叠高级选项） -->
+      <div class="cbx-card px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs">
+        <div class="flex items-center gap-2 flex-wrap min-w-0">
+          <CbxIcon name="rocket" :size="15" class="cbx-text-sub shrink-0" />
+          <span class="font-semibold cbx-text-main">双核版本与规则库进阶热更矩阵</span>
+          <span v-if="app.hasAnyUpdate" class="cbx-dot-badge font-mono">
+            <span class="cbx-dot" style="background: var(--cbx-warn-fg);"></span>
+            <span>发现新版本可用</span>
+          </span>
+          <span v-else-if="app.probeChecked" class="cbx-dot-badge font-mono">
+            <span class="cbx-dot" style="background: var(--cbx-ok-fg);"></span>
+            <span>全维度最新稳定版</span>
+          </span>
+        </div>
+        <div class="flex items-center gap-2 shrink-0 flex-wrap">
+          <button @click="app.openProbeModal" :disabled="app.isProbingAll"
+            :class="app.hasAnyUpdate ? 'cbx-btn-primary font-bold' : 'cbx-btn-ghost font-semibold'"
+            class="px-3 py-1.5 rounded-lg text-xs transition flex items-center gap-1.5 cursor-pointer disabled:opacity-50 whitespace-nowrap">
+            <CbxIcon name="radar" :size="13" :class="{'animate-spin': app.isProbingAll}" />
+            <span>{{ app.isProbingAll ? '检查更新中...' : '检查系统与规则更新' }}</span>
+          </button>
+          <button
+            type="button"
+            @click="toggleSystemAdvanced"
+            class="px-3 py-1.5 rounded-lg cbx-btn-ghost font-semibold cursor-pointer whitespace-nowrap inline-flex items-center gap-1.5"
+          >
+            <span>{{ systemAdvancedOpen ? '收起进阶矩阵' : '展开高级选项' }}</span>
+            <span class="text-[10px] transition-transform duration-150" :class="systemAdvancedOpen ? 'rotate-180' : ''">▼</span>
+          </button>
+        </div>
+      </div>
+
+      <div v-if="systemAdvancedOpen" class="space-y-4">
         <div class="border-b pb-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3" style="border-color: var(--cbx-border-soft);">
           <div>
             <h3 class="text-base sm:text-lg font-bold cbx-text-main tracking-wide flex items-center gap-2 flex-wrap">
@@ -766,19 +797,6 @@
           </div>
         </div>
       </div>
-      <!-- 极简模式底部柔和过渡提示 -->
-      <div v-if="viewMode === 'simple'" class="cbx-card px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs">
-        <div class="cbx-text-sub">
-          当前为<strong class="cbx-text-main">极简模式</strong>，已为您收起底层双核版本与规则库进阶热更矩阵；需要检查或手动更新组件时可随时切换。
-        </div>
-        <button
-          type="button"
-          @click="$emit('switch-expert')"
-          class="px-3 py-1.5 rounded-lg cbx-btn-ghost font-semibold cursor-pointer whitespace-nowrap shrink-0 self-start sm:self-auto"
-        >
-          切换至专家模式
-        </button>
-      </div>
     </div>
   </div>
 </template>
@@ -787,16 +805,21 @@
 import { inject, ref } from 'vue'
 import CbxIcon from '../CbxIcon.vue'
 
-defineProps({
-  viewMode: {
-    type: String,
-    default: 'simple'
-  }
-})
-defineEmits(['switch-expert'])
-
 const app = inject('cubexApp')
 const refreshingHW = ref(false)
+const systemAdvancedOpen = ref((() => {
+  try {
+    return localStorage.getItem('cubex_system_advanced_open') === 'true'
+  } catch (_) {
+    return false
+  }
+})())
+function toggleSystemAdvanced() {
+  systemAdvancedOpen.value = !systemAdvancedOpen.value
+  try {
+    localStorage.setItem('cubex_system_advanced_open', systemAdvancedOpen.value ? 'true' : 'false')
+  } catch (_) {}
+}
 
 async function refreshHW() {
   if (refreshingHW.value) return

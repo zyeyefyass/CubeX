@@ -127,34 +127,6 @@
 
     <!-- 右侧：极简/专家视图切换 + 部署向导 + 主路由胶囊 + 主题切换 -->
     <div class="flex items-center gap-1.5 sm:gap-2 shrink-0">
-      <div
-        role="group"
-        aria-label="界面视图切换"
-        data-testid="view-mode-toggle"
-        class="h-8 sm:h-10 p-0.5 rounded-full macos-capsule inline-flex items-center shrink-0 whitespace-nowrap"
-      >
-        <button
-          type="button"
-          @click="$emit('toggle-view-mode', 'simple')"
-          :aria-pressed="viewMode === 'simple'"
-          :class="[
-            'h-7 sm:h-8 px-2 sm:px-2.5 rounded-full text-[11px] sm:text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap',
-            viewMode === 'simple' ? 'cbx-btn-primary shadow-sm' : 'cbx-text-sub hover:cbx-text-main'
-          ]"
-          title="小白极简模式：聚焦运行状态、家庭场景与设备分流"
-        >极简</button>
-        <button
-          type="button"
-          @click="$emit('toggle-view-mode', 'expert')"
-          :aria-pressed="viewMode === 'expert'"
-          :class="[
-            'h-7 sm:h-8 px-2 sm:px-2.5 rounded-full text-[11px] sm:text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap',
-            viewMode === 'expert' ? 'cbx-btn-primary shadow-sm' : 'cbx-text-sub hover:cbx-text-main'
-          ]"
-          title="极客专家模式：展示全部专业策略、雷达与高级网络栈参数"
-        >专家</button>
-      </div>
-
       <a
         href="/deploy"
         class="h-8 w-8 sm:w-auto sm:h-10 sm:px-3.5 rounded-full macos-capsule text-[13px] md:text-sm font-semibold cbx-text-main inline-flex items-center justify-center gap-2 transition-colors cursor-pointer whitespace-nowrap shrink-0 cbx-touch-extend"
@@ -224,14 +196,10 @@ const props = defineProps({
   colorMode: {
     type: String,
     default: 'dark'
-  },
-  viewMode: {
-    type: String,
-    default: 'simple'
   }
 })
 
-defineEmits(['switch-engine', 'toggle-color-mode', 'toggle-view-mode', 'open-logs'])
+defineEmits(['switch-engine', 'toggle-color-mode', 'open-logs'])
 
 function normalizeCoreVersion(raw) {
   if (!raw || typeof raw !== 'string') return ''

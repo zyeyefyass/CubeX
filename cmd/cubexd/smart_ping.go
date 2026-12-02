@@ -133,8 +133,10 @@ func (s *Server) executeSmartHealthPing(force bool) {
 			} else {
 				// 2. Pre-emptive Failover: Active node is dead or timed out!
 				// Search alternative candidates in the same group
-				var bestCandidate *schema.ProxyNode
-				var bestDelay int = 99999
+				var bestRealCandidate *schema.ProxyNode
+				var bestRealDelay int = 99999
+				var bestFallbackCandidate *schema.ProxyNode
+				var bestFallbackDelay int = 99999
 
 				candidateCount := 0
 				for _, candName := range grp.Proxies {
@@ -154,15 +156,34 @@ func (s *Server) executeSmartHealthPing(force bool) {
 					candRes := s.testNodeRealDelay(*candNode, clashPort, clashSecret)
 					candDelay := candRes.Delay
 					if candDelay > 0 {
-						should := true
-						if s.ewmaMgr != nil && bestCandidate != nil {
-							should, _ = s.ewmaMgr.ShouldSwitch(bestCandidate.Name, candNode.Name, 20, 0.15, 0)
-						}
-						if should && candDelay < bestDelay {
-							bestDelay = candDelay
-							bestCandidate = candNode
+						isSuspect := candRes.Status == "ok_suspect_low" || candRes.Status == "ok_tcp_fallback"
+						if isSuspect {
+							should := true
+							if s.ewmaMgr != nil && bestFallbackCandidate != nil {
+								should, _ = s.ewmaMgr.ShouldSwitch(bestFallbackCandidate.Name, candNode.Name, 20, 0.15, 0)
+							}
+							if should && candDelay < bestFallbackDelay {
+								bestFallbackDelay = candDelay
+								bestFallbackCandidate = candNode
+							}
+						} else {
+							should := true
+							if s.ewmaMgr != nil && bestRealCandidate != nil {
+								should, _ = s.ewmaMgr.ShouldSwitch(bestRealCandidate.Name, candNode.Name, 20, 0.15, 0)
+							}
+							if should && candDelay < bestRealDelay {
+								bestRealDelay = candDelay
+								bestRealCandidate = candNode
+							}
 						}
 					}
+				}
+
+				bestCandidate := bestRealCandidate
+				bestDelay := bestRealDelay
+				if bestCandidate == nil {
+					bestCandidate = bestFallbackCandidate
+					bestDelay = bestFallbackDelay
 				}
 
 				if bestCandidate != nil {

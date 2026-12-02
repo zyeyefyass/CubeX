@@ -1037,6 +1037,7 @@ type Server struct {
 	coordinator        *RuntimeCoordinator
 	upstreamReg        *upstream.Registry
 	autoSyncGuard      *sub.AutoSyncGuard
+	subSyncMu          sync.Mutex
 	wanHealer          *dataplane.WANHealer
 	userOverrideMgr    *compiler.UserOverrideManager
 	stallDetector      *probe.PassiveStallDetector

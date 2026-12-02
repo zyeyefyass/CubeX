@@ -83,8 +83,9 @@ type Manager struct {
 
 	metaFile string
 
-	mu sync.RWMutex
+	mu        sync.RWMutex
 	upgradeMu sync.Mutex
+	routingMu sync.Mutex
 
 	config ROSConfig
 
@@ -1456,7 +1457,7 @@ func (m *Manager) TriggerROSFirmwareUpgrade() error {
 // ──────────────────────────────────────────────
 
 func (m *Manager) getLocalPanelVersion() string {
-	return "v10.1.3"
+	return "v10.1.4"
 
 }
 
@@ -3392,6 +3393,17 @@ func (m *Manager) buildROSURL(apiPath string) (user, pass, reqURL string, err er
 	return user, pass, reqURL, err
 }
 
+func formatROSHTTPError(status int, detail string) error {
+	if status == http.StatusUnauthorized || status == http.StatusForbidden {
+		return fmt.Errorf("RouterOS REST 鉴权失败 (HTTP %d): 请核对主路由管理员账号/密码及 REST/www(ssl) 服务权限", status)
+	}
+	trimmed := strings.TrimSpace(detail)
+	if trimmed != "" {
+		return fmt.Errorf("ROS status %d: %s", status, trimmed)
+	}
+	return fmt.Errorf("ROS returned status %d", status)
+}
+
 // QueryROS executes an authenticated GET request against RouterOS REST API.
 
 func (m *Manager) QueryROS(path string) ([]byte, error) {
@@ -3424,9 +3436,8 @@ func (m *Manager) QueryROS(path string) ([]byte, error) {
 	defer resp.Body.Close()
 
 	if resp.StatusCode >= 400 {
-
-		return nil, fmt.Errorf("ROS returned status %d", resp.StatusCode)
-
+		b, _ := io.ReadAll(io.LimitReader(resp.Body, 1024))
+		return nil, formatROSHTTPError(resp.StatusCode, string(b))
 	}
 
 	return io.ReadAll(resp.Body)
@@ -3475,9 +3486,8 @@ func (m *Manager) PatchROS(path string, body any) error {
 	defer resp.Body.Close()
 
 	if resp.StatusCode >= 400 {
-
-		return fmt.Errorf("ROS returned status %d", resp.StatusCode)
-
+		b, _ := io.ReadAll(io.LimitReader(resp.Body, 1024))
+		return formatROSHTTPError(resp.StatusCode, string(b))
 	}
 
 	return nil
@@ -3539,7 +3549,7 @@ func (m *Manager) PutROS(path string, body any) ([]byte, error) {
 
 	if resp.StatusCode >= 400 {
 
-		return nil, fmt.Errorf("ROS status %d: %s", resp.StatusCode, string(bodyBytes))
+		return nil, formatROSHTTPError(resp.StatusCode, string(bodyBytes))
 
 	}
 
@@ -3580,9 +3590,9 @@ func (m *Manager) DeleteROS(path string) error {
 
 	if resp.StatusCode >= 400 {
 
-		b, _ := io.ReadAll(resp.Body)
+		b, _ := io.ReadAll(io.LimitReader(resp.Body, 1024))
 
-		return fmt.Errorf("ROS status %d: %s", resp.StatusCode, string(b))
+		return formatROSHTTPError(resp.StatusCode, string(b))
 
 	}
 
@@ -3643,7 +3653,7 @@ func (m *Manager) PostROS(path string, body any) ([]byte, error) {
 
 	if resp.StatusCode >= 400 {
 
-		return nil, fmt.Errorf("ROS status %d: %s", resp.StatusCode, string(bodyBytes))
+		return nil, formatROSHTTPError(resp.StatusCode, string(bodyBytes))
 
 	}
 
@@ -3794,7 +3804,7 @@ func (m *Manager) GetROS(path string) ([]byte, error) {
 
 	if resp.StatusCode >= 400 {
 
-		return nil, fmt.Errorf("ROS status %d: %s", resp.StatusCode, string(bodyBytes))
+		return nil, formatROSHTTPError(resp.StatusCode, string(bodyBytes))
 
 	}
 

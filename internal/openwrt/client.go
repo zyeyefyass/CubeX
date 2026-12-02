@@ -224,47 +224,72 @@ func (c *Client) ensureUbusSession() error {
 }
 
 func (c *Client) callUbus(obj, method string, params map[string]any) ([]byte, error) {
-	c.mu.Lock()
-	sid := c.ubusSID
-	c.mu.Unlock()
+	for attempt := 0; attempt < 2; attempt++ {
+		c.mu.Lock()
+		sid := c.ubusSID
+		c.mu.Unlock()
 
-	if sid == "" {
-		if err := c.ensureUbusSession(); err != nil {
+		if sid == "" {
+			if err := c.ensureUbusSession(); err != nil {
+				return nil, err
+			}
+			c.mu.Lock()
+			sid = c.ubusSID
+			c.mu.Unlock()
+		}
+
+		payload := UbusRequest{
+			JSONRPC: "2.0",
+			ID:      2,
+			Method:  "call",
+			Params:  []any{sid, obj, method, params},
+		}
+
+		b, _ := json.Marshal(payload)
+		resp, err := c.httpClient.Post(c.getBaseURL(), "application/json", bytes.NewReader(b))
+		if err != nil {
 			return nil, err
 		}
-		c.mu.Lock()
-		sid = c.ubusSID
-		c.mu.Unlock()
-	}
+		var ubusResp UbusResponse
+		decErr := json.NewDecoder(resp.Body).Decode(&ubusResp)
+		statusCode := resp.StatusCode
+		resp.Body.Close()
 
-	payload := UbusRequest{
-		JSONRPC: "2.0",
-		ID:      2,
-		Method:  "call",
-		Params:  []any{sid, obj, method, params},
-	}
-
-	b, _ := json.Marshal(payload)
-	resp, err := c.httpClient.Post(c.getBaseURL(), "application/json", bytes.NewReader(b))
-	if err != nil {
-		return nil, err
-	}
-	defer resp.Body.Close()
-
-	var ubusResp UbusResponse
-	if err := json.NewDecoder(resp.Body).Decode(&ubusResp); err != nil {
-		return nil, err
-	}
-
-	var arr []any
-	if err := json.Unmarshal(ubusResp.Result, &arr); err == nil && len(arr) >= 2 {
-		if code, ok := arr[0].(float64); ok && code == 0 {
-			resBytes, _ := json.Marshal(arr[1])
-			return resBytes, nil
+		if statusCode == http.StatusUnauthorized || statusCode == http.StatusForbidden {
+			c.mu.Lock()
+			if c.ubusSID == sid {
+				c.ubusSID = ""
+			}
+			c.mu.Unlock()
+			continue
 		}
+		if decErr != nil {
+			return nil, decErr
+		}
+
+		var arr []any
+		if err := json.Unmarshal(ubusResp.Result, &arr); err == nil && len(arr) >= 1 {
+			if code, ok := arr[0].(float64); ok {
+				if code == 0 && len(arr) >= 2 {
+					resBytes, _ := json.Marshal(arr[1])
+					return resBytes, nil
+				}
+				// UBUS status 6 = Permission denied / expired ubus session
+				if code == 6 && attempt == 0 {
+					c.mu.Lock()
+					if c.ubusSID == sid {
+						c.ubusSID = ""
+					}
+					c.mu.Unlock()
+					continue
+				}
+			}
+		}
+
+		return nil, fmt.Errorf("ubus call %s.%s failed: %s", obj, method, string(ubusResp.Result))
 	}
 
-	return nil, fmt.Errorf("ubus call %s.%s failed: %s", obj, method, string(ubusResp.Result))
+	return nil, fmt.Errorf("ubus call %s.%s failed: session expired", obj, method)
 }
 
 // runSSHCommand executes a shell command over Dropbear/OpenSSH with standard credentials and a strict timeout.
@@ -695,8 +720,8 @@ chain cubex_flow_exempt {
     ip saddr 198.18.0.0/15 counter return
 }
 NFT_EOF
-    nft insert rule inet fw4 forward ip daddr 198.18.0.0/15 counter return 2>/dev/null || true
-    nft insert rule inet fw4 forward ip saddr 198.18.0.0/15 counter return 2>/dev/null || true
+    nft insert rule inet fw4 forward ip daddr 198.18.0.0/15 counter return comment \"cubex_exempt\" 2>/dev/null || true
+    nft insert rule inet fw4 forward ip saddr 198.18.0.0/15 counter return comment \"cubex_exempt\" 2>/dev/null || true
 fi
 
 # UCI Firewall Rule: allow 198.18.0.0/15 bypass traffic across all zones; guard fw4-only options cleanly
@@ -739,8 +764,8 @@ if [ "$IS_FW4" != "1" ]; then
 fi
 
 # 🛡️ 师父防雷补丁 3: mwan3 流量打标豁免 (nftables mwan3_hook & iptables mangle PREROUTING)
-nft insert rule inet fw4 mwan3_hook ip daddr 198.18.0.0/15 counter accept 2>/dev/null || true
-nft insert rule inet fw4 mwan3_hook ip saddr 198.18.0.0/15 counter accept 2>/dev/null || true
+nft insert rule inet fw4 mwan3_hook ip daddr 198.18.0.0/15 counter accept comment \"cubex_exempt\" 2>/dev/null || true
+nft insert rule inet fw4 mwan3_hook ip saddr 198.18.0.0/15 counter accept comment \"cubex_exempt\" 2>/dev/null || true
 iptables -t mangle -C PREROUTING -d 198.18.0.0/15 -j ACCEPT 2>/dev/null || iptables -t mangle -I PREROUTING 1 -d 198.18.0.0/15 -j ACCEPT 2>/dev/null || true
 iptables -t mangle -C PREROUTING -s 198.18.0.0/15 -j ACCEPT 2>/dev/null || iptables -t mangle -I PREROUTING 1 -s 198.18.0.0/15 -j ACCEPT 2>/dev/null || true
 
@@ -858,6 +883,7 @@ fi
 rm -f /etc/init.d/cubex-watchdog /usr/bin/cubex-watchdog.sh
 
 # 2. Clean kernel route, ip rules, iptables & nftables overrides
+OLD_CUBEX_IP=$(uci -q get network.cubex_fakeip.gateway 2>/dev/null || uci -q get firewall.cubex_dnat.dest_ip 2>/dev/null || true)
 for cidr in 198.18.0.0/15 198.18.0.0/16 198.19.0.0/16; do
     ip route del "$cidr" 2>/dev/null || true
 done
@@ -865,6 +891,13 @@ ip rule del to 198.18.0.0/15 lookup main pref 100 2>/dev/null || true
 while ip rule show | grep -q "198.18.0.0/15"; do
     ip rule del to 198.18.0.0/15 2>/dev/null || break
 done
+if [ -n "$OLD_CUBEX_IP" ]; then
+    ip rule del to "$OLD_CUBEX_IP" lookup main pref 100 2>/dev/null || true
+    ip rule del from "$OLD_CUBEX_IP" lookup main pref 100 2>/dev/null || true
+    iptables -t nat -D PREROUTING -p tcp --dport 2026 -j DNAT --to-destination "${OLD_CUBEX_IP}:2026" 2>/dev/null || true
+    iptables -t nat -D POSTROUTING -p tcp -d "$OLD_CUBEX_IP" --dport 2026 -j MASQUERADE 2>/dev/null || true
+    iptables -D FORWARD -p tcp -d "$OLD_CUBEX_IP" --dport 2026 -j ACCEPT 2>/dev/null || true
+fi
 iptables -D FORWARD -d 198.18.0.0/15 -j ACCEPT 2>/dev/null || true
 iptables -D FORWARD -s 198.18.0.0/15 -j ACCEPT 2>/dev/null || true
 iptables -t nat -D POSTROUTING -d 198.18.0.0/15 -j MASQUERADE 2>/dev/null || true
@@ -875,6 +908,11 @@ if [ -f /etc/firewall.user ]; then
 fi
 rm -f /etc/nftables.d/10-cubex-offload-exempt.nft /etc/nftables.d/20-cubex-dns-intercept.nft 2>/dev/null || true
 if command -v nft >/dev/null 2>&1; then
+    for chain in forward mwan3_hook; do
+        nft -a list chain inet fw4 "$chain" 2>/dev/null | grep -E "198\.18\.0\.0/15|cubex_exempt" | sed -n 's/.*# handle \([0-9][0-9]*\).*/\1/p' | while read -r h; do
+            nft delete rule inet fw4 "$chain" handle "$h" 2>/dev/null || true
+        done
+    done
     nft delete chain inet fw4 cubex_flow_exempt 2>/dev/null || true
     nft delete chain inet fw4 cubex_dns_fix 2>/dev/null || true
 fi
@@ -903,15 +941,25 @@ if [ -f /etc/config/mwan3 ]; then
     /usr/sbin/mwan3 restart >/dev/null 2>&1 || true
 fi
 
-# 4. Restore DHCP Option 6, dnsmasq upstream, and odhcpd DNS
+# 4. Restore DHCP Option 6, dnsmasq upstream (preserving user's custom upstream servers), and odhcpd DNS
 for opt in $(uci -q get dhcp.lan.dhcp_option 2>/dev/null); do
     case "$opt" in
         6,*) uci -q del_list dhcp.lan.dhcp_option="$opt" ;;
     esac
 done
 %s
-uci -q delete dhcp.@dnsmasq[0].server 2>/dev/null || true
-uci set dhcp.@dnsmasq[0].noresolv='0' 2>/dev/null || true
+EXISTING_SERVERS=$(uci -q get dhcp.@dnsmasq[0].server 2>/dev/null || true)
+KEPT_SERVERS=0
+for srv in $EXISTING_SERVERS; do
+    if [ "$srv" = "223.5.5.5" ] || { [ -n "$OLD_CUBEX_IP" ] && [ "$srv" = "$OLD_CUBEX_IP" ]; }; then
+        uci -q del_list dhcp.@dnsmasq[0].server="$srv" 2>/dev/null || true
+    else
+        KEPT_SERVERS=$((KEPT_SERVERS + 1))
+    fi
+done
+if [ "$KEPT_SERVERS" -eq 0 ]; then
+    uci set dhcp.@dnsmasq[0].noresolv='0' 2>/dev/null || true
+fi
 uci -q delete dhcp.lan.ra_dns || true
 uci -q delete dhcp.lan.dns_service || true
 uci commit dhcp 2>/dev/null || true

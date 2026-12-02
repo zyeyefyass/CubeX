@@ -118,6 +118,7 @@ type Manager struct {
 	ikuaiEscapeMu     sync.Mutex
 	ikuaiEscaped      bool
 	ikuaiLastEscapeAt time.Time
+	bypassMu          sync.Mutex
 }
 
 // NewManager creates a new host Manager.
@@ -1547,6 +1548,9 @@ func (m *Manager) IsIKuaiOrOpenWrtConfigured() bool {
 
 // SyncHostBypass checks and self-heals bypass routes and DHCP on the connected host.
 func (m *Manager) SyncHostBypass() ([]string, error) {
+	m.bypassMu.Lock()
+	defer m.bypassMu.Unlock()
+
 	m.mu.RLock()
 	cfg := m.config
 	cached := m.cachedInfo
@@ -1603,6 +1607,9 @@ func (m *Manager) SyncHostBypass() ([]string, error) {
 
 // RemoveHostBypass withdraws CubeX bypass routes, DHCP overrides, and watchdogs from iKuai or OpenWrt.
 func (m *Manager) RemoveHostBypass(backupDNS string) ([]string, error) {
+	m.bypassMu.Lock()
+	defer m.bypassMu.Unlock()
+
 	m.mu.RLock()
 	cfg := m.config
 	cached := m.cachedInfo

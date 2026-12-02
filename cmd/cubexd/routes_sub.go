@@ -270,6 +270,9 @@ func (s *Server) handleSubAdd(w http.ResponseWriter, r *http.Request) {
 
 	}
 
+	s.subSyncMu.Lock()
+	defer s.subSyncMu.Unlock()
+
 	ir := s.engMgr.GetIR()
 
 	subID := fmt.Sprintf("sub_%d", time.Now().Unix())
@@ -385,109 +388,113 @@ func (s *Server) handleSubBatchAdd(w http.ResponseWriter, r *http.Request) {
 
 	}
 
-	ir := s.engMgr.GetIR()
-
+	type fetchedSubItem struct {
+		name string
+		url  string
+		res  *sub.FetchResult
+	}
+	var fetchedItems []fetchedSubItem
+	var failedItems []map[string]string
 	fetcher := sub.NewFetcher()
 
-	addedCount := 0
-
-	totalNodes := 0
-
-	for i, item := range req.Items {
-
-		url := strings.TrimSpace(item.URL)
-
-		if url == "" {
-
+	for _, item := range req.Items {
+		rawURL := strings.TrimSpace(item.URL)
+		if rawURL == "" {
 			continue
-
 		}
-
 		name := strings.TrimSpace(item.Name)
-
-		if name == "" {
-
-			name = fmt.Sprintf("网络订阅 %d", len(ir.Subscriptions)+1)
-
-		}
-
-		subID := fmt.Sprintf("sub_%d_%d", time.Now().Unix(), i)
-
-		res, err := fetcher.Fetch(url)
-
-		if err != nil {
-
-			res = &sub.FetchResult{
-
-				Nodes: nil,
-
-				NodeCount: 0,
+		res, err := fetcher.Fetch(rawURL)
+		if err != nil || res == nil || res.NodeCount == 0 || len(res.Nodes) == 0 {
+			cat, dom, _ := sub.ClassifyFetchError(err)
+			if cat == "" {
+				cat = "empty_nodes"
 			}
-
+			errText := "未解析到有效节点"
+			if err != nil {
+				errText = err.Error()
+			}
+			failedItems = append(failedItems, map[string]string{
+				"name":     name,
+				"domain":   dom,
+				"category": cat,
+				"error":    errText,
+			})
+			continue
 		}
+		fetchedItems = append(fetchedItems, fetchedSubItem{
+			name: name,
+			url:  rawURL,
+			res:  res,
+		})
+	}
 
+	if len(fetchedItems) == 0 {
+		msg := "所有订阅链接均拉取或解析失败，未导入任何空订阅"
+		if len(failedItems) > 0 && failedItems[0]["error"] != "" {
+			msg = fmt.Sprintf("批量导入失败（%d 条均未获取到有效节点）: %s", len(failedItems), failedItems[0]["error"])
+		}
+		sendJSON(w, map[string]any{
+			"ok":           false,
+			"error":        msg,
+			"added_subs":   0,
+			"total_nodes":  0,
+			"failed_count": len(failedItems),
+			"failed_items": failedItems,
+		})
+		return
+	}
+
+	s.subSyncMu.Lock()
+	defer s.subSyncMu.Unlock()
+
+	ir := s.engMgr.GetIR()
+	addedCount := 0
+	totalNodes := 0
+	nowTs := time.Now()
+
+	for i, it := range fetchedItems {
+		name := it.name
+		if name == "" {
+			name = fmt.Sprintf("网络订阅 %d", len(ir.Subscriptions)+1)
+		}
+		subID := fmt.Sprintf("sub_%d_%d", nowTs.Unix(), i)
 		newSub := schema.Subscription{
-
-			ID: subID,
-
-			Name: name,
-
-			URL: url,
-
-			Enabled: true,
-
-			NodeCount: res.NodeCount,
-
-			UsedBytes: res.Upload + res.Download,
-
-			TotalBytes: res.Total,
-
-			ExpireAt: res.Expire,
-
-			UpdatedAt: time.Now(),
+			ID:         subID,
+			Name:       name,
+			URL:        it.url,
+			Enabled:    true,
+			NodeCount:  it.res.NodeCount,
+			UsedBytes:  it.res.Upload + it.res.Download,
+			TotalBytes: it.res.Total,
+			ExpireAt:   it.res.Expire,
+			UpdatedAt:  nowTs,
 		}
-
 		ir.Subscriptions = append(ir.Subscriptions, newSub)
 
-		for _, n := range res.Nodes {
-
+		prefix := fmt.Sprintf("[%s]", name)
+		for _, n := range it.res.Nodes {
 			n.SubID = subID
-
-			prefix := fmt.Sprintf("[%s]", name)
-
 			if !strings.HasPrefix(n.Name, prefix) {
-
 				n.Name = fmt.Sprintf("%s %s", prefix, n.Name)
-
 			}
-
 			ir.Proxies = append(ir.Proxies, n)
-
 			totalNodes++
-
 		}
-
 		addedCount++
-
 	}
 
 	if addedCount > 0 {
-
 		schema.SyncAllStrategyGroups(ir)
-
 		s.engMgr.UpdateIR(ir)
-
 		_, _ = s.engMgr.SwitchEngine(s.engMgr.GetActiveEngine())
-
 	}
 
 	sendJSON(w, map[string]any{
-
-		"ok": true,
-
-		"added_subs": addedCount,
-
-		"total_nodes": totalNodes,
+		"ok":           true,
+		"added_subs":   addedCount,
+		"total_nodes":  totalNodes,
+		"failed_count": len(failedItems),
+		"failed_items": failedItems,
 	})
 
 }
@@ -516,6 +523,9 @@ func (s *Server) handleSubDelete(w http.ResponseWriter, r *http.Request) {
 		return
 
 	}
+
+	s.subSyncMu.Lock()
+	defer s.subSyncMu.Unlock()
 
 	ir := s.engMgr.GetIR()
 
@@ -607,6 +617,9 @@ func (s *Server) handleSubToggle(w http.ResponseWriter, r *http.Request) {
 	}
 
 	_ = json.NewDecoder(r.Body).Decode(&req)
+
+	s.subSyncMu.Lock()
+	defer s.subSyncMu.Unlock()
 
 	ir := s.engMgr.GetIR()
 
@@ -1295,6 +1308,9 @@ func (s *Server) handleSubEdit(w http.ResponseWriter, r *http.Request) {
 
 	}
 
+	s.subSyncMu.Lock()
+	defer s.subSyncMu.Unlock()
+
 	ir := s.engMgr.GetIR()
 
 	subIdx := -1
@@ -1567,6 +1583,9 @@ func (s *Server) handleSubUpdate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	s.subSyncMu.Lock()
+	defer s.subSyncMu.Unlock()
+
 	ir := s.engMgr.GetIR()
 	if ir == nil {
 		http.Error(w, "IR not initialized", http.StatusInternalServerError)
@@ -1576,61 +1595,83 @@ func (s *Server) handleSubUpdate(w http.ResponseWriter, r *http.Request) {
 	fetcher := sub.NewFetcher()
 	totalNodes := 0
 	var updatedProxies []schema.ProxyNode
+	nextSubs := make([]schema.Subscription, len(ir.Subscriptions))
+	copy(nextSubs, ir.Subscriptions)
 
+	oldSubCount := 0
 	for _, p := range ir.Proxies {
 		if p.Type == "direct" || p.Type == "block" || p.Type == "reject" || p.SubID == "custom" {
 			updatedProxies = append(updatedProxies, p)
 		} else if p.SubID != req.ID {
 			updatedProxies = append(updatedProxies, p)
+		} else {
+			oldSubCount++
 		}
 	}
 
 	var targetQuota sub.QuotaTelemetry
 	subFound := false
 	var singleFetchErr error
+	var singleDropMsg string
 
-	for i := range ir.Subscriptions {
-		if ir.Subscriptions[i].ID != req.ID {
+	for i := range nextSubs {
+		if nextSubs[i].ID != req.ID {
 			continue
 		}
 		subFound = true
-		if !ir.Subscriptions[i].Enabled || ir.Subscriptions[i].URL == "" {
+		if !nextSubs[i].Enabled || nextSubs[i].URL == "" {
 			continue
 		}
 
-		res, err := fetcher.Fetch(ir.Subscriptions[i].URL)
-		if err == nil {
-			ir.Subscriptions[i].NodeCount = res.NodeCount
-			ir.Subscriptions[i].UsedBytes = res.Upload + res.Download
-			ir.Subscriptions[i].TotalBytes = res.Total
-			ir.Subscriptions[i].ExpireAt = res.Expire
-			ir.Subscriptions[i].UpdatedAt = time.Now()
-
-			targetQuota = sub.QuotaTelemetry{
-				Upload:   res.Upload,
-				Download: res.Download,
-				Total:    res.Total,
-				Expire:   res.Expire,
-			}
-
-			for _, n := range res.Nodes {
-				n.SubID = ir.Subscriptions[i].ID
-				prefix := fmt.Sprintf("[%s]", ir.Subscriptions[i].Name)
-				if !strings.HasPrefix(n.Name, prefix) {
-					n.Name = fmt.Sprintf("%s %s", prefix, n.Name)
+		res, err := fetcher.Fetch(nextSubs[i].URL)
+		if err == nil && res != nil && res.NodeCount > 0 && len(res.Nodes) > 0 {
+			if !req.Force && oldSubCount >= 10 && len(res.Nodes) < int(float64(oldSubCount)*0.30) {
+				singleDropMsg = fmt.Sprintf("订阅「%s」节点异常暴跌 (%d -> %d)，已触发单订阅熔断并保留现有节点", nextSubs[i].Name, oldSubCount, len(res.Nodes))
+				if s.logBuffer != nil {
+					s.logBuffer.Add("WARN", "SUB_GUARD", singleDropMsg)
 				}
-				updatedProxies = append(updatedProxies, n)
+				for _, p := range ir.Proxies {
+					if p.SubID == nextSubs[i].ID {
+						updatedProxies = append(updatedProxies, p)
+						totalNodes++
+					}
+				}
+			} else {
+				nextSubs[i].NodeCount = res.NodeCount
+				nextSubs[i].UsedBytes = res.Upload + res.Download
+				nextSubs[i].TotalBytes = res.Total
+				nextSubs[i].ExpireAt = res.Expire
+				nextSubs[i].UpdatedAt = time.Now()
+
+				targetQuota = sub.QuotaTelemetry{
+					Upload:   res.Upload,
+					Download: res.Download,
+					Total:    res.Total,
+					Expire:   res.Expire,
+				}
+
+				prefix := fmt.Sprintf("[%s]", nextSubs[i].Name)
+				for _, n := range res.Nodes {
+					n.SubID = nextSubs[i].ID
+					if !strings.HasPrefix(n.Name, prefix) {
+						n.Name = fmt.Sprintf("%s %s", prefix, n.Name)
+					}
+					updatedProxies = append(updatedProxies, n)
+				}
+				totalNodes += res.NodeCount
 			}
-			totalNodes += res.NodeCount
 		} else {
+			if err == nil {
+				err = &sub.FetchError{Category: "parse_failed", Domain: nextSubs[i].Name, Message: "far-end returned 0 valid nodes"}
+			}
 			singleFetchErr = err
 			cat, dom, usedProxy := sub.ClassifyFetchError(err)
-			log.Printf("⚠️ [Sub] Failed to fetch sub '%s' (domain=%s, category=%s, used_proxy=%v): %v. Preserving existing nodes.", ir.Subscriptions[i].Name, dom, cat, usedProxy, err)
+			log.Printf("⚠️ [Sub] Failed to fetch sub '%s' (domain=%s, category=%s, used_proxy=%v): %v. Preserving existing nodes.", nextSubs[i].Name, dom, cat, usedProxy, err)
 			if s.logBuffer != nil {
-				s.logBuffer.Add("WARN", "SUB", fmt.Sprintf("订阅「%s」拉取失败 (%s, 域名=%s): 已保留现有节点", ir.Subscriptions[i].Name, cat, dom))
+				s.logBuffer.Add("WARN", "SUB", fmt.Sprintf("订阅「%s」拉取失败 (%s, 域名=%s): 已保留现有节点", nextSubs[i].Name, cat, dom))
 			}
 			for _, p := range ir.Proxies {
-				if p.SubID == ir.Subscriptions[i].ID {
+				if p.SubID == nextSubs[i].ID {
 					updatedProxies = append(updatedProxies, p)
 					totalNodes++
 				}
@@ -1641,6 +1682,15 @@ func (s *Server) handleSubUpdate(w http.ResponseWriter, r *http.Request) {
 
 	if !subFound {
 		http.Error(w, "subscription not found", http.StatusNotFound)
+		return
+	}
+	if singleDropMsg != "" {
+		sendJSON(w, map[string]any{
+			"ok":          true,
+			"status":      "circuit_broken",
+			"message":     singleDropMsg,
+			"total_nodes": totalNodes,
+		})
 		return
 	}
 	if singleFetchErr != nil {
@@ -1667,6 +1717,7 @@ func (s *Server) handleSubUpdate(w http.ResponseWriter, r *http.Request) {
 			targetQuota,
 			req.Force,
 			func(ctx context.Context, validNodes []schema.ProxyNode) error {
+				ir.Subscriptions = nextSubs
 				ir.Proxies = validNodes
 				schema.SyncAllStrategyGroups(ir)
 				s.engMgr.UpdateIR(ir)
@@ -1687,6 +1738,7 @@ func (s *Server) handleSubUpdate(w http.ResponseWriter, r *http.Request) {
 			case sub.OutcomeSkippedUnchanged:
 				outcomeStatus = "skipped_unchanged"
 				s.logBuffer.Add("INFO", "SUB_GUARD", fmt.Sprintf("单订阅防抖静默跳过: %s", report.Message))
+				ir.Subscriptions = nextSubs
 				s.engMgr.UpdateIR(ir)
 			case sub.OutcomeAppliedAndReload:
 				outcomeStatus = "updated"
@@ -1694,6 +1746,7 @@ func (s *Server) handleSubUpdate(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	} else {
+		ir.Subscriptions = nextSubs
 		ir.Proxies = updatedProxies
 		schema.SyncAllStrategyGroups(ir)
 		s.engMgr.UpdateIR(ir)
@@ -1716,6 +1769,9 @@ func (s *Server) handleSubUpdate(w http.ResponseWriter, r *http.Request) {
 
 
 func (s *Server) UpdateAllSubscriptions() (int, int, error) {
+	s.subSyncMu.Lock()
+	defer s.subSyncMu.Unlock()
+
 	ir := s.engMgr.GetIR()
 	if ir == nil {
 		return 0, 0, fmt.Errorf("IR not initialized")
@@ -1725,28 +1781,49 @@ func (s *Server) UpdateAllSubscriptions() (int, int, error) {
 	totalNodes := 0
 	subsUpdated := 0
 	var updatedProxies []schema.ProxyNode
+	nextSubs := make([]schema.Subscription, len(ir.Subscriptions))
+	copy(nextSubs, ir.Subscriptions)
 
+	oldCounts := make(map[string]int, len(nextSubs))
 	// Preserve direct, reject, and custom manual nodes
 	for _, p := range ir.Proxies {
 		if p.Type == "direct" || p.Type == "block" || p.Type == "reject" || p.SubID == "custom" {
 			updatedProxies = append(updatedProxies, p)
+		} else if p.SubID != "" {
+			oldCounts[p.SubID]++
 		}
 	}
 
 	var totalQuota sub.QuotaTelemetry
 
-	for i := range ir.Subscriptions {
-		if !ir.Subscriptions[i].Enabled || ir.Subscriptions[i].URL == "" {
+	for i := range nextSubs {
+		if !nextSubs[i].Enabled || nextSubs[i].URL == "" {
 			continue
 		}
 
-		res, err := fetcher.Fetch(ir.Subscriptions[i].URL)
-		if err == nil {
-			ir.Subscriptions[i].NodeCount = res.NodeCount
-			ir.Subscriptions[i].UsedBytes = res.Upload + res.Download
-			ir.Subscriptions[i].TotalBytes = res.Total
-			ir.Subscriptions[i].ExpireAt = res.Expire
-			ir.Subscriptions[i].UpdatedAt = time.Now()
+		res, err := fetcher.Fetch(nextSubs[i].URL)
+		prevCount := oldCounts[nextSubs[i].ID]
+		if err == nil && res != nil && res.NodeCount > 0 && len(res.Nodes) > 0 {
+			if prevCount >= 10 && len(res.Nodes) < int(float64(prevCount)*0.30) {
+				msg := fmt.Sprintf("订阅「%s」节点数异常暴跌 (%d -> %d)，已自动保留原节点与元数据", nextSubs[i].Name, prevCount, len(res.Nodes))
+				log.Printf("🛡️ [SubGuard] %s", msg)
+				if s.logBuffer != nil {
+					s.logBuffer.Add("WARN", "SUB_GUARD", msg)
+				}
+				for _, p := range ir.Proxies {
+					if p.SubID == nextSubs[i].ID {
+						updatedProxies = append(updatedProxies, p)
+						totalNodes++
+					}
+				}
+				continue
+			}
+
+			nextSubs[i].NodeCount = res.NodeCount
+			nextSubs[i].UsedBytes = res.Upload + res.Download
+			nextSubs[i].TotalBytes = res.Total
+			nextSubs[i].ExpireAt = res.Expire
+			nextSubs[i].UpdatedAt = time.Now()
 
 			totalQuota.Upload += res.Upload
 			totalQuota.Download += res.Download
@@ -1755,9 +1832,9 @@ func (s *Server) UpdateAllSubscriptions() (int, int, error) {
 				totalQuota.Expire = res.Expire
 			}
 
+			prefix := fmt.Sprintf("[%s]", nextSubs[i].Name)
 			for _, n := range res.Nodes {
-				n.SubID = ir.Subscriptions[i].ID
-				prefix := fmt.Sprintf("[%s]", ir.Subscriptions[i].Name)
+				n.SubID = nextSubs[i].ID
 				if !strings.HasPrefix(n.Name, prefix) {
 					n.Name = fmt.Sprintf("%s %s", prefix, n.Name)
 				}
@@ -1766,9 +1843,9 @@ func (s *Server) UpdateAllSubscriptions() (int, int, error) {
 			totalNodes += res.NodeCount
 			subsUpdated++
 		} else {
-			log.Printf("⚠️ [Sub] Failed to fetch sub '%s' (%s): %v. Preserving existing nodes.", ir.Subscriptions[i].Name, ir.Subscriptions[i].URL, err)
+			log.Printf("⚠️ [Sub] Failed to fetch sub '%s' (%s): %v. Preserving existing nodes.", nextSubs[i].Name, nextSubs[i].URL, err)
 			for _, p := range ir.Proxies {
-				if p.SubID == ir.Subscriptions[i].ID {
+				if p.SubID == nextSubs[i].ID {
 					updatedProxies = append(updatedProxies, p)
 					totalNodes++
 				}
@@ -1784,6 +1861,7 @@ func (s *Server) UpdateAllSubscriptions() (int, int, error) {
 			totalQuota,
 			false,
 			func(ctx context.Context, validNodes []schema.ProxyNode) error {
+				ir.Subscriptions = nextSubs
 				ir.Proxies = validNodes
 				schema.SyncAllStrategyGroups(ir)
 				s.engMgr.UpdateIR(ir)
@@ -1803,6 +1881,7 @@ func (s *Server) UpdateAllSubscriptions() (int, int, error) {
 			case sub.OutcomeSkippedUnchanged:
 				s.logBuffer.Add("INFO", "SUB_GUARD", fmt.Sprintf("定时订阅无变更防抖静默跳过: %s", report.Message))
 				log.Printf("🛡️ [SubGuard] %s", report.Message)
+				ir.Subscriptions = nextSubs
 				s.engMgr.UpdateIR(ir)
 				return subsUpdated, len(ir.Proxies), nil
 			case sub.OutcomeAppliedAndReload:
@@ -1811,6 +1890,7 @@ func (s *Server) UpdateAllSubscriptions() (int, int, error) {
 			}
 		}
 	} else {
+		ir.Subscriptions = nextSubs
 		ir.Proxies = updatedProxies
 		schema.SyncAllStrategyGroups(ir)
 		s.engMgr.UpdateIR(ir)
@@ -2008,6 +2088,30 @@ func (s *Server) testNodeRealDelayWithOpts(node schema.ProxyNode, clashPort int,
 	return res
 }
 
+func isPublicNodeServer(server string) bool {
+	s := strings.TrimSpace(strings.ToLower(server))
+	if s == "" || s == "localhost" || strings.HasSuffix(s, ".local") || strings.HasSuffix(s, ".lan") || strings.HasSuffix(s, ".internal") {
+		return false
+	}
+	s = strings.TrimPrefix(s, "[")
+	s = strings.TrimSuffix(s, "]")
+	ip := net.ParseIP(s)
+	if ip == nil {
+		return true
+	}
+	if ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || ip.IsUnspecified() {
+		return false
+	}
+	if ip4 := ip.To4(); ip4 != nil {
+		if ip4[0] == 100 && ip4[1] >= 64 && ip4[1] <= 127 {
+			return false
+		}
+	} else if len(ip) == net.IPv6len && (ip[0]&0xfe) == 0xfc {
+		return false
+	}
+	return true
+}
+
 func probeSlashNodeFallback(client *http.Client, clashPort int, clashSecret string, node schema.ProxyNode) (NodeDelayResult, bool) {
 	if !strings.Contains(node.Name, "/") || node.Server == "" || node.Port <= 0 {
 		return NodeDelayResult{}, false
@@ -2050,7 +2154,7 @@ func probeSlashNodeFallback(client *http.Client, clashPort int, clashSecret stri
 	if rtt < 1 {
 		rtt = 1
 	}
-	return NodeDelayResult{Delay: rtt, Status: "ok", StatusText: "正常"}, true
+	return NodeDelayResult{Delay: rtt, Status: "ok_tcp_fallback", StatusText: "仅TCP握手"}, true
 }
 
 func (s *Server) executeNodeRealDelayProbe(node schema.ProxyNode, clashPort int, clashSecret string) NodeDelayResult {
@@ -2108,6 +2212,13 @@ func (s *Server) executeNodeRealDelayProbe(node schema.ProxyNode, clashPort int,
 		_ = json.Unmarshal(bodyBytes, &result)
 
 		if resp.StatusCode == http.StatusOK && result.Delay > 0 {
+			if result.Delay <= 3 && strings.ToLower(strings.TrimSpace(node.Type)) != "direct" && isPublicNodeServer(node.Server) {
+				return NodeDelayResult{
+					Delay:      result.Delay,
+					Status:     "ok_suspect_low",
+					StatusText: "疑似本地劫持/回环",
+				}
+			}
 			return NodeDelayResult{
 				Delay:      result.Delay,
 				Status:     "ok",

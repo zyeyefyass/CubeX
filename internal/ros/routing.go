@@ -841,6 +841,16 @@ func (m *Manager) InspectRouting() (*InspectionReport, error) {
 
 // ApplyRouting automatically configures missing table, route, address-list, mangle, FastTrack, forward, and NAT rules on RouterOS.
 func (m *Manager) ApplyRouting(targetIP string) (*ApplyResult, error) {
+	m.routingMu.Lock()
+	defer m.routingMu.Unlock()
+
+	if _, err := m.QueryROS("/system/resource"); err != nil {
+		return nil, fmt.Errorf("无法连接或鉴权 RouterOS REST API: %w", err)
+	}
+	return m.applyRoutingLocked(targetIP)
+}
+
+func (m *Manager) applyRoutingLocked(targetIP string) (*ApplyResult, error) {
 	if targetIP == "" || net.ParseIP(targetIP) == nil || net.ParseIP(targetIP).To4() == nil {
 		targetIP = m.GetOutboundIP()
 	}
@@ -1895,6 +1905,9 @@ func (m *Manager) CleanRoutingRules() (*ApplyResult, error) {
 // RemoveBypass cleanly withdraws all CubeX routes, tables, routing rules, firewall/NAT/mangle rules,
 // address lists, IPv6 protections, Netwatch probes, and restores RouterOS DNS/DHCP to backupDNS.
 func (m *Manager) RemoveBypass(targetIP, backupDNS string) ([]string, error) {
+	m.routingMu.Lock()
+	defer m.routingMu.Unlock()
+
 	m.mu.RLock()
 	rosHost := strings.TrimSpace(m.config.Host)
 	m.mu.RUnlock()
@@ -2273,6 +2286,13 @@ func (m *Manager) PurgeStaleFakeIPConnections() int {
 }
 
 func (m *Manager) CleanAndReapplyRouting(targetIP string) (*ApplyResult, error) {
+	m.routingMu.Lock()
+	defer m.routingMu.Unlock()
+
+	if _, err := m.QueryROS("/system/resource"); err != nil {
+		return nil, fmt.Errorf("无法连接或鉴权 RouterOS REST API，已中止清理以防策略半残留: %w", err)
+	}
+
 	if targetIP == "" || net.ParseIP(targetIP) == nil || net.ParseIP(targetIP).To4() == nil {
 		targetIP = m.GetOutboundIP()
 	}
@@ -2361,7 +2381,7 @@ func (m *Manager) CleanAndReapplyRouting(targetIP string) (*ApplyResult, error) 
 	}
 
 	// 4. Now perform full pristine reconfiguration
-	applyRes, err := m.ApplyRouting(targetIP)
+	applyRes, err := m.applyRoutingLocked(targetIP)
 	if err != nil {
 		res.Errors = append(res.Errors, err.Error())
 		res.Success = false

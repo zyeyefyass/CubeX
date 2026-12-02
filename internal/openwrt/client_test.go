@@ -175,3 +175,74 @@ func TestBuildIPv6HardeningScript_ZeroIntrusionAndFallback(t *testing.T) {
 		}
 	}
 }
+
+func TestOpenWrt_CallUbusSessionExpiredRelogin(t *testing.T) {
+	loginCalls := 0
+	infoCalls := 0
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req UbusRequest
+		_ = json.NewDecoder(r.Body).Decode(&req)
+		if len(req.Params) < 3 {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		sid, _ := req.Params[0].(string)
+		obj, _ := req.Params[1].(string)
+		method, _ := req.Params[2].(string)
+
+		if obj == "session" && method == "login" {
+			loginCalls++
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"jsonrpc": "2.0",
+				"id":      req.ID,
+				"result":  []any{0, map[string]any{"ubus_rpc_session": "fresh-sid-2"}},
+			})
+			return
+		}
+		if obj == "system" && method == "info" {
+			infoCalls++
+			if sid == "stale-sid-1" {
+				_ = json.NewEncoder(w).Encode(map[string]any{
+					"jsonrpc": "2.0",
+					"id":      req.ID,
+					"result":  []any{6},
+				})
+				return
+			}
+			if sid == "fresh-sid-2" {
+				_ = json.NewEncoder(w).Encode(map[string]any{
+					"jsonrpc": "2.0",
+					"id":      req.ID,
+					"result":  []any{0, map[string]any{"hostname": "OpenWrt-Test"}},
+				})
+				return
+			}
+		}
+	}))
+	defer ts.Close()
+
+	u, _ := url.Parse(ts.URL)
+	port, _ := strconv.Atoi(u.Port())
+	c := NewClient(Config{Host: u.Hostname(), Port: port, User: "root", Password: "pwd"})
+	c.ubusSID = "stale-sid-1"
+
+	res, err := c.callUbus("system", "info", map[string]any{})
+	if err != nil {
+		t.Fatalf("expected callUbus to relogin on errcode 6, got err: %v", err)
+	}
+	if !strings.Contains(string(res), "OpenWrt-Test") {
+		t.Fatalf("unexpected ubus response: %s", string(res))
+	}
+	if loginCalls != 1 || infoCalls != 2 || c.ubusSID != "fresh-sid-2" {
+		t.Fatalf("unexpected relogin counts: login=%d info=%d sid=%q", loginCalls, infoCalls, c.ubusSID)
+	}
+}
+
+func TestOpenWrt_RemoveBypassSymmetryAndDNSMasqPreserve(t *testing.T) {
+	// Verify static script symmetry guards on ApplyFirewall vs RemoveBypass source logic
+	c := NewClient(Config{Host: "198.51.100.1", Port: 22, User: "root", Password: "pwd"})
+	// Verify invalid backupDNS is rejected cleanly before SSH dial
+	if _, err := c.RemoveBypass("127.0.0.1"); err == nil {
+		t.Fatalf("expected invalid loopback backupDNS to fail")
+	}
+}

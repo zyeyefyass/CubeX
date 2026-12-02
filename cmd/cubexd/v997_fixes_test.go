@@ -190,8 +190,8 @@ func TestEncodeClashProxyPathAndSlashNodeFallback(t *testing.T) {
 		Server: "127.0.0.1",
 		Port:   nodePort,
 	}, clashPort, "")
-	if res.Delay <= 0 || res.Status != "ok" {
-		t.Fatalf("expected slash-node fallback probe to succeed with positive RTT, got %+v", res)
+	if res.Delay <= 0 || res.Status != "ok_tcp_fallback" {
+		t.Fatalf("expected slash-node fallback probe to succeed with ok_tcp_fallback, got %+v", res)
 	}
 }
 

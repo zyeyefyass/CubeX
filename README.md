@@ -15,7 +15,7 @@
 <a href="#"><img src="https://img.shields.io/badge/断网保底-秒级自动切回原网-7B2CBF?style=for-the-badge&logo=shield" alt="Fail-Open" /></a>
 <a href="#"><img src="https://img.shields.io/badge/双核切换-Mihomo_%C3%97_sing--box-0077B6?style=for-the-badge&logo=go" alt="Dual-Core" /></a>
 <a href="#"><img src="https://img.shields.io/badge/一键体检-网络故障秒查清-10B981?style=for-the-badge&logo=checkmarx" alt="Doctor" /></a>
-<a href="https://github.com/zyeyefyass/CubeX/releases/latest"><img src="https://img.shields.io/badge/Version-v10.1.3-007AFF?style=for-the-badge&logo=github" alt="Version" /></a>
+<a href="https://github.com/zyeyefyass/CubeX/releases/latest"><img src="https://img.shields.io/badge/Version-v10.1.4-007AFF?style=for-the-badge&logo=github" alt="Version" /></a>
 
 </p>
 
@@ -34,7 +34,7 @@
 | **🧩 OpenWrt / iStoreOS** | **无 Docker 首选** Releases 离线 `.run`（网页端上传或 `sh cubex_istoreos_*_amd64.run`，卸载自动还原系统网络设置不断网）；**已装 Docker** 在 SSH 运行 `install.sh` |
 | **🐳 飞牛 fnOS (.fpk / Docker)** | 应用中心手动安装 `.fpk`（数据统一挂到 `/app/store`）；Docker：`docker run -d --name cubex --restart unless-stopped --network host --privileged --cap-add=NET_ADMIN --device /dev/net/tun:/dev/net/tun -v /vol1/1000/docker/cubex:/app/store fyasshole/cubex:latest` |
 | **📶 RouterOS v7 (单机容器)** | `/tool fetch url="https://gh-proxy.com/https://raw.githubusercontent.com/zyeyefyass/CubeX/main/setup-routeros-v7.rsc" mode=https dst-path=setup-routeros-v7.rsc; /import setup-routeros-v7.rsc`（也支持在浏览器输入 `http://你的设备IP:2026/deploy` 一键推送，联动前需先在主后台设好登录密码） |
-| **🧭 爱快 iKuai (原生容器 / 虚拟机)** | **原生容器（推荐）**：无代理环境下载 `CubeX-v10.1.3-docker-amd64.tar.gz` 在爱快网页后台离线导入，挂载 `-v /docker/cubex:/app/store`；**虚拟机**：在爱快新建 Debian/Alpine 虚拟机后在 SSH 内运行 `install.sh`（爱快物理机不开放命令行权限） |
+| **🧭 爱快 iKuai (原生容器 / 虚拟机)** | **原生容器（推荐）**：无代理环境下载 `CubeX-v10.1.4-docker-amd64.tar.gz` 在爱快网页后台离线导入，挂载 `-v /docker/cubex:/app/store`；**虚拟机**：在爱快新建 Debian/Alpine 虚拟机后在 SSH 内运行 `install.sh`（爱快物理机不开放命令行权限） |
 
 > 💡 **纯国内网络直接就能装**：在线脚本自带国内加速源、超时自动切换、防下到残缺文件与完整度校验；**iStoreOS 离线 `.run`、飞牛 `.fpk`、Docker/ROS 离线包与 Linux `.zip` 均支持 100% 纯国内无代理离线安装**；装完后支持直接访问 `http://cubex.local:2026`（免查 IP）或 `http://你的设备IP:2026/deploy` 打开独立网页部署向导。
 
@@ -42,15 +42,15 @@
 
 ---
 
-### 📸 旗舰双主题实机主控驾驶舱 (空间通透浅色 × 深空黑钛暗色)
+### 📸 旗舰双主题实机主控总览 (空间通透浅色 × 深空黑钛暗色)
 
 <div align="center">
 
 #### ☀️ 方案 A · 空间通透液态玻璃（柔光浅色）
-<img src="assets/cubex-v994-light-hero.png" width="100%" alt="CubeX v9.994 空间通透液态玻璃浅色主控驾驶舱：双核切换、一键三灯连通性验收、宿主性能与活跃节点实时速率" />
+<img src="assets/cubex-v1014-light-hero.png" width="100%" alt="CubeX 空间通透液态玻璃浅色主控总览：全屋网络状态、双核切换、一键连通性验收与常用网站实测" />
 
 #### 🌙 方案 C · 深空黑钛金属（深邃暗色）
-<img src="assets/cubex-v994-dark-hero.png" width="100%" alt="CubeX v9.994 深空黑钛金属暗色主控驾驶舱：全息玻璃切边、三灯诊断卡与实时吞吐微波动线" />
+<img src="assets/cubex-v1014-dark-hero.png" width="100%" alt="CubeX 深空黑钛金属暗色主控总览：全屋网络状态、24小时健康时间轴与实时吞吐监控" />
 
 </div>
 
@@ -65,7 +65,7 @@
 | **Fake-IP 兼容性** | 银行 App、智能家居、NAS 与 BT/PT 常误入假 IP | **内置 116+ 项 Fake-IP 兼容真实 IP 放行清单**（覆盖网银、家居、NTP/STUN、NAS、BT/PT），支持面板快捷加白及 `geosite:` / `rule-set:` |
 | **断网与单点故障** | 旁路由卡死/重启/升级，**全家立刻断网报障** | **网关 + DNS 全指主路由，Watchdog/Netwatch 毫秒逃生，家里永不断网** |
 | **影音与 NAS 体验** | BT/PT 下载与外网争抢加速带，非必要带宽损耗 | **影音 / NAS 专属模式**：PT 满速直连直出，TMDB / Docker 镜像极速加速 |
-| **配置与运维闭环** | 规则杂乱、跨设备迁移困难、升级排障门槛高 | **驾驶舱三灯一键验收**、应用分流极简/完整双视图、**脱敏 `.tar.gz` 一键备份迁移**、开机就绪门控 `0 ERROR` |
+| **配置与运维闭环** | 规则杂乱、跨设备迁移困难、升级排障门槛高 | **全屋网络状态真源监控**、核心策略聚焦 + 低频高级项就地折叠、**订阅防清空熔断保护**、**脱敏 `.tar.gz` 一键备份迁移**、开机就绪门控 `0 ERROR` |
 
 ---
 
@@ -348,9 +348,9 @@
 
 <img src="docs/assets/screenshots/cubex-live-topology-canvas.png" alt="CubeX 全息动态流量拓扑大屏" width="95%" />
 
-### 2. 全息网络总览与微光健康跑分
+### 2. 全屋网络总览与实时健康跑分
 
-<img src="docs/assets/screenshots/cubex-live-security-radar.png" alt="CubeX 全息网络总览" width="95%" />
+<img src="docs/assets/screenshots/cubex-live-security-radar.png" alt="CubeX 全屋网络总览" width="95%" />
 
 ### 3. 宿主共生中枢与立即自愈
 
@@ -369,16 +369,16 @@
 ## 📢 核心演进与最新亮点 (完整记录见 [CHANGELOG.md](CHANGELOG.md) 与 [Releases 最新发布页](https://github.com/zyeyefyass/CubeX/releases/latest))
 
 > [!IMPORTANT]
-> ### 【v10.1.3 · 新手排障闭环、设备批量分流加固与极简/专家全站贯通更新】
+> ### 【近期核心演进 · 全屋网络真源监控、交互减法与跨宿主边界加固】
 >
 > | 这次升级了什么？ | 小白也能看懂的真实体验 |
 > | :--- | :--- |
-> | **安装与硬路由排障体验全面补齐** | `install.sh` 自动持久化开启系统转发（`/etc/sysctl.d/99-cubex.conf`）并直接给出防 DNS 自环固化命令；`/deploy` 补充小米等硬路由 SSH 静态回指一键复制命令与「备用 DNS 强烈建议留空」防抢答提醒；一键体检改为实测「国内直连 vs 分流代理出口」 |
-> | **自建节点默认选线、日志复制与乱码修复** | 修复仅导入自建或非五大区节点时默认落入空地域组导致外网不通；修复日志弹窗内「复制报告」失效与提示框偶发四字节图标截断乱码 |
-> | **设备批量秒级生效与多设备防误触** | 「全屋加速 / 全体直连」升级为原子单次落盘 + 双核即时热重载，新增二次确认弹窗（默认保护「影音/NAS」档位）；设备排序固定不跳位，超 12 台默认折叠 |
-> | **极简/专家全站统一与 24h 时间轴加固** | 顶栏「极简 \| 专家」统一驱动全部四大主页面并清理生硬黑话；时间轴弹窗查看不再被定时刷新截断，支持跨零点「昨天」时间显示与分项告警计数 |
+> | **全屋网络状态真源化 & 单视图就地折叠** | 彻底移除顶栏全局切换与硬编码假延迟，未测速诚实显示「待测速」并常驻「常用主流网站响应速度」；分流/安全/系统页低频高级面板支持就地折叠并记忆展开状态 |
+> | **订阅防清空熔断 & 异常低延迟警示** | 单订阅更新先校验有效节点并防单源暴跌误覆盖，批量导入跳过失败链接并明确提示；公网节点测出 `1–3ms` 疑似本地劫持/回环时给出琥珀色提醒并自动降权次选 |
+> | **安装与硬路由排障闭环（Issue #19）** | `install.sh` 自动持久化系统转发（`/etc/sysctl.d/99-cubex.conf`）并输出防 DNS 自环命令；`/deploy` 补充小米等硬路由 SSH 回指命令与「备用 DNS 留空」防抢答提醒；一键体检实测「国内直连 vs 分流代理出口」 |
+> | **三大主路由共生边界 & 24h 健康时间轴** | 加固 RouterOS 401 快检并发锁、OpenWrt 会话自愈与对称清理、爱快接管阶段清空 `dns2` 防抢答；24 小时时间轴弹窗支持 6 类筛选、跨零点显示与精准告警统计 |
 >
-> **前序亮点回顾 (v10.1.2 ~ v10.0)**：主路由 IPv6 防 DNS 泄露零侵入加固（根治 RouterOS 缺池报错）、三大主路由防假活哨兵、真实流量连续超时秒级切节点、24 小时纯内存健康时间轴、`Linux armv7l (Beta)` 支持、`http://cubex.local:2026` 免查 IP 直达、双核先启后停热切、20 秒防失联回滚、飞牛 `:80` 零抢占与 `/app/store` 单卷统一存储。
+> **全平台矩阵支持**：`Linux amd64 / arm64 / armv7l (Beta)` 三架构全量覆盖、主路由 IPv6 防 DNS 泄露零侵入加固（根治 RouterOS 缺池报错）、三大主路由防假活哨兵、`http://cubex.local:2026` 免查 IP 直达、双核先启后停热切、20 秒防失联回滚、飞牛 `:80` 零抢占与 `/app/store` 单卷统一存储。
 
 ---
 
@@ -801,7 +801,7 @@ sh install.sh --uninstall --purge      # 彻底卸载并清空服务、规则与
 
 ## 网页部署向导（`/deploy`）图文使用指南
 
-部署完 CubeX 后，无需再去路由器后台翻查 IP，直接在浏览器输入 `http://cubex.local:2026/deploy`（或 `http://<你的设备IP>:2026/deploy`）即可打开独立「网页部署向导」。向导会自动探测当前设备局域网 IP、上级主路由 IP、**自动识别上级主路由品牌型号**、网段与双核版本，并在右侧吸顶卡片实时展示运行环境与免查 IP 快捷入口。进入主控台后默认展示「极简模式」（顶栏可随时切回「专家模式」），并提供四大家庭场景开关及局域网设备「旁路 / 影音 / 直连」三档一键「验档」核实。
+部署完 CubeX 后，无需再去路由器后台翻查 IP，直接在浏览器输入 `http://cubex.local:2026/deploy`（或 `http://<你的设备IP>:2026/deploy`）即可打开独立「网页部署向导」。向导会自动探测当前设备局域网 IP、上级主路由 IP、**自动识别上级主路由品牌型号**、网段与双核版本，并在右侧吸顶卡片实时展示运行环境与免查 IP 快捷入口。进入主控台后采用清晰单视图布局（低频高级选项可在本页就地折叠展开），首屏直观展示「全屋网络状态」、常用网站实测、四大家庭场景开关及局域网设备「旁路 / 影音 / 直连」三档一键「验档」核实。
 
 ### 一、三大软路由（RouterOS / 爱快 iKuai / OpenWrt）一键共生自愈
 
@@ -823,7 +823,7 @@ sh install.sh --uninstall --purge      # 彻底卸载并清空服务、规则与
 
 ### 三、飞牛 fnOS / PVE LXC / Linux 沙盒部署要点
 
-- **飞牛 fnOS**：优先通过应用中心安装对应架构 `.fpk` 套件，或使用精确版本标签镜像（如 `fyasshole/cubex:v10.1.3`）配合单卷 `/app/store` 启动；CubeX 在 fnOS 宿主下强制禁用 `:80`，绝不与飞牛 `:5666` 管理页 (`trim_nginx`) 冲突。
+- **飞牛 fnOS**：优先通过应用中心安装对应架构 `.fpk` 套件，或使用精确版本标签镜像（如 `fyasshole/cubex:v10.1.4`）配合单卷 `/app/store` 启动；CubeX 在 fnOS 宿主下强制禁用 `:80`，绝不与飞牛 `:5666` 管理页 (`trim_nginx`) 冲突。
 - **PVE LXC / Linux 宿主**：推荐使用单目录统一持久化 `/app/store`（宿主机高频日志与缓存自动隔离至 `/run/cubex` tmpfs 延寿闪存，`<=256MB` 内存设备自动关闭内核磁盘缓存落盘并施加 `8MiB` 硬上限，严防 OOM）。
 
 ---
@@ -964,9 +964,9 @@ CubeX 会全自动通过 API / SSH 驱动双核热重载与底层全链路自愈
 
 4. **国内大流量完全不经过 CubeX**：在“双指主路由”模式下，全家 90% 以上的国内流量（微信、网银、淘宝）直接由主路由芯片直通光猫，CubeX 连看都看不见，比那些强迫全家流量走旁路由的传统插件安全得多！
 
-### Q6：后台「一键网络体检」提示海外加密解析不通，或者 53 端口被占用怎么办？
+### Q6：后台「一键网络体检」提示分流代理出口不通，或者 53 端口被占用怎么办？
 
-1. **海外加密解析不通但国内解析正常**：说明本地宽带无法直连海外公共加密 DNS（如 `1.1.1.1`），不用慌，CubeX 已经自动锁死国内常用 DNS（`223.5.5.5`、`119.29.29.29`）走直连不绕路，海外解析保持走代理通道就能正常打开网页；
+1. **国内直连正常但分流代理出口不通**：请按一键体检给出的分层顺序逐项排查——① 检查【应用分流】是否已导入有效节点且未默认选中空组或直连；② 检查 `net.ipv4.ip_forward=1` 与主路由 `198.18.0.0/15` 静态回指路由是否生效；③ 核查宿主 `/etc/resolv.conf` 是否触发 DNS 自环（可在安装时加 `CUBEX_FIX_DNS=1` 处理）以及主路由备用 DNS 是否留空防抢答；
 2. **53 端口被其他程序占用**：一键体检会直接报出是哪个程序占了 53 端口和它的编号，按界面提示运行 `ss -lntup 'sport = :53' && kill -TERM <程序编号>` 关掉它，再点重启或切换一下内核就立刻恢复。
 
 ---

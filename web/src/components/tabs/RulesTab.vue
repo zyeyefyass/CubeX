@@ -178,8 +178,26 @@
       </div>
     </div>
 
-    <!-- 3. 6 项防泄露安全体检明细（专家模式展开） -->
-    <div v-if="viewMode === 'expert'" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+    <!-- 3. 低频高级选项就地折叠控制栏（6 项防泄露安全体检明细 + 真实 IP 直连白名单） -->
+    <div class="cbx-card px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs">
+      <div class="cbx-text-sub flex items-center gap-2 flex-wrap">
+        <span class="font-semibold cbx-text-main">底层安全体检明细与真实 IP 直连白名单</span>
+        <span class="cbx-dot-badge font-mono tabular-nums">
+          {{ (app.securityAudit.report?.items || []).length }} 项体检 · {{ (app.fakeIpFilters || []).length }} 条白名单
+        </span>
+      </div>
+      <button
+        type="button"
+        @click="toggleRulesAdvanced"
+        class="px-3 py-1.5 rounded-lg cbx-btn-ghost font-semibold cursor-pointer whitespace-nowrap shrink-0 self-start sm:self-auto inline-flex items-center gap-1.5"
+      >
+        <span>{{ rulesAdvancedOpen ? '收起高级明细' : '展开高级选项' }}</span>
+        <span class="text-[10px] transition-transform duration-150" :class="rulesAdvancedOpen ? 'rotate-180' : ''">▼</span>
+      </button>
+    </div>
+
+    <!-- 3b. 6 项防泄露安全体检明细（就地展开） -->
+    <div v-if="rulesAdvancedOpen" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
       <div v-for="item in (app.securityAudit.report?.items || [])" :key="item.id"
         class="p-4 cbx-sub-card shadow-sm transition-all duration-300 flex flex-col justify-between space-y-3"
         :class="item.status === 'PASS' ? '' : (item.status === 'WARN' ? 'border-amber-400/60' : 'border-rose-400/60')">
@@ -598,8 +616,8 @@
       </div>
     </div>
 
-    <!-- 6. Fake-IP 白名单与真实 IP 直连解析中枢（专家模式展开） -->
-    <div v-if="viewMode === 'expert'" class="p-5 sm:p-6 cbx-card shadow-lg space-y-4">
+    <!-- 6. Fake-IP 白名单与真实 IP 直连解析中枢（就地展开） -->
+    <div v-if="rulesAdvancedOpen" class="p-5 sm:p-6 cbx-card shadow-lg space-y-4">
       <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div class="space-y-1">
           <div class="flex items-center gap-2 flex-wrap">
@@ -680,20 +698,6 @@
       </div>
     </div>
 
-    <!-- 极简模式底部柔和过渡提示 -->
-    <div v-if="viewMode === 'simple'" class="cbx-card px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs">
-      <div class="cbx-text-sub">
-        当前为<strong class="cbx-text-main">极简模式</strong>，已为您收起 6 项底层安全体检明细与真实 IP 直连白名单；需要精细调校时可随时切换。
-      </div>
-      <button
-        type="button"
-        @click="$emit('switch-expert')"
-        class="px-3 py-1.5 rounded-lg cbx-btn-ghost font-semibold cursor-pointer whitespace-nowrap shrink-0 self-start sm:self-auto"
-      >
-        切换至专家模式
-      </button>
-    </div>
-
   </div>
 </template>
 
@@ -702,16 +706,21 @@ import { inject, ref, computed, onMounted } from 'vue'
 import CbxIcon from '../CbxIcon.vue'
 import { apiFetch } from '../../utils/apiFetch'
 
-defineProps({
-  viewMode: {
-    type: String,
-    default: 'simple'
-  }
-})
-defineEmits(['switch-expert'])
-
 const app = inject('cubexApp')
 const showWhitelistSection = ref(false)
+const rulesAdvancedOpen = ref((() => {
+  try {
+    return localStorage.getItem('cubex_rules_advanced_open') === 'true'
+  } catch (_) {
+    return false
+  }
+})())
+function toggleRulesAdvanced() {
+  rulesAdvancedOpen.value = !rulesAdvancedOpen.value
+  try {
+    localStorage.setItem('cubex_rules_advanced_open', rulesAdvancedOpen.value ? 'true' : 'false')
+  } catch (_) {}
+}
 
 const quickDomainInput = ref('')
 const quickAdding = ref(false)

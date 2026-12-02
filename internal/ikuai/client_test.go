@@ -794,3 +794,125 @@ func TestIKuaiV4AndV3_ApplyBypassUpgradesLegacySingle16To15(t *testing.T) {
 		}
 	})
 }
+
+func TestIKuai_401NonJSONForceRelogin(t *testing.T) {
+	loginCount := 0
+	callCount := 0
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/Action/login" {
+			loginCount++
+			http.SetCookie(w, &http.Cookie{Name: "sess_key", Value: fmt.Sprintf("sess-%d", loginCount)})
+			_ = json.NewEncoder(w).Encode(RPCResponse{Result: 30000, ErrMsg: "Success"})
+			return
+		}
+		if r.URL.Path == "/Action/call" {
+			callCount++
+			ck, _ := r.Cookie("sess_key")
+			if ck == nil || ck.Value == "expired-sess" {
+				w.WriteHeader(http.StatusUnauthorized)
+				_, _ = w.Write([]byte("<html><body>401 Unauthorized</body></html>"))
+				return
+			}
+			_ = json.NewEncoder(w).Encode(RPCResponse{Result: 30000, ErrMsg: "Success"})
+		}
+	}))
+	defer ts.Close()
+
+	u, _ := url.Parse(ts.URL)
+	port, _ := strconv.Atoi(u.Port())
+	c := NewClient(Config{Host: u.Hostname(), Port: port, User: "admin", Password: "pwd"})
+	c.sessKey = "expired-sess"
+	c.lastLogin = time.Now()
+
+	resp, err := c.Call("sysstat", "show", map[string]any{})
+	if err != nil || resp == nil || !resp.IsSuccess() {
+		t.Fatalf("expected Call to recover via forceRelogin on HTTP 401 HTML, got resp=%v err=%v", resp, err)
+	}
+	if loginCount != 1 || callCount != 2 {
+		t.Fatalf("expected 1 relogin and 2 calls, got login=%d call=%d", loginCount, callCount)
+	}
+}
+
+func TestIKuai_ApplyBypassClearsDNS2AndEmptyCubexIPRemove(t *testing.T) {
+	savedDNS1 := "223.5.5.5"
+	savedDNS2 := "114.114.114.114"
+	unrelatedDNS1 := "119.29.29.29"
+	unrelatedEdited := false
+	includeLan2 := false
+
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/Action/login" {
+			http.SetCookie(w, &http.Cookie{Name: "sess_key", Value: "sess-dns2"})
+			_ = json.NewEncoder(w).Encode(RPCResponse{Result: 30000, ErrMsg: "Success"})
+			return
+		}
+		var req RPCRequest
+		_ = json.NewDecoder(r.Body).Decode(&req)
+		switch req.FuncName {
+		case "dhcp_server":
+			switch req.Action {
+			case "show":
+				rows := []map[string]any{
+					{"id": 1, "interface": "lan1", "dns1": savedDNS1, "dns2": savedDNS2, "gateway": "192.168.50.1"},
+				}
+				if includeLan2 {
+					rows = append(rows, map[string]any{
+						"id": 2, "interface": "lan2", "dns1": unrelatedDNS1, "dns2": "", "gateway": "192.168.60.1",
+					})
+				}
+				b, _ := json.Marshal(map[string]any{"data": rows})
+				_ = json.NewEncoder(w).Encode(RPCResponse{Result: 30000, Data: b})
+			case "edit":
+				if m, ok := req.Param.(map[string]any); ok {
+					if fmt.Sprintf("%v", m["id"]) == "1" {
+						savedDNS1, _ = m["dns1"].(string)
+						savedDNS2, _ = m["dns2"].(string)
+					} else if fmt.Sprintf("%v", m["id"]) == "2" {
+						unrelatedEdited = true
+						unrelatedDNS1, _ = m["dns1"].(string)
+					}
+				}
+				_ = json.NewEncoder(w).Encode(RPCResponse{Result: 30000})
+			}
+		case "static_rt":
+			switch req.Action {
+			case "show":
+				b, _ := json.Marshal(map[string]any{"data": []map[string]any{
+					{"id": 9, "dst_addr": "198.18.0.0", "netmask": "255.254.0.0", "gateway": "192.168.50.10", "tagname": "CubeX-Bypass"},
+				}})
+				_ = json.NewEncoder(w).Encode(RPCResponse{Result: 30000, Data: b})
+			default:
+				_ = json.NewEncoder(w).Encode(RPCResponse{Result: 30000})
+			}
+		default:
+			_ = json.NewEncoder(w).Encode(RPCResponse{Result: 30000, Data: json.RawMessage(`{"data":[]}`)})
+		}
+	}))
+	defer ts.Close()
+
+	u, _ := url.Parse(ts.URL)
+	port, _ := strconv.Atoi(u.Port())
+	c := NewClient(Config{Host: u.Hostname(), Port: port, User: "admin", Password: "pwd"})
+
+	if _, err := c.ApplyBypass("192.168.50.10"); err != nil {
+		t.Fatalf("ApplyBypass failed: %v", err)
+	}
+	if savedDNS1 != "192.168.50.10" || savedDNS2 != "" {
+		t.Fatalf("expected dns1=192.168.50.10 and dns2 cleared to empty to prevent DNS race, got dns1=%q dns2=%q", savedDNS1, savedDNS2)
+	}
+	if unrelatedEdited {
+		t.Fatalf("lan2 dhcp entry should not be touched when id=2 is untouched")
+	}
+
+	// Now test RemoveBypass with empty cubexIP: should infer 192.168.50.10 from static_rt and NOT touch unrelated lan2 (119.29.29.29)
+	includeLan2 = true
+	if _, err := c.RemoveBypass("", "223.5.5.5"); err != nil {
+		t.Fatalf("RemoveBypass failed: %v", err)
+	}
+	if savedDNS1 != "223.5.5.5" {
+		t.Fatalf("expected lan1 dns1 restored to 223.5.5.5, got %q", savedDNS1)
+	}
+	if unrelatedDNS1 != "119.29.29.29" || unrelatedEdited {
+		t.Fatalf("expected unrelated lan2 dns1 to remain 119.29.29.29, got %q (edited=%v)", unrelatedDNS1, unrelatedEdited)
+	}
+}

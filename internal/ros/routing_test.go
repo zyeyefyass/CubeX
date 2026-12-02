@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -908,5 +909,121 @@ func TestTriggerPreShutdownFailover_PostFallbackDNS(t *testing.T) {
 	}
 	if !flushed {
 		t.Fatalf("expected /ip/dns/cache/flush to be called")
+	}
+}
+
+func TestROS_401AuthFastFailAndNoHalfClean(t *testing.T) {
+	var calledPaths []string
+	var mu sync.Mutex
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		calledPaths = append(calledPaths, r.Method+" "+r.URL.Path)
+		mu.Unlock()
+		w.WriteHeader(http.StatusUnauthorized)
+		_, _ = w.Write([]byte(`{"error":401,"message":"unauthorized"}`))
+	}))
+	defer srv.Close()
+
+	u, _ := url.Parse(srv.URL)
+	host, port, _ := net.SplitHostPort(u.Host)
+	mgr := NewManager(t.TempDir())
+	defer mgr.Close()
+	_ = mgr.SaveConfig(map[string]string{
+		"host":     host,
+		"port":     port,
+		"user":     "admin",
+		"password": "wrong",
+	})
+
+	if _, err := mgr.ApplyRouting("192.168.50.10"); err == nil || !strings.Contains(err.Error(), "鉴权失败") {
+		t.Fatalf("expected clear 401 auth error on ApplyRouting, got %v", err)
+	}
+	if _, err := mgr.CleanAndReapplyRouting("192.168.50.10"); err == nil || !strings.Contains(err.Error(), "鉴权失败") {
+		t.Fatalf("expected clear 401 auth error on CleanAndReapplyRouting, got %v", err)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	// Both calls must fail fast on /rest/system/resource without firing DELETE /mangle or /nat
+	if len(calledPaths) != 2 {
+		t.Fatalf("expected exactly 2 fast-fail /system/resource calls, got %d (%v)", len(calledPaths), calledPaths)
+	}
+	for _, cp := range calledPaths {
+		if !strings.HasPrefix(cp, "GET /rest/system/resource") {
+			t.Fatalf("unexpected non-resource call on 401 fast-fail: %s", cp)
+		}
+	}
+}
+
+func TestROS_ConcurrentApplyRoutingSerialized(t *testing.T) {
+	var putTableCount int
+	var inFlight int
+	var maxInFlight int
+	var mu sync.Mutex
+
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		inFlight++
+		if inFlight > maxInFlight {
+			maxInFlight = inFlight
+		}
+		mu.Unlock()
+		defer func() {
+			mu.Lock()
+			inFlight--
+			mu.Unlock()
+		}()
+
+		p := r.URL.Path
+		switch {
+		case r.Method == http.MethodGet && p == "/rest/system/resource":
+			_ = json.NewEncoder(w).Encode(map[string]any{"version": "7.16"})
+		case r.Method == http.MethodGet && p == "/rest/routing/table":
+			mu.Lock()
+			created := putTableCount > 0
+			mu.Unlock()
+			if created {
+				_ = json.NewEncoder(w).Encode([]map[string]any{{".id": "*T1", "name": "cubex", "fib": "true"}})
+			} else {
+				_ = json.NewEncoder(w).Encode([]map[string]any{})
+			}
+		case r.Method == http.MethodPut && p == "/rest/routing/table":
+			mu.Lock()
+			putTableCount++
+			mu.Unlock()
+			_ = json.NewEncoder(w).Encode(map[string]any{".id": "*T1", "name": "cubex"})
+		case r.Method == http.MethodGet:
+			_ = json.NewEncoder(w).Encode([]map[string]any{})
+		default:
+			_ = json.NewEncoder(w).Encode(map[string]any{})
+		}
+	}))
+	defer srv.Close()
+
+	u, _ := url.Parse(srv.URL)
+	host, port, _ := net.SplitHostPort(u.Host)
+	mgr := NewManager(t.TempDir())
+	defer mgr.Close()
+	_ = mgr.SaveConfig(map[string]string{
+		"host":     host,
+		"port":     port,
+		"user":     "admin",
+		"password": "ok",
+	})
+
+	var wg sync.WaitGroup
+	for i := 0; i < 3; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			_, _ = mgr.ApplyRouting("192.168.50.10")
+		}()
+	}
+	wg.Wait()
+
+	if maxInFlight > 1 {
+		t.Fatalf("expected routingMu to serialize concurrent ApplyRouting calls, maxInFlight=%d", maxInFlight)
+	}
+	if putTableCount != 1 {
+		t.Fatalf("expected /routing/table cubex to be created exactly once, got %d", putTableCount)
 	}
 }

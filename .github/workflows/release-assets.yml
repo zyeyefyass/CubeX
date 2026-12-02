@@ -78,13 +78,40 @@ jobs:
           import json
           import os
           import subprocess
+          import time
 
           tag = os.environ["TAG"]
           image = f"fyasshole/cubex:{tag}"
-          raw = subprocess.check_output(
-              ["docker", "buildx", "imagetools", "inspect", "--raw", image],
-              text=True,
-          )
+          raw = ""
+          deadline = time.monotonic() + 360  # Up to 6 minutes backoff for multi-arch Docker publish
+          attempt = 0
+          delay_sec = 5
+          while True:
+              attempt += 1
+              try:
+                  raw = subprocess.check_output(
+                      ["docker", "buildx", "imagetools", "inspect", "--raw", image],
+                      text=True,
+                      stderr=subprocess.STDOUT,
+                  )
+                  parsed = json.loads(raw)
+                  arches = {
+                      (m.get("platform") or {}).get("architecture")
+                      for m in parsed.get("manifests", [])
+                      if (m.get("platform") or {}).get("os") == "linux"
+                  }
+                  if {"amd64", "arm64"}.issubset(arches):
+                      print(f"Resolved multi-arch manifest for {image} on attempt {attempt}")
+                      break
+                  raise RuntimeError(f"manifest missing amd64/arm64 (got {sorted(a for a in arches if a)})")
+              except Exception as exc:
+                  remaining = deadline - time.monotonic()
+                  if remaining <= 0:
+                      raise RuntimeError(f"Timed out waiting for {image} manifest: {exc}") from exc
+                  wait_s = min(delay_sec, max(1, int(remaining)))
+                  print(f"Waiting for {image} manifest (attempt {attempt}, retry in {wait_s}s): {exc}")
+                  time.sleep(wait_s)
+                  delay_sec = min(delay_sec * 2, 45)
           index = json.loads(raw)
           manifests = index.get("manifests", [])
 
