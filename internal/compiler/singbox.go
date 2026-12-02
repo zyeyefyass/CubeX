@@ -26,41 +26,43 @@ import (
 )
 
 func detectDefaultInterface() string {
+	if topo := netenv.DetectHostTopology("", ""); strings.TrimSpace(topo.Interface) != "" {
+		ifaceName := strings.TrimSpace(topo.Interface)
+		low := strings.ToLower(ifaceName)
+		if !strings.HasPrefix(low, "tun") && !strings.HasPrefix(low, "cubex") && !strings.HasPrefix(low, "wg") {
+			return ifaceName
+		}
+	}
 
 	ifaces, err := net.Interfaces()
-
 	if err == nil {
-
+		var fallback string
 		for _, iface := range ifaces {
-
 			if iface.Flags&net.FlagLoopback != 0 || iface.Flags&net.FlagUp == 0 {
-
 				continue
-
 			}
-
 			name := strings.ToLower(iface.Name)
-
 			if strings.HasPrefix(name, "tun") || strings.HasPrefix(name, "cubex") || strings.HasPrefix(name, "wg") {
-
 				continue
-
 			}
-
 			addrs, _ := iface.Addrs()
-
-			if len(addrs) > 0 {
-
-				return iface.Name
-
+			if len(addrs) == 0 {
+				continue
 			}
-
+			if strings.HasPrefix(name, "docker") || strings.HasPrefix(name, "veth") || strings.HasPrefix(name, "br-") || strings.HasPrefix(name, "virbr") {
+				if fallback == "" {
+					fallback = iface.Name
+				}
+				continue
+			}
+			return iface.Name
 		}
-
+		if fallback != "" {
+			return fallback
+		}
 	}
 
 	return "veth-cubex"
-
 }
 
 func isIPAddress(s string) bool {
@@ -303,6 +305,9 @@ func BuildSingBoxWithResolvConf(ir *schema.ConfigIR, resolvConfPath string, loca
 
 		directServer["server_port"] = 53
 
+	}
+	if srvHost, ok := directServer["server"].(string); ok && srvHost != "" && !isIPAddress(srvHost) {
+		directServer["domain_resolver"] = "dns-bootstrap"
 	}
 
 	hasRealProxy := hasUsableProxyNodes(ir)
@@ -1211,7 +1216,7 @@ func BuildSingBoxWithResolvConf(ir *schema.ConfigIR, resolvConfPath string, loca
 
 				}
 
-				if obfsType, ok := p.RawConfig["obfs"].(string); ok && strings.TrimSpace(obfsType) != "" {
+				if obfsType, ok := p.RawConfig["obfs"].(string); ok && strings.TrimSpace(obfsType) != "" && !strings.EqualFold(strings.TrimSpace(obfsType), "none") {
 					obfsPass, _ := p.RawConfig["obfs-password"].(string)
 					if strings.TrimSpace(obfsPass) == "" {
 						obfsPass, _ = p.RawConfig["obfs_password"].(string)

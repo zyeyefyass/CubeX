@@ -728,7 +728,13 @@ func BuildMihomo(ir *schema.ConfigIR) ([]byte, error) {
 
 		if ptypeLower == "vless" || ptypeLower == "vmess" || ptypeLower == "trojan" || ptypeLower == "shadowsocks" || ptypeLower == "ss" {
 
-			pMap["tfo"] = true
+			// Align with singbox.go: pass through tfo only when explicitly enabled in RawConfig
+			// so residential ISP ONTs / legacy routers do not drop TFO SYN packets.
+			if tfo, ok := p.RawConfig["tfo"].(bool); ok && tfo {
+				pMap["tfo"] = true
+			} else {
+				delete(pMap, "tfo")
+			}
 
 		}
 
@@ -1064,6 +1070,9 @@ func BuildMihomo(ir *schema.ConfigIR) ([]byte, error) {
 
 		} else if ptype == "hysteria2" || ptype == "hy2" {
 
+			pMap["type"] = "hysteria2"
+			ptype = "hysteria2"
+
 			ports := p.Ports
 
 			if ports == "" && p.RawConfig != nil {
@@ -1094,19 +1103,35 @@ func BuildMihomo(ir *schema.ConfigIR) ([]byte, error) {
 
 			// 🛡️ 修复：若 obfs 为 map (如 sing-box 订阅解析出的 {"type":"salamander","password":"..."})，转换为 Mihomo 格式
 			if obfsMap, ok := pMap["obfs"].(map[string]any); ok {
-				if oType, ok := obfsMap["type"].(string); ok && oType != "" {
+				oType, _ := obfsMap["type"].(string)
+				oType = strings.TrimSpace(oType)
+				if oType != "" {
 					pMap["obfs"] = oType
+				} else {
+					delete(pMap, "obfs")
 				}
-				if oPwd, ok := obfsMap["password"].(string); ok && oPwd != "" {
-					pMap["obfs-password"] = oPwd
+				if oPwd, ok := obfsMap["password"].(string); ok && strings.TrimSpace(oPwd) != "" {
+					pMap["obfs-password"] = strings.TrimSpace(oPwd)
 				}
-			} else if obfsMap, ok := pMap["obfs"].(map[string]interface{}); ok {
-				if oType, ok := obfsMap["type"].(string); ok && oType != "" {
-					pMap["obfs"] = oType
+			}
+			if obfsPass, ok := pMap["obfs-password"].(string); !ok || strings.TrimSpace(obfsPass) == "" {
+				if altPass, ok := pMap["obfs_password"].(string); ok && strings.TrimSpace(altPass) != "" {
+					pMap["obfs-password"] = strings.TrimSpace(altPass)
+					delete(pMap, "obfs_password")
 				}
-				if oPwd, ok := obfsMap["password"].(string); ok && oPwd != "" {
-					pMap["obfs-password"] = oPwd
-				}
+			}
+			// 🛡️ 防护：obfs 为 "none"（忽略大小写）或缺少非空 obfs-password 时移除 obfs 与 obfs-password，防止劣质订阅报错中断启动
+			obfsType, _ := pMap["obfs"].(string)
+			obfsType = strings.TrimSpace(obfsType)
+			obfsPass, _ := pMap["obfs-password"].(string)
+			obfsPass = strings.TrimSpace(obfsPass)
+			if obfsType == "" || strings.EqualFold(obfsType, "none") || obfsPass == "" {
+				delete(pMap, "obfs")
+				delete(pMap, "obfs-password")
+				delete(pMap, "obfs_password")
+			} else {
+				pMap["obfs"] = obfsType
+				pMap["obfs-password"] = obfsPass
 			}
 
 		} else if ptype == "anytls" {
@@ -1764,6 +1789,22 @@ func BuildMihomo(ir *schema.ConfigIR) ([]byte, error) {
 	rulesList = append(rulesList, "DOMAIN-SUFFIX,time.apple.com,DIRECT")
 
 	rulesList = append(rulesList, "DOMAIN-SUFFIX,time.google.com,DIRECT")
+
+	rulesList = append(rulesList, "DOMAIN-SUFFIX,ntp.nasa.gov,DIRECT")
+
+	rulesList = append(rulesList, "DOMAIN-SUFFIX,time.nist.gov,DIRECT")
+
+	rulesList = append(rulesList, "DOMAIN-SUFFIX,time.android.com,DIRECT")
+
+	rulesList = append(rulesList, "DOMAIN-SUFFIX,time.cloudflare.com,DIRECT")
+
+	rulesList = append(rulesList, "DOMAIN-SUFFIX,time.aws.com,DIRECT")
+
+	rulesList = append(rulesList, "DOMAIN-SUFFIX,ntp.ubuntu.com,DIRECT")
+
+	rulesList = append(rulesList, "DOMAIN-SUFFIX,ntp.aliyun.com,DIRECT")
+
+	rulesList = append(rulesList, "DOMAIN-SUFFIX,ntp.tencent.com,DIRECT")
 
 	rulesList = append(rulesList, "DOMAIN-SUFFIX,cloud.mikrotik.com,DIRECT")
 
