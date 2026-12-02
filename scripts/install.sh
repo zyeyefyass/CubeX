@@ -932,6 +932,18 @@ fi
 rm -rf "${INSTALL_DIR}/bin" 2>/dev/null || true
 rm -f "${INSTALL_DIR}/meta.json" "${INSTALL_DIR}/uninstall.sh" "${INSTALL_DIR}/install.manifest.json" "${INSTALL_DIR}/store/install.manifest.json" 2>/dev/null || true
 if [ "$PURGE_DATA" -eq 1 ]; then
+    for _u_netcfg in /etc/dhcpcd.conf /etc/dhcp/dhclient.conf; do
+        if [ -f "$_u_netcfg" ] && grep -q '# cubex-managed' "$_u_netcfg" 2>/dev/null; then
+            if awk 'BEGIN{skip=0} skip==1{skip=0; next} /^# cubex-managed-next$/{skip=1; next} /# cubex-managed/{next} {print}' "$_u_netcfg" > "${_u_netcfg}.cubex_tmp" 2>/dev/null; then
+                mv "${_u_netcfg}.cubex_tmp" "$_u_netcfg" 2>/dev/null || rm -f "${_u_netcfg}.cubex_tmp" 2>/dev/null || true
+            else
+                rm -f "${_u_netcfg}.cubex_tmp" 2>/dev/null || true
+            fi
+        fi
+    done
+    if command -v systemctl >/dev/null 2>&1 && systemctl is-active --quiet dhcpcd 2>/dev/null; then
+        systemctl reload-or-restart dhcpcd >/dev/null 2>&1 || true
+    fi
     rm -rf "${INSTALL_DIR}/store" "${INSTALL_DIR}/data" "${INSTALL_DIR}/etc" "${INSTALL_DIR}/rules" "${INSTALL_DIR}/logs" "${INSTALL_DIR}/docker-compose.yml" 2>/dev/null || true
     rm -f "${INSTALL_DIR}/README.md" "${INSTALL_DIR}/LICENSE" "${INSTALL_DIR}/install.sh" /var/log/cubex.log /var/log/cubex.err /var/log/cubexd.log /var/log/cubexd.err 2>/dev/null || true
     if [ -L /opt/CubeX ]; then
@@ -1302,6 +1314,67 @@ check_resolv_self_loop() {
             esac
         done
     fi
+}
+
+cubex_apply_dns_self_loop_fix() {
+    _cadf_gw="${RESOLV_SAFE_GW:-${DEFAULT_GW:-223.5.5.5}}"
+    if [ "$_cadf_gw" = "$LOCAL_IP" ] || [ -z "$_cadf_gw" ]; then
+        _cadf_gw="223.5.5.5"
+    fi
+    _cadf_changed=0
+
+    if [ -f /etc/dhcpcd.conf ] || command -v dhcpcd >/dev/null 2>&1; then
+        if [ -f /etc/dhcpcd.conf ] && grep -Eq '^[[:space:]]*nohook[[:space:]].*resolv\.conf' /etc/dhcpcd.conf 2>/dev/null; then
+            msg "${CYAN}  ℹ️  /etc/dhcpcd.conf 已包含 nohook resolv.conf，跳过重复追加。${NC}"
+        elif [ -f /etc/dhcpcd.conf ] && grep -Fq '# cubex-managed' /etc/dhcpcd.conf 2>/dev/null; then
+            msg "${CYAN}  ℹ️  /etc/dhcpcd.conf 已存在 # cubex-managed 标记，跳过重复追加。${NC}"
+        else
+            if printf '\n# cubex-managed-next\nnohook resolv.conf\n' >> /etc/dhcpcd.conf 2>/dev/null; then
+                msg "${GREEN}  ✓ 已幂等写入 /etc/dhcpcd.conf (nohook resolv.conf # cubex-managed)${NC}"
+                _cadf_changed=1
+                if command -v systemctl >/dev/null 2>&1 && systemctl is-active --quiet dhcpcd 2>/dev/null; then
+                    systemctl reload-or-restart dhcpcd >/dev/null 2>&1 || true
+                elif command -v service >/dev/null 2>&1; then
+                    service dhcpcd restart >/dev/null 2>&1 || true
+                fi
+            else
+                msg "${YELLOW}  ⚠️  无法写入 /etc/dhcpcd.conf，请手动按指引配置。${NC}"
+            fi
+        fi
+    fi
+
+    if [ -f /etc/dhcp/dhclient.conf ] || { command -v dhclient >/dev/null 2>&1 && [ -d /etc/dhcp ]; }; then
+        if [ -f /etc/dhcp/dhclient.conf ] && grep -Eq '^[[:space:]]*supersede[[:space:]]+domain-name-servers' /etc/dhcp/dhclient.conf 2>/dev/null; then
+            msg "${CYAN}  ℹ️  /etc/dhcp/dhclient.conf 已配置 supersede domain-name-servers，跳过重复追加。${NC}"
+        elif [ -f /etc/dhcp/dhclient.conf ] && grep -Fq '# cubex-managed' /etc/dhcp/dhclient.conf 2>/dev/null; then
+            msg "${CYAN}  ℹ️  /etc/dhcp/dhclient.conf 已存在 # cubex-managed 标记，跳过重复追加。${NC}"
+        else
+            if printf '\n# cubex-managed-next\nsupersede domain-name-servers %s, 223.5.5.5;\n' "$_cadf_gw" >> /etc/dhcp/dhclient.conf 2>/dev/null; then
+                msg "${GREEN}  ✓ 已幂等写入 /etc/dhcp/dhclient.conf (supersede domain-name-servers # cubex-managed)${NC}"
+                _cadf_changed=1
+            else
+                msg "${YELLOW}  ⚠️  无法写入 /etc/dhcp/dhclient.conf，请手动按指引配置。${NC}"
+            fi
+        fi
+    fi
+
+    if [ -f /etc/resolv.conf ] && [ ! -L /etc/resolv.conf ]; then
+        if [ -n "$RESOLV_LOOP_MATCHES" ] || [ "${CUBEX_FIX_DNS:-0}" = "1" ]; then
+            if {
+                printf '# cubex-managed resolv.conf (do not use chattr +i)\n'
+                printf 'nameserver %s\n' "$_cadf_gw"
+                printf 'nameserver 223.5.5.5\n'
+                printf 'nameserver 119.29.29.29\n'
+            } > /etc/resolv.conf 2>/dev/null; then
+                msg "${GREEN}  ✓ 已更新 /etc/resolv.conf 为独立上游 DNS (${_cadf_gw}, 223.5.5.5, 119.29.29.29)${NC}"
+                _cadf_changed=1
+            else
+                msg "${YELLOW}  ⚠️  无法覆写 /etc/resolv.conf（可能为只读或符号链接），请检查权限或使用上述持久化方案。${NC}"
+            fi
+        fi
+    fi
+
+    [ "$_cadf_changed" -eq 1 ] && check_resolv_self_loop || true
 }
 
 cubex_verify_panel_alive() {
@@ -2672,6 +2745,10 @@ EOF
 
     LOCAL_IP=$(ip route get 1.1.1.1 2>/dev/null | awk '{for(i=1;i<=NF;i++)if($i=="src")print $(i+1)}' || hostname -i 2>/dev/null | awk '{print $1}' || echo "127.0.0.1")
     check_resolv_self_loop
+    if [ "${CUBEX_FIX_DNS:-0}" = "1" ]; then
+        msg "${CYAN}🔧 [CUBEX_FIX_DNS=1] 正在执行宿主 DNS 防覆盖自动加固...${NC}"
+        cubex_apply_dns_self_loop_fix
+    fi
 
     cubex_write_unix_uninstaller "$INSTALL_DIR" "$DEPLOY_MODE" "cubex" "$MANIFEST_PATH"
 
@@ -2736,21 +2813,46 @@ EOF
         msg "     3. 填入爱快地址 (${DEFAULT_GW}) 与 Web 管理密码"
         msg "     4. 点击【一键自愈与规则加固】，系统自动写入 198.18.0.0/15 静态回指并配置主路由透明分流（终端网关与 DHCP DNS 保持指向爱快）！"
         msg "  💻 也可在当前终端执行: ${CYAN}cubex ikuai${NC} 触发自动同步"
+    else
+        echo ""
+        msg "${CYAN}═════════════════════════════════════════════════════════════════════════${NC}"
+        msg "${BOLD}${CYAN}🧭 【从零配置主路由器指引】(请保持主路由作为局域网默认网关不变)${NC}"
+        msg "${CYAN}═════════════════════════════════════════════════════════════════════════${NC}"
+        msg "  ① ${BOLD}首选可视化向导:${NC} 浏览器打开 ${CYAN}http://${LOCAL_IP}:${APP_PORT}/deploy${NC}，按向导选择主路由型号完成配置"
+        msg "  ② ${BOLD}RouterOS / 爱快 / OpenWrt:${NC} 直接在 ${CYAN}/deploy${NC} 页面点选一键共生自愈（全屋默认网关与主路由网络拓扑保持不变）"
+        msg "  ③ ${BOLD}小米 / 华硕 / TP-Link 等普通硬路由:${NC}"
+        msg "     • ${YELLOW}重要: 请保持主路由作为局域网默认网关不变（切勿将默认网关改为 ${LOCAL_IP}）！${NC}"
+        msg "     • 在主路由「静态路由」添加两条回指路由指向 CubeX (${BOLD}${LOCAL_IP}${NC})（支持 CIDR /15 则填 ${BOLD}198.18.0.0/15${NC}）："
+        msg "       - 目标网段 ${BOLD}198.18.0.0${NC} ｜ 掩码 ${BOLD}255.255.0.0${NC} ｜ 下一跳 ${BOLD}${LOCAL_IP}${NC}"
+        msg "       - 目标网段 ${BOLD}198.19.0.0${NC} ｜ 掩码 ${BOLD}255.255.0.0${NC} ｜ 下一跳 ${BOLD}${LOCAL_IP}${NC}"
+        msg "     • 将主路由 LAN 口「DHCP 首选 DNS」指向 ${BOLD}${LOCAL_IP}${NC}（备选 DNS 建议留空）"
     fi
     if [ -n "$RESOLV_LOOP_MATCHES" ]; then
         echo ""
         msg "${RED}═════════════════════════════════════════════════════════════════════════${NC}"
         msg "${BOLD}${RED}⚠️  [DNS 防自环告警] 检测到 /etc/resolv.conf 指向本机或回环地址:${RESOLV_LOOP_MATCHES}${NC}"
-        msg "${YELLOW}   • 风险说明: 旁路由模式下若宿主机自身 DNS 指向自己，DHCP 续租后极易引发 DNS 自环死锁！${NC}"
+        msg "${YELLOW}   • 风险说明: 旁路由模式下若宿主机自身 DNS 指向自己，dhcpcd/DHCP 续租覆盖极易引发 DNS 自环死锁！${NC}"
         msg "${YELLOW}   • 引擎兜底: CubeX 将自动弃用 dns-local 并安全回退至 ${RESOLV_SAFE_GW}，防止断网。${NC}"
-        msg "${CYAN}   • 温和修复指引 (切勿使用 chattr +i 锁死 /etc/resolv.conf，以免破坏 systemd-resolved / NetworkManager):${NC}"
-        msg "     1. 为本机配置静态 IP，并将本机自身 DNS 固定为上级网关或公共 DNS (${BOLD}${RESOLV_SAFE_GW}${NC})"
-        msg "     2. NetworkManager 示例: ${YELLOW}nmcli con mod <连接名> ipv4.dns \"${RESOLV_SAFE_GW}\" ipv4.ignore-auto-dns yes && nmcli con up <连接名>${NC}"
-        msg "     3. systemd-resolved 示例: 在 ${YELLOW}/etc/systemd/resolved.conf${NC} 设置 ${YELLOW}DNS=${RESOLV_SAFE_GW}${NC} 后重启服务"
+        msg "${BOLD}${RED}   • 严禁使用 chattr +i 锁死 /etc/resolv.conf（会破坏 systemd-resolved / NetworkManager 与系统升级）！${NC}"
+        msg "${CYAN}   • 复制即用温和修复方案（或重跑时设置环境变量 CUBEX_FIX_DNS=1 自动幂等写入）:${NC}"
+        msg "     1. ${BOLD}dhcpcd（Armbian / 树莓派 / Debian 常见）:${NC}"
+        msg "        ${YELLOW}grep -q 'nohook resolv.conf' /etc/dhcpcd.conf || printf '\\n# cubex-managed-next\\nnohook resolv.conf\\n' >> /etc/dhcpcd.conf${NC}"
+        msg "        ${YELLOW}printf 'nameserver ${RESOLV_SAFE_GW}\\nnameserver 223.5.5.5\\n' > /etc/resolv.conf && (systemctl restart dhcpcd || service dhcpcd restart)${NC}"
+        msg "     2. ${BOLD}dhclient（传统 Debian/Ubuntu）:${NC}"
+        msg "        ${YELLOW}grep -q 'supersede domain-name-servers' /etc/dhcp/dhclient.conf || printf '\\n# cubex-managed-next\\nsupersede domain-name-servers ${RESOLV_SAFE_GW}, 223.5.5.5;\\n' >> /etc/dhcp/dhclient.conf${NC}"
+        msg "        ${YELLOW}printf 'nameserver ${RESOLV_SAFE_GW}\\nnameserver 223.5.5.5\\n' > /etc/resolv.conf${NC}"
+        msg "     3. ${BOLD}NetworkManager:${NC} ${YELLOW}nmcli con mod <连接名> ipv4.dns \"${RESOLV_SAFE_GW}\" ipv4.ignore-auto-dns yes && nmcli con up <连接名>${NC}"
+        msg "     4. ${BOLD}systemd-resolved:${NC} 在 ${YELLOW}/etc/systemd/resolved.conf${NC} 设置 ${YELLOW}DNS=${RESOLV_SAFE_GW}${NC} 后重启 ${YELLOW}systemd-resolved${NC}"
         msg "${RED}═════════════════════════════════════════════════════════════════════════${NC}"
+        if [ "${CUBEX_FIX_DNS:-0}" != "1" ] && [ "${AUTO_CONFIRM:-0}" -eq 0 ] && [ -r /dev/tty ]; then
+            prompt_read "是否立即自动写入防 DHCP 覆盖配置并修复 /etc/resolv.conf? [y/N]: "
+            case "$REPLY" in
+                y|Y|yes|YES) cubex_apply_dns_self_loop_fix ;;
+            esac
+        fi
     else
         echo ""
-        msg "${CYAN}💡 [防 DNS 自环提示] 若后续将主路由 DHCP DNS 设为本机 (${LOCAL_IP})，请为本机固定静态 IP 与独立 DNS (${RESOLV_SAFE_GW})，避免 DHCP 续租覆盖 /etc/resolv.conf。${NC}"
+        msg "${CYAN}💡 [防 DNS 自环提示] 若后续将主路由 DHCP DNS 设为本机 (${LOCAL_IP})，请确保本机 /etc/resolv.conf 固定指向独立 DNS (${RESOLV_SAFE_GW})（切勿使用 chattr +i；dhcpcd 用户可执行 CUBEX_FIX_DNS=1 自动固化）。${NC}"
     fi
     msg "${GREEN}═════════════════════════════════════════════════════════════════════════${NC}"
 }

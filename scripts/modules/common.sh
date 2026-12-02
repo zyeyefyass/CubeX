@@ -923,6 +923,18 @@ fi
 rm -rf "${INSTALL_DIR}/bin" 2>/dev/null || true
 rm -f "${INSTALL_DIR}/meta.json" "${INSTALL_DIR}/uninstall.sh" "${INSTALL_DIR}/install.manifest.json" "${INSTALL_DIR}/store/install.manifest.json" 2>/dev/null || true
 if [ "$PURGE_DATA" -eq 1 ]; then
+    for _u_netcfg in /etc/dhcpcd.conf /etc/dhcp/dhclient.conf; do
+        if [ -f "$_u_netcfg" ] && grep -q '# cubex-managed' "$_u_netcfg" 2>/dev/null; then
+            if awk 'BEGIN{skip=0} skip==1{skip=0; next} /^# cubex-managed-next$/{skip=1; next} /# cubex-managed/{next} {print}' "$_u_netcfg" > "${_u_netcfg}.cubex_tmp" 2>/dev/null; then
+                mv "${_u_netcfg}.cubex_tmp" "$_u_netcfg" 2>/dev/null || rm -f "${_u_netcfg}.cubex_tmp" 2>/dev/null || true
+            else
+                rm -f "${_u_netcfg}.cubex_tmp" 2>/dev/null || true
+            fi
+        fi
+    done
+    if command -v systemctl >/dev/null 2>&1 && systemctl is-active --quiet dhcpcd 2>/dev/null; then
+        systemctl reload-or-restart dhcpcd >/dev/null 2>&1 || true
+    fi
     rm -rf "${INSTALL_DIR}/store" "${INSTALL_DIR}/data" "${INSTALL_DIR}/etc" "${INSTALL_DIR}/rules" "${INSTALL_DIR}/logs" "${INSTALL_DIR}/docker-compose.yml" 2>/dev/null || true
     rm -f "${INSTALL_DIR}/README.md" "${INSTALL_DIR}/LICENSE" "${INSTALL_DIR}/install.sh" /var/log/cubex.log /var/log/cubex.err /var/log/cubexd.log /var/log/cubexd.err 2>/dev/null || true
     if [ -L /opt/CubeX ]; then
@@ -1293,6 +1305,67 @@ check_resolv_self_loop() {
             esac
         done
     fi
+}
+
+cubex_apply_dns_self_loop_fix() {
+    _cadf_gw="${RESOLV_SAFE_GW:-${DEFAULT_GW:-223.5.5.5}}"
+    if [ "$_cadf_gw" = "$LOCAL_IP" ] || [ -z "$_cadf_gw" ]; then
+        _cadf_gw="223.5.5.5"
+    fi
+    _cadf_changed=0
+
+    if [ -f /etc/dhcpcd.conf ] || command -v dhcpcd >/dev/null 2>&1; then
+        if [ -f /etc/dhcpcd.conf ] && grep -Eq '^[[:space:]]*nohook[[:space:]].*resolv\.conf' /etc/dhcpcd.conf 2>/dev/null; then
+            msg "${CYAN}  ℹ️  /etc/dhcpcd.conf 已包含 nohook resolv.conf，跳过重复追加。${NC}"
+        elif [ -f /etc/dhcpcd.conf ] && grep -Fq '# cubex-managed' /etc/dhcpcd.conf 2>/dev/null; then
+            msg "${CYAN}  ℹ️  /etc/dhcpcd.conf 已存在 # cubex-managed 标记，跳过重复追加。${NC}"
+        else
+            if printf '\n# cubex-managed-next\nnohook resolv.conf\n' >> /etc/dhcpcd.conf 2>/dev/null; then
+                msg "${GREEN}  ✓ 已幂等写入 /etc/dhcpcd.conf (nohook resolv.conf # cubex-managed)${NC}"
+                _cadf_changed=1
+                if command -v systemctl >/dev/null 2>&1 && systemctl is-active --quiet dhcpcd 2>/dev/null; then
+                    systemctl reload-or-restart dhcpcd >/dev/null 2>&1 || true
+                elif command -v service >/dev/null 2>&1; then
+                    service dhcpcd restart >/dev/null 2>&1 || true
+                fi
+            else
+                msg "${YELLOW}  ⚠️  无法写入 /etc/dhcpcd.conf，请手动按指引配置。${NC}"
+            fi
+        fi
+    fi
+
+    if [ -f /etc/dhcp/dhclient.conf ] || { command -v dhclient >/dev/null 2>&1 && [ -d /etc/dhcp ]; }; then
+        if [ -f /etc/dhcp/dhclient.conf ] && grep -Eq '^[[:space:]]*supersede[[:space:]]+domain-name-servers' /etc/dhcp/dhclient.conf 2>/dev/null; then
+            msg "${CYAN}  ℹ️  /etc/dhcp/dhclient.conf 已配置 supersede domain-name-servers，跳过重复追加。${NC}"
+        elif [ -f /etc/dhcp/dhclient.conf ] && grep -Fq '# cubex-managed' /etc/dhcp/dhclient.conf 2>/dev/null; then
+            msg "${CYAN}  ℹ️  /etc/dhcp/dhclient.conf 已存在 # cubex-managed 标记，跳过重复追加。${NC}"
+        else
+            if printf '\n# cubex-managed-next\nsupersede domain-name-servers %s, 223.5.5.5;\n' "$_cadf_gw" >> /etc/dhcp/dhclient.conf 2>/dev/null; then
+                msg "${GREEN}  ✓ 已幂等写入 /etc/dhcp/dhclient.conf (supersede domain-name-servers # cubex-managed)${NC}"
+                _cadf_changed=1
+            else
+                msg "${YELLOW}  ⚠️  无法写入 /etc/dhcp/dhclient.conf，请手动按指引配置。${NC}"
+            fi
+        fi
+    fi
+
+    if [ -f /etc/resolv.conf ] && [ ! -L /etc/resolv.conf ]; then
+        if [ -n "$RESOLV_LOOP_MATCHES" ] || [ "${CUBEX_FIX_DNS:-0}" = "1" ]; then
+            if {
+                printf '# cubex-managed resolv.conf (do not use chattr +i)\n'
+                printf 'nameserver %s\n' "$_cadf_gw"
+                printf 'nameserver 223.5.5.5\n'
+                printf 'nameserver 119.29.29.29\n'
+            } > /etc/resolv.conf 2>/dev/null; then
+                msg "${GREEN}  ✓ 已更新 /etc/resolv.conf 为独立上游 DNS (${_cadf_gw}, 223.5.5.5, 119.29.29.29)${NC}"
+                _cadf_changed=1
+            else
+                msg "${YELLOW}  ⚠️  无法覆写 /etc/resolv.conf（可能为只读或符号链接），请检查权限或使用上述持久化方案。${NC}"
+            fi
+        fi
+    fi
+
+    [ "$_cadf_changed" -eq 1 ] && check_resolv_self_loop || true
 }
 
 cubex_verify_panel_alive() {
