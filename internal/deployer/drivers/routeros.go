@@ -120,8 +120,17 @@ func (a *rosManagerAdapter) ApplyBypassAndNetwatch(_ context.Context, hostAddr s
 		logs = append(logs, res.Actions...)
 	}
 	if enableIPv6 {
-		if v6Res, v6Err := mgr.SetupIPv6DualStack(""); v6Err == nil && v6Res != nil {
+		v6Res, v6Err := mgr.SetupIPv6DualStack("")
+		if v6Err != nil {
+			logs = append(logs, fmt.Sprintf("⚠️ IPv6 防 DNS 泄露加固提示: %v", v6Err))
+		} else if v6Res != nil {
 			logs = append(logs, v6Res.Actions...)
+			for _, e := range v6Res.Errors {
+				logs = append(logs, "⚠️ IPv6 防泄露提示: "+e)
+			}
+			if v6Res.Message != "" {
+				logs = append(logs, v6Res.Message)
+			}
 		}
 	}
 	return logs, nil
@@ -262,11 +271,11 @@ func (d *RouterOSDriver) BuildPlan(_ context.Context, spec deployer.TargetSpec, 
 		actions = append(actions, deployer.PlanAction{
 			StepID:       "ros-ipv6-hardening",
 			Phase:        deployer.PhaseLinkingHost,
-			Title:        "加固 RouterOS 原生 IPv6 双栈防 DNS 泄露",
-			Description:  "阻断客户端绕过网关的异常 IPv6 DNS 抢答，保障海外毫秒级快速回退",
-			CommandHint:  "REST /rest/ipv6/firewall/filter (CubeX-IPv6-Guard)",
+			Title:        "加固 RouterOS IPv6 防 DNS 泄露（零侵入）",
+			Description:  "仅锁定 ND 运营商 DNS 广播与拦截外发 53/853 侧漏，绝不改动主路由原有 IPv6 地址池与模式",
+			CommandHint:  "REST /rest/ipv6/nd (advertise-dns=no) + /rest/ipv6/firewall/filter (CubeX-IPv6-Guard)",
 			Reversible:   true,
-			RollbackHint: "随 RemoveBypass 一并移除 IPv6 规则",
+			RollbackHint: "随 RemoveBypass 对称移除 CubeX 托管的 IPv6 防泄露规则",
 		})
 	}
 	return &deployer.DeployPlan{
@@ -305,8 +314,8 @@ func (d *RouterOSDriver) Execute(ctx context.Context, spec deployer.TargetSpec, 
 	receipt.AppliedHostRules = []string{"table:cubex", netenv.DefaultFakeIPCIDR, "netwatch:CubeX-Guard"}
 	sink.OnStepDone("ros-apply-routing", fmt.Sprintf("RouterOS 策略路由与 Netwatch 已完成同步 (%d 项变更)", len(logs)))
 	if spec.EnableIPv6 {
-		sink.OnStepStart("ros-ipv6-hardening", "加固 RouterOS 原生 IPv6 双栈防 DNS 泄露")
-		sink.OnStepDone("ros-ipv6-hardening", "IPv6 双栈防泄露规则已就绪")
+		sink.OnStepStart("ros-ipv6-hardening", "加固 RouterOS IPv6 防 DNS 泄露（不改原地址池与模式）")
+		sink.OnStepDone("ros-ipv6-hardening", "IPv6 防 DNS 泄露加固已完成")
 	}
 	sink.SetProgress(82)
 	return receipt, nil

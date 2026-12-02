@@ -207,7 +207,7 @@
                     </span>
                   </div>
                   <div class="text-xs cbx-text-sub mt-1 font-mono font-medium">
-                    一键原子化联动：策略路由重配 · 伴生防火墙放行 · IPv6 双栈防 DNS 泄露 · 断网保护看门狗校准
+                    一键原子化联动：策略路由重配 · 伴生防火墙放行 · IPv6 防 DNS 泄露（不改原地址池与模式）· 断网保护看门狗校准
                   </div>
                 </div>
               </div>

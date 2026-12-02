@@ -1,12 +1,12 @@
 # ==============================================================================
-# 🌌 CubeX · 飞牛 fnOS 专属 Compose 编排文件 (v10.1.1)
+# 🌌 CubeX · 飞牛 fnOS 专属 Compose 编排文件 (v10.1.2)
 # 官方应用中心 / 第三方应用源标准定义
 # ==============================================================================
 version: '3.8'
 
 services:
   cubex:
-    image: fyasshole/cubex:v10.1.1
+    image: fyasshole/cubex:v10.1.2
     container_name: cubex
     restart: always
     network_mode: host

@@ -536,7 +536,11 @@
                 </div>
                 <div class="flex items-center gap-2">
                   <input id="opt-ipv6" v-model="targetForm.enable_ipv6" name="enable_ipv6" type="checkbox" class="w-4 h-4 cursor-pointer" />
-                  <label for="opt-ipv6" class="text-xs cbx-text-main cursor-pointer">启用 IPv6 双栈防 DNS 泄露加固</label>
+                  <label
+                    for="opt-ipv6"
+                    class="text-xs cbx-text-main cursor-pointer"
+                    title="仅加固防 IPv6 DNS 泄露，绝不改动主路由原有 IPv6 地址池与工作模式"
+                  >启用 IPv6 防 DNS 泄露加固（仅防泄露，不改原地址池与模式）</label>
                 </div>
               </div>
 

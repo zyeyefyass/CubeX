@@ -632,6 +632,40 @@ func (m *Manager) InspectRouting() (*InspectionReport, error) {
 		})
 	}
 
+	// 13b. Check /ipv6/address for stale/invalid legacy CubeX-managed entries (e.g. missing CubeX-IPv6-Pool)
+	staleV6AddrCount := 0
+	v6PoolSet, v6PoolOK := m.queryROSIPv6PoolSet()
+	if addrData, err := m.QueryROS("/ipv6/address"); err == nil {
+		var addrList []map[string]any
+		if json.Unmarshal(addrData, &addrList) == nil {
+			for _, a := range addrList {
+				if isStaleCubexIPv6Address(a, v6PoolSet, v6PoolOK) {
+					staleV6AddrCount++
+				}
+			}
+		}
+	}
+	if staleV6AddrCount > 0 {
+		report.AllOK = false
+		report.Items = append(report.Items, CheckItem{
+			Key:     "ipv6_address_health",
+			Name:    "IPv6 地址池绑定状态 (/ipv6/address)",
+			Status:  "warning",
+			Value:   fmt.Sprintf("检测到 %d 条失效的旧版 CubeX IPv6 地址条目", staleV6AddrCount),
+			Details: "检测到旧版遗留的失效 CubeX IPv6 地址条目（WinBox 可能提示 pool not found 红字报错），新版已改为零侵入模式，无需再由 CubeX 分配地址池。",
+			Advice:  "点击下方「一键自动配置」或「宿主全链路深度自愈」即可自动清除失效条目，绝不改动主路由自有 IPv6",
+		})
+	} else {
+		report.Items = append(report.Items, CheckItem{
+			Key:     "ipv6_address_health",
+			Name:    "IPv6 地址池绑定状态 (/ipv6/address)",
+			Status:  "ok",
+			Value:   "无失效托管条目",
+			Details: "未检测到失效的 CubeX IPv6 地址池绑定，主路由 IPv6 地址表整洁无红字告警。",
+			Advice:  "状态健康",
+		})
+	}
+
 	// 14. Check Container Restart Policy & Memory Limits (restart-policy=on-failure, memory-high=256M)
 	containerRestartOK := true
 	containerMemLimitOK := true
@@ -1581,17 +1615,18 @@ func (m *Manager) ApplyRouting(targetIP string) (*ApplyResult, error) {
 	}
 
 	// 6b-2. Enforce RouterOS IPv6 Neighbor Discovery (ND) DNS Protection (advertise-dns=no)
-	// 掐死运营商 IPv6 DNS 广播，防止终端设备绕过旁路由 DNS 解析
+	// 掐死运营商 IPv6 DNS 广播，防止终端设备绕过旁路由 DNS 解析（微创仅关闭 advertise-dns，不改动其他 ND 标记）
 	if ndData, err := m.QueryROS("/ipv6/nd"); err == nil {
 		var ndList []map[string]any
 		if json.Unmarshal(ndData, &ndList) == nil {
 			for _, nd := range ndList {
 				id, _ := nd[".id"].(string)
-				advDNS := fmt.Sprintf("%v", nd["advertise-dns"])
-				if id != "" && (advDNS == "true" || advDNS == "yes") {
+				if isROSBoolTrue(nd["disabled"]) {
+					continue
+				}
+				if id != "" && isROSBoolTrue(nd["advertise-dns"]) {
 					_ = m.PatchROS("/ipv6/nd/"+id, map[string]any{
-						"advertise-dns":       "false",
-						"other-configuration": "true",
+						"advertise-dns": "false",
 					})
 					res.Actions = append(res.Actions, "已自动校准 RouterOS IPv6 邻居发现 (/ipv6/nd advertise-dns=no，彻底阻断运营商 DNS 广播泄露)")
 				}
@@ -2055,7 +2090,7 @@ func (m *Manager) RemoveBypass(targetIP, backupDNS string) ([]string, error) {
 		}
 	}
 
-	// 7. Remove IPv6 firewall filter & mangle rules created by CubeX
+	// 7. Remove IPv6 firewall filter & mangle rules created by CubeX, plus any legacy CubeX-managed IPv6 address/dhcp-client entries
 	for _, v6Path := range []string{"/ipv6/firewall/filter", "/ipv6/firewall/mangle"} {
 		if data, err := m.QueryROS(v6Path); err == nil {
 			var rules []map[string]any
@@ -2073,6 +2108,14 @@ func (m *Manager) RemoveBypass(targetIP, backupDNS string) ([]string, error) {
 			if removedV6 > 0 {
 				logs = append(logs, fmt.Sprintf("✓ [RouterOS] 已清理 %d 条 %s CubeX 规则", removedV6, v6Path))
 			}
+		}
+	}
+	if removedV6Addr, removedV6DC, _ := m.cleanupLegacyCubexIPv6(true); removedV6Addr > 0 || removedV6DC > 0 {
+		if removedV6Addr > 0 {
+			logs = append(logs, fmt.Sprintf("✓ [RouterOS] 已清理 %d 条 CubeX 托管的 /ipv6/address 条目（不影响用户自建 IPv6）", removedV6Addr))
+		}
+		if removedV6DC > 0 {
+			logs = append(logs, fmt.Sprintf("✓ [RouterOS] 已清理 %d 条 CubeX 托管的 /ipv6/dhcp-client 条目（不影响用户自建 IPv6）", removedV6DC))
 		}
 	}
 
@@ -2304,6 +2347,19 @@ func (m *Manager) CleanAndReapplyRouting(targetIP string) (*ApplyResult, error) 
 		}
 	}
 
+	// 3c. Clean legacy invalid/orphan CubeX IPv6 address & non-bound DHCPv6 client entries
+	if removedV6Addr, removedV6DC, keptBoundDC := m.cleanupLegacyCubexIPv6(false); removedV6Addr > 0 || removedV6DC > 0 || keptBoundDC > 0 {
+		if removedV6Addr > 0 {
+			res.Actions = append(res.Actions, fmt.Sprintf("已自动清理 %d 条历史失效的 CubeX IPv6 地址池绑定，消除 WinBox 红字报错", removedV6Addr))
+		}
+		if removedV6DC > 0 {
+			res.Actions = append(res.Actions, fmt.Sprintf("已自动清理 %d 条未生效/空转的历史 CubeX DHCPv6 客户端", removedV6DC))
+		}
+		if keptBoundDC > 0 {
+			res.Actions = append(res.Actions, fmt.Sprintf("检测到 %d 条历史 CubeX DHCPv6 客户端处于正常 bound 态，已保留不中断现有 IPv6", keptBoundDC))
+		}
+	}
+
 	// 4. Now perform full pristine reconfiguration
 	applyRes, err := m.ApplyRouting(targetIP)
 	if err != nil {
@@ -2386,8 +2442,8 @@ func (m *Manager) GenerateWinBoxScript(targetIP string) string {
 	sb.WriteString("# 9. 注入抗封锁与极限延迟优化: TCP MSS Clamping (消除 IP 分片黑洞，握手延迟降低 20%，杜绝 GFW 分片重组探测)\n")
 	sb.WriteString("/ip/firewall/mangle add chain=forward protocol=tcp tcp-flags=syn tcp-mss=1401-65535 action=change-mss new-mss=clamp-to-pmtu comment=\"CubeX Anti-Block TCP MSS Clamping\"\n\n")
 
-	sb.WriteString("# 10. IPv6 双栈精细分流与防 DNS 侧漏 (清理 2000::/3 阻断，放行公网合法 IPv6，阻断客户端外发 53/853 DNS)\n")
-	sb.WriteString("/ipv6 settings set disable-ipv6=no forward=yes\n")
+	sb.WriteString("# 10. IPv6 防 DNS 泄露加固（零侵入：不强开全局 IPv6、不改动原有地址池，自动清理历史失效 CubeX IPv6 地址条目）\n")
+	sb.WriteString("/ipv6 address remove [find (comment=\"CubeX LAN IPv6\" or from-pool=\"CubeX-IPv6-Pool\") and invalid=yes]\n")
 	sb.WriteString("/ipv6 nd set [find default=yes] advertise-dns=no\n")
 	sb.WriteString("/ipv6 firewall filter remove [find dst-address=\"2000::/3\"]\n")
 	sb.WriteString("/ipv6 firewall filter remove [find comment~\"CubeX Anti-Block IPv6\"]\n")
@@ -2412,7 +2468,7 @@ func (m *Manager) GenerateWinBoxScript(targetIP string) string {
 // CleanWinBoxScript returns clean-up commands to revert RouterOS to pure direct mode.
 func (m *Manager) CleanWinBoxScript() string {
 	return strings.TrimSpace(`
-# ── 清除 CubeX 策略路由、Mangle 标记与 Netwatch ──
+# ── 清除 CubeX 策略路由、Mangle 标记、IPv6 防泄露规则与 Netwatch ──
 /tool/netwatch remove [find comment~"CubeX"]
 /ip/firewall/mangle remove [find comment~"CubeX"]
 /ip/firewall/address-list remove [find list=CUBEX_BYPASS]
@@ -2420,190 +2476,265 @@ func (m *Manager) CleanWinBoxScript() string {
 /ip/firewall/filter remove [find comment~"CubeX"]
 /ip/route remove [find comment~"CubeX"]
 /routing/table remove [find name=cubex]
+/ipv6/firewall/filter remove [find comment~"CubeX"]
+/ipv6/firewall/mangle remove [find comment~"CubeX"]
+/ipv6/address remove [find comment="CubeX LAN IPv6"]
+/ipv6/address remove [find from-pool="CubeX-IPv6-Pool"]
+/ipv6/dhcp-client remove [find comment="CubeX IPv6-PD"]
+/ipv6/dhcp-client remove [find pool-name="CubeX-IPv6-Pool"]
 `)
 }
 
-// SetupIPv6DualStack automatically configures IPv6 forward, DHCP-PD client on WAN, bridge address from pool, and anti-leak rules on RouterOS.
-func (m *Manager) SetupIPv6DualStack(wanInterface string) (*ApplyResult, error) {
+func isROSBoolTrue(v any) bool {
+	switch b := v.(type) {
+	case bool:
+		return b
+	case string:
+		s := strings.ToLower(strings.TrimSpace(b))
+		return s == "true" || s == "yes"
+	default:
+		s := strings.ToLower(strings.TrimSpace(fmt.Sprintf("%v", v)))
+		return s == "true" || s == "yes"
+	}
+}
+
+func isCubexManagedIPv6Address(a map[string]any) bool {
+	comment := strings.TrimSpace(fmt.Sprintf("%v", a["comment"]))
+	if comment == "<nil>" {
+		comment = ""
+	}
+	fromPool := strings.TrimSpace(fmt.Sprintf("%v", a["from-pool"]))
+	if fromPool == "<nil>" {
+		fromPool = ""
+	}
+	if comment == "CubeX LAN IPv6" {
+		return true
+	}
+	if fromPool == "CubeX-IPv6-Pool" && (comment == "" || strings.Contains(comment, "CubeX") || strings.Contains(comment, "MiCube")) {
+		return true
+	}
+	return false
+}
+
+func isCubexManagedIPv6DHCPClient(dc map[string]any) bool {
+	comment := strings.TrimSpace(fmt.Sprintf("%v", dc["comment"]))
+	if comment == "<nil>" {
+		comment = ""
+	}
+	poolName := strings.TrimSpace(fmt.Sprintf("%v", dc["pool-name"]))
+	if poolName == "<nil>" {
+		poolName = ""
+	}
+	return comment == "CubeX IPv6-PD" || poolName == "CubeX-IPv6-Pool"
+}
+
+func (m *Manager) queryROSIPv6PoolSet() (map[string]bool, bool) {
+	pools := make(map[string]bool)
+	data, err := m.QueryROS("/ipv6/pool")
+	if err != nil {
+		return pools, false
+	}
+	var list []map[string]any
+	if json.Unmarshal(data, &list) != nil {
+		return pools, false
+	}
+	for _, p := range list {
+		name := strings.TrimSpace(fmt.Sprintf("%v", p["name"]))
+		if name != "" && name != "<nil>" {
+			pools[name] = true
+		}
+	}
+	return pools, true
+}
+
+func isStaleCubexIPv6Address(a map[string]any, poolSet map[string]bool, poolQueryOK bool) bool {
+	if !isCubexManagedIPv6Address(a) {
+		return false
+	}
+	if isROSBoolTrue(a["invalid"]) {
+		return true
+	}
+	fromPool := strings.TrimSpace(fmt.Sprintf("%v", a["from-pool"]))
+	if fromPool == "<nil>" {
+		fromPool = ""
+	}
+	if fromPool != "" && poolQueryOK && !poolSet[fromPool] {
+		return true
+	}
+	return false
+}
+
+func (m *Manager) isROSIPv6GloballyDisabled() bool {
+	data, err := m.QueryROS("/ipv6/settings")
+	if err != nil {
+		return false
+	}
+	var obj map[string]any
+	if json.Unmarshal(data, &obj) == nil && len(obj) > 0 {
+		return isROSBoolTrue(obj["disable-ipv6"])
+	}
+	var arr []map[string]any
+	if json.Unmarshal(data, &arr) == nil && len(arr) > 0 {
+		return isROSBoolTrue(arr[0]["disable-ipv6"])
+	}
+	return false
+}
+
+func isActiveGlobalIPv6Address(a map[string]any) bool {
+	if isROSBoolTrue(a["disabled"]) || isROSBoolTrue(a["invalid"]) {
+		return false
+	}
+	if isROSBoolTrue(a["global"]) {
+		return true
+	}
+	addr := strings.ToLower(strings.TrimSpace(fmt.Sprintf("%v", a["address"])))
+	if addr == "" || addr == "<nil>" || strings.HasPrefix(addr, "fe80:") || strings.HasPrefix(addr, "::1") || strings.HasPrefix(addr, "::/") {
+		return false
+	}
+	if idx := strings.Index(addr, "/"); idx > 0 {
+		addr = addr[:idx]
+	}
+	ip := net.ParseIP(addr)
+	return ip != nil && ip.To4() == nil && ip.IsGlobalUnicast()
+}
+
+// cleanupLegacyCubexIPv6 cleans legacy CubeX-managed /ipv6/address and /ipv6/dhcp-client entries.
+// When removeAll is false (reapply/hardening), only invalid/missing-pool addresses and non-bound DHCPv6 clients
+// are removed, preserving any healthy bound client so existing IPv6 connectivity is never interrupted.
+// When removeAll is true (RemoveBypass), all CubeX-managed entries are removed cleanly while leaving user-owned entries intact.
+func (m *Manager) cleanupLegacyCubexIPv6(removeAll bool) (removedAddrs, removedClients, keptBoundClients int) {
+	poolSet, poolQueryOK := m.queryROSIPv6PoolSet()
+
+	if addrData, err := m.QueryROS("/ipv6/address"); err == nil {
+		var addrList []map[string]any
+		if json.Unmarshal(addrData, &addrList) == nil {
+			for _, a := range addrList {
+				id, _ := a[".id"].(string)
+				if id == "" || !isCubexManagedIPv6Address(a) {
+					continue
+				}
+				if removeAll || isStaleCubexIPv6Address(a, poolSet, poolQueryOK) {
+					if m.DeleteROS("/ipv6/address/"+id) == nil {
+						removedAddrs++
+					}
+				}
+			}
+		}
+	}
+
+	if dcData, err := m.QueryROS("/ipv6/dhcp-client"); err == nil {
+		var dcList []map[string]any
+		if json.Unmarshal(dcData, &dcList) == nil {
+			for _, dc := range dcList {
+				id, _ := dc[".id"].(string)
+				if id == "" || !isCubexManagedIPv6DHCPClient(dc) {
+					continue
+				}
+				if removeAll {
+					if m.DeleteROS("/ipv6/dhcp-client/"+id) == nil {
+						removedClients++
+					}
+					continue
+				}
+				status := strings.ToLower(strings.TrimSpace(fmt.Sprintf("%v", dc["status"])))
+				if status == "bound" && !isROSBoolTrue(dc["disabled"]) && !isROSBoolTrue(dc["invalid"]) {
+					keptBoundClients++
+					continue
+				}
+				if m.DeleteROS("/ipv6/dhcp-client/"+id) == nil {
+					removedClients++
+				}
+			}
+		}
+	}
+
+	return removedAddrs, removedClients, keptBoundClients
+}
+
+// SetupIPv6DualStack applies zero-intrusion IPv6 anti-DNS-leak hardening on RouterOS without altering
+// the router's own WAN DHCPv6-PD clients, IPv6 pools, LAN addresses, or global disable-ipv6 switch.
+func (m *Manager) SetupIPv6DualStack(_ string) (*ApplyResult, error) {
 	res := &ApplyResult{
 		Success: true,
 		Actions: make([]string, 0),
 		Errors:  make([]string, 0),
 	}
 
-	// 1. Enable IPv6 globally
-	if _, err := m.PostROS("/ipv6/settings/set", map[string]any{
-		"disable-ipv6": "no",
-		"forward":      "yes",
-	}); err != nil {
-		if patchErr := m.PatchROS("/ipv6/settings", map[string]any{
-			"disable-ipv6": "false",
-			"forward":      "true",
-		}); patchErr != nil {
-			fmt.Printf("[ROS IPv6] settings note: %v", err)
-		}
+	// 0. Clean any stale/invalid legacy CubeX-managed IPv6 address or non-bound DHCPv6 client first
+	removedAddrs, removedClients, keptBoundClients := m.cleanupLegacyCubexIPv6(false)
+	if removedAddrs > 0 {
+		res.Actions = append(res.Actions, fmt.Sprintf("已自动清理 %d 条历史失效的 CubeX IPv6 地址池绑定，消除 WinBox 红字报错", removedAddrs))
 	}
-	res.Actions = append(res.Actions, "已确认启用 RouterOS 全局 IPv6 与数据包转发 (/ipv6/settings)")
-
-	// 2. Detect WAN interface if not specified
-	if wanInterface == "" {
-		if rData, err := m.QueryROS("/ip/route"); err == nil {
-			var routes []map[string]any
-			if json.Unmarshal(rData, &routes) == nil {
-				for _, r := range routes {
-					rtTable := strings.TrimSpace(fmt.Sprintf("%v", r["routing-table"]))
-					if rtTable != "" && rtTable != "<nil>" && rtTable != "main" {
-						continue
-					}
-					dst := fmt.Sprintf("%v", r["dst-address"])
-					active := fmt.Sprintf("%v", r["active"])
-					if (dst == "0.0.0.0/0" || strings.HasPrefix(dst, "0.0.0.0")) && (active == "true" || active == "yes") {
-						gwIf := strings.TrimSpace(fmt.Sprintf("%v", r["immediate-gw"]))
-						if gwIf != "" && gwIf != "<nil>" {
-							if idx := strings.Index(gwIf, "%"); idx >= 0 {
-								gwIf = strings.TrimSpace(gwIf[idx+1:])
-							}
-							if gwIf != "" && net.ParseIP(gwIf) == nil {
-								wanInterface = gwIf
-								break
-							}
-						}
-						gw := strings.TrimSpace(fmt.Sprintf("%v", r["gateway"]))
-						if idx := strings.Index(gw, "%"); idx >= 0 {
-							gw = strings.TrimSpace(gw[idx+1:])
-						}
-						if gw != "" && gw != "<nil>" && net.ParseIP(gw) == nil && !strings.Contains(gw, ".") {
-							wanInterface = gw
-							break
-						}
-					}
-				}
-			}
-		}
-		if wanInterface == "" {
-			if ifData, err := m.QueryROS("/interface"); err == nil {
-				var ifs []map[string]any
-				if json.Unmarshal(ifData, &ifs) == nil {
-					for _, item := range ifs {
-						iType := fmt.Sprintf("%v", item["type"])
-						iName := fmt.Sprintf("%v", item["name"])
-						if iType == "pppoe-out" {
-							wanInterface = iName
-							break
-						}
-					}
-					if wanInterface == "" {
-						for _, item := range ifs {
-							iName := fmt.Sprintf("%v", item["name"])
-							if iName == "ether1" || strings.HasPrefix(iName, "wan") {
-								wanInterface = iName
-								break
-							}
-						}
-					}
-				}
-			}
-		}
-		if wanInterface == "" {
-			wanInterface = "pppoe-out1"
-		}
+	if removedClients > 0 {
+		res.Actions = append(res.Actions, fmt.Sprintf("已自动清理 %d 条未生效/空转的历史 CubeX DHCPv6 客户端", removedClients))
+	}
+	if keptBoundClients > 0 {
+		res.Actions = append(res.Actions, fmt.Sprintf("检测到 %d 条历史 CubeX DHCPv6 客户端正在正常分配前缀 (bound)，已保留以免中断现有 IPv6", keptBoundClients))
 	}
 
-	// 3. Configure /ipv6/dhcp-client on WAN interface
-	poolName := "CubeX-IPv6-Pool"
-	hasDHCPv6 := false
-	if dcData, err := m.QueryROS("/ipv6/dhcp-client"); err == nil {
-		var dcList []map[string]any
-		if json.Unmarshal(dcData, &dcList) == nil {
-			for _, dc := range dcList {
-				ifName := fmt.Sprintf("%v", dc["interface"])
-				pName := fmt.Sprintf("%v", dc["pool-name"])
-				if ifName == wanInterface || pName == poolName {
-					hasDHCPv6 = true
-					break
-				}
-			}
-		}
-	}
-	if !hasDHCPv6 {
-		dcPayload := map[string]any{
-			"interface":          wanInterface,
-			"pool-name":          poolName,
-			"request":            "prefix",
-			"pool-prefix-length": "64",
-			"comment":            "CubeX IPv6-PD",
-		}
-		if _, err := m.PutROS("/ipv6/dhcp-client", dcPayload); err != nil {
-			res.Errors = append(res.Errors, fmt.Sprintf("创建 DHCPv6 客户端失败 (%s): %v", wanInterface, err))
-		} else {
-			res.Actions = append(res.Actions, fmt.Sprintf("已成功在外网接口 %s 创建 IPv6-PD 客户端 (前缀池: %s)", wanInterface, poolName))
-		}
-	} else {
-		res.Actions = append(res.Actions, fmt.Sprintf("外网 IPv6-PD 客户端已就绪 (%s)", wanInterface))
+	// 1. Respect RouterOS global IPv6 switch — never force-enable IPv6 when host has disabled it
+	if m.isROSIPv6GloballyDisabled() {
+		res.Actions = append(res.Actions, "检测到主路由当前未开启 IPv6 (disable-ipv6=yes)，已保留原状，不强开全局 IPv6 也不注入地址池")
+		res.Message = "✅ 主路由未启用 IPv6，已保留原状并完成历史失效项检查"
+		return res, nil
 	}
 
-	// 4. Configure /ipv6/address from pool on bridge
-	bridgeName := "bridge"
-	if bData, err := m.QueryROS("/interface/bridge"); err == nil {
-		var bList []map[string]any
-		if json.Unmarshal(bData, &bList) == nil {
-			for _, b := range bList {
-				name, _ := b["name"].(string)
-				disabled, _ := b["disabled"].(bool)
-				if name != "" && !disabled {
-					bridgeName = name
-					break
-				}
-			}
-		}
-	}
-
-	hasBridgeAddr := false
+	// 2. Read-only topology inspection (never create /ipv6/dhcp-client or /ipv6/address)
+	hasGlobalLANAddr := false
 	if addrData, err := m.QueryROS("/ipv6/address"); err == nil {
 		var addrList []map[string]any
 		if json.Unmarshal(addrData, &addrList) == nil {
 			for _, a := range addrList {
-				fPool := fmt.Sprintf("%v", a["from-pool"])
-				if fPool == poolName {
-					hasBridgeAddr = true
+				if isActiveGlobalIPv6Address(a) {
+					hasGlobalLANAddr = true
 					break
 				}
 			}
 		}
 	}
-	if !hasBridgeAddr {
-		addrPayload := map[string]any{
-			"from-pool": poolName,
-			"interface": bridgeName,
-			"advertise": "true",
-			"comment":   "CubeX LAN IPv6",
-		}
-		if _, err := m.PutROS("/ipv6/address", addrPayload); err != nil {
-			res.Errors = append(res.Errors, fmt.Sprintf("为局域网 %s 分配 IPv6 地址池失败: %v", bridgeName, err))
-		} else {
-			res.Actions = append(res.Actions, fmt.Sprintf("已为局域网 %s 自动分配 IPv6 地址池 (%s)", bridgeName, poolName))
-		}
-	} else {
-		res.Actions = append(res.Actions, fmt.Sprintf("局域网 %s IPv6 地址池分配正常", bridgeName))
+	poolSet, _ := m.queryROSIPv6PoolSet()
+	switch {
+	case hasGlobalLANAddr:
+		res.Actions = append(res.Actions, "主路由已有正常运行的局域网 IPv6，已直接复用原配置（未改动地址池与拨号设置）")
+	case len(poolSet) > 0:
+		res.Actions = append(res.Actions, "检测到主路由已有现成 IPv6 前缀池，CubeX 遵循零侵入原则不改动地址分配，仅执行防 DNS 泄露加固")
+	default:
+		res.Actions = append(res.Actions, "主路由暂未获取到可用 IPv6 前缀池，已跳过地址分配，仅启用防 IPv6 DNS 泄露保护")
 	}
 
-	// 5. Lock /ipv6/nd: advertise-dns=no
+	// 3. Lock /ipv6/nd: advertise-dns=no (minimal patch, never touch hop-limit or other-configuration)
 	if ndData, err := m.QueryROS("/ipv6/nd"); err == nil {
 		var ndList []map[string]any
 		if json.Unmarshal(ndData, &ndList) == nil {
+			patchedND := 0
+			activeND := 0
 			for _, nd := range ndList {
+				if isROSBoolTrue(nd["disabled"]) {
+					continue
+				}
+				activeND++
 				id, _ := nd[".id"].(string)
-				if id != "" {
-					_ = m.PatchROS("/ipv6/nd/"+id, map[string]any{
+				if id != "" && isROSBoolTrue(nd["advertise-dns"]) {
+					if patchErr := m.PatchROS("/ipv6/nd/"+id, map[string]any{
 						"advertise-dns": "false",
-					})
+					}); patchErr != nil {
+						res.Errors = append(res.Errors, fmt.Sprintf("关闭 IPv6 ND 运营商 DNS 广播失败 (%s): %v", id, patchErr))
+					} else {
+						patchedND++
+					}
 				}
 			}
-			res.Actions = append(res.Actions, "已微创锁定所有 IPv6 邻居发现接口: advertise-dns=no (杜绝运营商 DNS 污染与泄露，保留原有 hop-limit 与 ND 参数)")
+			if patchedND > 0 {
+				res.Actions = append(res.Actions, fmt.Sprintf("已微创锁定 %d 个 IPv6 邻居发现接口: advertise-dns=no（杜绝运营商 DNS 广播泄露，保留原有 ND 参数）", patchedND))
+			} else if activeND > 0 {
+				res.Actions = append(res.Actions, "IPv6 邻居发现接口已锁定 advertise-dns=no（保留原有 ND 参数）")
+			} else {
+				res.Actions = append(res.Actions, "当前主路由无激活的 IPv6 邻居发现接口，无需调整 ND DNS 广播")
+			}
 		}
 	}
 
-	// 6. IPv6 双栈精细分流: 清理 2000::/3 全局阻断并注入 DNS 53/853 侧漏拦截
+	// 4. IPv6 防 DNS 侧漏加固: 清理历史 2000::/3 全局阻断并确保拦截客户端外发 53/853 DNS
 	if fData, err := m.QueryROS("/ipv6/firewall/filter"); err == nil {
 		var fList []map[string]any
 		if json.Unmarshal(fData, &fList) == nil {
@@ -2622,7 +2753,6 @@ func (m *Manager) SetupIPv6DualStack(wanInterface string) (*ApplyResult, error) 
 				}
 			}
 
-			// 并在删旧规则后重查 /ipv6/firewall/filter
 			if deletedOld {
 				if refData, refErr := m.QueryROS("/ipv6/firewall/filter"); refErr == nil {
 					_ = json.Unmarshal(refData, &fList)
@@ -2649,48 +2779,64 @@ func (m *Manager) SetupIPv6DualStack(wanInterface string) (*ApplyResult, error) 
 					}
 				}
 			}
+			addedFilters := 0
 			if !hasUDP53Block {
-				_, _ = m.PutROS("/ipv6/firewall/filter", map[string]any{
+				if _, putErr := m.PutROS("/ipv6/firewall/filter", map[string]any{
 					"chain":       "forward",
 					"protocol":    "udp",
 					"dst-port":    "53",
 					"action":      "reject",
 					"reject-with": "icmp-admin-prohibited",
 					"comment":     "CubeX Block Rogue IPv6 DNS UDP",
-				})
-				res.Actions = append(res.Actions, "已注入 IPv6 防泄露规则 (拦截客户端绕过旁路向公网 IPv6 请求 UDP 53 DNS)")
+				}); putErr != nil {
+					res.Errors = append(res.Errors, fmt.Sprintf("注入 IPv6 UDP 53 防泄露规则失败: %v", putErr))
+				} else {
+					addedFilters++
+					res.Actions = append(res.Actions, "已注入 IPv6 防泄露规则 (拦截客户端绕过旁路向公网 IPv6 请求 UDP 53 DNS)")
+				}
 			}
 			if !hasTCP53Block {
-				_, _ = m.PutROS("/ipv6/firewall/filter", map[string]any{
+				if _, putErr := m.PutROS("/ipv6/firewall/filter", map[string]any{
 					"chain":       "forward",
 					"protocol":    "tcp",
 					"dst-port":    "53",
 					"action":      "reject",
 					"reject-with": "tcp-reset",
 					"comment":     "CubeX Block Rogue IPv6 DNS TCP",
-				})
-				res.Actions = append(res.Actions, "已注入 IPv6 防泄露规则 (拦截客户端绕过旁路向公网 IPv6 请求 TCP 53 DNS)")
+				}); putErr != nil {
+					res.Errors = append(res.Errors, fmt.Sprintf("注入 IPv6 TCP 53 防泄露规则失败: %v", putErr))
+				} else {
+					addedFilters++
+					res.Actions = append(res.Actions, "已注入 IPv6 防泄露规则 (拦截客户端绕过旁路向公网 IPv6 请求 TCP 53 DNS)")
+				}
 			}
 			if !hasDoTBlock {
-				_, _ = m.PutROS("/ipv6/firewall/filter", map[string]any{
+				if _, putErr := m.PutROS("/ipv6/firewall/filter", map[string]any{
 					"chain":       "forward",
 					"protocol":    "tcp",
 					"dst-port":    "853",
 					"action":      "reject",
 					"reject-with": "tcp-reset",
 					"comment":     "CubeX Block Rogue IPv6 DoT 853",
-				})
-				res.Actions = append(res.Actions, "已注入 IPv6 防泄露规则 (拦截客户端通过 IPv6 DoT 853 绕过分流)")
+				}); putErr != nil {
+					res.Errors = append(res.Errors, fmt.Sprintf("注入 IPv6 DoT 853 防泄露规则失败: %v", putErr))
+				} else {
+					addedFilters++
+					res.Actions = append(res.Actions, "已注入 IPv6 防泄露规则 (拦截客户端通过 IPv6 DoT 853 绕过分流)")
+				}
+			}
+			if addedFilters == 0 && hasUDP53Block && hasTCP53Block && hasDoTBlock {
+				res.Actions = append(res.Actions, "IPv6 外发 53/853 防 DNS 侧漏规则已就绪")
 			}
 		}
 	}
 
 	if len(res.Errors) > 0 {
 		res.Success = false
-		res.Message = "⚠️ RouterOS IPv6 双栈自愈配置完成，部分项目有提示"
+		res.Message = "⚠️ RouterOS IPv6 防 DNS 泄露加固完成，部分项目有提示"
 	} else {
 		res.Success = true
-		res.Message = fmt.Sprintf("🎉 RouterOS 原生 IPv6 双栈已全自动化编排完毕！WAN接口: %s · 前缀池: %s · DNS广播已锁定！", wanInterface, poolName)
+		res.Message = "🎉 RouterOS IPv6 防 DNS 泄露加固已完成（零侵入模式：未改动主路由原有 IPv6 地址池与工作模式）"
 	}
 	return res, nil
 }

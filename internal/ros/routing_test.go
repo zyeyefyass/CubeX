@@ -2,6 +2,7 @@ package ros
 
 import (
 	"encoding/json"
+	"fmt"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -570,34 +571,58 @@ func TestRemoveBypass_DetectsGatewayFromIPAddress(t *testing.T) {
 	}
 }
 
-func TestSetupIPv6_IgnoresCubexTableAndStripsPercentInImmediateGW(t *testing.T) {
-	routes := []map[string]any{
-		{"dst-address": "0.0.0.0/0", "routing-table": "cubex", "active": "true", "immediate-gw": "192.168.99.10%br-lan-custom"},
-		{"dst-address": "0.0.0.0/0", "routing-table": "main", "active": "true", "immediate-gw": "100.64.0.1%pppoe-wan1"},
-	}
-	bridges := []map[string]any{
-		{"name": "br-lan-custom"},
-	}
-	var createdDHCPv6Iface string
-	var createdAddrIface string
+func TestSetupIPv6_ZeroIntrusion_ExistingISPAndNoPoolMutation(t *testing.T) {
+	var putAddressHits, putDHCPv6Hits, settingsWriteHits int
+	var deletedFilters []string
+	var patchedNDPayload map[string]any
+	var addedFilterPorts []string
 
 	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		p := r.URL.Path
 		switch {
-		case r.Method == http.MethodGet && p == "/rest/ip/route":
-			_ = json.NewEncoder(w).Encode(routes)
-		case r.Method == http.MethodGet && p == "/rest/interface/bridge":
-			_ = json.NewEncoder(w).Encode(bridges)
+		case r.Method == http.MethodGet && p == "/rest/ipv6/settings":
+			_ = json.NewEncoder(w).Encode(map[string]any{"disable-ipv6": "false", "forward": "true"})
+		case (r.Method == http.MethodPost || r.Method == http.MethodPatch) && strings.HasPrefix(p, "/rest/ipv6/settings"):
+			settingsWriteHits++
+			w.WriteHeader(http.StatusOK)
+		case r.Method == http.MethodGet && p == "/rest/ipv6/pool":
+			_ = json.NewEncoder(w).Encode([]map[string]any{{".id": "*P1", "name": "isp-v6"}})
+		case r.Method == http.MethodGet && p == "/rest/ipv6/address":
+			_ = json.NewEncoder(w).Encode([]map[string]any{
+				{".id": "*U1", "address": "240e:390:1::1/64", "from-pool": "isp-v6", "interface": "bridge", "global": "true", "invalid": "false"},
+			})
+		case r.Method == http.MethodGet && p == "/rest/ipv6/dhcp-client":
+			_ = json.NewEncoder(w).Encode([]map[string]any{
+				{".id": "*UDC1", "interface": "pppoe-out1", "pool-name": "isp-v6", "status": "bound"},
+			})
 		case r.Method == http.MethodPut && p == "/rest/ipv6/dhcp-client":
-			var body map[string]any
-			_ = json.NewDecoder(r.Body).Decode(&body)
-			createdDHCPv6Iface, _ = body["interface"].(string)
+			putDHCPv6Hits++
 			w.WriteHeader(http.StatusCreated)
-			_, _ = w.Write([]byte(`{}`))
 		case r.Method == http.MethodPut && p == "/rest/ipv6/address":
+			putAddressHits++
+			w.WriteHeader(http.StatusCreated)
+		case r.Method == http.MethodGet && p == "/rest/ipv6/nd":
+			_ = json.NewEncoder(w).Encode([]map[string]any{
+				{".id": "*ND1", "interface": "all", "advertise-dns": "true", "disabled": "false"},
+			})
+		case r.Method == http.MethodPatch && p == "/rest/ipv6/nd/*ND1":
+			_ = json.NewDecoder(r.Body).Decode(&patchedNDPayload)
+			w.WriteHeader(http.StatusOK)
+		case r.Method == http.MethodGet && p == "/rest/ipv6/firewall/filter":
+			if len(deletedFilters) == 0 {
+				_ = json.NewEncoder(w).Encode([]map[string]any{
+					{".id": "*OLD2000", "chain": "forward", "dst-address": "2000::/3", "action": "reject", "comment": "CubeX Anti-Block IPv6"},
+				})
+			} else {
+				_, _ = w.Write([]byte(`[]`))
+			}
+		case r.Method == http.MethodDelete && strings.HasPrefix(p, "/rest/ipv6/firewall/filter/"):
+			deletedFilters = append(deletedFilters, p)
+			w.WriteHeader(http.StatusNoContent)
+		case r.Method == http.MethodPut && p == "/rest/ipv6/firewall/filter":
 			var body map[string]any
 			_ = json.NewDecoder(r.Body).Decode(&body)
-			createdAddrIface, _ = body["interface"].(string)
+			addedFilterPorts = append(addedFilterPorts, fmt.Sprintf("%v/%v", body["protocol"], body["dst-port"]))
 			w.WriteHeader(http.StatusCreated)
 			_, _ = w.Write([]byte(`{}`))
 		default:
@@ -611,22 +636,225 @@ func TestSetupIPv6_IgnoresCubexTableAndStripsPercentInImmediateGW(t *testing.T) 
 	host, port, _ := net.SplitHostPort(u.Host)
 	mgr := NewManager(t.TempDir())
 	defer mgr.Close()
-	_ = mgr.SaveConfig(map[string]string{
-		"host":     host,
-		"port":     port,
-		"user":     "admin",
-		"password": "any",
+	_ = mgr.SaveConfig(map[string]string{"host": host, "port": port, "user": "admin", "password": "any"})
+
+	res, err := mgr.SetupIPv6DualStack("")
+	if err != nil {
+		t.Fatalf("SetupIPv6DualStack failed: %v", err)
+	}
+	if !res.Success {
+		t.Fatalf("expected Success=true, got errors=%v", res.Errors)
+	}
+	if putDHCPv6Hits != 0 || putAddressHits != 0 || settingsWriteHits != 0 {
+		t.Fatalf("zero-intrusion violated: putDHCPv6=%d putAddress=%d settingsWrite=%d", putDHCPv6Hits, putAddressHits, settingsWriteHits)
+	}
+	if patchedNDPayload["advertise-dns"] != "false" {
+		t.Fatalf("expected ND advertise-dns=false, got %v", patchedNDPayload)
+	}
+	if _, hasOther := patchedNDPayload["other-configuration"]; hasOther {
+		t.Fatalf("ND patch must not touch other-configuration, got %v", patchedNDPayload)
+	}
+	if len(deletedFilters) != 1 || deletedFilters[0] != "/rest/ipv6/firewall/filter/*OLD2000" {
+		t.Fatalf("expected legacy 2000::/3 filter to be deleted, got %v", deletedFilters)
+	}
+	if len(addedFilterPorts) != 3 {
+		t.Fatalf("expected 3 anti-leak filters (udp/53, tcp/53, tcp/853), got %v", addedFilterPorts)
+	}
+}
+
+func TestSetupIPv6_HostDisabledAndNoPoolStates(t *testing.T) {
+	t.Run("HostIPv6Disabled_CleansStaleAndSkipsAllMutations", func(t *testing.T) {
+		var deletedPaths []string
+		var writeHits int
+		srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			p := r.URL.Path
+			switch {
+			case r.Method == http.MethodGet && p == "/rest/ipv6/settings":
+				_ = json.NewEncoder(w).Encode(map[string]any{"disable-ipv6": "true"})
+			case r.Method == http.MethodGet && p == "/rest/ipv6/pool":
+				_, _ = w.Write([]byte(`[]`))
+			case r.Method == http.MethodGet && p == "/rest/ipv6/address":
+				_ = json.NewEncoder(w).Encode([]map[string]any{
+					{".id": "*BAD1", "address": "::/64", "from-pool": "CubeX-IPv6-Pool", "comment": "CubeX LAN IPv6", "invalid": "true"},
+				})
+			case r.Method == http.MethodDelete && strings.HasPrefix(p, "/rest/ipv6/"):
+				deletedPaths = append(deletedPaths, p)
+				w.WriteHeader(http.StatusNoContent)
+			case r.Method != http.MethodGet:
+				writeHits++
+				w.WriteHeader(http.StatusOK)
+			default:
+				_, _ = w.Write([]byte(`[]`))
+			}
+		}))
+		defer srv.Close()
+
+		u, _ := url.Parse(srv.URL)
+		host, port, _ := net.SplitHostPort(u.Host)
+		mgr := NewManager(t.TempDir())
+		defer mgr.Close()
+		_ = mgr.SaveConfig(map[string]string{"host": host, "port": port, "user": "admin", "password": "any"})
+
+		res, err := mgr.SetupIPv6DualStack("")
+		if err != nil || !res.Success {
+			t.Fatalf("SetupIPv6DualStack failed: err=%v res=%+v", err, res)
+		}
+		if len(deletedPaths) != 1 || deletedPaths[0] != "/rest/ipv6/address/*BAD1" {
+			t.Fatalf("expected stale CubeX LAN IPv6 to be cleaned even when IPv6 disabled, got %v", deletedPaths)
+		}
+		if writeHits != 0 {
+			t.Fatalf("expected 0 mutating writes when host disabled IPv6, got %d", writeHits)
+		}
 	})
 
-	_, err := mgr.SetupIPv6DualStack("")
+	t.Run("NoPool_SkipsAddressBindingAndHardensDNS", func(t *testing.T) {
+		var putAddr, putDC, putFilter int
+		srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			p := r.URL.Path
+			switch {
+			case r.Method == http.MethodGet && p == "/rest/ipv6/settings":
+				_ = json.NewEncoder(w).Encode(map[string]any{"disable-ipv6": "false"})
+			case r.Method == http.MethodPut && p == "/rest/ipv6/address":
+				putAddr++
+				w.WriteHeader(http.StatusCreated)
+			case r.Method == http.MethodPut && p == "/rest/ipv6/dhcp-client":
+				putDC++
+				w.WriteHeader(http.StatusCreated)
+			case r.Method == http.MethodPut && p == "/rest/ipv6/firewall/filter":
+				putFilter++
+				w.WriteHeader(http.StatusCreated)
+				_, _ = w.Write([]byte(`{}`))
+			default:
+				_, _ = w.Write([]byte(`[]`))
+			}
+		}))
+		defer srv.Close()
+
+		u, _ := url.Parse(srv.URL)
+		host, port, _ := net.SplitHostPort(u.Host)
+		mgr := NewManager(t.TempDir())
+		defer mgr.Close()
+		_ = mgr.SaveConfig(map[string]string{"host": host, "port": port, "user": "admin", "password": "any"})
+
+		res, err := mgr.SetupIPv6DualStack("")
+		if err != nil || !res.Success {
+			t.Fatalf("SetupIPv6DualStack failed: err=%v res=%+v", err, res)
+		}
+		if putAddr != 0 || putDC != 0 {
+			t.Fatalf("must not bind address or create dhcp-client when pool absent: addr=%d dc=%d", putAddr, putDC)
+		}
+		if putFilter != 3 {
+			t.Fatalf("expected 3 IPv6 DNS leak guard filters, got %d", putFilter)
+		}
+	})
+}
+
+func TestLegacyCubexIPv6Cleanup_InspectReapplyRemoveAndScript(t *testing.T) {
+	deleted := make(map[string]bool)
+	var ndPatchBody map[string]any
+
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		p := r.URL.Path
+		switch {
+		case r.Method == http.MethodGet && p == "/rest/system/resource":
+			_ = json.NewEncoder(w).Encode(map[string]any{"version": "7.18.2", "board-name": "RB5009"})
+		case r.Method == http.MethodGet && p == "/rest/ipv6/pool":
+			_ = json.NewEncoder(w).Encode([]map[string]any{{".id": "*P1", "name": "isp-v6"}})
+		case r.Method == http.MethodGet && p == "/rest/ipv6/address":
+			_ = json.NewEncoder(w).Encode([]map[string]any{
+				{".id": "*A1", "address": "::/64", "from-pool": "CubeX-IPv6-Pool", "comment": "CubeX LAN IPv6", "invalid": "true"},
+				{".id": "*A2", "address": "240e:1::1/64", "from-pool": "isp-v6", "comment": "User Home IPv6", "global": "true", "invalid": "false"},
+				{".id": "*A3", "address": "::/64", "from-pool": "CubeX-IPv6-Pool", "comment": "", "invalid": "false"},
+			})
+		case r.Method == http.MethodGet && p == "/rest/ipv6/dhcp-client":
+			_ = json.NewEncoder(w).Encode([]map[string]any{
+				{".id": "*DC1", "interface": "pppoe-out1", "pool-name": "CubeX-IPv6-Pool", "comment": "CubeX IPv6-PD", "status": "searching..."},
+				{".id": "*DC2", "interface": "pppoe-out2", "pool-name": "CubeX-IPv6-Pool", "comment": "CubeX IPv6-PD", "status": "bound"},
+				{".id": "*DC3", "interface": "pppoe-out1", "pool-name": "isp-v6", "comment": "User ISP PD", "status": "bound"},
+			})
+		case r.Method == http.MethodGet && p == "/rest/ipv6/nd":
+			_ = json.NewEncoder(w).Encode([]map[string]any{
+				{".id": "*ND1", "interface": "all", "advertise-dns": "true", "disabled": "false"},
+			})
+		case r.Method == http.MethodPatch && p == "/rest/ipv6/nd/*ND1":
+			_ = json.NewDecoder(r.Body).Decode(&ndPatchBody)
+			w.WriteHeader(http.StatusOK)
+		case r.Method == http.MethodDelete:
+			deleted[p] = true
+			w.WriteHeader(http.StatusNoContent)
+		default:
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte(`[]`))
+		}
+	}))
+	defer srv.Close()
+
+	u, _ := url.Parse(srv.URL)
+	host, port, _ := net.SplitHostPort(u.Host)
+	mgr := NewManager(t.TempDir())
+	defer mgr.Close()
+	_ = mgr.SaveConfig(map[string]string{"host": host, "port": port, "user": "admin", "password": "any"})
+
+	// 1. InspectRouting must detect stale CubeX IPv6 address entries and report warning
+	report, err := mgr.InspectRouting()
 	if err != nil {
-		t.Fatalf("SetupIPv6 failed: %v", err)
+		t.Fatalf("InspectRouting failed: %v", err)
 	}
-	if createdDHCPv6Iface != "pppoe-wan1" {
-		t.Fatalf("expected stripped main-table WAN interface pppoe-wan1, got %q", createdDHCPv6Iface)
+	foundWarn := false
+	for _, it := range report.Items {
+		if it.Key == "ipv6_address_health" && it.Status == "warning" {
+			foundWarn = true
+		}
 	}
-	if createdAddrIface != "br-lan-custom" {
-		t.Fatalf("expected dynamic bridge br-lan-custom, got %q", createdAddrIface)
+	if !foundWarn || report.AllOK {
+		t.Fatalf("expected ipv6_address_health warning and AllOK=false, got foundWarn=%v AllOK=%v", foundWarn, report.AllOK)
+	}
+
+	// 2. CleanAndReapplyRouting: remove *A1, *A3, *DC1; preserve user *A2, *DC3 AND bound legacy *DC2
+	if _, err := mgr.CleanAndReapplyRouting("198.51.100.10"); err != nil {
+		t.Fatalf("CleanAndReapplyRouting failed: %v", err)
+	}
+	for _, wantDel := range []string{"/rest/ipv6/address/*A1", "/rest/ipv6/address/*A3", "/rest/ipv6/dhcp-client/*DC1"} {
+		if !deleted[wantDel] {
+			t.Fatalf("CleanAndReapplyRouting missed %s; deleted=%v", wantDel, deleted)
+		}
+	}
+	for _, mustKeep := range []string{"/rest/ipv6/address/*A2", "/rest/ipv6/dhcp-client/*DC2", "/rest/ipv6/dhcp-client/*DC3"} {
+		if deleted[mustKeep] {
+			t.Fatalf("CleanAndReapplyRouting must NOT delete %s", mustKeep)
+		}
+	}
+	if _, hasOther := ndPatchBody["other-configuration"]; hasOther {
+		t.Fatalf("ApplyRouting must not set other-configuration on /ipv6/nd, got %v", ndPatchBody)
+	}
+
+	// 3. RemoveBypass: remove ALL CubeX-managed entries including bound *DC2, still keeping user *A2 and *DC3
+	deleted = make(map[string]bool)
+	if _, err := mgr.RemoveBypass("198.51.100.10", "223.5.5.5"); err != nil {
+		t.Fatalf("RemoveBypass failed: %v", err)
+	}
+	for _, wantDel := range []string{"/rest/ipv6/address/*A1", "/rest/ipv6/address/*A3", "/rest/ipv6/dhcp-client/*DC1", "/rest/ipv6/dhcp-client/*DC2"} {
+		if !deleted[wantDel] {
+			t.Fatalf("RemoveBypass missed %s; deleted=%v", wantDel, deleted)
+		}
+	}
+	for _, mustKeep := range []string{"/rest/ipv6/address/*A2", "/rest/ipv6/dhcp-client/*DC3"} {
+		if deleted[mustKeep] {
+			t.Fatalf("RemoveBypass must NEVER touch user-owned %s", mustKeep)
+		}
+	}
+
+	// 4. CleanWinBoxScript must include IPv6 cleanup commands
+	script := mgr.CleanWinBoxScript()
+	for _, want := range []string{
+		`/ipv6/firewall/filter remove [find comment~"CubeX"]`,
+		`/ipv6/address remove [find comment="CubeX LAN IPv6"]`,
+		`/ipv6/address remove [find from-pool="CubeX-IPv6-Pool"]`,
+		`/ipv6/dhcp-client remove [find comment="CubeX IPv6-PD"]`,
+	} {
+		if !strings.Contains(script, want) {
+			t.Fatalf("CleanWinBoxScript missing %q", want)
+		}
 	}
 }
 

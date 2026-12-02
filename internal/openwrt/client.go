@@ -780,25 +780,23 @@ fi
 	return logs, nil
 }
 
-// ApplyIPv6Hardening locks odhcpd to prevent operator IPv6 DNS leakage while retaining line-rate IPv6 SLAAC connectivity.
-func (c *Client) ApplyIPv6Hardening() ([]string, error) {
-	script := `
+func buildIPv6HardeningScript() string {
+	return `
 set -e
 # 1. Stop odhcpd from broadcasting operator IPv6 DNS in Router Advertisements (RA)
-uci set dhcp.lan.dns_service='0'
-uci -q delete dhcp.lan.dns || true
-uci set dhcp.lan.ra_dns='0'
+# Only touch dhcp.lan when it exists; preserve existing ra / dhcpv6 modes (disabled / relay / server)
+if uci -q get dhcp.lan >/dev/null 2>&1; then
+    uci set dhcp.lan.dns_service='0'
+    uci -q delete dhcp.lan.dns || true
+    uci set dhcp.lan.ra_dns='0'
+    uci commit dhcp
+    if [ -x /etc/init.d/odhcpd ]; then
+        /etc/init.d/odhcpd restart >/dev/null 2>&1 || true
+    fi
+fi
 
-# 2. Retain pure IPv6 SLAAC prefix allocation without toxic upstream DNS
-uci set dhcp.lan.ra='server'
-uci set dhcp.lan.dhcpv6='server'
-
-uci commit dhcp
-/etc/init.d/odhcpd enable >/dev/null 2>&1 || true
-/etc/init.d/odhcpd restart >/dev/null 2>&1 || true
-
-# 3. Intercept external DNS leaks on port 53 (redirect external port 53 to local/cubex)
-if command -v fw4 >/dev/null 2>&1 || [ -f /etc/init.d/firewall ] && grep -q "fw4" /etc/init.d/firewall; then
+# 2. Intercept external DNS leaks on port 53 (redirect external port 53 to local/cubex)
+if command -v fw4 >/dev/null 2>&1 || ([ -f /etc/init.d/firewall ] && grep -q "fw4" /etc/init.d/firewall); then
     LAN_DEV=$(uci -q get network.lan.device 2>/dev/null || uci -q get network.lan.ifname 2>/dev/null || echo "br-lan")
     LAN_DEV=${LAN_DEV%% *}
     [ -z "$LAN_DEV" ] && LAN_DEV="br-lan"
@@ -819,16 +817,22 @@ if command -v fw4 >/dev/null 2>&1 || [ -f /etc/init.d/firewall ] && grep -q "fw4
     /etc/init.d/firewall reload >/dev/null 2>&1 || true
 fi
 `
+}
+
+// ApplyIPv6Hardening minimally locks odhcpd RDNSS broadcast to prevent operator IPv6 DNS leakage
+// without overriding the host's existing ra/dhcpv6 mode or failing on hosts without dhcp.lan/odhcpd.
+func (c *Client) ApplyIPv6Hardening() ([]string, error) {
+	script := buildIPv6HardeningScript()
 	out, err := c.runSSHCommand(script)
 	if err != nil {
 		return nil, fmt.Errorf("ApplyIPv6Hardening failed on OpenWrt: %w (%s)", err, out)
 	}
 
 	logs := []string{
-		"✓ [OpenWrt] 永久锁定 odhcpd: 禁用 Router Advertisement (RA) 广播运营商 IPv6 DNS (ra_dns=0, dns_service=0)",
-		"✓ [OpenWrt] 保持原生公网 IPv6 SLAAC 前缀下发与路由通告，国内流量物理线速直出",
-		"✓ [OpenWrt] 注入硬编码 DNS 拦截规则，杜绝 IoT 设备直连外网 53 端口侧漏",
-		"✓ [OpenWrt] 重载 odhcpd 与 firewall 守护进程，全面杜绝全局 IPv6 DNS 污染",
+		"✓ [OpenWrt] 已微创锁定 odhcpd 运营商 DNS 广播 (ra_dns=0, dns_service=0，未改动原有 RA/DHCPv6 工作模式)",
+		"✓ [OpenWrt] 已对无 dhcp.lan 或未安装 odhcpd 环境启用优雅容错，不中断部署流程",
+		"✓ [OpenWrt] 注入硬编码 DNS 拦截规则，杜绝局域网设备直连外网 53 端口侧漏",
+		"✓ [OpenWrt] 重载相关服务，全面杜绝 IPv6 DNS 泄露同时保持原有 IPv6 拓扑",
 	}
 	return logs, nil
 }

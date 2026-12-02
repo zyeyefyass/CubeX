@@ -14356,7 +14356,7 @@ async function setupRosIpv6() {
 
   const isOw = isOpenWrt.value
 
-  showToast(isOw ? '🌐 正在一键加固 OpenWrt 原生 IPv6 并锁定 odhcpd 防 DNS 泄露...' : '🌐 正在一键编排并加固 RouterOS 原生 IPv6 双栈与防泄露规则...')
+  showToast(isOw ? '🌐 正在加固 OpenWrt IPv6 防 DNS 泄露（不改动原有 IPv6 模式）...' : '🌐 正在加固 RouterOS IPv6 防 DNS 泄露（不改动原有地址池与模式）...')
 
   try {
 
@@ -14374,7 +14374,7 @@ async function setupRosIpv6() {
 
     const isErr = !!data.error
 
-    const msg = data.message || (isErr ? ('IPv6 配置提示: ' + data.error) : (isOw ? '🎉 OpenWrt 原生 IPv6 odhcpd 已永久锁定，彻底阻断运营商 DNS 泄露！' : '🎉 RouterOS 原生 IPv6 双栈已配置完毕，DNS 广播已锁定！'))
+    const msg = data.message || (isErr ? ('IPv6 配置提示: ' + data.error) : (isOw ? '🎉 OpenWrt IPv6 防 DNS 泄露已加固（未改动原有 IPv6 工作模式）！' : '🎉 RouterOS IPv6 防 DNS 泄露已加固（未改动原有地址池与模式）！'))
 
     showToast(msg, isErr)
 

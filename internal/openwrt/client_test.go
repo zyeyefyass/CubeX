@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"strconv"
+	"strings"
 	"testing"
 )
 
@@ -147,6 +148,30 @@ func TestInspectRoutingRejectsInvalidIP(t *testing.T) {
 	for _, bad := range []string{"", "127.0.0.1", "198.51.100.2; rm -rf /", "not-an-ip", "::1"} {
 		if _, _, _, err := c.InspectRouting(bad); err == nil {
 			t.Fatalf("expected InspectRouting to reject invalid cubexIP %q", bad)
+		}
+	}
+}
+
+func TestBuildIPv6HardeningScript_ZeroIntrusionAndFallback(t *testing.T) {
+	script := buildIPv6HardeningScript()
+	for _, forbidden := range []string{
+		"uci set dhcp.lan.ra='server'",
+		"uci set dhcp.lan.dhcpv6='server'",
+		"/etc/init.d/odhcpd enable",
+	} {
+		if strings.Contains(script, forbidden) {
+			t.Fatalf("OpenWrt IPv6 hardening script must NOT override user mode with %q", forbidden)
+		}
+	}
+	for _, required := range []string{
+		"if uci -q get dhcp.lan >/dev/null 2>&1; then",
+		"uci set dhcp.lan.dns_service='0'",
+		"uci -q delete dhcp.lan.dns || true",
+		"uci set dhcp.lan.ra_dns='0'",
+		"if [ -x /etc/init.d/odhcpd ]; then",
+	} {
+		if !strings.Contains(script, required) {
+			t.Fatalf("OpenWrt IPv6 hardening script missing required guard %q", required)
 		}
 	}
 }
