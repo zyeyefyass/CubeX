@@ -15,7 +15,7 @@
 <a href="#"><img src="https://img.shields.io/badge/断网保底-秒级自动切回原网-7B2CBF?style=for-the-badge&logo=shield" alt="Fail-Open" /></a>
 <a href="#"><img src="https://img.shields.io/badge/双核切换-Mihomo_%C3%97_sing--box-0077B6?style=for-the-badge&logo=go" alt="Dual-Core" /></a>
 <a href="#"><img src="https://img.shields.io/badge/一键体检-网络故障秒查清-10B981?style=for-the-badge&logo=checkmarx" alt="Doctor" /></a>
-<a href="https://github.com/zyeyefyass/CubeX/releases/latest"><img src="https://img.shields.io/badge/Version-v10.1.0-007AFF?style=for-the-badge&logo=github" alt="Version" /></a>
+<a href="https://github.com/zyeyefyass/CubeX/releases/latest"><img src="https://img.shields.io/badge/Version-v10.1.1-007AFF?style=for-the-badge&logo=github" alt="Version" /></a>
 
 </p>
 
@@ -34,7 +34,7 @@
 | **🧩 OpenWrt / iStoreOS** | **无 Docker 首选** Releases 离线 `.run`（网页端上传或 `sh cubex_istoreos_*_amd64.run`，卸载自动还原系统网络设置不断网）；**已装 Docker** 在 SSH 运行 `install.sh` |
 | **🐳 飞牛 fnOS (.fpk / Docker)** | 应用中心手动安装 `.fpk`（数据统一挂到 `/app/store`）；Docker：`docker run -d --name cubex --restart unless-stopped --network host --privileged --cap-add=NET_ADMIN --device /dev/net/tun:/dev/net/tun -v /vol1/1000/docker/cubex:/app/store fyasshole/cubex:latest` |
 | **📶 RouterOS v7 (单机容器)** | `/tool fetch url="https://gh-proxy.com/https://raw.githubusercontent.com/zyeyefyass/CubeX/main/setup-routeros-v7.rsc" mode=https dst-path=setup-routeros-v7.rsc; /import setup-routeros-v7.rsc`（也支持在浏览器输入 `http://你的设备IP:2026/deploy` 一键推送，联动前需先在主后台设好登录密码） |
-| **🧭 爱快 iKuai (原生容器 / 虚拟机)** | **原生容器（推荐）**：无代理环境下载 `CubeX-v10.1.0-docker-amd64.tar.gz` 在爱快网页后台离线导入，挂载 `-v /docker/cubex:/app/store`；**虚拟机**：在爱快新建 Debian/Alpine 虚拟机后在 SSH 内运行 `install.sh`（爱快物理机不开放命令行权限） |
+| **🧭 爱快 iKuai (原生容器 / 虚拟机)** | **原生容器（推荐）**：无代理环境下载 `CubeX-v10.1.1-docker-amd64.tar.gz` 在爱快网页后台离线导入，挂载 `-v /docker/cubex:/app/store`；**虚拟机**：在爱快新建 Debian/Alpine 虚拟机后在 SSH 内运行 `install.sh`（爱快物理机不开放命令行权限） |
 
 > 💡 **纯国内网络直接就能装**：在线脚本自带国内加速源、超时自动切换、防下到残缺文件与完整度校验；**iStoreOS 离线 `.run`、飞牛 `.fpk`、Docker/ROS 离线包与 Linux `.zip` 均支持 100% 纯国内无代理离线安装**；装完后支持直接访问 `http://cubex.local:2026`（免查 IP）或 `http://你的设备IP:2026/deploy` 打开独立网页部署向导。
 
@@ -369,24 +369,24 @@
 ## 📢 核心演进与最新亮点 (完整记录见 [CHANGELOG.md](CHANGELOG.md) 与 [Releases 最新发布页](https://github.com/zyeyefyass/CubeX/releases/latest))
 
 > [!IMPORTANT]
-> ### 【v10.1.0 · 家庭极简双视图、免查 IP 直达与影音分流实证里程碑】
+> ### 【v10.1.1 · 主路由防假活哨兵、故障线路秒级自愈、24h 健康时间轴与 ARMv7 支持】
 >
 > | 这次升级了什么？ | 小白也能看懂的真实体验 |
 > | :--- | :--- |
-> | **默认「极简模式」+「专家模式」与四大家庭场景** | 首次打开默认展示清爽的极简控制台（顶栏随时切回完整专家视图），内置家人与智能家居直连保护伞、NAS 刮削加速与 PT 直连锁死、主机游戏低延迟以及光猫/硬路由单设备按需接入向导四大联动开关 |
-> | **`http://cubex.local:2026` 免查 IP + 主路由自动识别** | 内置极轻量局域网域名应答与双核本地解析保底，装完不用翻路由器查 IP 直接进后台；`/deploy` 自动识别上级主路由品牌并匹配对应引导步骤 |
-> | **设备「旁路 / 影音 / 直连」双核闭环与一键验档** | 修复 `sing-box` 影音档位规则混写，切档即时热重载，设备卡片新增「验档」按钮直接查看已生效规则条数与当前活跃连接去向 |
-> | **16 项常见动态域名（DDNS）直连白名单与日志优化** | 双核置顶放行阿里云、DNSPod、花生壳、3322、群晖等公网 IP 探测与更新域名，确保 DDNS 拿到真实宽带公网 IP；对齐北京时间显示并折叠常规测速刷屏 |
+> | **三大主路由端到端防假活哨兵** | 升级数据面四维健康校验与专属哨兵域名 `health.cubex.local`，同步升级 RouterOS、OpenWrt 与爱快共生探针；内核卡死或 `:53` 失效时数秒自动切回宽带直连保底，告别“后台能打开却上不了网” |
+> | **真实流量连续超时秒级切节点** | 实时感知代理出站连续握手超时（自动排除单站故障、常规 UDP 探测回退及宽带断网），1–2 秒内切往健康备选线路并阶梯冷却，不再干等下一轮测速 |
+> | **24 小时纯内存网络健康时间轴** | 极简与专家视图直达，用大白话记录过去 24 小时的内核热切、线路切线、宽带重拨、主路由逃生与体检修复，纯内存定容零磁盘写入不伤闪存 |
+> | **新增 `Linux armv7l (Beta)` 支持与 10 连热切验证** | 清理 32 位内存对齐隐患，提供 `linux-armv7` 独立包、`install.sh` 自动识别、在线升级与 Docker `linux/arm/v7`（适配玩客云、32 位树莓派等），通过 256MB 极限内存连续 10 次双核热切 0 断流验证 |
 >
-> **前序亮点回顾 (v10.0.9 ~ v10.0)**：双核先启后停无感热切与切核 `:53` 零闪断、20 秒防失联自动回滚、体检一键代修、闪存延寿保护、飞牛 `:80` 零抢占、内置 `sing-box v1.14.7`、双核虚拟地址池隔离与单文件夹 `/app/store` 统一存储。
+> **前序亮点回顾 (v10.1.0 ~ v10.0)**：默认极简/专家双视图与四大家庭保护场景、`http://cubex.local:2026` 免查 IP 直达与主路由自动识别、设备三档一键验档、16 项常见 DDNS 直连白名单、双核先启后停热切、20 秒防失联回滚、体检一键代修、飞牛 `:80` 零抢占与单文件夹 `/app/store` 统一存储。
 
 ---
 
 <a id="release-assets"></a>
-### 📦 资产下载与校验清单 (Release Assets · 共 15 项产物)
+### 📦 资产下载与校验清单 (Release Assets · 共 17 项产物)
 
 > [!TIP]
-> **各平台底座发布物对照表**：请根据您的宿主底座与硬件架构，前往 **[GitHub Releases 官方发布页](https://github.com/zyeyefyass/CubeX/releases/latest)** 获取最新版本的对应资产（完整包内置双核与全量 105 套规则，严格 0 Windows 产物；`cubexd-linux-*` 与 `CubeX-*-linux-*.zip` 为面板自更新及 `install.sh` 自动拉取/离线兜底专用；`CubeX-*-docker-*.tar.gz` 同时供**爱快/通用 Docker 后台手动离线导入**及 `install.sh` 无代理兜底使用）：
+> **各平台底座发布物对照表**：请根据您的宿主底座与硬件架构，前往 **[GitHub Releases 官方发布页](https://github.com/zyeyefyass/CubeX/releases/latest)** 获取最新版本的对应资产（完整包内置双核与全量 105 套规则，严格 0 Windows 产物；Docker 镜像支持 `linux/amd64`、`linux/arm64` 及 `linux/arm/v7 (Beta)`；`cubexd-linux-*` 与 `CubeX-*-linux-*.zip` 为面板自更新及 `install.sh` 自动拉取/离线兜底专用；`CubeX-*-docker-*.tar.gz` 同时供**爱快/通用 Docker 后台手动离线导入**及 `install.sh` 无代理兜底使用）：
 
 | 发布物文件模式 | 适用宿主与硬件架构 | 说明与用途 |
 | :--- | :--- | :--- |
@@ -400,11 +400,13 @@
 | `CubeX-*-docker-arm64.tar.gz` | 通用 Docker / 飞牛 ARM / OECT / 树莓派 | ARM64 容器离线镜像压缩包（供 **Docker 后台手动离线导入**及 `install.sh` 无代理兜底使用） |
 | `CubeX-*-linux-amd64.zip` | Linux amd64 (PVE/LXC/Ubuntu/Debian) | 完整独立开箱包（脚本自动拉取与离线放置专用，内含 `bin/cubexd`、`bin/cubex`、双核引擎及 105 套规则） |
 | `CubeX-*-linux-arm64.zip` | Linux arm64 (树莓派/香橙派/ARM软路由) | ARM64 完整归档发布包（脚本自动拉取与离线放置专用，内含 `bin/cubex`） |
+| `CubeX-*-linux-armv7.zip` | Linux armv7l (Beta · 玩客云/32位树莓派) | 32 位 ARMv7 完整归档发布包（`install.sh` 自动识别拉取与离线放置专用，内含 `bin/cubex` 与双核） |
 | `cubexd-linux-amd64` | Linux amd64 | 纯单二进制控制面（面板自更新原地平滑热更新专用） |
 | `cubexd-linux-arm64` | Linux arm64 | ARM64 单二进制核心控制面（面板自更新原地平滑热更新专用） |
-| `setup-routeros-v7.rsc` | RouterOS v7 全自动脚本 | RouterOS v7 全自动容器部署、策略路由与看门狗合一编排脚本 |
-| `install.sh` | 通用一键安装主脚本 | 4 类宿主统一部署入口（PVE LXC / 通用 Linux 与爱快 KVM 虚拟机 / OpenWrt·iStoreOS Docker / 飞牛 fnOS SSH Docker；⚠️ 不适用于爱快物理宿主机、RouterOS、无 Docker 的 OpenWrt 纯原生直装） |
-| `SHA256SUMS` | 全平台校验文件 | 全部 15 项发布产物完整性 SHA256 校验清单（含 14 条资产摘要） |
+| `cubexd-linux-armv7` | Linux armv7l (Beta) | 32 位 ARMv7 单二进制核心控制面（面板自更新原地平滑热更新专用） |
+| `setup-routeros-v7.rsc` | RouterOS v7 全自动脚本 | RouterOS v7 全自动容器部署、策略路由与端到端看门狗合一编排脚本 |
+| `install.sh` | 通用一键安装主脚本 | 4 类宿主统一部署入口（自动识别 `amd64 / arm64 / armv7l`；PVE LXC / 通用 Linux 与爱快 KVM 虚拟机 / OpenWrt·iStoreOS Docker / 飞牛 fnOS SSH Docker） |
+| `SHA256SUMS` | 全平台校验文件 | 全部 17 项发布产物完整性 SHA256 校验清单（含 16 条资产摘要） |
 
 ---
 
@@ -821,7 +823,7 @@ sh install.sh --uninstall --purge      # 彻底卸载并清空服务、规则与
 
 ### 三、飞牛 fnOS / PVE LXC / Linux 沙盒部署要点
 
-- **飞牛 fnOS**：优先通过应用中心安装对应架构 `.fpk` 套件，或使用精确版本标签镜像（如 `fyasshole/cubex:v10.1.0`）配合单卷 `/app/store` 启动；CubeX 在 fnOS 宿主下强制禁用 `:80`，绝不与飞牛 `:5666` 管理页 (`trim_nginx`) 冲突。
+- **飞牛 fnOS**：优先通过应用中心安装对应架构 `.fpk` 套件，或使用精确版本标签镜像（如 `fyasshole/cubex:v10.1.1`）配合单卷 `/app/store` 启动；CubeX 在 fnOS 宿主下强制禁用 `:80`，绝不与飞牛 `:5666` 管理页 (`trim_nginx`) 冲突。
 - **PVE LXC / Linux 宿主**：推荐使用单目录统一持久化 `/app/store`（宿主机高频日志与缓存自动隔离至 `/run/cubex` tmpfs 延寿闪存，`<=256MB` 内存设备自动关闭内核磁盘缓存落盘并施加 `8MiB` 硬上限，严防 OOM）。
 
 ---

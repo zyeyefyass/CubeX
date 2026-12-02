@@ -30,19 +30,26 @@ def main() -> int:
 
     ldflags = f"-s -w -buildid= -X main.version={ver}"
     targets = [
-        ("amd64", "./cmd/cubexd", "dist/cubexd-linux-amd64"),
-        ("amd64", "./cmd/cubex", "dist/cubex-linux-amd64"),
-        ("arm64", "./cmd/cubexd", "dist/cubexd-linux-arm64"),
-        ("arm64", "./cmd/cubex", "dist/cubex-linux-arm64"),
+        ("amd64", "", "./cmd/cubexd", "dist/cubexd-linux-amd64"),
+        ("amd64", "", "./cmd/cubex", "dist/cubex-linux-amd64"),
+        ("arm64", "", "./cmd/cubexd", "dist/cubexd-linux-arm64"),
+        ("arm64", "", "./cmd/cubex", "dist/cubex-linux-arm64"),
+        ("arm", "7", "./cmd/cubexd", "dist/cubexd-linux-armv7"),
+        ("arm", "7", "./cmd/cubex", "dist/cubex-linux-armv7"),
     ]
 
-    print(f"🔨 Compiling CubeX {ver} Linux amd64/arm64 binaries (pure static, no AST bloat)...")
-    for arch, pkg, out in targets:
+    print(f"🔨 Compiling CubeX {ver} Linux amd64/arm64/armv7 binaries (pure static, no AST bloat)...")
+    for arch, goarm, pkg, out in targets:
         env = env_base.copy()
         env["GOOS"] = "linux"
         env["GOARCH"] = arch
+        if goarm:
+            env["GOARM"] = goarm
+        else:
+            env.pop("GOARM", None)
         cmd = ["go", "build", "-trimpath", f"-ldflags={ldflags}", "-o", out, pkg]
-        print(f"  -> {out} ({arch})")
+        label = f"{arch}v{goarm}" if goarm else arch
+        print(f"  -> {out} ({label})")
         res = subprocess.run(cmd, env=env, capture_output=True, text=True)
         if res.returncode != 0:
             print(f"  ❌ Failed compiling {out}: {res.stderr}", file=sys.stderr)

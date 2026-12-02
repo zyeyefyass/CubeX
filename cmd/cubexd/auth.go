@@ -314,6 +314,7 @@ func authMiddleware(authMgr *ConsoleAuthManager, next http.Handler) http.Handler
 		path := r.URL.Path
 		if !strings.HasPrefix(path, "/api/") ||
 			path == "/api/health" ||
+			path == "/api/v1/health/dataplane" ||
 			path == "/api/v1/auth/status" ||
 			path == "/api/v1/auth/login" {
 			next.ServeHTTP(w, r)

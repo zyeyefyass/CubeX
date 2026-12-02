@@ -1435,6 +1435,123 @@ func (c *Client) SyncSelfHealing(cubexIP string) ([]string, error) {
 	return append([]string{fmt.Sprintf("⚠️ 检测到爱快旁路配置漂移 (%s)，已触发自动自愈加固：", details)}, logs...), nil
 }
 
+// SetBypassEscape temporarily disables or restores CubeX Fake-IP static route and DHCP primary DNS on iKuai
+// WITHOUT deleting any user/CubeX rules. Used for Fail-Open data-plane false-alive escape and auto-recovery.
+func (c *Client) SetBypassEscape(cubexIP, backupDNS string, escape bool) ([]string, error) {
+	cubexIP = strings.TrimSpace(cubexIP)
+	if cubexIP == "" {
+		return nil, fmt.Errorf("cubexIP is empty")
+	}
+	backupDNS = strings.TrimSpace(backupDNS)
+	if backupDNS == "" {
+		backupDNS = "223.5.5.5"
+	}
+
+	var logs []string
+	var errs []string
+
+	// 1. Toggle Fake-IP static route enabled state (4.0 static_rt -> fallback 3.x route_static), never deleting rules
+	targetEnabled := "yes"
+	actionLabel := "恢复启用"
+	if escape {
+		targetEnabled = "no"
+		actionLabel = "临时停用"
+	}
+
+	toggleRouteTable := func(funcName string) (handled bool, toggled int) {
+		resp, err := c.Call(funcName, "show", map[string]string{"TYPE": "data,total", "limit": "0,100"})
+		if err != nil || resp == nil || !resp.IsSuccess() || len(resp.Payload()) == 0 {
+			return false, 0
+		}
+		var rData struct {
+			Data []map[string]any `json:"data"`
+		}
+		if json.Unmarshal(resp.Payload(), &rData) != nil {
+			return false, 0
+		}
+		for _, r := range rData.Data {
+			dst, _ := r["dst_addr"].(string)
+			gw, _ := r["gateway"].(string)
+			comment, _ := r["comment"].(string)
+			isFakeIP := strings.HasPrefix(dst, "198.18.0.0") || strings.HasPrefix(dst, "198.19.0.0") || strings.Contains(comment, "CubeX")
+			if !isFakeIP || gw != cubexIP {
+				continue
+			}
+			curEnabled, _ := r["enabled"].(string)
+			if strings.EqualFold(curEnabled, targetEnabled) {
+				continue
+			}
+			editPayload := make(map[string]any, len(r))
+			for k, v := range r {
+				editPayload[k] = v
+			}
+			editPayload["enabled"] = targetEnabled
+			if eResp, eErr := c.Call(funcName, "edit", editPayload); eErr == nil && eResp != nil && eResp.IsSuccess() {
+				toggled++
+			} else if eErr != nil {
+				errs = append(errs, fmt.Sprintf("%s edit err: %v", funcName, eErr))
+			}
+		}
+		return true, toggled
+	}
+
+	if ok4, cnt4 := toggleRouteTable("static_rt"); ok4 {
+		if cnt4 > 0 {
+			logs = append(logs, fmt.Sprintf("爱快 4.0 静态回指路由 198.18.0.0/15 已%s (%d 条，规则完好保留)", actionLabel, cnt4))
+		}
+	} else if ok3, cnt3 := toggleRouteTable("route_static"); ok3 {
+		if cnt3 > 0 {
+			logs = append(logs, fmt.Sprintf("爱快 3.x 静态回指路由 198.18.0.0/15 已%s (%d 条，规则完好保留)", actionLabel, cnt3))
+		}
+	}
+
+	// 2. Switch DHCP primary DNS safely (escape: cubexIP -> backupDNS; restore: -> cubexIP)
+	if fnDHCP, dhcpList, errDHCP := c.getDHCPConfig(); errDHCP == nil && len(dhcpList) > 0 {
+		for _, d := range dhcpList {
+			if d["id"] == nil {
+				continue
+			}
+			currDNS1, _ := d["dns1"].(string)
+			currDNS2, _ := d["dns2"].(string)
+			if escape {
+				if currDNS1 != cubexIP {
+					continue
+				}
+				fb := backupDNS
+				if currDNS2 != "" && currDNS2 != cubexIP {
+					fb = currDNS2
+				}
+				d["dns1"] = fb
+				if eResp, eErr := c.Call(fnDHCP, "edit", d); eErr == nil && eResp != nil && eResp.IsSuccess() {
+					logs = append(logs, fmt.Sprintf("爱快 DHCP 首选 DNS 已临时切换为宽带直连备用 DNS (%s)", fb))
+				} else if eErr != nil {
+					errs = append(errs, fmt.Sprintf("dhcp escape err: %v", eErr))
+				}
+			} else {
+				if currDNS1 == cubexIP {
+					continue
+				}
+				if currDNS2 == "" {
+					d["dns2"] = backupDNS
+				}
+				d["dns1"] = cubexIP
+				if eResp, eErr := c.Call(fnDHCP, "edit", d); eErr == nil && eResp != nil && eResp.IsSuccess() {
+					logs = append(logs, fmt.Sprintf("爱快 DHCP 首选 DNS 已自动恢复指向 CubeX (%s)", cubexIP))
+				} else if eErr != nil {
+					errs = append(errs, fmt.Sprintf("dhcp restore err: %v", eErr))
+				}
+			}
+		}
+	} else if errDHCP != nil {
+		errs = append(errs, fmt.Sprintf("getDHCPConfig err: %v", errDHCP))
+	}
+
+	if len(errs) > 0 && len(logs) == 0 {
+		return logs, fmt.Errorf("iKuai SetBypassEscape(%v) failed: %s", escape, strings.Join(errs, "; "))
+	}
+	return logs, nil
+}
+
 // RemoveBypass cleanly withdraws CubeX static routes, Multi-WAN exemptions, DHCP DNS, and Option 6 from iKuai.
 func (c *Client) RemoveBypass(cubexIP, backupDNS string) ([]string, error) {
 	if strings.TrimSpace(backupDNS) == "" {

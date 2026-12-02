@@ -557,6 +557,9 @@
             @notify="onFamilyScenesNotify"
           />
 
+          <!-- 24 小时网络健康时间轴（纯内存环形黑匣子 · 极简/专家双视图自适应） -->
+          <HealthTimelineCard :view-mode="uiViewMode" />
+
           <!-- 视区 2: 常用主流网站响应速度（专家模式展示，极简模式保持清爽聚焦） -->
           <section v-if="uiViewMode === 'expert'" :class="['p-5 space-y-4 relative overflow-visible cbx-card', activeProbeDropdown !== null ? 'z-40' : 'z-20']">
             <div class="flex items-center justify-between flex-wrap gap-3 pb-3 border-b" style="border-color: var(--cbx-border-soft);">
@@ -3656,6 +3659,7 @@
 import { ref, reactive, computed, watch, onMounted, onUnmounted, nextTick, provide, defineAsyncComponent } from 'vue'
 import TwilightTopBar from './components/TwilightTopBar.vue'
 import FamilyScenesCard from './components/FamilyScenesCard.vue'
+import HealthTimelineCard from './components/HealthTimelineCard.vue'
 import ThemeBackground from './components/ThemeBackground.vue'
 const CockpitDualCards = defineAsyncComponent(() => import('./components/CockpitDualCards.vue'))
 import { useDataplane } from './composables/useDataplane.js'

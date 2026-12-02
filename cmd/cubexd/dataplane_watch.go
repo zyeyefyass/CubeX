@@ -6,9 +6,14 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"runtime"
+	"strings"
 	"time"
 
+	"github.com/zyeyefyass/CubeX/internal/compiler"
+	"github.com/zyeyefyass/CubeX/internal/engine"
 	"github.com/zyeyefyass/CubeX/internal/netutil"
+	"github.com/zyeyefyass/CubeX/internal/telemetry"
 )
 
 // DataplaneHealthSnapshot holds the atomic cached health status of the proxy data plane.
@@ -17,8 +22,13 @@ type DataplaneHealthSnapshot struct {
 	State           string `json:"state"`  // "healthy", "switching", "degraded", "draining"
 	Healthy         bool   `json:"healthy"`
 	ActiveEngine    string `json:"active_engine"`
+	CoreAlive       bool   `json:"core_alive"`
 	ClashAPI        bool   `json:"clash_api"`
+	TunReady        bool   `json:"tun_ready"`
 	DNSService      bool   `json:"dns_service"`
+	DNSSentinel     bool   `json:"dns_sentinel"`
+	SentinelDomain  string `json:"sentinel_domain"`
+	SentinelIP      string `json:"sentinel_ip"`
 	CheckedAt       string `json:"checked_at"`
 	FailStreak      int    `json:"fail_streak"`
 	SuccessStreak   int    `json:"success_streak"`
@@ -30,14 +40,19 @@ type DataplaneHealthSnapshot struct {
 func (s *Server) startDataplaneHealthLoop(ctx context.Context) {
 	// Initialize with a healthy optimistic snapshot on boot
 	initSnap := &DataplaneHealthSnapshot{
-		Status:        "ok",
-		State:         "healthy",
-		Healthy:       true,
-		ActiveEngine:  string(s.engMgr.GetActiveEngine()),
-		ClashAPI:      true,
-		DNSService:    true,
-		CheckedAt:     time.Now().Format(time.RFC3339),
-		SuccessStreak: 1,
+		Status:         "ok",
+		State:          "healthy",
+		Healthy:        true,
+		ActiveEngine:   string(s.engMgr.GetActiveEngine()),
+		CoreAlive:      true,
+		ClashAPI:       true,
+		TunReady:       true,
+		DNSService:     true,
+		DNSSentinel:    true,
+		SentinelDomain: compiler.CubexHealthSentinelHost,
+		SentinelIP:     compiler.CubexHealthSentinelIPv4,
+		CheckedAt:      time.Now().Format(time.RFC3339),
+		SuccessStreak:  1,
 	}
 	s.dataplaneSnapshot.Store(initSnap)
 
@@ -87,7 +102,8 @@ func (s *Server) startDataplaneHealthLoop(ctx context.Context) {
 				}
 			}
 
-			// 1. Probe Clash API
+			// 1. Verify active core process alive & Clash API responsive
+			coreAlive := s.engMgr == nil || (s.engMgr.IsCoreReady() && s.engMgr.GetCurrentProcPID() > 0)
 			clashOK := false
 			if resp, err := httpClient.Get(fmt.Sprintf("http://127.0.0.1:%d/version", clashPort)); err == nil {
 				if resp.StatusCode == http.StatusOK {
@@ -96,20 +112,25 @@ func (s *Server) startDataplaneHealthLoop(ctx context.Context) {
 				netutil.DrainAndCloseBody(resp)
 			}
 
-			// 2. Probe DNS UDP Port via Active Query (ensures core event loop is truly processing packets)
+			// 2. Verify TUN interface UP on Linux when TUN mode is enabled
+			tunOK := probeTunInterfaceReady(s.engMgr)
+
+			// 3. End-to-End Synthetic DNS Sentinel Probe (health.cubex.local -> 127.0.20.26, strict NOERROR)
 			lanIP := getLocalLANIP()
-			dnsOK := probeDNSLiveness("127.0.0.1", dnsPort, 50*time.Millisecond)
-			if !dnsOK && dnsPort != 53 {
-				dnsOK = probeDNSLiveness("127.0.0.1", 53, 50*time.Millisecond)
+			dnsSentinelOK := probeSyntheticDNSSentinel("127.0.0.1", dnsPort, 80*time.Millisecond)
+			if !dnsSentinelOK && dnsPort != 53 {
+				dnsSentinelOK = probeSyntheticDNSSentinel("127.0.0.1", 53, 80*time.Millisecond)
 			}
-			if !dnsOK && lanIP != "127.0.0.1" {
-				dnsOK = probeDNSLiveness(lanIP, dnsPort, 50*time.Millisecond)
-				if !dnsOK && dnsPort != 53 {
-					dnsOK = probeDNSLiveness(lanIP, 53, 50*time.Millisecond)
+			if !dnsSentinelOK && lanIP != "127.0.0.1" {
+				dnsSentinelOK = probeSyntheticDNSSentinel(lanIP, dnsPort, 80*time.Millisecond)
+				if !dnsSentinelOK && dnsPort != 53 {
+					dnsSentinelOK = probeSyntheticDNSSentinel(lanIP, 53, 80*time.Millisecond)
 				}
 			}
+			dnsOK := dnsSentinelOK
 
-			probePass := clashOK && dnsOK
+			probePass := coreAlive && clashOK && tunOK && dnsSentinelOK
+			prevHealthy := isHealthy
 
 			// Hysteresis State Machine:
 			// - Transition to Unhealthy requires 2 consecutive probe failures (avoids DNS micro-jitter false alarms)
@@ -140,14 +161,24 @@ func (s *Server) startDataplaneHealthLoop(ctx context.Context) {
 				State:           stateStr,
 				Healthy:         isHealthy,
 				ActiveEngine:    string(activeEngine),
+				CoreAlive:       coreAlive,
 				ClashAPI:        clashOK,
+				TunReady:        tunOK,
 				DNSService:      dnsOK,
+				DNSSentinel:     dnsSentinelOK,
+				SentinelDomain:  compiler.CubexHealthSentinelHost,
+				SentinelIP:      compiler.CubexHealthSentinelIPv4,
 				CheckedAt:       time.Now().Format(time.RFC3339),
 				FailStreak:      failStreak,
 				SuccessStreak:   successStreak,
 				ProbeDurationMs: time.Since(tStart).Milliseconds(),
 			}
 			s.dataplaneSnapshot.Store(snap)
+
+			// State transition hook: record human-readable blackbox timeline & trigger iKuai Fail-Open escape/restore
+			if prevHealthy != isHealthy {
+				s.onDataplaneHealthTransition(isHealthy, snap)
+			}
 		}
 	}
 }
@@ -268,4 +299,181 @@ func probeDNSLiveness(ip string, dnsPort int, timeout time.Duration) bool {
 	buf := make([]byte, 512)
 	n, err := conn.Read(buf)
 	return err == nil && n >= 12
+}
+
+// buildDNSAQueryPacket constructs a standard UDP DNS A query packet for a dot-separated hostname.
+func buildDNSAQueryPacket(txID uint16, hostname string) []byte {
+	pkt := make([]byte, 0, 64)
+	pkt = append(pkt,
+		byte(txID>>8), byte(txID&0xff),
+		0x01, 0x00, // RD=1
+		0x00, 0x01, // QDCOUNT=1
+		0x00, 0x00, // ANCOUNT=0
+		0x00, 0x00, // NSCOUNT=0
+		0x00, 0x00, // ARCOUNT=0
+	)
+	for _, label := range strings.Split(strings.TrimSuffix(strings.TrimSpace(hostname), "."), ".") {
+		if label == "" || len(label) > 63 {
+			continue
+		}
+		pkt = append(pkt, byte(len(label)))
+		pkt = append(pkt, label...)
+	}
+	pkt = append(pkt, 0x00, 0x00, 0x01, 0x00, 0x01) // QTYPE=A, QCLASS=IN
+	return pkt
+}
+
+// parseDNSARecordMatches validates QR=1, RCODE=NOERROR, ANCOUNT>=1 and verifies at least one A record equals expectedIP.
+func parseDNSARecordMatches(pkt []byte, expectedTxID uint16, expectedIP net.IP) bool {
+	ip4 := expectedIP.To4()
+	if ip4 == nil || len(pkt) < 12 {
+		return false
+	}
+	gotTxID := uint16(pkt[0])<<8 | uint16(pkt[1])
+	if gotTxID != expectedTxID {
+		return false
+	}
+	flags := uint16(pkt[2])<<8 | uint16(pkt[3])
+	if flags&0x8000 == 0 { // must be response (QR=1)
+		return false
+	}
+	if flags&0x000f != 0 { // must be NOERROR (RCODE=0)
+		return false
+	}
+	qdCount := int(pkt[4])<<8 | int(pkt[5])
+	anCount := int(pkt[6])<<8 | int(pkt[7])
+	if anCount < 1 {
+		return false
+	}
+
+	offset := 12
+	skipName := func() bool {
+		for offset < len(pkt) {
+			l := int(pkt[offset])
+			if l == 0 {
+				offset++
+				return true
+			}
+			if l&0xc0 == 0xc0 {
+				if offset+2 > len(pkt) {
+					return false
+				}
+				offset += 2
+				return true
+			}
+			offset += 1 + l
+		}
+		return false
+	}
+
+	for i := 0; i < qdCount; i++ {
+		if !skipName() || offset+4 > len(pkt) {
+			return false
+		}
+		offset += 4
+	}
+	for i := 0; i < anCount; i++ {
+		if !skipName() || offset+10 > len(pkt) {
+			return false
+		}
+		rtype := uint16(pkt[offset])<<8 | uint16(pkt[offset+1])
+		rdlen := int(pkt[offset+8])<<8 | int(pkt[offset+9])
+		offset += 10
+		if offset+rdlen > len(pkt) {
+			return false
+		}
+		if rtype == 1 && rdlen == 4 &&
+			pkt[offset] == ip4[0] && pkt[offset+1] == ip4[1] &&
+			pkt[offset+2] == ip4[2] && pkt[offset+3] == ip4[3] {
+			return true
+		}
+		offset += rdlen
+	}
+	return false
+}
+
+// probeSyntheticDNSSentinel sends a real DNS A query for health.cubex.local and verifies NOERROR + 127.0.20.26.
+func probeSyntheticDNSSentinel(ip string, dnsPort int, timeout time.Duration) bool {
+	conn, err := net.DialTimeout("udp", fmt.Sprintf("%s:%d", ip, dnsPort), timeout)
+	if err != nil {
+		return false
+	}
+	defer conn.Close()
+	_ = conn.SetDeadline(time.Now().Add(timeout))
+
+	const txID = 0x2026
+	query := buildDNSAQueryPacket(txID, compiler.CubexHealthSentinelHost)
+	if _, err := conn.Write(query); err != nil {
+		return false
+	}
+	buf := make([]byte, 512)
+	n, err := conn.Read(buf)
+	if err != nil || n < 12 {
+		return false
+	}
+	return parseDNSARecordMatches(buf[:n], txID, net.ParseIP(compiler.CubexHealthSentinelIPv4))
+}
+
+// probeTunInterfaceReady checks whether the active TUN interface is present and UP on Linux when TUN mode is enabled.
+func probeTunInterfaceReady(engMgr *engine.Manager) bool {
+	if runtime.GOOS != "linux" || engMgr == nil {
+		return true
+	}
+	ir := engMgr.GetIR()
+	if ir == nil || ir.Network.TunInterface == "" {
+		return true
+	}
+	tunName := engMgr.GetActiveTunInterface()
+	if tunName == "" {
+		return true
+	}
+	iface, err := net.InterfaceByName(tunName)
+	if err != nil {
+		return false
+	}
+	return iface.Flags&net.FlagUp != 0
+}
+
+func (s *Server) onDataplaneHealthTransition(nowHealthy bool, snap *DataplaneHealthSnapshot) {
+	if nowHealthy {
+		summary := fmt.Sprintf("数据面健康哨兵已恢复正常（活跃内核：%s，合成 DNS 探测通过）", snap.ActiveEngine)
+		telemetry.GetGlobalFlightRecorder().Record(telemetry.CatHAFailover, "INFO", summary, snap.ProbeDurationMs)
+	} else {
+		reasons := make([]string, 0, 4)
+		if !snap.CoreAlive {
+			reasons = append(reasons, "代理内核未就绪")
+		}
+		if !snap.ClashAPI {
+			reasons = append(reasons, "内核接口无响应")
+		}
+		if !snap.TunReady {
+			reasons = append(reasons, "虚拟网卡未就绪")
+		}
+		if !snap.DNSSentinel {
+			reasons = append(reasons, "本地 DNS 哨兵超时")
+		}
+		reasonText := strings.Join(reasons, "、")
+		if reasonText == "" {
+			reasonText = "数据面响应异常"
+		}
+		summary := fmt.Sprintf("检测到数据面假活（%s），已通知主路由切换宽带直连逃生", reasonText)
+		telemetry.GetGlobalFlightRecorder().Record(telemetry.CatHAFailover, "CRIT", summary, snap.ProbeDurationMs)
+	}
+
+	if s.hostMgr != nil {
+		escape := !nowHealthy
+		SafeGo("IKuaiFailOpenEscape", func() {
+			acted, notice, _, _ := s.hostMgr.SetIKuaiDataplaneEscape(escape)
+			if notice != "" {
+				lvl := "INFO"
+				if escape {
+					lvl = "WARN"
+				}
+				telemetry.GetGlobalFlightRecorder().Record(telemetry.CatHAFailover, lvl, notice, 0)
+				if s.logBuffer != nil && (acted || escape) {
+					s.logBuffer.Add(lvl, "HA", notice)
+				}
+			}
+		})
+	}
 }

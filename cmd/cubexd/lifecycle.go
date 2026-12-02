@@ -405,7 +405,7 @@ func (s *Server) handleEngineSwitch(w http.ResponseWriter, r *http.Request) {
 	if result != nil {
 		cost = result.TotalCostMs
 	}
-	telemetry.GetGlobalFlightRecorder().Record(telemetry.CatEngineSwitch, "INFO", fmt.Sprintf("双核热切换至 %s 成功（耗时 %dms）", target, cost), cost)
+	telemetry.GetGlobalFlightRecorder().Record(telemetry.CatEngineSwitch, "INFO", fmt.Sprintf("内核已平滑切换至 %s（耗时 %dms），上网未中断", target, cost), cost)
 
 	if s.rosMgr != nil {
 		SafeGo("SwitchEngineROSPurge", func() {

@@ -1,6 +1,7 @@
 package probe
 
 import (
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -19,6 +20,7 @@ const (
 type NodeHealthSample struct {
 	TimestampMilli int64
 	IsFailure      bool // 是否为超时、RST 或黑洞假死
+	TargetHost     string
 	UpBytes        int64
 	DownBytes      int64
 }
@@ -31,26 +33,41 @@ type NodeCircuitTracker struct {
 	QuarantineUntil  atomic.Int64 // 隔离截止毫秒时间戳
 	LastTripMilli    atomic.Int64 // 最近一次熔断时间
 
-	mu        sync.Mutex
-	head      int
-	count     int
-	ring      [10]NodeHealthSample // 固定容量 10 的环形采样数组 (过去 10 秒时间窗)
-	tripCount int64
+	mu              sync.Mutex
+	head            int
+	count           int
+	ring            [16]NodeHealthSample // 固定容量 16 的环形采样数组
+	tripCount       int64
+	backoffStep     int   // 指数退避阶梯: 0->60s, 1->180s, 2->600s, 3+->1800s
+	recoveredAtMill int64 // 半开恢复稳定时间点，连续稳定 >= 10 分钟后清零退避阶梯
 }
 
 // PassiveCircuitBreaker 零开销被动流量遥测熔断器 (Zero-Probe Passive Circuit Breaker)
-// 特性：
-// 1. 0 额外测速流量开销，纯被动感知真实业务连接状态；
-// 2. 10 秒滑动时间窗内连续 >= 5 次握手超时/RST/黑洞，0.5 秒内触发局部熔断；
-// 3. 熔断后自动隔离 5 分钟，触发陈旧连接精准清道夫 (StaleFlowKiller) 并切至热备节点；
+// v10.1.1 特性：
+// 1. 0 额外测速流量开销，纯被动感知真实业务连接握手失败与黑洞；
+// 2. 6 秒滑动时间窗内累计 >= 4 次失败且涉及 >= 2 个不同目标域名，1-2 秒内触发局部熔断（防单站故障误杀）；
+// 3. 指数退避冷却 60s -> 180s -> 600s -> 1800s，叠加本机断网豁免与 30s 全挂防乒乓闸门；
 // 4. 严格采用定长数组与对象复用，零动态 slice 扩容与零堆内存碎片。
 type PassiveCircuitBreaker struct {
 	mu            sync.RWMutex
 	trackers      map[string]*NodeCircuitTracker
-	failThreshold int32         // 连续失败阈值 (默认 5)
-	quarantineDur time.Duration // 隔离冷却时长 (默认 5 分钟)
+	failThreshold int32         // 连续失败阈值 (默认 5，握手滑窗默认 4)
+	quarantineDur time.Duration // 兼容旧 RecordFailure 默认隔离时长
 	onTrip        func(nodeName string, reason string)
 	onRecover     func(nodeName string)
+
+	// v10.1.1 真实握手错误流被动熔断参数与风控护栏
+	handshakeWindow   time.Duration // 默认 6s
+	handshakeMinFails int           // 默认 4 次
+	handshakeMinHosts int           // 默认 2 个不同目标域名
+	backoffLadder     []time.Duration
+	localNetCheck     func() bool // 本机断网豁免快检 (<300ms)
+
+	stormMu            sync.Mutex
+	globalTripHistory  [8]int64
+	globalTripHead     int
+	globalTripCount    int
+	stormCooldownUntil atomic.Int64
 }
 
 // NewPassiveCircuitBreaker 初始化被动遥测熔断器
@@ -67,12 +84,169 @@ func NewPassiveCircuitBreaker(
 		quarantineDur = 5 * time.Minute
 	}
 	return &PassiveCircuitBreaker{
-		trackers:      make(map[string]*NodeCircuitTracker, 64),
-		failThreshold: failThreshold,
-		quarantineDur: quarantineDur,
-		onTrip:        onTrip,
-		onRecover:     onRecover,
+		trackers:          make(map[string]*NodeCircuitTracker, 64),
+		failThreshold:     failThreshold,
+		quarantineDur:     quarantineDur,
+		onTrip:            onTrip,
+		onRecover:         onRecover,
+		handshakeWindow:   6 * time.Second,
+		handshakeMinFails: 4,
+		handshakeMinHosts: 2,
+		backoffLadder:     []time.Duration{60 * time.Second, 180 * time.Second, 600 * time.Second, 1800 * time.Second},
 	}
+}
+
+// SetLocalConnectivityCheck registers a fast (<300ms) local network check used to suppress node trips during WAN outages.
+func (cb *PassiveCircuitBreaker) SetLocalConnectivityCheck(fn func() bool) {
+	cb.mu.Lock()
+	cb.localNetCheck = fn
+	cb.mu.Unlock()
+}
+
+// IsInStormCooldown reports whether the global 30s anti-ping-pong storm gate is currently active.
+func (cb *PassiveCircuitBreaker) IsInStormCooldown() bool {
+	return time.Now().UnixMilli() < cb.stormCooldownUntil.Load()
+}
+
+// CurrentBackoff returns the active quarantine duration for a node (or the next exponential backoff step).
+func (cb *PassiveCircuitBreaker) CurrentBackoff(nodeName string) time.Duration {
+	cb.mu.RLock()
+	t, ok := cb.trackers[nodeName]
+	cb.mu.RUnlock()
+	if !ok {
+		return cb.backoffLadder[0]
+	}
+	t.mu.Lock()
+	step := t.backoffStep
+	t.mu.Unlock()
+	if step <= 0 {
+		return cb.backoffLadder[0]
+	}
+	idx := step - 1
+	if idx >= len(cb.backoffLadder) {
+		idx = len(cb.backoffLadder) - 1
+	}
+	return cb.backoffLadder[idx]
+}
+
+// RecordHandshakeFailure records a real business TCP/TLS handshake failure for a node and target host.
+// Triggers node quarantine when >= 4 failures across >= 2 distinct targets occur within 6 seconds,
+// subject to local-network outage exemption and the 30s global anti-ping-pong storm gate.
+func (cb *PassiveCircuitBreaker) RecordHandshakeFailure(nodeName, targetHost, reason string) (bool, time.Duration) {
+	if isBuiltinOrIgnoredNode(nodeName) || strings.TrimSpace(targetHost) == "" {
+		return false, 0
+	}
+	now := time.Now().UnixMilli()
+
+	// Guard #4: 30s global anti-ping-pong storm cooldown
+	if now < cb.stormCooldownUntil.Load() {
+		return false, 0
+	}
+
+	t := cb.getOrCreateTracker(nodeName)
+	t.mu.Lock()
+
+	// Reset exponential backoff ladder if node stayed healthy >= 10 minutes after recovery
+	if t.recoveredAtMill > 0 && now-t.recoveredAtMill >= int64((10*time.Minute)/time.Millisecond) {
+		t.backoffStep = 0
+		t.recoveredAtMill = 0
+	}
+
+	t.ring[t.head] = NodeHealthSample{
+		TimestampMilli: now,
+		IsFailure:      true,
+		TargetHost:     strings.ToLower(strings.TrimSpace(targetHost)),
+	}
+	t.head = (t.head + 1) % len(t.ring)
+	if t.count < len(t.ring) {
+		t.count++
+	}
+	t.ConsecutiveFails.Add(1)
+
+	if CircuitState(t.State.Load()) == StateOpen && now < t.QuarantineUntil.Load() {
+		t.mu.Unlock()
+		return false, 0
+	}
+
+	// Guard #1: 6s sliding window requiring >= 4 failures AND >= 2 distinct target hosts
+	cutoff := now - cb.handshakeWindow.Milliseconds()
+	winFails := 0
+	distinctTargets := make(map[string]struct{}, 4)
+	for i := 0; i < t.count; i++ {
+		s := t.ring[i]
+		if !s.IsFailure || s.TimestampMilli < cutoff {
+			continue
+		}
+		winFails++
+		if s.TargetHost != "" {
+			distinctTargets[s.TargetHost] = struct{}{}
+		}
+	}
+
+	if winFails < cb.handshakeMinFails || len(distinctTargets) < cb.handshakeMinHosts {
+		t.mu.Unlock()
+		return false, 0
+	}
+	t.mu.Unlock()
+
+	// Guard #2: Local broadband outage exemption (check outside tracker lock)
+	cb.mu.RLock()
+	netCheck := cb.localNetCheck
+	cb.mu.RUnlock()
+	if netCheck != nil && !netCheck() {
+		return false, 0
+	}
+
+	// Guard #4 (record global trip & trip storm gate if >= 3 emergency trips within 30s)
+	cb.stormMu.Lock()
+	if now < cb.stormCooldownUntil.Load() {
+		cb.stormMu.Unlock()
+		return false, 0
+	}
+	cb.globalTripHistory[cb.globalTripHead] = now
+	cb.globalTripHead = (cb.globalTripHead + 1) % len(cb.globalTripHistory)
+	if cb.globalTripCount < len(cb.globalTripHistory) {
+		cb.globalTripCount++
+	}
+	recentTrips := 0
+	stormCutoff := now - 30_000
+	for i := 0; i < cb.globalTripCount; i++ {
+		if cb.globalTripHistory[i] >= stormCutoff {
+			recentTrips++
+		}
+	}
+	if recentTrips >= 3 {
+		cb.stormCooldownUntil.Store(now + 30_000)
+	}
+	cb.stormMu.Unlock()
+
+	// Guard #3: Exponential backoff quarantine (60s -> 180s -> 600s -> 1800s)
+	t.mu.Lock()
+	if CircuitState(t.State.Load()) == StateOpen && now < t.QuarantineUntil.Load() {
+		t.mu.Unlock()
+		return false, 0
+	}
+	idx := t.backoffStep
+	if idx >= len(cb.backoffLadder) {
+		idx = len(cb.backoffLadder) - 1
+	}
+	cooldown := cb.backoffLadder[idx]
+	if t.backoffStep < len(cb.backoffLadder) {
+		t.backoffStep++
+	}
+	t.State.Store(int32(StateOpen))
+	t.QuarantineUntil.Store(now + cooldown.Milliseconds())
+	t.LastTripMilli.Store(now)
+	t.ConsecutiveFails.Store(0)
+	t.count = 0
+	t.head = 0
+	t.tripCount++
+	t.mu.Unlock()
+
+	if cb.onTrip != nil {
+		go cb.onTrip(nodeName, reason)
+	}
+	return true, cooldown
 }
 
 func (cb *PassiveCircuitBreaker) getOrCreateTracker(nodeName string) *NodeCircuitTracker {
@@ -186,6 +360,7 @@ func (cb *PassiveCircuitBreaker) RecordSuccess(nodeName string, downBytes int64)
 	// 若处于半开试探状态，收到下行即认定节点恢复
 	if CircuitState(t.State.Load()) == StateHalfOpen {
 		t.State.Store(int32(StateClosed))
+		t.recoveredAtMill = now
 		if cb.onRecover != nil {
 			go cb.onRecover(nodeName)
 		}

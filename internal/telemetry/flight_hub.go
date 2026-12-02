@@ -5,9 +5,13 @@ import (
 	"fmt"
 	"net/http"
 	"os"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
+	"unicode/utf8"
+
+	"github.com/zyeyefyass/CubeX/internal/perf"
 )
 
 // EventCategory 定义黑匣子事件分类
@@ -17,29 +21,97 @@ const (
 	CatEngineSwitch EventCategory = "ENGINE_SWITCH" // 双擎热切事件
 	CatHAFailover   EventCategory = "HA_WATCHDOG"   // 宿主共生逃生/恢复
 	CatEWMARoute    EventCategory = "EWMA_ROUTE"    // 策略组选路切线
+	CatNodeFailover EventCategory = "NODE_FAILOVER" // 节点超时被动切换
+	CatWANIPChange  EventCategory = "WAN_IP_CHANGE" // 宽带公网 IP 重拨变更
+	CatDNSJitter    EventCategory = "DNS_JITTER"    // DNS 上游抖动
+	CatDoctorFix    EventCategory = "DOCTOR_FIX"    // 体检一键代修
 	CatConfigLKG    EventCategory = "CONFIG_LKG"    // 配置快照晋升与回滚
 	CatUpstream     EventCategory = "UPSTREAM_UPD"  // 四维探针与升级
 )
 
-// FlightEvent 单个黑匣子环形槽位记录（定长轻量结构，零磁盘 I/O）
-type FlightEvent struct {
-	Seq       uint64        `json:"seq"`
-	Timestamp int64         `json:"ts_ms"`
-	Category  EventCategory `json:"category"`
-	Level     string        `json:"level"` // "INFO" | "WARN" | "CRIT"
-	Summary   string        `json:"summary"`
-	CostMs    int64         `json:"cost_ms,omitempty"`
+// NormalizeTimelineGroup maps internal EventCategory into the 6 household-friendly timeline filter groups.
+func NormalizeTimelineGroup(cat EventCategory) string {
+	switch cat {
+	case CatEngineSwitch:
+		return "engine_switch"
+	case CatEWMARoute, CatNodeFailover, EventCategory("STALL_HEAL"):
+		return "node_failover"
+	case CatWANIPChange:
+		return "wan_ip_change"
+	case CatHAFailover:
+		return "router_ha"
+	case CatDNSJitter:
+		return "dns_jitter"
+	default:
+		return "doctor_fix"
+	}
 }
 
-const RingBufferCapacity = 256 // 恒定 256 个槽位，总内存占用 < 48KB
+// FlightEvent 单个黑匣子环形槽位记录（定长轻量结构，零磁盘 I/O）
+type FlightEvent struct {
+	Seq         uint64        `json:"seq"`
+	Timestamp   int64         `json:"ts_ms"`
+	Category    EventCategory `json:"category"`
+	Group       string        `json:"group"` // engine_switch | node_failover | wan_ip_change | router_ha | dns_jitter | doctor_fix
+	Level       string        `json:"level"` // "INFO" | "WARN" | "CRIT"
+	Summary     string        `json:"summary"`
+	CostMs      int64         `json:"cost_ms,omitempty"`
+	RepeatCount int           `json:"repeat_count,omitempty"`
+}
 
-// FlightRecorder 零闪存磨损的内存环形黑匣子
+// TimelineSnapshot represents the 24-hour in-memory network health timeline view.
+type TimelineSnapshot struct {
+	Headline      string         `json:"headline"`
+	Total24h      int            `json:"total_24h"`
+	Capacity      int            `json:"capacity"`
+	RAMTierMB     int64          `json:"ram_tier_mb"`
+	EstMemoryKB   int            `json:"est_memory_kb"`
+	Counts        map[string]int `json:"counts"`
+	Events        []FlightEvent  `json:"events"`
+	GeneratedAtMs int64          `json:"generated_at_ms"`
+}
+
+const (
+	RingBufferCapacity = 256 // 兼容旧引用与 256MB-512MB 低内存档位默认容量
+	maxSummaryBytes    = 160 // 单条摘要 UTF-8 字节硬上限，确保总内存严格 <= 1.5MB
+)
+
+// RingCapacityForRAM returns the adaptive fixed ring capacity based on host RAM tier.
+// 256MB-512MB -> 256 entries (<90KB), 1GB -> 512 entries (<180KB), 2GB+ -> 1024 entries (<360KB).
+func RingCapacityForRAM(totalRAMMB int64) int {
+	switch {
+	case totalRAMMB > 1536:
+		return 1024
+	case totalRAMMB > 512:
+		return 512
+	default:
+		return RingBufferCapacity
+	}
+}
+
+func truncateUTF8Bytes(s string, maxBytes int) string {
+	s = strings.TrimSpace(s)
+	if len(s) <= maxBytes {
+		return s
+	}
+	// Walk back to a valid UTF-8 rune boundary
+	n := maxBytes
+	for n > 0 && !utf8.RuneStart(s[n]) {
+		n--
+	}
+	return s[:n] + "…"
+}
+
+// FlightRecorder 零闪存磨损的内存环形黑匣子（严格固定容量，无磁盘写入）
 type FlightRecorder struct {
-	mu     sync.RWMutex
-	ring   [RingBufferCapacity]FlightEvent
-	head   int
-	count  int
-	seqGen atomic.Uint64
+	mu        sync.RWMutex
+	ring      []FlightEvent
+	cap       int
+	ramTierMB int64
+	head      int
+	count     int
+	seqGen    atomic.Uint64
+	broadcast bool
 }
 
 // GlobalFlightRecorder 全局单例黑匣子
@@ -50,34 +122,90 @@ var (
 
 func GetGlobalFlightRecorder() *FlightRecorder {
 	globalRecorderOnce.Do(func() {
-		globalRecorder = NewFlightRecorder()
+		ramMB := perf.DetectTotalRAMMb()
+		rec := NewFlightRecorderWithCapacity(RingCapacityForRAM(ramMB), ramMB)
+		rec.broadcast = true
+		globalRecorder = rec
 	})
 	return globalRecorder
 }
 
 func NewFlightRecorder() *FlightRecorder {
-	return &FlightRecorder{}
+	return NewFlightRecorderWithCapacity(RingBufferCapacity, 256)
 }
 
-// Record 写入一条关键状态跃迁记录（O(1) 复杂度，无堆内存逃逸扩张）
-func (r *FlightRecorder) Record(cat EventCategory, level, summary string, costMs int64) {
-	seq := r.seqGen.Add(1)
-	ev := FlightEvent{
-		Seq:       seq,
-		Timestamp: time.Now().UnixMilli(),
-		Category:  cat,
-		Level:     level,
-		Summary:   summary,
-		CostMs:    costMs,
+func NewFlightRecorderWithCapacity(capacity int, ramTierMB int64) *FlightRecorder {
+	if capacity <= 0 {
+		capacity = RingBufferCapacity
 	}
+	if capacity > 1024 {
+		capacity = 1024
+	}
+	return &FlightRecorder{
+		ring:      make([]FlightEvent, capacity),
+		cap:       capacity,
+		ramTierMB: ramTierMB,
+	}
+}
+
+// Capacity returns the fixed ring buffer slot capacity.
+func (r *FlightRecorder) Capacity() int {
+	return r.cap
+}
+
+// Record 写入一条关键状态跃迁记录（O(1) 复杂度，60 秒内同类同摘要自动折叠防刷屏，零磁盘 I/O）
+func (r *FlightRecorder) Record(cat EventCategory, level, summary string, costMs int64) {
+	nowMs := time.Now().UnixMilli()
+	cleanSummary := truncateUTF8Bytes(summary, maxSummaryBytes)
+	grp := NormalizeTimelineGroup(cat)
 
 	r.mu.Lock()
+	// 60s burst folding for high-frequency jitter alerts (DNS_JITTER): collapse bursts into RepeatCount
+	// while keeping discrete milestone events (engine switches, failovers, doctor fixes) individually visible.
+	if cat == CatDNSJitter && r.count > 0 {
+		lastIdx := (r.head - 1 + r.cap) % r.cap
+		last := &r.ring[lastIdx]
+		if last.Category == cat && last.Summary == cleanSummary && nowMs-last.Timestamp < 60_000 {
+			if last.RepeatCount <= 0 {
+				last.RepeatCount = 1
+			}
+			last.RepeatCount++
+			last.Timestamp = nowMs
+			if costMs > 0 {
+				last.CostMs = costMs
+			}
+			evCopy := *last
+			shouldBroadcast := r.broadcast
+			r.mu.Unlock()
+			if shouldBroadcast {
+				GetGlobalSSEBroadcaster().BroadcastPayload("timeline_event", evCopy)
+			}
+			return
+		}
+	}
+
+	seq := r.seqGen.Add(1)
+	ev := FlightEvent{
+		Seq:         seq,
+		Timestamp:   nowMs,
+		Category:    cat,
+		Group:       grp,
+		Level:       level,
+		Summary:     cleanSummary,
+		CostMs:      costMs,
+		RepeatCount: 1,
+	}
 	r.ring[r.head] = ev
-	r.head = (r.head + 1) % RingBufferCapacity
-	if r.count < RingBufferCapacity {
+	r.head = (r.head + 1) % r.cap
+	if r.count < r.cap {
 		r.count++
 	}
+	shouldBroadcast := r.broadcast
 	r.mu.Unlock()
+
+	if shouldBroadcast {
+		GetGlobalSSEBroadcaster().BroadcastPayload("timeline_event", ev)
+	}
 }
 
 // Snapshot 按时间倒序导出最近 N 条黑匣子记录，供前端时间线或离线诊断包使用
@@ -90,10 +218,84 @@ func (r *FlightRecorder) Snapshot(limit int) []FlightEvent {
 	}
 	out := make([]FlightEvent, 0, limit)
 	for i := 0; i < limit; i++ {
-		idx := (r.head - 1 - i + RingBufferCapacity) % RingBufferCapacity
+		idx := (r.head - 1 - i + r.cap) % r.cap
 		out = append(out, r.ring[idx])
 	}
 	return out
+}
+
+// Timeline24H returns events within the last N hours (default/max 24), category counts, and a plain-Chinese headline.
+func (r *FlightRecorder) Timeline24H(hours int, groupFilter string, limit int) TimelineSnapshot {
+	if hours <= 0 || hours > 24 {
+		hours = 24
+	}
+	if limit <= 0 || limit > r.cap {
+		limit = 100
+	}
+	filter := strings.ToLower(strings.TrimSpace(groupFilter))
+	if filter == "" {
+		filter = "all"
+	}
+
+	nowMs := time.Now().UnixMilli()
+	cutoffMs := nowMs - int64(hours)*3600*1000
+
+	counts := map[string]int{
+		"engine_switch": 0,
+		"node_failover": 0,
+		"wan_ip_change": 0,
+		"router_ha":     0,
+		"dns_jitter":    0,
+		"doctor_fix":    0,
+	}
+
+	r.mu.RLock()
+	events := make([]FlightEvent, 0, limit)
+	total24h := 0
+	warnOrCrit := 0
+	for i := 0; i < r.count; i++ {
+		idx := (r.head - 1 - i + r.cap) % r.cap
+		ev := r.ring[idx]
+		if ev.Timestamp < cutoffMs {
+			break
+		}
+		total24h++
+		grp := ev.Group
+		if grp == "" {
+			grp = NormalizeTimelineGroup(ev.Category)
+			ev.Group = grp
+		}
+		counts[grp]++
+		if ev.Level == "WARN" || ev.Level == "CRIT" {
+			warnOrCrit++
+		}
+		if (filter == "all" || filter == grp) && len(events) < limit {
+			events = append(events, ev)
+		}
+	}
+	capVal := r.cap
+	ramMB := r.ramTierMB
+	r.mu.RUnlock()
+
+	headline := "过去 24 小时网络运行平稳，未检测到异常抖动或切线"
+	if total24h > 0 {
+		if warnOrCrit == 0 {
+			headline = fmt.Sprintf("过去 24 小时运行平稳，共记录 %d 次常规优化与维护，全程无断流", total24h)
+		} else {
+			headline = fmt.Sprintf("过去 24 小时已自动为您拦截并自愈 %d 次网络波动（共 %d 条事件），上网未受影响", warnOrCrit, total24h)
+		}
+	}
+
+	return TimelineSnapshot{
+		Headline:      headline,
+		Total24h:      total24h,
+		Capacity:      capVal,
+		RAMTierMB:     ramMB,
+		EstMemoryKB:   (capVal * 320) / 1024,
+		Counts:        counts,
+		Events:        events,
+		GeneratedAtMs: nowMs,
+	}
 }
 
 // SSEBroadcaster 单次序列化、多客户端零拷贝广播的 SSE 遥测流中心

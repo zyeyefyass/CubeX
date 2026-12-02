@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net"
 	"runtime/debug"
+	"strconv"
 	"strings"
 )
 
@@ -1598,7 +1599,9 @@ func (m *Manager) ApplyRouting(targetIP string) (*ApplyResult, error) {
 		}
 	}
 
-	// 6c. Inject Netwatch HA Auto-Failover Probe (毫秒级宕机检测，容器宕机 3 秒自动回退直连)
+	// 6c. Inject Netwatch HA Auto-Failover Probe (v10.1.1 端到端合成 DNS 哨兵 + ROS v7.4+ 原生 http-get 探测，v7.1-7.3 自动兼容回退)
+	_, rosVer := m.checkROSConnection()
+	wantHTTPGet := SupportsNetwatchHTTPGet(rosVer)
 	hasValidNetwatch := false
 	var nwList []map[string]any
 	if nwData, err := m.QueryROS("/tool/netwatch"); err == nil {
@@ -1610,11 +1613,13 @@ func (m *Manager) ApplyRouting(targetIP string) (*ApplyResult, error) {
 			if host == targetIP && strings.Contains(comment, "CubeX") {
 				typ, _ := nw["type"].(string)
 				port, _ := nw["port"].(string)
-				if typ == "tcp-conn" && (port == "2026" || port == "2026/tcp") {
+				if wantHTTPGet && typ == "http-get" && (port == "2026" || port == "2026/tcp") {
+					hasValidNetwatch = true
+				} else if !wantHTTPGet && typ == "tcp-conn" && (port == "2026" || port == "2026/tcp") {
 					hasValidNetwatch = true
 				} else if id != "" {
 					_ = m.DeleteROS("/tool/netwatch/" + id)
-					res.Actions = append(res.Actions, "已将旧版 ICMP Netwatch 升级为应用级 TCP 2026 看门狗")
+					res.Actions = append(res.Actions, "已将旧版 Netwatch 升级为端到端数据面真活性哨兵")
 				}
 			} else if (strings.Contains(comment, "CubeX") || strings.Contains(comment, "MiCube")) && id != "" {
 				_ = m.DeleteROS("/tool/netwatch/" + id)
@@ -1626,19 +1631,19 @@ func (m *Manager) ApplyRouting(targetIP string) (*ApplyResult, error) {
 	downScript := BuildNetwatchDownScript(targetIP, 2026, "223.5.5.5,119.29.29.29", 4)
 
 	if !hasValidNetwatch {
-		nwPayload := map[string]any{
-			"host":          targetIP,
-			"port":          "2026",
-			"interval":      "2s",
-			"timeout":       "1s",
-			"startup-delay": "0s",
-			"type":          "tcp-conn",
-			"comment":       "CubeX-HA-Failover",
-			"up-script":     upScript,
-			"down-script":   downScript,
-		}
+		nwPayload, usedHTTPGet := BuildNetwatchPayload(targetIP, 2026, rosVer, downScript, upScript)
 		if _, err := m.PutROS("/tool/netwatch", nwPayload); err == nil {
-			res.Actions = append(res.Actions, fmt.Sprintf("已注入 Netwatch 应用级 TCP 两阶段防抖探针 (2s/1s 探测 %s:2026 · 2.2秒吸收重启微断 · 0秒精准逃生)", targetIP))
+			if usedHTTPGet {
+				res.Actions = append(res.Actions, fmt.Sprintf("已注入 Netwatch HTTP-GET 端到端真活性哨兵 (3s/1.5s 直探 %s:2026/api/v1/health/dataplane + health.cubex.local 合成 DNS 防假活)", targetIP))
+			} else {
+				res.Actions = append(res.Actions, fmt.Sprintf("检测到 ROS %s (<7.4)，已自动降级为兼容 TCP+合成哨兵探针 (%s:2026)", rosVer, targetIP))
+			}
+		} else if usedHTTPGet {
+			// Legacy ROS v7.1-7.3 rejected http-get parameters: gracefully fall back to tcp-conn + synthetic script
+			fallbackPayload, _ := BuildNetwatchPayload(targetIP, 2026, "7.1", downScript, upScript)
+			if _, fbErr := m.PutROS("/tool/netwatch", fallbackPayload); fbErr == nil {
+				res.Actions = append(res.Actions, fmt.Sprintf("当前 ROS 版本不支持 http-get Netwatch，已自动兼容回退为 TCP+合成探针 (%s:2026)", targetIP))
+			}
 		}
 	} else {
 		for _, nw := range nwList {
@@ -1646,17 +1651,22 @@ func (m *Manager) ApplyRouting(targetIP string) (*ApplyResult, error) {
 			if strings.Contains(comment, "CubeX") {
 				id, _ := nw[".id"].(string)
 				if id != "" {
-					_ = m.PatchROS("/tool/netwatch/"+id, map[string]any{
-						"interval":      "2s",
-						"timeout":       "1s",
+					patch := map[string]any{
+						"interval":      "3s",
+						"timeout":       "1500ms",
 						"startup-delay": "0s",
 						"up-script":     upScript,
 						"down-script":   downScript,
-					})
+					}
+					if wantHTTPGet {
+						patch["http-status-min"] = "200"
+						patch["http-status-max"] = "299"
+					}
+					_ = m.PatchROS("/tool/netwatch/"+id, patch)
 				}
 			}
 		}
-		res.Actions = append(res.Actions, fmt.Sprintf("Netwatch 两阶段防抖 TCP 心跳逃生探针已就绪 (%s:2026 · 2s/1s · 2.2s防抖吸收)", targetIP))
+		res.Actions = append(res.Actions, fmt.Sprintf("Netwatch 端到端合成 DNS 哨兵已就绪 (%s:2026 · /api/v1/health/dataplane + health.cubex.local)", targetIP))
 	}
 
 	// 7. Clean up Stale Non-FIB Tables & Inactive NAT rules
@@ -2386,11 +2396,11 @@ func (m *Manager) GenerateWinBoxScript(targetIP string) string {
 	sb.WriteString("/ipv6 firewall filter add chain=forward protocol=tcp dst-port=53 action=reject reject-with=tcp-reset comment=\"CubeX Block Rogue IPv6 DNS TCP\"\n")
 	sb.WriteString("/ipv6 firewall filter add chain=forward protocol=tcp dst-port=853 action=reject reject-with=tcp-reset comment=\"CubeX Block Rogue IPv6 DoT 853\"\n\n")
 
-	sb.WriteString("# 11. 注入 Netwatch 应用级 TCP 2026 心跳看门狗 (两阶段防抖: 2.2秒吸收容器重启微断，全网零闪断无感容灾)\n")
+	sb.WriteString("# 11. 注入 Netwatch 端到端合成 DNS 真活性哨兵 (ROS v7.4+ 优先 http-get 直探 /api/v1/health/dataplane，旧版自动回退)\n")
 	sb.WriteString("/tool/netwatch remove [find comment~\"CubeX\"]\n")
 	downScriptEsc := escapeROSQuotedString(BuildNetwatchDownScript(targetIP, 2026, "223.5.5.5,119.29.29.29", 4))
 	upScriptEsc := escapeROSQuotedString(BuildNetwatchUpScript(targetIP, 2026))
-	sb.WriteString(fmt.Sprintf("/tool/netwatch add host=%s port=2026 type=tcp-conn interval=2s timeout=1s comment=\"CubeX-HA-Failover\" down-script=\"%s\" up-script=\"%s\"\n\n", targetIP, downScriptEsc, upScriptEsc))
+	sb.WriteString(fmt.Sprintf(":do { /tool/netwatch add host=%s port=2026 type=http-get http-status-min=200 http-status-max=299 interval=3s timeout=1500ms comment=\"CubeX-HA-Failover\" down-script=\"%s\" up-script=\"%s\" } on-error={ /tool/netwatch add host=%s port=2026 type=tcp-conn interval=2s timeout=1s comment=\"CubeX-HA-Failover\" down-script=\"%s\" up-script=\"%s\" }\n\n", targetIP, downScriptEsc, upScriptEsc, targetIP, downScriptEsc, upScriptEsc))
 
 	sb.WriteString(":put \"==========================================================\"\n")
 	sb.WriteString(":put \"✅ CubeX RouterOS 防火墙与策略路由已全自动配置完毕！\"\n")
@@ -2968,7 +2978,82 @@ func (m *Manager) EnsureBridgeDAIProtection(targetIP string) (bool, string) {
 	return restored, "ROS 7.25 DAI 防护就绪 · veth 端口自动信任完毕"
 }
 
-// BuildNetwatchDownScript generates a two-stage anti-flapping Netwatch down-script for RouterOS v7.
+// ParseROSVersion parses major and minor version numbers from RouterOS version strings (e.g. "7.14.3 (stable)").
+func ParseROSVersion(ver string) (major, minor int, ok bool) {
+	v := strings.TrimSpace(ver)
+	if v == "" {
+		return 0, 0, false
+	}
+	if sp := strings.IndexAny(v, " ("); sp > 0 {
+		v = v[:sp]
+	}
+	v = strings.TrimPrefix(strings.TrimPrefix(v, "v"), "V")
+	parts := strings.Split(v, ".")
+	if len(parts) < 2 {
+		return 0, 0, false
+	}
+	maj, err1 := strconv.Atoi(parts[0])
+	// Minor part may carry suffix like "14beta2"
+	minDigits := parts[1]
+	for i := 0; i < len(minDigits); i++ {
+		if minDigits[i] < '0' || minDigits[i] > '9' {
+			minDigits = minDigits[:i]
+			break
+		}
+	}
+	min, err2 := strconv.Atoi(minDigits)
+	if err1 != nil || err2 != nil {
+		return 0, 0, false
+	}
+	return maj, min, true
+}
+
+// SupportsNetwatchHTTPGet reports whether RouterOS supports native Netwatch type=http-get (introduced in ROS v7.4).
+// When version cannot be parsed (empty), defaults to true and relies on PutROS fallback on rejection.
+func SupportsNetwatchHTTPGet(ver string) bool {
+	maj, min, ok := ParseROSVersion(ver)
+	if !ok {
+		return true
+	}
+	return maj > 7 || (maj == 7 && min >= 4)
+}
+
+// BuildNetwatchPayload builds the RouterOS /tool/netwatch payload, using native http-get on ROS v7.4+
+// and gracefully falling back to tcp-conn on ROS v7.1-7.3.
+func BuildNetwatchPayload(targetIP string, controlPort int, rosVersion, downScript, upScript string) (map[string]any, bool) {
+	if controlPort <= 0 {
+		controlPort = 2026
+	}
+	if SupportsNetwatchHTTPGet(rosVersion) {
+		return map[string]any{
+			"host":            targetIP,
+			"port":            strconv.Itoa(controlPort),
+			"type":            "http-get",
+			"http-status-min": "200",
+			"http-status-max": "299",
+			"interval":        "3s",
+			"timeout":         "1500ms",
+			"startup-delay":   "0s",
+			"comment":         "CubeX-HA-Failover",
+			"up-script":       upScript,
+			"down-script":     downScript,
+		}, true
+	}
+	return map[string]any{
+		"host":          targetIP,
+		"port":          strconv.Itoa(controlPort),
+		"type":          "tcp-conn",
+		"interval":      "2s",
+		"timeout":       "1s",
+		"startup-delay": "0s",
+		"comment":       "CubeX-HA-Failover",
+		"up-script":     upScript,
+		"down-script":   downScript,
+	}, false
+}
+
+// BuildNetwatchDownScript generates a two-stage anti-flapping Netwatch down-script for RouterOS v7
+// with end-to-end /api/v1/health/dataplane + synthetic DNS health.cubex.local sentinel verification.
 func BuildNetwatchDownScript(targetIP string, controlPort int, fallbackDNS string, graceTicks int) string {
 	if controlPort <= 0 {
 		controlPort = 2026
@@ -2979,20 +3064,21 @@ func BuildNetwatchDownScript(targetIP string, controlPort int, fallbackDNS strin
 	if graceTicks <= 0 {
 		graceTicks = 4
 	}
-	healthURL := fmt.Sprintf("http://%s:%d/healthz/dataplane", targetIP, controlPort)
-	s := fmt.Sprintf(`:global cubexForceBypass; :local recovered false; :if ($cubexForceBypass != true) do={ :local i 0; :while (($i < %d) && (!$recovered)) do={ :delay 550ms; :set i ($i + 1); :if ([/ping %s count=1 interval=200ms] > 0) do={ :do { /tool fetch url="%s" http-method=get output=none as-value; :set recovered true; } on-error={}; }; }; }; :if ($recovered) do={ :log info "CubeX HA: Transient reload (<2.2s) absorbed smoothly, 0 route/DNS flap."; } else={ :local activeRoutes [/ip route find where comment~"CubeX-FakeIP-Backtrack" and !disabled]; :if ([:len $activeRoutes] > 0) do={ /ip route disable $activeRoutes; /ip dns set servers=%s; /ip dns cache flush; :log warning "CubeX HA: L2 Escape activated! Switched to RouterOS native DNS (%s)."; }; :local activeDnsNats [/ip firewall nat find where comment~"CubeX-Client-DNS-Redirect" and !disabled]; :if ([:len $activeDnsNats] > 0) do={ /ip firewall nat disable $activeDnsNats; :log warning "CubeX HA: Suspended client DNS redirect on escape to prevent TV blackouts."; }; };`,
-		graceTicks, targetIP, healthURL, fallbackDNS, fallbackDNS)
+	healthURL := fmt.Sprintf("http://%s:%d/api/v1/health/dataplane", targetIP, controlPort)
+	s := fmt.Sprintf(`:global cubexForceBypass; :local recovered false; :if ($cubexForceBypass != true) do={ :local i 0; :while (($i < %d) && (!$recovered)) do={ :delay 550ms; :set i ($i + 1); :if ([/ping %s count=1 interval=200ms] > 0) do={ :local httpOk false; :local dnsOk false; :do { /tool fetch url="%s" http-method=get output=none as-value; :set httpOk true; } on-error={}; :if ($httpOk) do={ :do { :local sIp [:resolve health.cubex.local server=%s]; :if ($sIp = 127.0.20.26) do={ :set dnsOk true; }; } on-error={}; }; :if ($httpOk && $dnsOk) do={ :set recovered true; }; }; }; }; :if ($recovered) do={ :log info "CubeX HA: Transient reload (<2.2s) absorbed smoothly, 0 route/DNS flap."; } else={ :local activeRoutes [/ip route find where comment~"CubeX-FakeIP-Backtrack" and !disabled]; :if ([:len $activeRoutes] > 0) do={ /ip route disable $activeRoutes; /ip dns set servers=%s; /ip dns cache flush; :log warning "CubeX HA: L2 Escape activated! Switched to RouterOS native DNS (%s)."; }; :local activeDnsNats [/ip firewall nat find where comment~"CubeX-Client-DNS-Redirect" and !disabled]; :if ([:len $activeDnsNats] > 0) do={ /ip firewall nat disable $activeDnsNats; :log warning "CubeX HA: Suspended client DNS redirect on escape to prevent TV blackouts."; }; };`,
+		graceTicks, targetIP, healthURL, targetIP, fallbackDNS, fallbackDNS)
 	return compactROSScript(s)
 }
 
-// BuildNetwatchUpScript generates a state-aware anti-flapping Netwatch up-script for RouterOS v7.
+// BuildNetwatchUpScript generates a state-aware anti-flapping Netwatch up-script for RouterOS v7
+// requiring both /api/v1/health/dataplane 200 OK and health.cubex.local -> 127.0.20.26 synthetic DNS proof.
 func BuildNetwatchUpScript(targetIP string, controlPort int) string {
 	if controlPort <= 0 {
 		controlPort = 2026
 	}
-	healthURL := fmt.Sprintf("http://%s:%d/healthz/dataplane", targetIP, controlPort)
-	s := fmt.Sprintf(`:global cubexForceBypass; :local escapedRoutes [/ip route find where comment~"CubeX-FakeIP-Backtrack" and disabled]; :local curDns [:tostr [/ip dns get servers]]; :if (([:len $escapedRoutes] > 0) || ($curDns != "%s")) do={ :delay 1200ms; :local ready false; :if ([/ping %s count=1 interval=200ms] > 0) do={ :do { /tool fetch url="%s" http-method=get output=none as-value; :set ready true; } on-error={}; }; :if (!$ready) do={ :log warning "CubeX HA: Port up but /healthz not ready after dampening window, holding escape state."; } else={ :set cubexForceBypass false; /ip dns set servers=%s; :if ([:len $escapedRoutes] > 0) do={ /ip route enable $escapedRoutes; }; :local disabledDnsNats [/ip firewall nat find where comment~"CubeX-Client-DNS-Redirect" and disabled]; :if ([:len $disabledDnsNats] > 0) do={ /ip firewall nat enable $disabledDnsNats; :log info "CubeX HA: Re-enabled client DNS redirect."; }; /ip dns cache flush; :log info "CubeX HA: Service verified stable, restored Fake-IP backtrack and CubeX DNS."; }; };`,
-		targetIP, targetIP, healthURL, targetIP)
+	healthURL := fmt.Sprintf("http://%s:%d/api/v1/health/dataplane", targetIP, controlPort)
+	s := fmt.Sprintf(`:global cubexForceBypass; :local escapedRoutes [/ip route find where comment~"CubeX-FakeIP-Backtrack" and disabled]; :local curDns [:tostr [/ip dns get servers]]; :if (([:len $escapedRoutes] > 0) || ($curDns != "%s")) do={ :delay 1200ms; :local ready false; :if ([/ping %s count=1 interval=200ms] > 0) do={ :local httpOk false; :local dnsOk false; :do { /tool fetch url="%s" http-method=get output=none as-value; :set httpOk true; } on-error={}; :if ($httpOk) do={ :do { :local sIp [:resolve health.cubex.local server=%s]; :if ($sIp = 127.0.20.26) do={ :set dnsOk true; }; } on-error={}; }; :if ($httpOk && $dnsOk) do={ :set ready true; }; }; :if (!$ready) do={ :log warning "CubeX HA: Port up but dataplane/DNS sentinel not ready after dampening window, holding escape state."; } else={ :set cubexForceBypass false; /ip dns set servers=%s; :if ([:len $escapedRoutes] > 0) do={ /ip route enable $escapedRoutes; }; :local disabledDnsNats [/ip firewall nat find where comment~"CubeX-Client-DNS-Redirect" and disabled]; :if ([:len $disabledDnsNats] > 0) do={ /ip firewall nat enable $disabledDnsNats; :log info "CubeX HA: Re-enabled client DNS redirect."; }; /ip dns cache flush; :log info "CubeX HA: Service verified stable (dataplane + synthetic DNS), restored Fake-IP backtrack and CubeX DNS."; }; };`,
+		targetIP, targetIP, healthURL, targetIP, targetIP)
 	return compactROSScript(s)
 }
 

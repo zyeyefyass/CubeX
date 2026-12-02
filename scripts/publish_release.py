@@ -66,19 +66,19 @@ TAG = get_tag()
 
 RELEASE_TITLE = f"CubeX {TAG}"
 
-RELEASE_BODY = f"""## CubeX {TAG} 家庭极简双视图、免查 IP 直达与影音分流实证里程碑
+RELEASE_BODY = f"""## CubeX {TAG} 主路由防假活哨兵、故障线路秒级自愈、24h 健康时间轴与 ARMv7 支持
 
-作为满 9 进位的 `{TAG}` 里程碑版本，本次更新全面降低了家庭新手的使用门槛：支持 `cubex.local` 免查 IP 直接进后台、自动识别主路由型号、提供默认极简视图与四大家庭保护场景，并彻底打通局域网设备「旁路 / 影音 / 直连」三档真实生效与一键验档，老用户可在后台直接原地在线升级。
+作为三步架构升级的收官版本，本次更新补齐了主路由端到端防假活逃生、业务连接连续超时秒级切节点、零闪存磨损的 24 小时网络健康时间轴，并响应社区需求新增 `Linux armv7l (Beta)` 32 位设备支持，老用户可在后台直接原地在线升级。
 
 ### 本版更新重点
-* **默认「极简模式」+「专家模式」一键切换与四大家庭场景**：首次打开默认展示清爽的极简控制台（顶栏随时切回完整专家视图），内置「家人与智能家居纯直连保护伞」「NAS 海报刮削加速与 PT 大流量直连锁死」「主机游戏低延迟」及「光猫/普通硬路由单设备按需接入向导」四大真实联动开关。
-* **`http://cubex.local:2026` 免查 IP 直达 + 主路由自动识别**：内置极轻量局域网域名应答与双核本地解析保底，安装后无需去路由器后台翻找分配的 IP 即可直达控制台；`/deploy` 部署向导自动识别上级主路由品牌型号并匹配对应配置步骤。
-* **设备「旁路 / 影音 / 直连」双核闭环与一键验档**：修复 `sing-box` 下影音模式规则混写导致部分刮削与镜像域名未走加速的问题，统一设备切档即时热重载链路，并在设备卡片新增「验档」按钮，直接查看已生效规则数与实时连接去向。
-* **16 项常见动态域名（DDNS）直连白名单与日志体验优化**：双核默认置顶放行阿里云、DNSPod、花生壳、3322、群晖等宽带公网 IP 探测与更新域名，防止动态域名解析拿到代理地址；同时对齐北京时间显示并折叠常规节点测速刷屏提示。
+* **三大主路由端到端防假活哨兵（告别“连得上后台却上不了网”）**：升级数据面四维真源健康检查与专属哨兵域名 `health.cubex.local` 校验，同步改进 RouterOS、OpenWrt 与爱快共生守护逻辑；一旦遇到代理内核卡死、虚拟网卡异常或 `:53` 解析失效，主路由可在数秒内自动切回宽带纯直连保底，恢复后平滑回切。
+* **真实流量连续超时秒级无感切节点**：实时感知代理出站连续连接超时与握手失败（智能排除单个网站自身故障、常规 UDP 探测回退及本机宽带断网），1–2 秒内自动切往健康备选线路并对异常线路执行阶梯冷却，不必再干等下一轮定时测速。
+* **零闪存磨损「24 小时网络健康时间轴」**：采用纯内存环形记录（256MB 低内存设备自动限容，零磁盘写入不伤闪存），用通俗大白话记录过去 24 小时的内核热切、线路自动避障、宽带重拨换 IP、主路由逃生及体检修复事件，昨晚网络为什么波动一眼可查。
+* **新增 `Linux armv7l (Beta)` 32 位架构支持与 10 连热切零断流验证**：全面清理 32 位内存对齐隐患，新增 `linux-armv7` 独立安装包、`install.sh` 自动识别、在线升级适配及 Docker `linux/arm/v7` 镜像（支持玩客云、32 位树莓派及 ARMv7 设备）；并通过 256MB 极限内存下持续长连接 + 高频 DNS 并发连续 10 次双核热切 0 断流压测。
 
 ---
 
-### 📦 资产下载与校验清单 (Release Assets · 共 15 项产物)
+### 📦 资产下载与校验清单 (Release Assets · 共 17 项产物)
 
 > [!TIP]
 > **各平台底座发布物对照表**：请根据您的宿主底座与硬件架构选择对应的下载资产（完整包内置双核与全量 105 套规则）：
@@ -95,11 +95,13 @@ RELEASE_BODY = f"""## CubeX {TAG} 家庭极简双视图、免查 IP 直达与影
 | `CubeX-{TAG}-docker-arm64.tar.gz` | 通用 Docker / 树莓派 / ARM64 NAS | ARM64 容器离线镜像压缩包（供 Docker 后台手动离线导入及 `install.sh` 无代理兜底使用） |
 | `CubeX-{TAG}-linux-amd64.zip` | 通用 Linux (x86_64 / Debian / PVE) | 完整离线归档包（脚本自动拉取与无代理离线放置专用，含 `bin/cubex` 与双核） |
 | `CubeX-{TAG}-linux-arm64.zip` | 通用 Linux (ARM64 / aarch64) | ARM64 完整离线归档包（脚本自动拉取与无代理离线放置专用，含 `bin/cubex` 与双核） |
+| `CubeX-{TAG}-linux-armv7.zip` | 通用 Linux (ARMv7l / 32 位 Beta) | ARMv7 完整离线归档包（适配玩客云 / 32 位树莓派，含 `bin/cubex` 与双核） |
 | `cubexd-linux-amd64` | Linux x86_64 (单二进制) | 后端控制面主守护进程单二进制（面板自更新原地热升级专用） |
 | `cubexd-linux-arm64` | Linux ARM64 (单二进制) | ARM64 后端控制面主守护进程单二进制（面板自更新原地热升级专用） |
-| `setup-routeros-v7.rsc` | RouterOS v7 全自动脚本 | RouterOS 容器自动部署、策略路由与看门狗合一编排脚本 |
-| `install.sh` | 统一全平台一键安装脚本 | 4 类宿主统一入口（PVE LXC / 通用 Linux 与爱快 KVM 虚拟机 / 已装 Docker 的 OpenWrt·iStoreOS / 飞牛 fnOS SSH；不支持爱快物理宿主机、RouterOS 及无 Docker 的 OpenWrt 纯原生直装；支持 `--platform=` / `--pkg=` / `--port=` / `--uninstall` / `--purge`） |
-| `SHA256SUMS` | 全平台校验文件 | 全部 15 项发布产物完整性 SHA256 校验清单（含 14 条资产摘要） |
+| `cubexd-linux-armv7` | Linux ARMv7l (单二进制 · Beta) | 32 位 ARMv7 后端控制面单二进制（面板自更新原地热升级专用） |
+| `setup-routeros-v7.rsc` | RouterOS v7 全自动脚本 | RouterOS 容器自动部署、策略路由与端到端看门狗合一编排脚本 |
+| `install.sh` | 统一全平台一键安装脚本 | 4 类宿主统一入口（自动识别 `amd64 / arm64 / armv7l`；PVE LXC / 通用 Linux 与爱快 KVM 虚拟机 / 已装 Docker 的 OpenWrt·iStoreOS / 飞牛 fnOS SSH） |
+| `SHA256SUMS` | 全平台校验文件 | 全部 17 项发布产物完整性 SHA256 校验清单（含 16 条资产摘要） |
 """
 
 
@@ -389,8 +391,10 @@ def main(skip_retention: bool = False):
         f"CubeX-{TAG}-docker-arm64.tar.gz",
         f"CubeX-{TAG}-linux-amd64.zip",
         f"CubeX-{TAG}-linux-arm64.zip",
+        f"CubeX-{TAG}-linux-armv7.zip",
         "cubexd-linux-amd64",
         "cubexd-linux-arm64",
+        "cubexd-linux-armv7",
         "setup-routeros-v7.rsc",
         "install.sh",
         "SHA256SUMS",
@@ -583,9 +587,10 @@ def build_dockerhub_description(tag: str, highlights: str = "") -> tuple[str, st
 
 ## 硬件指令集、老内核与挂载规范
 
-1. **多架构通用兼容（`linux/amd64` & `linux/arm64`）**：
+1. **多架构通用兼容（`linux/amd64`、`linux/arm64` & `linux/arm/v7 (Beta)`）**：
    - `amd64` 容器镜像内置官方 **`-compatible-` 通用指令集**核心，稳定运行于 Intel Celeron **J4125** / N100 等无 AVX2 指令集的老旧 x86_64 CPU；
-   - `arm64` 镜像原生适配树莓派、ARM64 软路由与各类 ARM NAS 设备。
+   - `arm64` 镜像原生适配树莓派、ARM64 软路由与各类 ARM NAS 设备；
+   - `arm/v7 (Beta)` 镜像新增适配玩客云、32 位树莓派及 ARMv7l 设备。
 2. **老旧内核自动适配**：
    - 针对群晖 DSM 7.x（Linux `4.4` 内核）等老内核环境自动切换兼容协议栈；启动前自动预检 `/dev/net/tun` 与宿主 DNS 自环状态。
 3. **容器核心路径规范（必读）**：

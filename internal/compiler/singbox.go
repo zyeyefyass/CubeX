@@ -411,6 +411,7 @@ func BuildSingBoxWithResolvConfAndSlot(ir *schema.ConfigIR, resolvConfPath strin
 					"1.1.1.1":            []string{"1.1.1.1"},
 					"8.8.8.8":            []string{"8.8.8.8"},
 				}
+				pre[CubexHealthSentinelHost] = []string{CubexHealthSentinelIPv4}
 				if lanIP := ResolveCubexLocalIPv4(ir.Network.LocalLANIP); lanIP != "" {
 					pre[CubexLocalHostname] = []string{lanIP}
 				}
@@ -504,6 +505,13 @@ func BuildSingBoxWithResolvConfAndSlot(ir *schema.ConfigIR, resolvConfPath strin
 				}
 
 			}
+
+			rules = append(rules, map[string]any{
+				"domain": []string{CubexHealthSentinelHost},
+				"action": "predefined",
+				"rcode":  "NOERROR",
+				"answer": []string{fmt.Sprintf("%s. 5 IN A %s", CubexHealthSentinelHost, CubexHealthSentinelIPv4)},
+			})
 
 			cubexLocalIP := ResolveCubexLocalIPv4(ir.Network.LocalLANIP)
 			if cubexLocalIP != "" {

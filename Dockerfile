@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 # ═════════════════════════════════════════════════════════════════════════════
 # CubeX High-Performance Dual-Engine Gateway Dockerfile
-# Multi-Arch Support: linux/amd64, linux/arm64
+# Multi-Arch Support: linux/amd64, linux/arm64, linux/arm/v7 (Beta)
 # ═════════════════════════════════════════════════════════════════════════════
 
 # Stage 1: Build Web Frontend
@@ -17,17 +17,21 @@ FROM --platform=$BUILDPLATFORM golang:1.26-alpine AS server-builder
 ENV GOTOOLCHAIN=auto
 ARG TARGETOS
 ARG TARGETARCH
+ARG TARGETVARIANT
 WORKDIR /build/gateway
 COPY go.mod go.sum ./
 RUN go mod download
 COPY . .
 COPY --from=web-builder /build/cmd/cubexd/dist ./cmd/cubexd/dist
-RUN CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} \
+RUN GOARM_VAL="" && \
+    if [ "${TARGETARCH}" = "arm" ] && [ "${TARGETVARIANT}" = "v7" ]; then GOARM_VAL="7"; fi && \
+    CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} GOARM=${GOARM_VAL} \
     go build -trimpath -ldflags="-s -w" -o /out/cubexd ./cmd/cubexd
 
 # Stage 3: Minimal Runtime Container
 FROM --platform=$TARGETPLATFORM alpine:3.21 AS runtime
 ARG TARGETARCH
+ARG TARGETVARIANT
 ARG CUBEX_VERSION=""
 
 # Install essential network tools for transparent proxy, TUN, and routing (both cores are pure static ELFs)
@@ -62,9 +66,13 @@ RUN mkdir -p /app/bin /app/store /app/etc /app/data /app/defaults/etc /app/defau
 COPY --from=server-builder /out/cubexd /app/bin/cubexd
 COPY meta.json /app/meta.json
 
-# Copy pre-compiled Multi-Arch Cores (mihomo & sing-box) based on TARGETARCH
-COPY bin/${TARGETARCH}/mihomo /app/bin/mihomo
-COPY bin/${TARGETARCH}/sing-box /app/bin/sing-box
+# Copy pre-compiled Multi-Arch Cores (mihomo & sing-box) based on TARGETARCH / TARGETVARIANT
+COPY bin/ /tmp/cubex-bin/
+RUN CORE_ARCH="${TARGETARCH}" && \
+    if [ "${TARGETARCH}" = "arm" ] && [ "${TARGETVARIANT}" = "v7" ]; then CORE_ARCH="armv7"; fi && \
+    cp "/tmp/cubex-bin/${CORE_ARCH}/mihomo" /app/bin/mihomo && \
+    cp "/tmp/cubex-bin/${CORE_ARCH}/sing-box" /app/bin/sing-box && \
+    rm -rf /tmp/cubex-bin
 
 # Copy default configurations, rulesets (MRS / SRS) and geodata
 COPY etc/GeoIP.dat etc/geosite.dat /app/defaults/etc/

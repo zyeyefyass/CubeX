@@ -533,6 +533,54 @@ func (m *Manager) GetOverview() map[string]any {
 
 // ──────────────────────────────────────────────
 
+// normalizeReleaseArch maps Go runtime.GOARCH to CubeX / upstream release architecture naming.
+// Notably Go reports 32-bit ARM as "arm", while upstream Mihomo / sing-box / CubeX assets use "armv7".
+func normalizeReleaseArch(goarch string) string {
+	switch strings.ToLower(strings.TrimSpace(goarch)) {
+	case "amd64", "x86_64":
+		return "amd64"
+	case "arm64", "aarch64":
+		return "arm64"
+	case "arm", "armv7", "armv7l", "armhf":
+		return "armv7"
+	default:
+		return strings.ToLower(strings.TrimSpace(goarch))
+	}
+}
+
+func mihomoAssetNameForArch(goarch, latestTag string) (string, error) {
+	switch normalizeReleaseArch(goarch) {
+	case "amd64":
+		return fmt.Sprintf("mihomo-linux-amd64-compatible-%s.gz", latestTag), nil
+	case "arm64":
+		return fmt.Sprintf("mihomo-linux-arm64-%s.gz", latestTag), nil
+	case "armv7":
+		return fmt.Sprintf("mihomo-linux-armv7-%s.gz", latestTag), nil
+	default:
+		return "", fmt.Errorf("unsupported architecture: %s", goarch)
+	}
+}
+
+func singboxTargetArchForGOARCH(goarch string) (string, error) {
+	switch normalizeReleaseArch(goarch) {
+	case "amd64":
+		return "amd64", nil
+	case "arm64":
+		return "arm64", nil
+	case "armv7":
+		return "armv7", nil
+	default:
+		return "", fmt.Errorf("unsupported architecture: %s", goarch)
+	}
+}
+
+func cubexPanelAssetNameForArch(goos, goarch string) string {
+	if goos == "windows" {
+		return "cubexd.exe"
+	}
+	return fmt.Sprintf("cubexd-linux-%s", normalizeReleaseArch(goarch))
+}
+
 // UpgradePanel downloads the latest cubexd binary and restarts the panel process.
 
 func (m *Manager) UpgradePanel(force bool, restartFn func() error) (string, error) {
@@ -559,7 +607,7 @@ func (m *Manager) UpgradePanel(force bool, restartFn func() error) (string, erro
 
 	log.Printf("[Upgrade] Starting CubeX panel upgrade: %s -> %s", currTag, latestTag)
 
-	arch := runtime.GOARCH
+	arch := normalizeReleaseArch(runtime.GOARCH)
 
 	destPath, err := os.Executable()
 
@@ -585,13 +633,7 @@ func (m *Manager) UpgradePanel(force bool, restartFn func() error) (string, erro
 
 	// Try candidate 1: direct binary asset
 
-	assetName := fmt.Sprintf("cubexd-linux-%s", arch)
-
-	if runtime.GOOS == "windows" {
-
-		assetName = "cubexd.exe"
-
-	}
+	assetName := cubexPanelAssetNameForArch(runtime.GOOS, arch)
 
 	customBase := strings.TrimRight(strings.TrimSpace(os.Getenv("CUBEX_PANEL_UPDATE_BASE_URL")), "/")
 	binURL := fmt.Sprintf(
@@ -806,15 +848,9 @@ func (m *Manager) UpgradeMihomoCore(restartFn func() error) (string, error) {
 
 	log.Printf("[ROS] Upgrading mihomo from %s to %s", currentVer, latestTag)
 
-	arch := runtime.GOARCH
-	var assetName string
-	switch arch {
-	case "amd64":
-		assetName = fmt.Sprintf("mihomo-linux-amd64-compatible-%s.gz", latestTag)
-	case "arm64":
-		assetName = fmt.Sprintf("mihomo-linux-arm64-%s.gz", latestTag)
-	default:
-		return "", fmt.Errorf("unsupported architecture: %s", arch)
+	assetName, err := mihomoAssetNameForArch(runtime.GOARCH, latestTag)
+	if err != nil {
+		return "", err
 	}
 
 	downloadURL := m.optimizeURL(fmt.Sprintf(
@@ -901,15 +937,9 @@ func (m *Manager) UpgradeSingboxCore(restartFn func() error) (string, error) {
 
 	log.Printf("[ROS] Upgrading sing-box from %s to %s", currentVer, latestTag)
 
-	arch := runtime.GOARCH
-	var targetArch string
-	switch arch {
-	case "amd64":
-		targetArch = "amd64"
-	case "arm64":
-		targetArch = "arm64"
-	default:
-		return "", fmt.Errorf("unsupported architecture: %s", arch)
+	targetArch, err := singboxTargetArchForGOARCH(runtime.GOARCH)
+	if err != nil {
+		return "", err
 	}
 
 	verNum := strings.TrimPrefix(latestTag, "v")
@@ -1426,7 +1456,7 @@ func (m *Manager) TriggerROSFirmwareUpgrade() error {
 // ──────────────────────────────────────────────
 
 func (m *Manager) getLocalPanelVersion() string {
-	return "v10.1.0"
+	return "v10.1.1"
 
 }
 
@@ -1981,8 +2011,10 @@ func (m *Manager) resolveLocalCoreBinary(baseName string) (string, os.FileInfo, 
 			filepath.Join(m.binDir, "windows", baseName+".exe"),
 		}
 	} else {
+		normArch := normalizeReleaseArch(runtime.GOARCH)
 		candidates = []string{
 			filepath.Join(m.binDir, baseName),
+			filepath.Join(m.binDir, normArch, baseName),
 			filepath.Join(m.binDir, runtime.GOARCH, baseName),
 		}
 	}

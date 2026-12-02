@@ -11,7 +11,6 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
-	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -512,7 +511,7 @@ func (m *Manager) switchEngineMBBLocked(
 	if m.ir != nil {
 		res.ActiveRules = len(m.ir.Rules)
 		m.ir.Meta.ActiveEngine = target
-		appliedVer := atomic.AddUint64(&m.irVersion, 1)
+		appliedVer := m.irVersion.Add(1)
 		m.appliedIRVersion = appliedVer
 		if data, mErr := json.MarshalIndent(m.ir, "", "  "); mErr == nil {
 			_ = schema.WriteFileAtomicSecure(filepath.Join(layout.DataDir, "config.ir.json"), data)

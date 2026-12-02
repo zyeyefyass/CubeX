@@ -383,6 +383,7 @@ func ResolveDomainDNSPolicy(ir *schema.ConfigIR, hasCNDomainMRS bool) DomainDNSP
 			appendFakeIP(ddns)
 		}
 		appendFakeIP(CubexLocalHostname)
+		appendFakeIP(CubexHealthSentinelHost)
 	}
 
 	for _, f := range ir.DNS.FakeIPFilter {

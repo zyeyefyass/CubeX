@@ -540,6 +540,7 @@ func BuildMihomoWithSlot(ir *schema.ConfigIR, slot *SlotCompileOptions) ([]byte,
 		"doh.pub": []string{"1.12.12.12", "120.53.53.53"},
 	}
 
+	hostsMap[CubexHealthSentinelHost] = CubexHealthSentinelIPv4
 	if lanIP := ResolveCubexLocalIPv4(ir.Network.LocalLANIP); lanIP != "" {
 		hostsMap[CubexLocalHostname] = lanIP
 	}

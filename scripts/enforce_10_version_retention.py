@@ -138,7 +138,7 @@ def plan_local_dist_to_delete(files, keep_tags, pinned_tags=None):
     effective_keep = set(keep_tags or []) | pinned
     essential_scripts = {
         'install.sh', 'setup-routeros-v7.rsc',
-        'cubexd-linux-amd64', 'cubexd-linux-arm64'
+        'cubexd-linux-amd64', 'cubexd-linux-arm64', 'cubexd-linux-armv7'
     }
     to_delete = []
     for f in (files or []):

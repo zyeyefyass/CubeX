@@ -581,6 +581,100 @@ func (s *EWMAScheduler) SetNodePenalizedForTest(nodeName string, until time.Time
 	s.penalizedUntil[nodeName] = until
 }
 
+// PenalizeAndRotateNode penalizes a specific failing node across all managed groups currently selecting it
+// and immediately rotates to the best non-quarantined backup node. If every candidate is under cooldown,
+// it halts rotation cleanly to prevent all-down ping-pong storms.
+func (s *EWMAScheduler) PenalizeAndRotateNode(nodeName, reason string, cooldown time.Duration) (rotatedGroups []string, nextNode string) {
+	if nodeName == "" {
+		return nil, ""
+	}
+	if cooldown <= 0 {
+		cooldown = 60 * time.Second
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+
+	proxies, err := s.fetchProxiesSnapshot(ctx)
+	if err != nil {
+		s.logErrorThrottled("被动熔断轮换拉取内核节点快照失败", err)
+		return nil, ""
+	}
+	groups := s.filterManagedGroups(proxies)
+	if len(groups) == 0 {
+		return nil, ""
+	}
+
+	now := time.Now()
+	s.mu.Lock()
+	s.sweepPenaltiesLocked(now)
+	if s.penalizedUntil == nil {
+		s.penalizedUntil = make(map[string]time.Time)
+	}
+	s.penalizedUntil[nodeName] = now.Add(cooldown)
+	s.mu.Unlock()
+
+	if s.ewma != nil {
+		s.ewma.RecordSample(nodeName, 9999, false)
+		s.ewma.RecordSample(nodeName, 9999, false)
+	}
+
+	isCandidateBlocked := func(cand string) bool {
+		if cand == nodeName {
+			return true
+		}
+		if s.circuitBreaker != nil && s.circuitBreaker.IsNodeQuarantined(cand) {
+			return true
+		}
+		s.mu.Lock()
+		until, ok := s.penalizedUntil[cand]
+		s.mu.Unlock()
+		return ok && time.Now().Before(until)
+	}
+
+	for _, g := range groups {
+		if g.Now != nodeName || len(g.All) <= 1 {
+			continue
+		}
+		realCandidates := filterRealNodes(g.All, proxies)
+		if len(realCandidates) <= 1 {
+			continue
+		}
+
+		chosen := ""
+		if s.ewma != nil {
+			for _, cand := range s.ewma.RankNodes(realCandidates) {
+				if !isCandidateBlocked(cand.NodeName) {
+					chosen = cand.NodeName
+					break
+				}
+			}
+		}
+		if chosen == "" {
+			for _, cand := range realCandidates {
+				if !isCandidateBlocked(cand) {
+					chosen = cand
+					break
+				}
+			}
+		}
+		if chosen == "" {
+			// All candidates are quarantined/cooling: stop rotating to prevent ping-pong storm.
+			continue
+		}
+
+		if err := s.switchClashGroup(ctx, g.Name, chosen); err != nil {
+			s.logErrorThrottled(fmt.Sprintf("被动熔断切换策略组 [%s -> %s] 失败", g.Name, chosen), err)
+			continue
+		}
+		s.recordSwitch(g.Name, nodeName, chosen, reason, true)
+		rotatedGroups = append(rotatedGroups, g.Name)
+		if nextNode == "" {
+			nextNode = chosen
+		}
+	}
+	return rotatedGroups, nextNode
+}
+
 // PenalizeAndRotateActive applies an immediate failure penalty to the active node in managed groups
 // and rotates to the best backup node to break out of a silent blackhole.
 // The penalized node is placed under a 300-second cooling window after which candidate eligibility is restored.

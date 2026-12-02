@@ -57,7 +57,7 @@ export function useDataplane() {
     if (typeof window === 'undefined' || isFetching.value) return
     isFetching.value = true
     try {
-      const res = await apiFetch('/healthz/dataplane', {
+      const res = await apiFetch('/api/v1/health/dataplane', {
         headers: { 'Accept': 'application/json' },
         cache: 'no-store',
         skipWhenHidden: true,

@@ -26,9 +26,9 @@ type HappyEyeballsDialer struct {
 	Timeout       time.Duration
 
 	mu              sync.RWMutex
-	totalAttempts   uint64
-	ipv6Successes   uint64
-	ipv4Fallbacks   uint64
+	totalAttempts   atomic.Uint64
+	ipv6Successes   atomic.Uint64
+	ipv4Fallbacks   atomic.Uint64
 	lastDialedHost  string
 	lastWinnerProto string
 }
@@ -51,7 +51,7 @@ func GetHappyEyeballsDialer() *HappyEyeballsDialer {
 
 // DialContext connects to host:port using Happy Eyeballs v2 algorithm.
 func (d *HappyEyeballsDialer) DialContext(ctx context.Context, network, address string) (net.Conn, error) {
-	atomic.AddUint64(&d.totalAttempts, 1)
+	d.totalAttempts.Add(1)
 
 	host, port, err := net.SplitHostPort(address)
 	if err != nil {
@@ -98,9 +98,9 @@ func (d *HappyEyeballsDialer) DialContext(ctx context.Context, network, address 
 			proto := "IPv4"
 			if len(ipv6List) > 0 {
 				proto = "IPv6"
-				atomic.AddUint64(&d.ipv6Successes, 1)
+				d.ipv6Successes.Add(1)
 			} else {
-				atomic.AddUint64(&d.ipv4Fallbacks, 1)
+				d.ipv4Fallbacks.Add(1)
 			}
 			d.mu.Lock()
 			d.lastWinnerProto = proto
@@ -139,7 +139,7 @@ func (d *HappyEyeballsDialer) DialContext(ctx context.Context, network, address 
 	case res := <-resultCh:
 		if res.err == nil {
 			// IPv6 succeeded before delay!
-			atomic.AddUint64(&d.ipv6Successes, 1)
+			d.ipv6Successes.Add(1)
 			d.mu.Lock()
 			d.lastWinnerProto = "IPv6"
 			d.mu.Unlock()
@@ -178,9 +178,9 @@ func (d *HappyEyeballsDialer) DialContext(ctx context.Context, network, address 
 			if res.err == nil {
 				cancelRace() // Cancel the losing attempt
 				if res.proto == "IPv6" {
-					atomic.AddUint64(&d.ipv6Successes, 1)
+					d.ipv6Successes.Add(1)
 				} else {
-					atomic.AddUint64(&d.ipv4Fallbacks, 1)
+					d.ipv4Fallbacks.Add(1)
 				}
 				d.mu.Lock()
 				d.lastWinnerProto = res.proto
@@ -205,9 +205,9 @@ func (d *HappyEyeballsDialer) GetTelemetry() HappyEyeballsTelemetry {
 	defer d.mu.RUnlock()
 
 	return HappyEyeballsTelemetry{
-		TotalAttempts:   atomic.LoadUint64(&d.totalAttempts),
-		IPv6Successes:   atomic.LoadUint64(&d.ipv6Successes),
-		IPv4Fallbacks:   atomic.LoadUint64(&d.ipv4Fallbacks),
+		TotalAttempts:   d.totalAttempts.Load(),
+		IPv6Successes:   d.ipv6Successes.Load(),
+		IPv4Fallbacks:   d.ipv4Fallbacks.Load(),
 		LastDialedHost:  d.lastDialedHost,
 		LastWinnerProto: d.lastWinnerProto,
 	}

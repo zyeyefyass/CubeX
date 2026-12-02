@@ -135,6 +135,7 @@ SIZE_GATE_LIMITS_MB = [
     ("docker-arm64.tar.gz", 80.0),
     ("linux-amd64.zip", 100.0),
     ("linux-arm64.zip", 100.0),
+    ("linux-armv7.zip", 100.0),
     ("_amd64.run", 32.0),
     ("_arm64.run", 32.0),
     (".fpk", 30.0),

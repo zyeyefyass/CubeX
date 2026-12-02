@@ -71,9 +71,12 @@ assemble_zip_package() {
     rm -rf "$stage_dir"
 }
 
-echo "📦 [3/4] Packaging Linux amd64 & arm64 (.zip)..."
+echo "📦 [3/4] Packaging Linux amd64, arm64 & armv7 (.zip)..."
 assemble_zip_package "CubeX-$VERSION-linux-amd64" "$DIST_DIR/cubexd-linux-amd64" "amd64"
 assemble_zip_package "CubeX-$VERSION-linux-arm64" "$DIST_DIR/cubexd-linux-arm64" "arm64"
+if [ -f "$ROOT_DIR/bin/armv7/mihomo" ] && [ -f "$ROOT_DIR/bin/armv7/sing-box" ] && [ -f "$DIST_DIR/cubexd-linux-armv7" ]; then
+    assemble_zip_package "CubeX-$VERSION-linux-armv7" "$DIST_DIR/cubexd-linux-armv7" "armv7"
+fi
 
 echo "📦 [4/4] Packaging Unified Clean-Room OCI/Docker Images, fnOS .fpk & iStoreOS .run..."
 rm -rf "$ROOT_DIR/dist-fpk"
@@ -85,6 +88,7 @@ python3 "$ROOT_DIR/scripts/build_installers.py" --build-istoreos-run
 # Copy standalone cubexd binaries
 cp "$DIST_DIR/cubexd-linux-amd64" "$RELEASE_DIR/cubexd-linux-amd64"
 cp "$DIST_DIR/cubexd-linux-arm64" "$RELEASE_DIR/cubexd-linux-arm64"
+[ -f "$DIST_DIR/cubexd-linux-armv7" ] && cp "$DIST_DIR/cubexd-linux-armv7" "$RELEASE_DIR/cubexd-linux-armv7"
 
 # Protect deployment scripts
 python3 "$ROOT_DIR/scripts/protect_script.py"

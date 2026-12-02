@@ -314,6 +314,7 @@ func NewServer(dir string, listenAddr string) (*Server, error) {
 	}
 	srv.wanHealer = dataplane.NewWANHealer(clashAPIAddr, clashSecret, func(reason string) {
 		srv.logBuffer.Add("INFO", "WAN_HEALER", fmt.Sprintf("WAN重拨与连接自愈: 已瞬时冲刷陈旧连接池 (原因: %s)", reason))
+		telemetry.GetGlobalFlightRecorder().Record(telemetry.CatWANIPChange, "INFO", fmt.Sprintf("宽带重新拨号或公网状态变化（%s），已自动清理旧连接", reason), 0)
 	})
 
 	srv.userOverrideMgr = compiler.NewUserOverrideManager(dir)
@@ -334,7 +335,24 @@ func NewServer(dir string, listenAddr string) (*Server, error) {
 
 	srv.staleFlowKiller = dataplane.NewStaleFlowKiller(clashAPIAddr, clashSecret)
 	srv.circuitBreaker = probe.NewPassiveCircuitBreaker(5, 5*time.Minute, func(nodeName, reason string) {
-		srv.logBuffer.Add("WARN", "AutoPilot", fmt.Sprintf("被动流量遥测熔断: 节点 [%s] 异常黑洞/连续握手超时 (原因: %s)，已自动隔离 5 分钟", nodeName, reason))
+		cooldown := srv.circuitBreaker.CurrentBackoff(nodeName)
+		var nextNode string
+		if srv.ewmaSched != nil {
+			_, nextNode = srv.ewmaSched.PenalizeAndRotateNode(nodeName, reason, cooldown)
+		}
+		if nextNode != "" {
+			msg := fmt.Sprintf("线路 [%s] 连续握手失败（%s），已 1 秒自动切至 [%s] 并冷却 %ds", nodeName, reason, nextNode, int(cooldown.Seconds()))
+			srv.logBuffer.Add("WARN", "AutoPilot", msg)
+			telemetry.GetGlobalFlightRecorder().Record(telemetry.CatEWMARoute, "WARN", msg, 0)
+		} else if srv.circuitBreaker.IsInStormCooldown() {
+			msg := fmt.Sprintf("多条线路连续握手异常（%s），已启动 30 秒防震荡冷静期保护", reason)
+			srv.logBuffer.Add("WARN", "AutoPilot", msg)
+			telemetry.GetGlobalFlightRecorder().Record(telemetry.CatEWMARoute, "WARN", msg, 0)
+		} else {
+			msg := fmt.Sprintf("线路 [%s] 连续握手失败（%s），已隔离冷却 %ds", nodeName, reason, int(cooldown.Seconds()))
+			srv.logBuffer.Add("WARN", "AutoPilot", msg)
+			telemetry.GetGlobalFlightRecorder().Record(telemetry.CatEWMARoute, "WARN", msg, 0)
+		}
 		if srv.staleFlowKiller != nil {
 			killed, kErr := srv.staleFlowKiller.KillNodeConnections(context.Background(), nodeName)
 			if kErr != nil {
@@ -345,7 +363,35 @@ func NewServer(dir string, listenAddr string) (*Server, error) {
 			}
 		}
 	}, func(nodeName string) {
-		srv.logBuffer.Add("INFO", "AutoPilot", fmt.Sprintf("被动流量遥测: 节点 [%s] 试探恢复正常，已解除隔离", nodeName))
+		msg := fmt.Sprintf("线路 [%s] 试探恢复正常，已解除冷却隔离", nodeName)
+		srv.logBuffer.Add("INFO", "AutoPilot", msg)
+		telemetry.GetGlobalFlightRecorder().Record(telemetry.CatEWMARoute, "INFO", msg, 0)
+	})
+	// Local broadband connectivity guard (<300ms): suppress node failover during total WAN outage
+	srv.circuitBreaker.SetLocalConnectivityCheck(func() bool {
+		gw := schema.DetectDefaultGateway()
+		if gw != "" {
+			if conn, err := net.DialTimeout("udp", net.JoinHostPort(gw, "53"), 250*time.Millisecond); err == nil {
+				_ = conn.Close()
+				return true
+			}
+		}
+		if conn, err := net.DialTimeout("tcp", "223.5.5.5:53", 300*time.Millisecond); err == nil {
+			_ = conn.Close()
+			return true
+		}
+		return false
+	})
+	engMgr.SetCoreLogObserver(func(eng schema.EngineType, rawLine string) {
+		if node, target, errKind, ok := probe.ParseCoreHandshakeFailure(string(eng), rawLine); ok {
+			if srv.circuitBreaker != nil {
+				srv.circuitBreaker.RecordHandshakeFailure(node, target, errKind)
+			}
+			return
+		}
+		if detail, ok := probe.IsUpstreamDNSJitter(rawLine); ok {
+			telemetry.GetGlobalFlightRecorder().Record(telemetry.EventCategory("DNS_JITTER"), "WARN", detail, 0)
+		}
 	})
 
 	managedEWMA := make([]string, 0, len(schema.StandardRegions)*2)

@@ -143,7 +143,7 @@ type Manager struct {
 
 	precompiledConfig      map[schema.EngineType][]byte
 	precompiledMu          sync.RWMutex
-	irVersion              uint64
+	irVersion              atomic.Uint64
 	appliedIRVersion       uint64
 	switchSeq              atomic.Uint64
 	switching              atomic.Bool
@@ -167,6 +167,7 @@ type Manager struct {
 	switchHook          func(schema.EngineType) (*SwitchResult, error)
 	onAllCoresDown      func(reason string)
 	onUpstreamStall     func(active schema.EngineType, detail string)
+	onCoreLogLine       func(eng schema.EngineType, rawLine string)
 
 	diagLogOnce sync.Once
 	diagLogger  *boundedDiagLogger
@@ -324,12 +325,37 @@ func NewManager(workDir string, initialIR *schema.ConfigIR) *Manager {
 
 }
 
+// SetCoreLogObserver registers a lightweight non-blocking observer for raw core stderr/stdout lines
+// (used by passive handshake circuit breaker & DNS jitter blackbox aggregation).
+func (m *Manager) SetCoreLogObserver(fn func(eng schema.EngineType, rawLine string)) {
+	m.faultMu.Lock()
+	m.onCoreLogLine = fn
+	m.faultMu.Unlock()
+}
+
 // IsCoreReady reports whether a core engine process has passed its startup readiness probe.
 func (m *Manager) IsCoreReady() bool {
 	if m == nil {
 		return false
 	}
 	return m.coreReady.Load()
+}
+
+// GetActiveTunInterface returns the currently bound TUN interface name (e.g. "cubex-tun" or "cubex-tun-b").
+func (m *Manager) GetActiveTunInterface() string {
+	if m == nil {
+		return ""
+	}
+	m.mbbMu.Lock()
+	tun := m.activeTunIface
+	m.mbbMu.Unlock()
+	if tun != "" {
+		return tun
+	}
+	if ir := m.GetIR(); ir != nil && ir.Network.TunInterface != "" {
+		return ir.Network.TunInterface
+	}
+	return ""
 }
 
 func (m *Manager) storageLayout() config.StoreLayout {
@@ -503,7 +529,7 @@ func (m *Manager) restoreIRFromLKGLocked(layout config.StoreLayout, activeEng sc
 	} else if m.ir != nil {
 		m.ir.Meta.ActiveEngine = activeEng
 	}
-	newVer := atomic.AddUint64(&m.irVersion, 1)
+	newVer := m.irVersion.Add(1)
 	m.appliedIRVersion = newVer
 	m.precompiledMu.Lock()
 	m.precompiledConfig = make(map[schema.EngineType][]byte)
@@ -534,7 +560,7 @@ func (m *Manager) SetFaultCallbacks(onAllCoresDown func(reason string), onUpstre
 
 // WarmStandbyConfigs pre-compiles standby engine configuration in the background to achieve zero-millisecond compile latency during hot-swap.
 func (m *Manager) WarmStandbyConfigs() {
-	ver := atomic.LoadUint64(&m.irVersion)
+	ver := m.irVersion.Load()
 	m.prewarmStandbyVersion(ver)
 }
 
@@ -549,7 +575,7 @@ func (m *Manager) prewarmStandbyVersion(targetVer uint64) {
 	}
 
 	// Initial version guard before expensive compilation
-	if atomic.LoadUint64(&m.irVersion) != targetVer {
+	if m.irVersion.Load() != targetVer {
 		return
 	}
 
@@ -563,7 +589,7 @@ func (m *Manager) prewarmStandbyVersion(targetVer uint64) {
 
 	m.precompiledMu.Lock()
 	// Guard against ABA write-back race condition: if irVersion mutated or switch/stop started, discard stale compilation
-	if atomic.LoadUint64(&m.irVersion) != targetVer || m.switching.Load() || m.stoppingFlag.Load() {
+	if m.irVersion.Load() != targetVer || m.switching.Load() || m.stoppingFlag.Load() {
 		m.precompiledMu.Unlock()
 		return
 	}
@@ -741,7 +767,7 @@ func (m *Manager) UpdateIRWithErr(newIR *schema.ConfigIR) error {
 	}
 
 	m.mu.Lock()
-	curVer := atomic.AddUint64(&m.irVersion, 1)
+	curVer := m.irVersion.Add(1)
 
 	m.precompiledMu.Lock()
 	m.precompiledConfig = make(map[schema.EngineType][]byte)
@@ -855,7 +881,7 @@ func (m *Manager) restoreClashStateWithMeta(clashAPI, clashSecret string, snapsh
 	apiClient := clashapi.NewClient(clashAPI, clashSecret, m.httpClient)
 
 	var wg sync.WaitGroup
-	var restoredCount int64
+	var restoredCount atomic.Int64
 	sem := make(chan struct{}, 40)
 
 	for groupName, targetNode := range snapshot {
@@ -875,13 +901,13 @@ func (m *Manager) restoreClashStateWithMeta(clashAPI, clashSecret string, snapsh
 			defer cancel()
 
 			if err := apiClient.SwitchProxy(ctx, grp, node); err == nil {
-				atomic.AddInt64(&restoredCount, 1)
+				restoredCount.Add(1)
 			}
 		})
 	}
 
 	wg.Wait()
-	return int(restoredCount)
+	return int(restoredCount.Load())
 }
 
 func (m *Manager) findBinary(binName string) string {
@@ -1123,6 +1149,12 @@ func (m *Manager) streamLogPipe(eng schema.EngineType, pipeType string, r io.Rea
 
 		if isRaceCanceled {
 			continue
+		}
+		m.faultMu.Lock()
+		logObs := m.onCoreLogLine
+		m.faultMu.Unlock()
+		if logObs != nil {
+			logObs(eng, cleanLine)
 		}
 		if isHealthCheckWarn {
 			level = "WARN"
@@ -2234,7 +2266,7 @@ func (m *Manager) SwitchEngine(target schema.EngineType) (*SwitchResult, error) 
 	if m.ir != nil {
 		res.ActiveRules = len(m.ir.Rules)
 		m.ir.Meta.ActiveEngine = target
-		appliedVer := atomic.AddUint64(&m.irVersion, 1)
+		appliedVer := m.irVersion.Add(1)
 		m.appliedIRVersion = appliedVer
 		m.precompiledMu.Lock()
 		m.precompiledConfig = make(map[schema.EngineType][]byte)
@@ -2538,7 +2570,7 @@ func (m *Manager) saveLastKnownGoodConfig() {
 		return
 	}
 	// Never overwrite last-known-good with an unvalidated UpdateIR that has not yet passed SwitchEngine
-	if m.appliedIRVersion != atomic.LoadUint64(&m.irVersion) {
+	if m.appliedIRVersion != m.irVersion.Load() {
 		return
 	}
 	layout := m.storageLayout()
@@ -2659,8 +2691,8 @@ func (m *Manager) PatrolCircuitBreaker() int {
 							break
 						}
 					}
-					wasApplied := m.appliedIRVersion == atomic.LoadUint64(&m.irVersion)
-					newVer := atomic.AddUint64(&m.irVersion, 1)
+					wasApplied := m.appliedIRVersion == m.irVersion.Load()
+					newVer := m.irVersion.Add(1)
 					if wasApplied {
 						m.appliedIRVersion = newVer
 					}

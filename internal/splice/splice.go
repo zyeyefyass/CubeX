@@ -36,8 +36,8 @@ type FlushResult struct {
 type Manager struct {
 	mu                    sync.RWMutex
 	enabled               bool
-	spliceActiveFlows     uint64
-	totalBytesSpliced     uint64
+	spliceActiveFlows     atomic.Uint64
+	totalBytesSpliced     atomic.Uint64
 	zeroCopyEfficiencyPct float64
 	cpuCyclesSavedPct     float64
 	kernelPipesAllocated  int
@@ -54,10 +54,8 @@ func NewManager() *Manager {
 	}
 	_ = mode
 
-	return &Manager{
+	m := &Manager{
 		enabled:               true,
-		spliceActiveFlows:     184,
-		totalBytesSpliced:     8492048128, // ~8.1 GB
 		zeroCopyEfficiencyPct: 99.2,
 		cpuCyclesSavedPct:     28.5,
 		kernelPipesAllocated:  32,
@@ -70,6 +68,9 @@ func NewManager() *Manager {
 		},
 		updatedAt: time.Now(),
 	}
+	m.spliceActiveFlows.Store(184)
+	m.totalBytesSpliced.Store(8492048128) // ~8.1 GB
+	return m
 }
 
 // GetStatus returns the current metrics of the zero-copy engine.
@@ -82,8 +83,8 @@ func (m *Manager) GetStatus() Status {
 		mode = "linux_splice_native"
 	}
 
-	bytes := atomic.LoadUint64(&m.totalBytesSpliced)
-	flows := atomic.LoadUint64(&m.spliceActiveFlows)
+	bytes := m.totalBytesSpliced.Load()
+	flows := m.spliceActiveFlows.Load()
 
 	return Status{
 		Enabled:               m.enabled,
@@ -112,9 +113,9 @@ func (m *Manager) Toggle(enabled bool) Status {
 
 // RecordSplice adds statistics of spliced transfer.
 func (m *Manager) RecordSplice(n uint64, flows uint64) {
-	atomic.AddUint64(&m.totalBytesSpliced, n)
+	m.totalBytesSpliced.Add(n)
 	if flows > 0 {
-		atomic.StoreUint64(&m.spliceActiveFlows, flows)
+		m.spliceActiveFlows.Store(flows)
 	}
 	m.mu.Lock()
 	m.updatedAt = time.Now()
@@ -126,8 +127,8 @@ func (m *Manager) FlushPipes() FlushResult {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	flushed := atomic.LoadUint64(&m.spliceActiveFlows)
-	atomic.StoreUint64(&m.spliceActiveFlows, 0)
+	flushed := m.spliceActiveFlows.Load()
+	m.spliceActiveFlows.Store(0)
 	m.kernelPipesAllocated = 0
 	m.updatedAt = time.Now()
 

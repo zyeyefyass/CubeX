@@ -123,8 +123,11 @@ func TestBuildNetwatchAntiFlappingScripts(t *testing.T) {
 	if !strings.Contains(downScript, "200ms") {
 		t.Error("downScript missing 200ms hard ping timeout")
 	}
-	if !strings.Contains(downScript, "/healthz/dataplane") {
-		t.Error("downScript missing /healthz/dataplane fetch probe")
+	if !strings.Contains(downScript, "/api/v1/health/dataplane") {
+		t.Error("downScript missing /api/v1/health/dataplane fetch probe")
+	}
+	if !strings.Contains(downScript, "health.cubex.local") {
+		t.Error("downScript missing synthetic DNS sentinel health.cubex.local check")
 	}
 
 	upScript := BuildNetwatchUpScript("10.0.0.7", 2026)
@@ -137,8 +140,11 @@ func TestBuildNetwatchAntiFlappingScripts(t *testing.T) {
 	if !strings.Contains(upScript, "1200ms") {
 		t.Error("upScript missing 1200ms steady state dampening delay")
 	}
-	if !strings.Contains(upScript, "/healthz/dataplane") {
-		t.Error("upScript missing /healthz/dataplane readiness check")
+	if !strings.Contains(upScript, "/api/v1/health/dataplane") {
+		t.Error("upScript missing /api/v1/health/dataplane readiness check")
+	}
+	if !strings.Contains(upScript, "health.cubex.local") {
+		t.Error("upScript missing synthetic DNS sentinel health.cubex.local check")
 	}
 	for _, s := range []string{downScript, upScript} {
 		if strings.Contains(s, ":return;") {
@@ -147,6 +153,25 @@ func TestBuildNetwatchAntiFlappingScripts(t *testing.T) {
 		if strings.Contains(s, "disabled=no") || strings.Contains(s, "disabled=yes") {
 			t.Errorf("netwatch script must use '!disabled'/'disabled' instead of disabled=no/yes for RouterOS 7.25.2 compatibility: %s", s)
 		}
+	}
+}
+
+func TestV1011_ROSNetwatchHTTPGetAndLegacyFallback(t *testing.T) {
+	if !SupportsNetwatchHTTPGet("7.14.3 (stable)") || !SupportsNetwatchHTTPGet("7.4") || !SupportsNetwatchHTTPGet("") {
+		t.Fatal("expected ROS v7.4+ / unknown to enable http-get netwatch")
+	}
+	if SupportsNetwatchHTTPGet("7.1.5") || SupportsNetwatchHTTPGet("7.3.1 (stable)") {
+		t.Fatal("expected ROS v7.1-7.3 to fall back from http-get")
+	}
+
+	pNew, isHTTP := BuildNetwatchPayload("192.168.88.2", 2026, "7.16.2", "down", "up")
+	if !isHTTP || pNew["type"] != "http-get" || pNew["http-status-min"] != "200" {
+		t.Fatalf("unexpected v7.16 payload: isHTTP=%v payload=%+v", isHTTP, pNew)
+	}
+
+	pOld, isHTTPOld := BuildNetwatchPayload("192.168.88.2", 2026, "7.2.3", "down", "up")
+	if isHTTPOld || pOld["type"] != "tcp-conn" {
+		t.Fatalf("unexpected v7.2 fallback payload: isHTTP=%v payload=%+v", isHTTPOld, pOld)
 	}
 }
 

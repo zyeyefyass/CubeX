@@ -40,8 +40,8 @@ type SentinelEngine struct {
 	storePath      string
 	stopCh         chan struct{}
 	isActive       bool
-	totalChecks    uint64
-	totalSelfHeals uint64
+	totalChecks    atomic.Uint64
+	totalSelfHeals atomic.Uint64
 	lastCheck      time.Time
 	lastHeal       time.Time
 	records        []BlackboxRecord
@@ -155,7 +155,7 @@ func (s *SentinelEngine) Stop() {
 
 // RunCheck executes an immediate health probe and self-heals if necessary.
 func (s *SentinelEngine) RunCheck() {
-	atomic.AddUint64(&s.totalChecks, 1)
+	s.totalChecks.Add(1)
 	s.mu.Lock()
 	s.lastCheck = time.Now()
 	s.mu.Unlock()
@@ -169,7 +169,7 @@ func (s *SentinelEngine) RecordSelfHeal(category, anomaly, action string, durati
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	atomic.AddUint64(&s.totalSelfHeals, 1)
+	s.totalSelfHeals.Add(1)
 	s.lastHeal = time.Now()
 
 	resStr := "SUCCESS"
@@ -250,8 +250,8 @@ func (s *SentinelEngine) GetStatus() SentinelStatus {
 
 	return SentinelStatus{
 		IsActive:       s.isActive,
-		TotalChecks:    atomic.LoadUint64(&s.totalChecks),
-		TotalSelfHeals: atomic.LoadUint64(&s.totalSelfHeals),
+		TotalChecks:    s.totalChecks.Load(),
+		TotalSelfHeals: s.totalSelfHeals.Load(),
 		HealthScore:    100,
 		LastCheckTime:  lastCheckStr,
 		LastHealTime:   lastHealStr,

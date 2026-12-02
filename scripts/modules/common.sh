@@ -10,7 +10,7 @@ RED='\033[0;31m'
 NC='\033[0m'
 BOLD='\033[1m'
 
-CUBEX_DEFAULT_TAG="v10.1.0"
+CUBEX_DEFAULT_TAG="v10.1.1"
 CUBEX_GH_MIRRORS="https://gh-proxy.com DIRECT https://ghfast.top https://ghproxy.net https://gh.ddlc.top"
 CUBEX_FASTEST_MIRROR=""
 
@@ -51,8 +51,11 @@ detect_target_arch() {
         aarch64|arm64)
             TARGET_ARCH="arm64"
             ;;
+        armv7l|armv7|armhf)
+            TARGET_ARCH="armv7"
+            ;;
         *)
-            msg "${RED}❌ 不支持的 CPU 架构: $_dta_arch (仅支持 x86_64 / arm64)${NC}"
+            msg "${RED}❌ 不支持的 CPU 架构: $_dta_arch (仅支持 x86_64 / arm64 / armv7l)${NC}"
             exit 1
             ;;
     esac

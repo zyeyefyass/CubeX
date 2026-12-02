@@ -42,10 +42,10 @@ type ProbeResult struct {
 type Manager struct {
 	mu                         sync.RWMutex
 	enabled                    bool
-	totalDualStackQueries      uint64
-	ipv6Wins                   uint64
-	ipv4FallbackWins           uint64
-	leakageBlockedCount        uint64
+	totalDualStackQueries      atomic.Uint64
+	ipv6Wins                   atomic.Uint64
+	ipv4FallbackWins           atomic.Uint64
+	leakageBlockedCount        atomic.Uint64
 	avgIPv6LatencyMs           float64
 	avgIPv4LatencyMs           float64
 	resolutionDelayMs          int
@@ -74,12 +74,12 @@ func (m *Manager) GetStatus() Status {
 
 	return Status{
 		Enabled:                    m.enabled,
-		TotalDualStackQueries:      atomic.LoadUint64(&m.totalDualStackQueries),
-		IPv6Wins:                   atomic.LoadUint64(&m.ipv6Wins),
-		IPv4FallbackWins:           atomic.LoadUint64(&m.ipv4FallbackWins),
+		TotalDualStackQueries:      m.totalDualStackQueries.Load(),
+		IPv6Wins:                   m.ipv6Wins.Load(),
+		IPv4FallbackWins:           m.ipv4FallbackWins.Load(),
 		AvgIPv6LatencyMs:           m.avgIPv6LatencyMs,
 		AvgIPv4LatencyMs:           m.avgIPv4LatencyMs,
-		LeakageBlockedCount:        atomic.LoadUint64(&m.leakageBlockedCount),
+		LeakageBlockedCount:        m.leakageBlockedCount.Load(),
 		ResolutionDelayMs:          m.resolutionDelayMs,
 		ConnectionAttemptDelayMs:   m.connectionAttemptDelayMs,
 		DomesticIPv6DirectActive:   m.domesticIPv6DirectActive,
@@ -100,7 +100,7 @@ func (m *Manager) Toggle(enabled bool) Status {
 
 // RecordLeakBlock records a blocked unauthorized IPv6 DNS lookup attempt.
 func (m *Manager) RecordLeakBlock() {
-	atomic.AddUint64(&m.leakageBlockedCount, 1)
+	m.leakageBlockedCount.Add(1)
 	m.mu.Lock()
 	m.updatedAt = time.Now()
 	m.mu.Unlock()
@@ -108,7 +108,7 @@ func (m *Manager) RecordLeakBlock() {
 
 // RecordRace registers the outcome of a dual-stack connection race.
 func (m *Manager) RecordRace(domain string, isDomestic bool, ipv4Ms, ipv6Ms float64) string {
-	atomic.AddUint64(&m.totalDualStackQueries, 1)
+	m.totalDualStackQueries.Add(1)
 
 	var winner string
 	// RFC 8305 Rule:
@@ -117,21 +117,21 @@ func (m *Manager) RecordRace(domain string, isDomestic bool, ipv4Ms, ipv6Ms floa
 	if isDomestic {
 		if ipv6Ms > 0 && (ipv4Ms <= 0 || ipv6Ms <= ipv4Ms+50.0) {
 			winner = "ipv6"
-			atomic.AddUint64(&m.ipv6Wins, 1)
+			m.ipv6Wins.Add(1)
 		} else {
 			winner = "ipv4"
-			atomic.AddUint64(&m.ipv4FallbackWins, 1)
+			m.ipv4FallbackWins.Add(1)
 		}
 	} else {
 		if ipv4Ms > 0 && (ipv6Ms <= 0 || ipv6Ms > ipv4Ms+50.0) {
 			winner = "ipv4"
-			atomic.AddUint64(&m.ipv4FallbackWins, 1)
+			m.ipv4FallbackWins.Add(1)
 		} else if ipv6Ms > 0 {
 			winner = "ipv6"
-			atomic.AddUint64(&m.ipv6Wins, 1)
+			m.ipv6Wins.Add(1)
 		} else {
 			winner = "ipv4"
-			atomic.AddUint64(&m.ipv4FallbackWins, 1)
+			m.ipv4FallbackWins.Add(1)
 		}
 	}
 

@@ -10,6 +10,13 @@ import (
 // CubexLocalHostname is the zero-IP local hostname exposed via lightweight mDNS and built-in DNS hosts.
 const CubexLocalHostname = "cubex.local"
 
+// CubexHealthSentinelHost is the end-to-end synthetic DNS health sentinel hostname
+// served strictly by the live proxy core on port 53 to detect data-plane false-alive blackholes.
+const CubexHealthSentinelHost = "health.cubex.local"
+
+// CubexHealthSentinelIPv4 is the deterministic loopback A record returned by health.cubex.local.
+const CubexHealthSentinelIPv4 = "127.0.20.26"
+
 // BuiltinDDNSDirectDomains lists DDNS update APIs and domestic public-IP detection endpoints
 // that must bypass Fake-IP and route strictly via DIRECT so RouterOS / fnOS / Synology / ddns-go
 // always report the household's real broadband public IP.

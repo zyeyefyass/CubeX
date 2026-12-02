@@ -567,12 +567,32 @@ cat << 'EOF' > /usr/bin/cubex-watchdog.sh
 #!/bin/sh
 CUBEX_IP="%[1]s"
 BACKUP_DNS="223.5.5.5"
+SENTINEL_DOMAIN="health.cubex.local"
+SENTINEL_IP="127.0.20.26"
+
+probe_dataplane() {
+    # 1. End-to-end HTTP data-plane check (never short-circuit on raw TCP 2026)
+    if ! wget -q -T 2 -O - "http://${CUBEX_IP}:2026/api/v1/health/dataplane" 2>/dev/null | grep -q '"healthy":true'; then
+        return 1
+    fi
+    # 2. Synthetic DNS sentinel proof when nslookup is available
+    if command -v nslookup >/dev/null 2>&1; then
+        if ! nslookup "${SENTINEL_DOMAIN}" "${CUBEX_IP}" 2>/dev/null | grep -q "${SENTINEL_IP}"; then
+            return 1
+        fi
+    fi
+    return 0
+}
 
 is_down=0
+fail_streak=0
+ok_streak=0
 while true; do
-    if nc -z -w 1 "${CUBEX_IP}" 2026 >/dev/null 2>&1 || wget -q -T 1 -O - "http://${CUBEX_IP}:2026/api/health" 2>/dev/null | grep -q "status"; then
-        if [ "$is_down" -eq 1 ]; then
-            logger -t cubex-watchdog "🛡️ CubeX Gateway revived! Restoring Fake-IP route and DHCP DNS to ${CUBEX_IP}"
+    if probe_dataplane; then
+        fail_streak=0
+        ok_streak=$((ok_streak + 1))
+        if [ "$is_down" -eq 1 ] && [ "$ok_streak" -ge 3 ]; then
+            logger -t cubex-watchdog "🛡️ CubeX dataplane & DNS sentinel revived! Restoring Fake-IP route and DHCP DNS to ${CUBEX_IP}"
             ip route replace 198.18.0.0/15 via "${CUBEX_IP}" 2>/dev/null || true
             for opt in $(uci -q get dhcp.lan.dhcp_option 2>/dev/null); do
                 case "$opt" in 6,*) uci -q del_list dhcp.lan.dhcp_option="$opt" ;; esac
@@ -586,8 +606,10 @@ while true; do
             is_down=0
         fi
     else
-        if [ "$is_down" -eq 0 ]; then
-            logger -t cubex-watchdog "🚨 CubeX Gateway DOWN! 0-second failover: cutting return route and switching to ${BACKUP_DNS}"
+        ok_streak=0
+        fail_streak=$((fail_streak + 1))
+        if [ "$is_down" -eq 0 ] && [ "$fail_streak" -ge 2 ]; then
+            logger -t cubex-watchdog "🚨 CubeX dataplane/DNS sentinel DOWN! Fail-Open escape: cutting return route and switching to ${BACKUP_DNS}"
             ip route replace blackhole 198.18.0.0/15 2>/dev/null || true
             for opt in $(uci -q get dhcp.lan.dhcp_option 2>/dev/null); do
                 case "$opt" in 6,*) uci -q del_list dhcp.lan.dhcp_option="$opt" ;; esac

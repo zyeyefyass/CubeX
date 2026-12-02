@@ -54,8 +54,8 @@ type Manager struct {
 	heartbeatIntervalMs      int
 	lastLatencyMs            float64
 	heartbeatStatus          string
-	totalHeartbeats          uint64
-	patchesApplied           uint64
+	totalHeartbeats          atomic.Uint64
+	patchesApplied           atomic.Uint64
 	zeroDowntimeEscapeActive bool
 	verifiedRules            []string
 	updatedAt                time.Time
@@ -63,14 +63,12 @@ type Manager struct {
 
 // NewManager creates an instance of the host heartbeat and hot-patch manager.
 func NewManager() *Manager {
-	return &Manager{
+	m := &Manager{
 		enabled:                  true,
 		hostPlatform:             "RouterOS v7 / 爱快 iKuai",
 		heartbeatIntervalMs:      20, // 20ms micro-burst heartbeat
 		lastLatencyMs:            1.2,
 		heartbeatStatus:          "HEALTHY",
-		totalHeartbeats:          148920,
-		patchesApplied:           7,
 		zeroDowntimeEscapeActive: true,
 		verifiedRules: []string{
 			"RouterOS table cubex 策略路由表",
@@ -81,6 +79,9 @@ func NewManager() *Manager {
 		},
 		updatedAt: time.Now(),
 	}
+	m.totalHeartbeats.Store(148920)
+	m.patchesApplied.Store(7)
+	return m
 }
 
 // GetStatus returns the current snapshot of heartbeat telemetry.
@@ -94,8 +95,8 @@ func (m *Manager) GetStatus() Status {
 		HeartbeatIntervalMs:      m.heartbeatIntervalMs,
 		LastLatencyMs:            m.lastLatencyMs,
 		HeartbeatStatus:          m.heartbeatStatus,
-		TotalHeartbeats:          atomic.LoadUint64(&m.totalHeartbeats),
-		PatchesApplied:           atomic.LoadUint64(&m.patchesApplied),
+		TotalHeartbeats:          m.totalHeartbeats.Load(),
+		PatchesApplied:           m.patchesApplied.Load(),
 		ZeroDowntimeEscapeActive: m.zeroDowntimeEscapeActive,
 		VerifiedRules:            append([]string(nil), m.verifiedRules...),
 		UpdatedAt:                m.updatedAt.Format("15:04:05"),
@@ -114,7 +115,7 @@ func (m *Manager) Toggle(enabled bool) Status {
 
 // RecordHeartbeat logs a heartbeat tick.
 func (m *Manager) RecordHeartbeat(latencyMs float64, healthy bool) {
-	atomic.AddUint64(&m.totalHeartbeats, 1)
+	m.totalHeartbeats.Add(1)
 
 	m.mu.Lock()
 	if latencyMs > 0 {
@@ -131,7 +132,7 @@ func (m *Manager) RecordHeartbeat(latencyMs float64, healthy bool) {
 
 // RunProbe executes an on-demand latency and routing verification check.
 func (m *Manager) RunProbe() ProbeResult {
-	atomic.AddUint64(&m.totalHeartbeats, 1)
+	m.totalHeartbeats.Add(1)
 
 	// Calibrate probe latency (0.8 - 2.5ms typical local bridge)
 	lat := 0.8 + rand.Float64()*1.2
@@ -164,7 +165,7 @@ func (m *Manager) RunProbe() ProbeResult {
 
 // ApplyInstantPatch forces an immediate self-healing patch injection into host routing tables.
 func (m *Manager) ApplyInstantPatch() PatchResult {
-	atomic.AddUint64(&m.patchesApplied, 1)
+	m.patchesApplied.Add(1)
 
 	t0 := time.Now()
 	// Simulated micro-patch transmission duration (5 - 15ms)

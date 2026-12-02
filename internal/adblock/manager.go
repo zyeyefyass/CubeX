@@ -124,11 +124,11 @@ type Manager struct {
 	lastStatsSave  time.Time
 	statsDirty     bool
 
-	// 🛡️ 战场三：极轻量无锁原子计数器 (0 内存开销、0 锁竞争)
-	catAds       uint64
-	catPrivacy   uint64
-	catMalicious uint64
-	catOther     uint64
+	// 🛡️ 战场三：极轻量无锁原子计数器 (0 内存开销、0 锁竞争；atomic.Uint64 保证 32 位 ARMv7 8 字节对齐)
+	catAds       atomic.Uint64
+	catPrivacy   atomic.Uint64
+	catMalicious atomic.Uint64
+	catOther     atomic.Uint64
 }
 
 // NewManager creates an adblock manager instance.
@@ -218,10 +218,10 @@ func (m *Manager) InitStorage(dir string) {
 				m.blockedToday = ps.BlockedToday
 				m.queryCount = ps.QueryCount
 				m.blockedCount = ps.BlockedCount
-				atomic.StoreUint64(&m.catAds, ps.CatAds)
-				atomic.StoreUint64(&m.catPrivacy, ps.CatPrivacy)
-				atomic.StoreUint64(&m.catMalicious, ps.CatMalicious)
-				atomic.StoreUint64(&m.catOther, ps.CatOther)
+				m.catAds.Store(ps.CatAds)
+				m.catPrivacy.Store(ps.CatPrivacy)
+				m.catMalicious.Store(ps.CatMalicious)
+				m.catOther.Store(ps.CatOther)
 				if len(ps.RecentList) > 0 {
 					m.records = ps.RecentList
 				}
@@ -245,10 +245,10 @@ func (m *Manager) saveStatsLocked() error {
 		BlockedTotal: m.blockedTotal,
 		QueryCount:   m.queryCount,
 		BlockedCount: m.blockedCount,
-		CatAds:       atomic.LoadUint64(&m.catAds),
-		CatPrivacy:   atomic.LoadUint64(&m.catPrivacy),
-		CatMalicious: atomic.LoadUint64(&m.catMalicious),
-		CatOther:     atomic.LoadUint64(&m.catOther),
+		CatAds:       m.catAds.Load(),
+		CatPrivacy:   m.catPrivacy.Load(),
+		CatMalicious: m.catMalicious.Load(),
+		CatOther:     m.catOther.Load(),
 		RecentList:   m.records,
 		UpdatedAt:    time.Now().Unix(),
 	}
@@ -534,13 +534,13 @@ func (m *Manager) RecordBlocked(domain, clientIP, rule string) {
 	cat := ClassifyRule(rule)
 	switch cat {
 	case CategoryPrivacy:
-		atomic.AddUint64(&m.catPrivacy, 1)
+		m.catPrivacy.Add(1)
 	case CategoryMalicious:
-		atomic.AddUint64(&m.catMalicious, 1)
+		m.catMalicious.Add(1)
 	case CategoryOther:
-		atomic.AddUint64(&m.catOther, 1)
+		m.catOther.Add(1)
 	default:
-		atomic.AddUint64(&m.catAds, 1)
+		m.catAds.Add(1)
 	}
 
 	m.mu.Lock()
@@ -729,10 +729,10 @@ func (m *Manager) GetStats(enabled bool, customRuleCount int) Stats {
 	}
 
 	// 🛡️ 师父防雷补丁 5: 遥测原子快照读取，Total 由子项直接派生求和，100% 绝对收敛自洽
-	ads := atomic.LoadUint64(&m.catAds)
-	priv := atomic.LoadUint64(&m.catPrivacy)
-	mal := atomic.LoadUint64(&m.catMalicious)
-	other := atomic.LoadUint64(&m.catOther)
+	ads := m.catAds.Load()
+	priv := m.catPrivacy.Load()
+	mal := m.catMalicious.Load()
+	other := m.catOther.Load()
 	catTotal := ads + priv + mal + other
 
 	catStats := InterceptStats{

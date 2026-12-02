@@ -13,7 +13,7 @@ on:
         required: true
         type: string
       publish:
-        description: 'Publish release (set draft=false) after verifying 15/15 assets'
+        description: 'Publish release (set draft=false) after verifying 17/17 assets'
         required: false
         default: true
         type: boolean
@@ -42,25 +42,29 @@ jobs:
 
       - name: Prepare Multi-Arch Cores & Geodata
         run: |
-          mkdir -p bin/amd64 bin/arm64 etc/rules dist/docker dist/release
+          mkdir -p bin/amd64 bin/arm64 bin/armv7 etc/rules dist/docker dist/release
 
           MH_VER=$(python3 -c 'import json; d=json.load(open("meta.json")); print(d.get("core_versions", {}).get("mihomo", "v1.19.34"))')
-          SB_TAG=$(python3 -c 'import json; d=json.load(open("meta.json")); print(d.get("core_versions", {}).get("sing_box", "v1.14.6"))')
+          SB_TAG=$(python3 -c 'import json; d=json.load(open("meta.json")); print(d.get("core_versions", {}).get("sing_box", "v1.14.7"))')
           SB_VER="${SB_TAG#v}"
 
-          echo "Downloading official Mihomo ${MH_VER} (-compatible- amd64 + arm64)..."
+          echo "Downloading official Mihomo ${MH_VER} (-compatible- amd64 + arm64 + armv7)..."
           curl -fsSL "https://github.com/MetaCubeX/mihomo/releases/download/${MH_VER}/mihomo-linux-amd64-compatible-${MH_VER}.gz" | gzip -d > bin/amd64/mihomo
           curl -fsSL "https://github.com/MetaCubeX/mihomo/releases/download/${MH_VER}/mihomo-linux-arm64-${MH_VER}.gz" | gzip -d > bin/arm64/mihomo
-          chmod +x bin/amd64/mihomo bin/arm64/mihomo
+          curl -fsSL "https://github.com/MetaCubeX/mihomo/releases/download/${MH_VER}/mihomo-linux-armv7-${MH_VER}.gz" | gzip -d > bin/armv7/mihomo
+          chmod +x bin/amd64/mihomo bin/arm64/mihomo bin/armv7/mihomo
 
-          echo "Downloading official static musl sing-box ${SB_TAG} (amd64 + arm64)..."
+          echo "Downloading official static musl sing-box ${SB_TAG} (amd64 + arm64 + armv7)..."
           curl -fsSL "https://github.com/SagerNet/sing-box/releases/download/${SB_TAG}/sing-box-${SB_VER}-linux-amd64-musl.tar.gz" | tar -xz -C /tmp
           mv /tmp/sing-box-*/sing-box bin/amd64/sing-box
           rm -rf /tmp/sing-box-*
           curl -fsSL "https://github.com/SagerNet/sing-box/releases/download/${SB_TAG}/sing-box-${SB_VER}-linux-arm64-musl.tar.gz" | tar -xz -C /tmp
           mv /tmp/sing-box-*/sing-box bin/arm64/sing-box
           rm -rf /tmp/sing-box-*
-          chmod +x bin/amd64/sing-box bin/arm64/sing-box
+          curl -fsSL "https://github.com/SagerNet/sing-box/releases/download/${SB_TAG}/sing-box-${SB_VER}-linux-armv7-musl.tar.gz" | tar -xz -C /tmp
+          mv /tmp/sing-box-*/sing-box bin/armv7/sing-box
+          rm -rf /tmp/sing-box-*
+          chmod +x bin/amd64/sing-box bin/arm64/sing-box bin/armv7/sing-box
 
           echo "Downloading GeoIP.dat and geosite.dat..."
           curl -fsSLo etc/geosite.dat https://github.com/MetaCubeX/meta-rules-dat/releases/download/latest/geosite.dat
@@ -108,7 +112,7 @@ jobs:
         run: |
           python3 scripts/build_oci.py --arch all --format all
 
-      - name: Build 2 Linux Release ZIPs (amd64 + arm64)
+      - name: Build 3 Linux Release ZIPs (amd64 + arm64 + armv7)
         env:
           TAG: ${{ inputs.tag }}
         run: |
@@ -125,7 +129,7 @@ jobs:
           release_dir = os.path.join(dist_dir, "release")
           os.makedirs(release_dir, exist_ok=True)
 
-          for arch in ("amd64", "arm64"):
+          for arch in ("amd64", "arm64", "armv7"):
               pkg_name = f"CubeX-{tag}-linux-{arch}"
               stage = os.path.join(dist_dir, "staging", pkg_name)
               if os.path.exists(stage):
@@ -205,6 +209,7 @@ jobs:
               f"cubex_istoreos_{tag}_arm64.run",
               "cubexd-linux-amd64",
               "cubexd-linux-arm64",
+              "cubexd-linux-armv7",
               "setup-routeros-v7.rsc",
               "install.sh",
           }
@@ -246,7 +251,7 @@ jobs:
 
           python3 scripts/audit_release_artifacts.py dist/release --expected-version "${TAG}" --size-gate
 
-      - name: Upload 6 Large Archives + SHA256SUMS, Verify 15/15, and Publish
+      - name: Upload 7 Large Archives + SHA256SUMS, Verify 17/17, and Publish
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ inputs.tag }}
@@ -293,6 +298,7 @@ jobs:
               f"CubeX-{tag}-docker-arm64.tar.gz",
               f"CubeX-{tag}-linux-amd64.zip",
               f"CubeX-{tag}-linux-arm64.zip",
+              f"CubeX-{tag}-linux-armv7.zip",
               "SHA256SUMS",
           ]
 
@@ -321,7 +327,7 @@ jobs:
               ], check=True)
               print(f"Uploaded {name} ({os.path.getsize(fpath):,} bytes)")
 
-          expected_15 = [
+          expected_17 = [
               f"cubex_fnos_{tag}_amd64.fpk",
               f"cubex_fnos_{tag}_arm64.fpk",
               f"cubex_istoreos_{tag}_amd64.run",
@@ -332,15 +338,17 @@ jobs:
               f"CubeX-{tag}-docker-arm64.tar.gz",
               f"CubeX-{tag}-linux-amd64.zip",
               f"CubeX-{tag}-linux-arm64.zip",
+              f"CubeX-{tag}-linux-armv7.zip",
               "cubexd-linux-amd64",
               "cubexd-linux-arm64",
+              "cubexd-linux-armv7",
               "setup-routeros-v7.rsc",
               "install.sh",
               "SHA256SUMS",
           ]
           _, final_assets = api("GET", f"/releases/{rel_id}/assets?per_page=100")
           final_map = {a["name"]: a for a in final_assets}
-          for name in expected_15:
+          for name in expected_17:
               if name not in final_map:
                   raise RuntimeError(f"Missing final cloud asset: {name}")
               a = final_map[name]

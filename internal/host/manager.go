@@ -113,6 +113,11 @@ type Manager struct {
 	mu         sync.RWMutex
 	config     HostConfig
 	cachedInfo *HostInfo
+
+	// v10.1.1 iKuai data-plane Fail-Open escape state with 60s anti-flap cooldown (credentials stay memory-only)
+	ikuaiEscapeMu     sync.Mutex
+	ikuaiEscaped      bool
+	ikuaiLastEscapeAt time.Time
 }
 
 // NewManager creates a new host Manager.
@@ -1459,6 +1464,65 @@ func (m *Manager) ApplyFirewall(mode string, enablePenetration bool) (*FirewallR
 	res.Success = true
 	res.Logs = append(res.Logs, "🎉 Linux / 飞牛宿主防火墙转发与穿透规则已全量就绪！")
 	return res, nil
+}
+
+// SetIKuaiDataplaneEscape toggles iKuai Fail-Open bypass (disable/re-enable 198.18.0.0/15 + DHCP dns1)
+// with a 60s anti-flap cooldown. Strictly honors the zero-disk-password redline: only performs active RPC
+// when live in-memory credentials exist; otherwise degrades gracefully to DHCP dns2 fallback with a notice.
+func (m *Manager) SetIKuaiDataplaneEscape(escape bool) (acted bool, notice string, logs []string, err error) {
+	m.mu.RLock()
+	cfg := m.config
+	cached := m.cachedInfo
+	m.mu.RUnlock()
+
+	isIKuai := (cached != nil && cached.PlatformID == "ikuai") || strings.EqualFold(cfg.PlatformType, "ikuai")
+	if !cfg.Enabled || cfg.Host == "" || !isIKuai {
+		return false, "", nil, nil
+	}
+
+	m.ikuaiEscapeMu.Lock()
+	defer m.ikuaiEscapeMu.Unlock()
+
+	if escape && m.ikuaiEscaped {
+		return false, "", nil, nil
+	}
+	if !escape && !m.ikuaiEscaped {
+		return false, "", nil, nil
+	}
+	if !m.ikuaiLastEscapeAt.IsZero() && time.Since(m.ikuaiLastEscapeAt) < 60*time.Second {
+		return false, "爱快主路由联动处于 60 秒防抖冷却期，跳过重复切换", nil, nil
+	}
+
+	// Zero-disk-password redline: never fabricate or persist passwords; degrade gracefully when memory lacks credentials.
+	if strings.TrimSpace(cfg.Password) == "" {
+		if escape {
+			return false, "数据面异常，但进程重启后内存未缓存爱快凭据，已优雅降级由爱快 DHCP 备用 DNS 自动兜底直连", nil, nil
+		}
+		return false, "", nil, nil
+	}
+
+	cubexIP := m.GetOutboundIP(cfg.Host)
+	if cubexIP == "" {
+		return false, "无法探测本机局域网 IP，爱快假活逃生交由 DHCP 备用 DNS 兜底", nil, nil
+	}
+
+	client := ikuai.NewClient(ikuai.Config{
+		Host:     cfg.Host,
+		Port:     cfg.Port,
+		User:     cfg.User,
+		Password: cfg.Password,
+	})
+	opLogs, opErr := client.SetBypassEscape(cubexIP, "223.5.5.5", escape)
+	if opErr != nil {
+		return false, fmt.Sprintf("爱快主路由自动%s未完成，已由 DHCP 备用 DNS 兜底 (%v)", map[bool]string{true: "逃生", false: "恢复"}[escape], opErr), opLogs, opErr
+	}
+
+	m.ikuaiEscaped = escape
+	m.ikuaiLastEscapeAt = time.Now()
+	if escape {
+		return true, "检测到数据面假活，已自动通知爱快临时停用回指路由并切换备用 DNS（规则完好保留）", opLogs, nil
+	}
+	return true, "数据面已连续恢复稳定，已自动通知爱快重新启用回指路由与 CubeX DNS", opLogs, nil
 }
 
 // IsIKuaiOrOpenWrtConfigured checks if host integration is enabled and configured as iKuai or OpenWrt.

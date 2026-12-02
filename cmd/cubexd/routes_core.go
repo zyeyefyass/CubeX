@@ -56,8 +56,9 @@ func (s *Server) RegisterRoutes(mux *http.ServeMux) {
 		_, _ = w.Write([]byte("ok\n"))
 	})
 
-	// /healthz/dataplane 统一应用层防假死探针 (带 1.5s 主动切核宽限态与异步非阻塞原子缓存)
+	// /healthz/dataplane & /api/v1/health/dataplane 统一应用层防假死探针 (带 1.5s 主动切核宽限态与合成 DNS 哨兵)
 	mux.HandleFunc("/healthz/dataplane", s.healthzDataplaneHandler())
+	mux.HandleFunc("/api/v1/health/dataplane", s.healthzDataplaneHandler())
 
 	mux.HandleFunc("/api/health", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -102,6 +103,11 @@ func (s *Server) RegisterRoutes(mux *http.ServeMux) {
 		}
 		report := diagnostics.RunDoctorAutoFix(r.Context(), detectOutboundIP(), panelPort, s.workDir, req)
 		s.logBuffer.Add("INFO", "DOCTOR_AUTOFIX", fmt.Sprintf("体检安全一键代修完成: 已修复 %d 项 (复检通过=%v)", report.FixedCount, report.TransparentForwardAfter.OK))
+		if report.FixedCount > 0 {
+			telemetry.GetGlobalFlightRecorder().Record(telemetry.CatDoctorFix, "INFO", fmt.Sprintf("体检一键代修完成，已自动修复 %d 项网络配置", report.FixedCount), 0)
+		} else {
+			telemetry.GetGlobalFlightRecorder().Record(telemetry.CatDoctorFix, "INFO", "体检一键巡检完成，当前底层配置均已就绪", 0)
+		}
 		_ = json.NewEncoder(w).Encode(map[string]any{
 			"code": 0,
 			"data": report,
@@ -528,8 +534,28 @@ func (s *Server) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/v1/upstream/matrix", s.handleUpstreamMatrix)
 	mux.HandleFunc("/api/v1/upstream/upgrade", s.handleUpstreamUpgrade)
 
-	// 12.2 Telemetry SSE Stream & FlightRecorder Blackbox (v9.0 LTS)
+	// 12.2 Telemetry SSE Stream & FlightRecorder Blackbox (v9.0 LTS + v10.1.1 24h Health Timeline)
 	mux.Handle("/api/v1/telemetry/stream", telemetry.GetGlobalSSEBroadcaster())
+	mux.HandleFunc("/api/v1/telemetry/timeline", func(w http.ResponseWriter, r *http.Request) {
+		hours := 24
+		if v := strings.TrimSpace(r.URL.Query().Get("hours")); v != "" {
+			if n, err := strconv.Atoi(v); err == nil && n > 0 && n <= 24 {
+				hours = n
+			}
+		}
+		limit := 100
+		if v := strings.TrimSpace(r.URL.Query().Get("limit")); v != "" {
+			if n, err := strconv.Atoi(v); err == nil && n > 0 && n <= 1024 {
+				limit = n
+			}
+		}
+		category := strings.TrimSpace(r.URL.Query().Get("category"))
+		snap := telemetry.GetGlobalFlightRecorder().Timeline24H(hours, category, limit)
+		sendJSON(w, map[string]any{
+			"code": 0,
+			"data": snap,
+		})
+	})
 	mux.HandleFunc("/api/v1/diag/bundle", telemetry.ServeDiagnosticBundle(
 		telemetry.GetGlobalFlightRecorder(),
 		func() string {

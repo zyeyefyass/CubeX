@@ -234,6 +234,14 @@ $stageArm64 = Assemble-ReleasePackage "CubeX-$Version-linux-arm64" "$DistDir\cub
 
 Create-PosixZip "$stageArm64" "$ReleaseDir\CubeX-$Version-linux-arm64.zip"
 
+if ((Test-Path "$RootDir\bin\armv7\mihomo") -and (Test-Path "$RootDir\bin\armv7\sing-box") -and (Test-Path "$DistDir\cubexd-linux-armv7")) {
+    Write-Host "📦 [3b/4] Packaging Linux armv7 (Beta) Release (Dual-Core + Geodata + Rules -> .zip)..." -ForegroundColor Yellow
+    $stageArmv7 = Assemble-ReleasePackage "CubeX-$Version-linux-armv7" "$DistDir\cubexd-linux-armv7" "armv7"
+    Create-PosixZip "$stageArmv7" "$ReleaseDir\CubeX-$Version-linux-armv7.zip"
+} else {
+    Write-Host "   -> Skipping local linux-armv7.zip (bin/armv7 cores missing locally; CI release-assets.yml builds full armv7 zip)" -ForegroundColor DarkGray
+}
+
 
 
 # 5. Packaging Windows amd64 (.zip) - Conditional
@@ -282,6 +290,10 @@ if ($LASTEXITCODE -ne 0) {
 Copy-Item -Path "$DistDir\cubexd-linux-amd64" -Destination "$ReleaseDir\cubexd-linux-amd64" -Force
 
 Copy-Item -Path "$DistDir\cubexd-linux-arm64" -Destination "$ReleaseDir\cubexd-linux-arm64" -Force
+
+if (Test-Path "$DistDir\cubexd-linux-armv7") {
+    Copy-Item -Path "$DistDir\cubexd-linux-armv7" -Destination "$ReleaseDir\cubexd-linux-armv7" -Force
+}
 
 
 
