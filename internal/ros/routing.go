@@ -1798,7 +1798,7 @@ func (m *Manager) applyRoutingLocked(targetIP string) (*ApplyResult, error) {
 		res.Success = false
 		res.Message = fmt.Sprintf("配置完成但存在 %d 项需注意，详见日志", len(res.Errors))
 	} else {
-		res.Message = "🎉 RouterOS 防火墙、策略路由与 FastTrack 兼容性规则已全自动修复并同步生效！"
+		res.Message = "RouterOS 防火墙、策略路由与 FastTrack 规则已重新校准并生效。"
 	}
 
 	return res, nil
@@ -2206,7 +2206,7 @@ func (m *Manager) RemoveBypass(targetIP, backupDNS string) ([]string, error) {
 	if len(logs) == 0 {
 		logs = append(logs, "✓ [RouterOS] 巡检完成，主路由当前无待撤回的 CubeX 旁路策略与路由规则")
 	} else {
-		logs = append(logs, "🎉 [RouterOS] 旁路策略、路由表与 DNS 已对称撤回完毕，主路由恢复纯净原生直连态")
+		logs = append(logs, "[RouterOS] 旁路策略、路由表与 DNS 已对称撤回完毕，主路由恢复原生直连状态")
 	}
 
 	return logs, nil
@@ -2397,7 +2397,7 @@ func (m *Manager) CleanAndReapplyRouting(targetIP string) (*ApplyResult, error) 
 		res.Message = "⚠️ RouterOS 防火墙全量配置部分项目完成，存在部分提示。"
 	} else {
 		res.Success = true
-		res.Message = "🎉 RouterOS 防火墙已全量深度清理并重新配置完毕！已完美就绪同网段任意设备自由选择网关与 DNS！"
+		res.Message = "RouterOS 防火墙已深度清理并重新校准，局域网设备可正常分流。"
 	}
 
 	return res, nil
@@ -2856,7 +2856,7 @@ func (m *Manager) SetupIPv6DualStack(_ string) (*ApplyResult, error) {
 		res.Message = "⚠️ RouterOS IPv6 防 DNS 泄露加固完成，部分项目有提示"
 	} else {
 		res.Success = true
-		res.Message = "🎉 RouterOS IPv6 防 DNS 泄露加固已完成（零侵入模式：未改动主路由原有 IPv6 地址池与工作模式）"
+		res.Message = "RouterOS IPv6 防 DNS 泄露加固已完成（未改动主路由原有 IPv6 地址池与工作模式）"
 	}
 	return res, nil
 }

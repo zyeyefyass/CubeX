@@ -1318,9 +1318,9 @@ func (s *Server) handleROSCleanAndReapply(w http.ResponseWriter, r *http.Request
 			})
 			return
 		}
-		msg := "🎉 已成功原生联动爱快 iKuai 宿主！198.18.0.0/15 静态回指路由与 DHCP 联动已全自动配置生效！"
+		msg := "爱快 iKuai 原生联动完成：198.18.0.0/15 静态回指路由与 DHCP DNS 已校准生效。"
 		if platID == "openwrt" {
-			msg = "🎉 已成功原生联动 OpenWrt 宿主！静态回指路由、防火墙放行与 DHCP Option 6 已全自动配置生效！"
+			msg = "OpenWrt 原生联动完成：静态回指路由、防火墙放行与 DHCP Option 6 已校准生效。"
 		}
 		sendJSON(w, &ros.ApplyResult{
 			Success: true,
@@ -1351,7 +1351,7 @@ func (s *Server) handleROSCleanAndReapply(w http.ResponseWriter, r *http.Request
 			}
 			sendJSON(w, &ros.ApplyResult{
 				Success: true,
-				Message: "🎉 Linux 宿主内核转发与防火墙规则已全链路自愈加固完成！",
+				Message: "Linux 宿主机内核转发与防火墙放行规则已完成自愈加固。",
 				Actions: actions,
 				Errors:  []string{},
 			})
@@ -2003,10 +2003,11 @@ func (s *Server) handleDeviceToggle(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req struct {
-		IP     string `json:"ip"`
-		MAC    string `json:"mac"`
-		Enable bool   `json:"enable"`
-		Mode   string `json:"mode,omitempty"` // "proxy" | "media" | "direct"
+		IP        string `json:"ip"`
+		MAC       string `json:"mac"`
+		Enable    bool   `json:"enable"`
+		Mode      string `json:"mode,omitempty"`       // "proxy" | "media" | "direct" | "node"
+		BoundNode string `json:"bound_node,omitempty"` // specific proxy group / node when mode == "node"
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
@@ -2017,7 +2018,8 @@ func (s *Server) handleDeviceToggle(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	targetMode := req.Mode
+	targetMode := strings.ToLower(strings.TrimSpace(req.Mode))
+	boundNode := strings.TrimSpace(req.BoundNode)
 	if targetMode == "" {
 		if req.Enable {
 			targetMode = "proxy"
@@ -2025,8 +2027,16 @@ func (s *Server) handleDeviceToggle(w http.ResponseWriter, r *http.Request) {
 			targetMode = "direct"
 		}
 	}
+	if targetMode == "node" {
+		if strings.EqualFold(boundNode, "DIRECT") {
+			targetMode = "direct"
+			boundNode = ""
+		} else if boundNode == "" {
+			targetMode = "proxy"
+		}
+	}
 
-	reloaded, reloadErr := s.applyDevicePolicyAndReload(req.IP, req.MAC, targetMode, "")
+	reloaded, reloadErr := s.applyDevicePolicyAndReload(req.IP, req.MAC, targetMode, boundNode)
 	if reloadErr != nil && !reloaded {
 		sendJSON(w, map[string]any{"status": "error", "error": reloadErr.Error()})
 		return
@@ -2040,6 +2050,8 @@ func (s *Server) handleDeviceToggle(w http.ResponseWriter, r *http.Request) {
 	msg := fmt.Sprintf("设备 %s 已切换为【CubeX 旁路加速】", req.IP)
 	if targetMode == "media" {
 		msg = fmt.Sprintf("设备 %s 已切换为【影音/NAS专属（刮削加速 · PT直通）】", req.IP)
+	} else if targetMode == "node" && boundNode != "" {
+		msg = fmt.Sprintf("设备 %s 已锁定策略出口【%s】", req.IP, boundNode)
 	} else if targetMode == "direct" || targetMode == "bypass" {
 		if effectiveLayer == "routeros_hardware" {
 			msg = fmt.Sprintf("设备 %s 已切换为【主路由硬件直连】", req.IP)
@@ -2052,6 +2064,7 @@ func (s *Server) handleDeviceToggle(w http.ResponseWriter, r *http.Request) {
 		"status":          "ok",
 		"ip":              req.IP,
 		"mode":            targetMode,
+		"bound_node":      boundNode,
 		"enable":          targetMode != "direct" && targetMode != "bypass",
 		"reloaded":        reloaded,
 		"effective_layer": effectiveLayer,
@@ -2119,17 +2132,25 @@ func (s *Server) handleDeviceBatch(w http.ResponseWriter, r *http.Request) {
 	if !enable {
 		actionName = "全部设备回归直连"
 	}
-	msg := fmt.Sprintf("已成功完成：%s（生效 %d 台）", actionName, batchRes.Updated)
+	var keptParts []string
 	if batchRes.SkippedMedia > 0 {
-		msg = fmt.Sprintf("已成功完成：%s（生效 %d 台，已保留 %d 台影音/NAS 档位）", actionName, batchRes.Updated, batchRes.SkippedMedia)
+		keptParts = append(keptParts, fmt.Sprintf("保留 %d 台影音/NAS", batchRes.SkippedMedia))
+	}
+	if batchRes.SkippedLocked > 0 {
+		keptParts = append(keptParts, fmt.Sprintf("保留 %d 台已锁区设备", batchRes.SkippedLocked))
+	}
+	msg := fmt.Sprintf("已成功完成：%s（生效 %d 台）", actionName, batchRes.Updated)
+	if len(keptParts) > 0 {
+		msg = fmt.Sprintf("已成功完成：%s（生效 %d 台，%s）", actionName, batchRes.Updated, strings.Join(keptParts, "、"))
 	}
 	resp := map[string]any{
-		"status":        "ok",
-		"action":        req.Action,
-		"updated":       batchRes.Updated,
-		"skipped_media": batchRes.SkippedMedia,
-		"reloaded":      reloaded,
-		"message":       msg,
+		"status":         "ok",
+		"action":         req.Action,
+		"updated":        batchRes.Updated,
+		"skipped_media":  batchRes.SkippedMedia,
+		"skipped_locked": batchRes.SkippedLocked,
+		"reloaded":       reloaded,
+		"message":        msg,
 	}
 	if reloadErr != nil {
 		resp["warning"] = reloadErr.Error()
@@ -2166,7 +2187,7 @@ func (s *Server) handleHostAutoSetup(w http.ResponseWriter, r *http.Request) {
 
 				"host_type": "ikuai",
 
-				"message": "🎉 已成功原生联动爱快 iKuai 宿主！198.18.0.0/15 静态回指路由与 DHCP 联动已全自动配置生效！",
+				"message": "爱快 iKuai 原生联动完成：198.18.0.0/15 静态回指路由与 DHCP DNS 已校准生效。",
 
 				"result": fwRes,
 			})
@@ -2191,7 +2212,7 @@ func (s *Server) handleHostAutoSetup(w http.ResponseWriter, r *http.Request) {
 
 				"host_type": "routeros",
 
-				"message": "🎉 已成功原生联动 RouterOS 宿主！策略路由与防DNS泄露规则已全自动配置生效！",
+				"message": "RouterOS 原生联动完成：策略路由与防 DNS 泄露规则已校准生效。",
 
 				"result": res,
 			})
@@ -2216,7 +2237,7 @@ func (s *Server) handleHostAutoSetup(w http.ResponseWriter, r *http.Request) {
 
 				"host_type": cached.PlatformID,
 
-				"message": fmt.Sprintf("🎉 已成功原生联动 %s 宿主！内核数据包转发 (ip_forward=1) 与防火墙放行规则已全自动配置生效！", cached.OSName),
+				"message": fmt.Sprintf("%s 宿主机联动完成：内核数据包转发 (ip_forward=1) 与防火墙放行规则已生效。", cached.OSName),
 
 				"result": fwRes,
 			})
@@ -2239,7 +2260,7 @@ func (s *Server) handleHostAutoSetup(w http.ResponseWriter, r *http.Request) {
 
 			"host_type": "routeros",
 
-			"message": "🎉 已成功原生联动 RouterOS 宿主！",
+			"message": "RouterOS 原生联动已生效。",
 
 			"result": res,
 		})

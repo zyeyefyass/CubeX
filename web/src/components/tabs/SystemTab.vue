@@ -178,17 +178,17 @@
           </div>
         </div>
 
-        <!-- 全链路自愈与规则撤回动作条 -->
+        <!-- 主路由规则自愈与撤回动作条 -->
         <div class="pt-2.5 border-t relative z-10 space-y-3" style="border-color: var(--cbx-border-soft);">
           <div class="flex flex-wrap items-center justify-between gap-2">
             <div class="flex items-center gap-2 flex-wrap">
               <CbxIcon name="shield" :size="16" style="color: var(--cbx-ok-fg);" />
-              <span class="text-xs sm:text-sm font-bold cbx-text-main tracking-wide">宿主全链路自愈中枢</span>
+              <span class="text-xs sm:text-sm font-bold cbx-text-main tracking-wide">主路由规则自愈与加固</span>
               <span class="text-[10px] font-mono px-2 py-0.5 rounded-full cbx-badge-ok font-bold">
                 Netwatch 断网保护就绪（毫秒级恢复宽带直连）
               </span>
             </div>
-            <span class="text-[11px] cbx-text-muted font-mono font-medium hidden sm:inline-block">底座状态微秒级感知 · 故障全自动无损切换</span>
+            <span class="text-[11px] cbx-text-muted font-mono font-medium hidden sm:inline-block">实时监测连接状态 · 异常自动切回直连</span>
           </div>
 
           <div class="grid grid-cols-1 lg:grid-cols-12 gap-3">
@@ -201,18 +201,18 @@
                 </div>
                 <div class="text-left min-w-0">
                   <div class="font-black text-sm sm:text-base cbx-text-main flex items-center gap-2 flex-wrap">
-                    <span>宿主全链路深度自愈与规则加固</span>
+                    <span>主路由规则校准与防泄露加固</span>
                     <span class="text-[10px] font-mono px-2.5 py-0.5 rounded-full cbx-badge-ok font-bold">
-                      自适应当前底座: {{ app.hostBadge.name || '自适应底座' }}
+                      当前适配底座: {{ app.hostBadge.name || '自适应底座' }}
                     </span>
                   </div>
                   <div class="text-xs cbx-text-sub mt-1 font-mono font-medium">
-                    一键原子化联动：策略路由重配 · 伴生防火墙放行 · IPv6 防 DNS 泄露（不改原地址池与模式）· 断网保护看门狗校准
+                    一键对齐策略回指 · 防火墙放行 · IPv6 防 DNS 泄露（不改原地址池）· 断网逃生守护
                   </div>
                 </div>
               </div>
               <div class="flex items-center gap-2 font-bold font-mono text-xs sm:text-sm shrink-0 self-end sm:self-center" style="color: var(--cbx-accent-fg);">
-                <span>{{ app.cleaningRosFirewall ? '全栈自愈执行中...' : '立即自愈' }}</span>
+                <span>{{ app.cleaningRosFirewall ? '正在加固...' : '立即自愈' }}</span>
                 <span class="group-hover:translate-x-1 transition-transform text-sm sm:text-base">➔</span>
               </div>
             </button>
@@ -231,16 +231,20 @@
             </button>
           </div>
 
-          <!-- 实时执行反馈卡片 -->
-          <div v-if="app.hostLastExecution.title" class="p-3 cbx-terminal-box text-xs font-mono flex items-center justify-between gap-2">
-            <div class="flex items-center gap-2 truncate">
-              <span :class="app.hostLastExecution.success ? 'cbx-term-ok' : 'cbx-term-danger'">
-                {{ app.hostLastExecution.success ? '✓' : '✗' }}
-              </span>
-              <span class="font-bold cbx-term-text">{{ app.hostLastExecution.title }}</span>
-              <span class="cbx-term-muted truncate">{{ app.hostLastExecution.detail || app.hostLastExecution.message }}</span>
+          <!-- 主题自适应执行反馈卡片 -->
+          <div
+            v-if="app.hostLastExecution.title"
+            :class="[
+              'p-3 rounded-xl border text-xs flex items-center justify-between gap-2 transition-colors',
+              app.hostLastExecution.success ? 'cbx-badge-ok' : (app.hostLastExecution.level === 'warn' ? 'cbx-badge-warn' : 'cbx-badge-danger')
+            ]"
+          >
+            <div class="flex items-center gap-2 min-w-0">
+              <span class="font-bold shrink-0">{{ app.hostLastExecution.success ? '✓' : '!' }}</span>
+              <span class="font-bold shrink-0">{{ app.hostLastExecution.title }}</span>
+              <span class="opacity-90 truncate">{{ app.hostLastExecution.detail || app.hostLastExecution.message }}</span>
             </div>
-            <span class="text-[10px] cbx-term-muted shrink-0 ml-2 tabular-nums">{{ app.hostLastExecution.time }}</span>
+            <span class="text-[11px] font-mono opacity-80 shrink-0 ml-2 tabular-nums">{{ app.hostLastExecution.time }}</span>
           </div>
         </div>
       </div>

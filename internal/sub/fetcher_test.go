@@ -99,4 +99,37 @@ func TestFetcherErrorAttribution(t *testing.T) {
 			t.Fatalf("expected *FetchError")
 		}
 	})
+
+	t.Run("v1015_detailed_http_403_empty_and_html_hint", func(t *testing.T) {
+		srv403 := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(http.StatusForbidden)
+		}))
+		defer srv403.Close()
+		_, err403 := f.doFetch(srv403.URL, f.client)
+		cat, _, _, code, hint := ClassifyFetchErrorDetails(err403)
+		if cat != "http_status" || code != 403 || !strings.Contains(hint, "403") {
+			t.Fatalf("unexpected 403 attribution: cat=%q code=%d hint=%q", cat, code, hint)
+		}
+
+		srvEmpty := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte("   \r\n "))
+		}))
+		defer srvEmpty.Close()
+		_, errEmpty := f.doFetch(srvEmpty.URL, f.client)
+		catE, _, _, _, hintE := ClassifyFetchErrorDetails(errEmpty)
+		if catE != "empty_body" || !strings.Contains(hintE, "空白") {
+			t.Fatalf("unexpected empty attribution: cat=%q hint=%q", catE, hintE)
+		}
+
+		srvHTML := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			_, _ = w.Write([]byte("<!DOCTYPE html><html><body>Cloudflare Challenge</body></html>"))
+		}))
+		defer srvHTML.Close()
+		_, errHTML := f.doFetch(srvHTML.URL, f.client)
+		catH, _, _, _, hintH := ClassifyFetchErrorDetails(errHTML)
+		if catH != "parse_failed" || !strings.Contains(hintH, "网页") {
+			t.Fatalf("unexpected html attribution: cat=%q hint=%q", catH, hintH)
+		}
+	})
 }

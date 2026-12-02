@@ -2587,13 +2587,13 @@ func BuildSingBoxWithResolvConfAndSlot(ir *schema.ConfigIR, resolvConfPath strin
 			continue
 		}
 
-		if dev.Mode == "bypass" {
+		if dev.Mode == "bypass" || (dev.Mode == "node" && strings.EqualFold(strings.TrimSpace(dev.BoundNode), "DIRECT")) {
 			routeRules = append(routeRules, map[string]any{
 				"source_ip_cidr": []string{cidr},
 				"outbound":       "direct",
 			})
-		} else if dev.Mode == "node" && dev.BoundNode != "" {
-			target := dev.BoundNode
+		} else if dev.Mode == "node" && strings.TrimSpace(dev.BoundNode) != "" {
+			target := strings.TrimSpace(dev.BoundNode)
 			if hasRealProxy && !validOutbounds[target] {
 				if foreignDetour != "" && validOutbounds[foreignDetour] {
 					target = foreignDetour

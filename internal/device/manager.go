@@ -261,9 +261,10 @@ func (m *Manager) ToggleDeviceProxy(ip, mac string, enable bool) error {
 
 // BatchPolicyResult summarizes an atomic batch policy update across LAN devices.
 type BatchPolicyResult struct {
-	Updated      int      `json:"updated"`
-	SkippedMedia int      `json:"skipped_media"`
-	AffectedIPs  []string `json:"affected_ips"`
+	Updated       int      `json:"updated"`
+	SkippedMedia  int      `json:"skipped_media"`
+	SkippedLocked int      `json:"skipped_locked"`
+	AffectedIPs   []string `json:"affected_ips"`
 }
 
 // BatchSetDevicePolicies atomically updates policies for the given IPs (or all discovered devices when ips is empty)
@@ -337,6 +338,10 @@ func (m *Manager) BatchSetDevicePolicies(ips []string, enable bool, preserveMedi
 			}
 			if existingMode == "media" {
 				res.SkippedMedia++
+				continue
+			}
+			if existingMode == "node" {
+				res.SkippedLocked++
 				continue
 			}
 		}

@@ -1772,10 +1772,10 @@ func BuildMihomoWithSlot(ir *schema.ConfigIR, slot *SlotCompileOptions) ([]byte,
 			continue
 		}
 
-		if dev.Mode == "bypass" {
+		if dev.Mode == "bypass" || (dev.Mode == "node" && strings.EqualFold(strings.TrimSpace(dev.BoundNode), "DIRECT")) {
 			rulesList = append(rulesList, fmt.Sprintf("SRC-IP-CIDR,%s,DIRECT", cidr))
-		} else if dev.Mode == "node" && dev.BoundNode != "" {
-			target := dev.BoundNode
+		} else if dev.Mode == "node" && strings.TrimSpace(dev.BoundNode) != "" {
+			target := strings.TrimSpace(dev.BoundNode)
 			if hasRealProxy && !validTargets[target] {
 				if foreignGroup != "" && validTargets[foreignGroup] {
 					target = foreignGroup

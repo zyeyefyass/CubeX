@@ -415,11 +415,11 @@ func (o *Orchestrator) runJobLifecycle(ctx context.Context, drv Driver, spec Tar
 		o.currentJob.UpdatedAt = time.Now().UTC()
 		o.cancelFn = nil
 		finalSnap = cloneJobSnapshot(o.currentJob)
+		o.saveCheckpoint(finalSnap)
 	}
 	o.mu.Unlock()
 
 	if finalSnap != nil {
-		o.saveCheckpoint(finalSnap)
 		o.events.Publish(Event{
 			JobID:       jobID,
 			Type:        EventDone,
@@ -500,11 +500,11 @@ func (o *Orchestrator) StartRollback(jobID string, spec TargetSpec) (*JobSnapsho
 			o.currentJob.UpdatedAt = time.Now().UTC()
 			o.cancelFn = nil
 			doneSnap = cloneJobSnapshot(o.currentJob)
+			o.saveCheckpoint(doneSnap)
 		}
 		o.mu.Unlock()
 
 		if doneSnap != nil {
-			o.saveCheckpoint(doneSnap)
 			o.events.Publish(Event{
 				JobID:   targetJobID,
 				Type:    EventDone,
@@ -558,11 +558,11 @@ func (o *Orchestrator) failJob(jobID, reason string) {
 		o.currentJob.UpdatedAt = now
 		o.cancelFn = nil
 		snap = cloneJobSnapshot(o.currentJob)
+		o.saveCheckpoint(snap)
 	}
 	o.mu.Unlock()
 
 	if snap != nil {
-		o.saveCheckpoint(snap)
 		o.events.Publish(Event{
 			JobID:   jobID,
 			Type:    EventError,

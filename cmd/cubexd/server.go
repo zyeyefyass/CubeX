@@ -298,6 +298,7 @@ func NewServer(dir string, listenAddr string) (*Server, error) {
 	srv.commitConfirmMgr = NewCommitConfirmManager(dir, srv.executeCommitConfirmRollback, nil)
 	srv.monthlyLedger = traffic.NewMonthlyLedger(dir)
 	srv.autoSyncGuard = sub.NewAutoSyncGuard()
+	srv.subSnapshots = sub.NewSnapshotStore(config.ResolveStorageLayout(dir).DataDir)
 	if cfgIR != nil && len(cfgIR.Proxies) > 0 {
 		srv.autoSyncGuard.SetInitialState(cfgIR.Proxies)
 	}
@@ -1037,6 +1038,7 @@ type Server struct {
 	coordinator        *RuntimeCoordinator
 	upstreamReg        *upstream.Registry
 	autoSyncGuard      *sub.AutoSyncGuard
+	subSnapshots       *sub.SnapshotStore
 	subSyncMu          sync.Mutex
 	wanHealer          *dataplane.WANHealer
 	userOverrideMgr    *compiler.UserOverrideManager

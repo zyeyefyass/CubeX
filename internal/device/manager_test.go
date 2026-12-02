@@ -81,3 +81,30 @@ func TestV1013_GetDevicesDeterministicOrdering(t *testing.T) {
 		}
 	}
 }
+
+func TestV1015_BatchSetDevicePoliciesPreservesNodeLocked(t *testing.T) {
+	mgr := NewManager(t.TempDir(), nil, "")
+
+	_ = mgr.SetPolicy("192.168.50.10", "AA:BB:CC:DD:EE:10", "proxy", "")
+	_ = mgr.SetPolicy("192.168.50.11", "AA:BB:CC:DD:EE:11", "media", "")
+	_ = mgr.SetPolicy("192.168.50.12", "AA:BB:CC:DD:EE:12", "node", "香港自动")
+
+	res, err := mgr.BatchSetDevicePolicies(
+		[]string{"192.168.50.10", "192.168.50.11", "192.168.50.12"},
+		false,
+		true,
+	)
+	if err != nil {
+		t.Fatalf("BatchSetDevicePolicies failed: %v", err)
+	}
+	if res.Updated != 1 || res.SkippedMedia != 1 || res.SkippedLocked != 1 {
+		t.Fatalf("expected updated=1 skipped_media=1 skipped_locked=1, got %+v", res)
+	}
+	pols := mgr.GetPolicies()
+	if pols["192.168.50.10"].Mode != "bypass" {
+		t.Fatalf("expected normal device switched to bypass, got %+v", pols["192.168.50.10"])
+	}
+	if pols["192.168.50.12"].Mode != "node" || pols["192.168.50.12"].BoundNode != "香港自动" {
+		t.Fatalf("expected locked node device preserved, got %+v", pols["192.168.50.12"])
+	}
+}

@@ -359,6 +359,8 @@ func (s *Server) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/v1/config/subscriptions/batch-add", s.handleSubBatchAdd)
 
 	mux.HandleFunc("/api/v1/config/subscriptions/update", s.handleSubUpdate)
+	mux.HandleFunc("/api/v1/config/subscriptions/snapshots", s.handleSubSnapshots)
+	mux.HandleFunc("/api/v1/config/subscriptions/rollback", s.handleSubRollback)
 
 
 	mux.HandleFunc("/api/v1/config/subscriptions/speedtest", s.handleSubSpeedTest)

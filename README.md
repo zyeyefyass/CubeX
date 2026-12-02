@@ -15,7 +15,7 @@
 <a href="#"><img src="https://img.shields.io/badge/断网保底-秒级自动切回原网-7B2CBF?style=for-the-badge&logo=shield" alt="Fail-Open" /></a>
 <a href="#"><img src="https://img.shields.io/badge/双核切换-Mihomo_%C3%97_sing--box-0077B6?style=for-the-badge&logo=go" alt="Dual-Core" /></a>
 <a href="#"><img src="https://img.shields.io/badge/一键体检-网络故障秒查清-10B981?style=for-the-badge&logo=checkmarx" alt="Doctor" /></a>
-<a href="https://github.com/zyeyefyass/CubeX/releases/latest"><img src="https://img.shields.io/badge/Version-v10.1.4-007AFF?style=for-the-badge&logo=github" alt="Version" /></a>
+<a href="https://github.com/zyeyefyass/CubeX/releases/latest"><img src="https://img.shields.io/badge/Version-v10.1.5-007AFF?style=for-the-badge&logo=github" alt="Version" /></a>
 
 </p>
 
@@ -47,10 +47,10 @@
 <div align="center">
 
 #### ☀️ 方案 A · 空间通透液态玻璃（柔光浅色）
-<img src="assets/cubex-v1014-light-hero.png" width="100%" alt="CubeX 空间通透液态玻璃浅色主控总览：全屋网络状态、双核切换、一键连通性验收与常用网站实测" />
+<img src="assets/cubex-v1015-light-hero.png" width="100%" alt="CubeX 空间通透液态玻璃浅色主控总览：全屋网络状态、双核切换、一键连通性验收与常用网站实测" />
 
 #### 🌙 方案 C · 深空黑钛金属（深邃暗色）
-<img src="assets/cubex-v1014-dark-hero.png" width="100%" alt="CubeX 深空黑钛金属暗色主控总览：全屋网络状态、24小时健康时间轴与实时吞吐监控" />
+<img src="assets/cubex-v1015-dark-hero.png" width="100%" alt="CubeX 深空黑钛金属暗色主控总览：全屋网络状态、24小时健康时间轴与实时吞吐监控" />
 
 </div>
 
@@ -352,9 +352,9 @@
 
 <img src="docs/assets/screenshots/cubex-live-security-radar.png" alt="CubeX 全屋网络总览" width="95%" />
 
-### 3. 宿主共生中枢与立即自愈
+### 3. 主路由规则自愈与加固
 
-<img src="docs/assets/screenshots/cubex-live-host-symbiosis.png" alt="CubeX 宿主共生联动" width="95%" />
+<img src="docs/assets/screenshots/cubex-live-host-symbiosis.png" alt="CubeX 主路由规则自愈与加固" width="95%" />
 
 ### 4. 217heidai 权威去广告与 105 套全量分流规则体系
 
@@ -369,16 +369,17 @@
 ## 📢 核心演进与最新亮点 (完整记录见 [CHANGELOG.md](CHANGELOG.md) 与 [Releases 最新发布页](https://github.com/zyeyefyass/CubeX/releases/latest))
 
 > [!IMPORTANT]
-> ### 【近期核心演进 · 全屋网络真源监控、交互减法与跨宿主边界加固】
+> ### 【近期核心演进 · 单设备快捷锁区、订阅快照回退与自愈横幅双色统一】
 >
 > | 这次升级了什么？ | 小白也能看懂的真实体验 |
 > | :--- | :--- |
-> | **全屋网络状态真源化 & 单视图就地折叠** | 彻底移除顶栏全局切换与硬编码假延迟，未测速诚实显示「待测速」并常驻「常用主流网站响应速度」；分流/安全/系统页低频高级面板支持就地折叠并记忆展开状态 |
-> | **订阅防清空熔断 & 异常低延迟警示** | 单订阅更新先校验有效节点并防单源暴跌误覆盖，批量导入跳过失败链接并明确提示；公网节点测出 `1–3ms` 疑似本地劫持/回环时给出琥珀色提醒并自动降权次选 |
-> | **安装与硬路由排障闭环（Issue #19）** | `install.sh` 自动持久化系统转发（`/etc/sysctl.d/99-cubex.conf`）并输出防 DNS 自环命令；`/deploy` 补充小米等硬路由 SSH 回指命令与「备用 DNS 留空」防抢答提醒；一键体检实测「国内直连 vs 分流代理出口」 |
-> | **三大主路由共生边界 & 24h 健康时间轴** | 加固 RouterOS 401 快检并发锁、OpenWrt 会话自愈与对称清理、爱快接管阶段清空 `dns2` 防抢答；24 小时时间轴弹窗支持 6 类筛选、跨零点显示与精准告警统计 |
+> | **单设备快捷指定地区 / 策略组（v10.1.5）** | 设备卡片新增地区/策略组直选框，可单独锁定电视或办公电脑走指定地区出口（双核规则同步并在锁区策略失效时明示提示）；「全屋加速 / 全体直连」批量操作默认自动保护「影音/NAS」与「已锁区」设备不被误改 |
+> | **订阅故障细分诊断 & 3 份历史快照回退（v10.1.5）** | 细分 403/404/网页验证/空响应等中文排障提示并在卡片持久标明；订阅节点实质变化前自动留存最近 3 份历史快照，上游异常时一键无损回退，批量更新某源失败也不中断其余订阅 |
+> | **主路由规则自愈界面明暗统一（v10.1.5）** | 自愈结果横幅移除浅色模式下的深黑底色割裂感，统一对齐明暗双主题柔和语义色，并收拢「主路由规则自愈与加固」平实提示文案 |
+> | **全屋网络状态真源化 & 单视图就地折叠（v10.1.4）** | 移除固定假延迟与顶栏切换开关，未测速诚实显示「待测速」并常驻「常用主流网站响应速度」；低频高级面板支持本页就地折叠并记忆展开状态 |
+> | **安装排障闭环 & 三大主路由防泄露加固** | `install.sh` 自动持久化系统转发并支持防 DNS 自环加固；RouterOS、爱快 iKuai、OpenWrt/iStoreOS 原生联动（IPv6 防 DNS 泄露零侵入、Watchdog/Netwatch 断网保底与 24h 健康时间轴） |
 >
-> **全平台矩阵支持**：`Linux amd64 / arm64 / armv7l (Beta)` 三架构全量覆盖、主路由 IPv6 防 DNS 泄露零侵入加固（根治 RouterOS 缺池报错）、三大主路由防假活哨兵、`http://cubex.local:2026` 免查 IP 直达、双核先启后停热切、20 秒防失联回滚、飞牛 `:80` 零抢占与 `/app/store` 单卷统一存储。
+> **全平台矩阵支持**：`Linux amd64 / arm64 / armv7l (Beta)` 三架构全量覆盖、三大主路由防假活哨兵、`http://cubex.local:2026` 免查 IP 直达、双核先启后停热切、20 秒防失联回滚、飞牛 `:80` 零抢占与 `/app/store` 单卷统一存储。
 
 ---
 

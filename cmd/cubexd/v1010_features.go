@@ -17,6 +17,7 @@ import (
 	"github.com/zyeyefyass/CubeX/internal/netenv"
 	"github.com/zyeyefyass/CubeX/internal/netutil"
 	"github.com/zyeyefyass/CubeX/internal/schema"
+	"gopkg.in/yaml.v3"
 )
 
 // applyDevicePolicyAndReload unifies /api/v1/devices/policy and /api/v1/host/router/clients/toggle
@@ -38,6 +39,16 @@ func (s *Server) applyDevicePolicyAndReload(ip, mac, mode, boundNode string) (bo
 		normMode = "node"
 	default:
 		normMode = "proxy"
+	}
+
+	boundNode = strings.TrimSpace(boundNode)
+	if normMode == "node" {
+		if strings.EqualFold(boundNode, "DIRECT") {
+			normMode = "bypass"
+			boundNode = ""
+		} else if boundNode == "" {
+			normMode = "proxy"
+		}
 	}
 
 	if normMode == "node" {
@@ -84,6 +95,9 @@ type deviceVerifyReport struct {
 	OK                  bool     `json:"ok"`
 	IP                  string   `json:"ip"`
 	Mode                string   `json:"mode"`
+	BoundNode           string   `json:"bound_node,omitempty"`
+	EffectiveTarget     string   `json:"effective_target,omitempty"`
+	TargetFallback      bool     `json:"target_fallback,omitempty"`
 	EffectiveLayer      string   `json:"effective_layer"`      // "routeros_hardware" | "gateway_kernel"
 	EffectiveLayerLabel string   `json:"effective_layer_label"`
 	ActiveEngine        string   `json:"active_engine"`
@@ -111,21 +125,29 @@ func (s *Server) handleDeviceVerify(w http.ResponseWriter, r *http.Request) {
 	}
 
 	mode := ""
+	boundNode := ""
 	if s.devMgr != nil {
 		for _, d := range s.devMgr.GetDevices() {
 			if d.IP == targetIP {
 				mode = d.Mode
+				boundNode = d.BoundNode
 				break
 			}
 		}
-		if mode == "" || mode == "rule" {
+		if mode == "" || mode == "rule" || (mode == "node" && boundNode == "") {
 			policies := s.devMgr.GetPolicies()
 			if p, ok := policies[targetIP]; ok && p.Mode != "" {
 				mode = p.Mode
+				if p.BoundNode != "" {
+					boundNode = p.BoundNode
+				}
 			} else {
 				for _, p := range policies {
 					if p.LastIP == targetIP && p.Mode != "" {
 						mode = p.Mode
+						if p.BoundNode != "" {
+							boundNode = p.BoundNode
+						}
 						break
 					}
 				}
@@ -155,6 +177,7 @@ func (s *Server) handleDeviceVerify(w http.ResponseWriter, r *http.Request) {
 		OK:                  true,
 		IP:                  targetIP,
 		Mode:                mode,
+		BoundNode:           boundNode,
 		EffectiveLayer:      effectiveLayer,
 		EffectiveLayerLabel: effectiveLayerLabel,
 		ActiveEngine:        string(activeEng),
@@ -204,6 +227,47 @@ func (s *Server) handleDeviceVerify(w http.ResponseWriter, r *http.Request) {
 			report.OK = false
 			report.Summary = "未在内核配置中找到该设备的直连规则，请重新切换一次「直连」"
 		}
+	case "node":
+		boundTargetExists := false
+		if s.engMgr != nil {
+			if ir := s.engMgr.GetIR(); ir != nil && boundNode != "" {
+				for _, g := range ir.Groups {
+					if g.Name == boundNode && !g.Disabled {
+						boundTargetExists = true
+						break
+					}
+				}
+				if !boundTargetExists {
+					for _, p := range ir.Proxies {
+						if p.Name == boundNode {
+							boundTargetExists = true
+							break
+						}
+					}
+				}
+			}
+		}
+		eff := report.EffectiveTarget
+		if eff == "" && report.DirectFallbackFound {
+			eff = "DIRECT"
+		}
+		if boundNode != "" && (!boundTargetExists || (eff != "" && !strings.EqualFold(eff, boundNode))) {
+			report.TargetFallback = true
+			report.OK = false
+			fallbackShow := eff
+			if fallbackShow == "" {
+				fallbackShow = "默认海外分流"
+			}
+			report.Summary = fmt.Sprintf("原锁定目标「%s」已失效，规则已自动降级为【%s】，请重新选择可用地区或切回智能分流", boundNode, fallbackShow)
+		} else if report.CompiledRuleFound {
+			if eff == "" {
+				eff = boundNode
+			}
+			report.Summary = fmt.Sprintf("锁区出口【%s】已真实生效（%s，当前活跃：出口 %d 条 / 直连 %d 条）", eff, effectiveLayerLabel, report.LiveProxiedConns, report.LiveDirectConns)
+		} else {
+			report.OK = false
+			report.Summary = "未在当前内核配置中检测到该设备的指定出口规则，建议重新选择目标策略组"
+		}
 	default:
 		report.Summary = fmt.Sprintf("旁路智能分流运行中（%s，当前活跃：加速 %d 条 / 直连 %d 条）",
 			effectiveLayerLabel, report.LiveProxiedConns, report.LiveDirectConns)
@@ -213,17 +277,40 @@ func (s *Server) handleDeviceVerify(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) inspectMihomoDeviceRules(yamlText, cidr string, rep *deviceVerifyReport) {
-	for _, line := range strings.Split(yamlText, "\n") {
+	prefix := "SRC-IP-CIDR," + cidr
+	var parsed struct {
+		Rules []string `yaml:"rules"`
+	}
+	candidates := parsed.Rules
+	if err := yaml.Unmarshal([]byte(yamlText), &parsed); err == nil && len(parsed.Rules) > 0 {
+		candidates = parsed.Rules
+	} else {
+		candidates = strings.Split(yamlText, "\n")
+	}
+
+	for _, line := range candidates {
 		trim := strings.TrimSpace(line)
-		if !strings.Contains(trim, "SRC-IP-CIDR,"+cidr) {
+		if !strings.Contains(trim, prefix) {
 			continue
 		}
 		rep.CompiledRuleFound = true
 		rep.CompiledRuleCount++
-		if strings.Contains(trim, "AND,((SRC-IP-CIDR,"+cidr+")") {
+		if strings.Contains(trim, "AND,(("+prefix+")") {
 			rep.MediaAccelRuleCount++
-		} else if strings.Contains(trim, "SRC-IP-CIDR,"+cidr+",DIRECT") {
+		} else if strings.Contains(trim, prefix+",DIRECT") {
 			rep.DirectFallbackFound = true
+			if rep.EffectiveTarget == "" {
+				rep.EffectiveTarget = "DIRECT"
+			}
+		} else if idx := strings.Index(trim, prefix+","); idx >= 0 {
+			rest := strings.TrimSpace(trim[idx+len(prefix)+1:])
+			rest = strings.TrimRight(rest, `"'`)
+			if comma := strings.Index(rest, ","); comma >= 0 {
+				rest = strings.TrimSpace(rest[:comma])
+			}
+			if rest != "" {
+				rep.EffectiveTarget = rest
+			}
 		}
 	}
 }
@@ -261,6 +348,11 @@ func (s *Server) inspectSingboxDeviceRules(jsonBytes []byte, cidr string, rep *d
 			rep.MediaAccelRuleCount++
 		} else if outbound == "direct" && !hasKw && !hasSuf {
 			rep.DirectFallbackFound = true
+			if rep.EffectiveTarget == "" {
+				rep.EffectiveTarget = "DIRECT"
+			}
+		} else if outbound != "" && !hasKw && !hasSuf {
+			rep.EffectiveTarget = outbound
 		}
 	}
 }

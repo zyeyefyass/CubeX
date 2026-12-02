@@ -1422,7 +1422,7 @@ func (m *Manager) ApplyFirewall(mode string, enablePenetration bool) (*FirewallR
 				}
 			}
 			res.Success = true
-			res.Logs = append(res.Logs, "🎉 Linux / 飞牛宿主防火墙转发与穿透规则已全量就绪！")
+			res.Logs = append(res.Logs, "Linux / 飞牛宿主防火墙转发与放行规则已校准生效。")
 			return res, nil
 		}
 		if err != nil {
@@ -1463,7 +1463,7 @@ func (m *Manager) ApplyFirewall(mode string, enablePenetration bool) (*FirewallR
 	}
 
 	res.Success = true
-	res.Logs = append(res.Logs, "🎉 Linux / 飞牛宿主防火墙转发与穿透规则已全量就绪！")
+	res.Logs = append(res.Logs, "Linux / 飞牛宿主防火墙转发与放行规则已校准生效。")
 	return res, nil
 }
 

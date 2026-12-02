@@ -203,6 +203,13 @@
             </button>
           </div>
 
+          <div v-if="app.subBatchFailures && app.subBatchFailures.length > 0" class="p-3 rounded-xl border cbx-badge-warn text-[11px] space-y-1">
+            <div class="font-bold">部分订阅拉取异常（共 {{ app.subBatchFailures.length }} 个，已保留原可用节点）：</div>
+            <div v-for="(fail, fIdx) in app.subBatchFailures" :key="fail.id || fIdx" class="opacity-95">
+              [{{ fail.name || fail.domain }}] {{ fail.hint || fail.error }}
+            </div>
+          </div>
+
           <div v-if="app.ir.subscriptions && app.ir.subscriptions.length > 0" class="space-y-3">
             <div v-for="sub in app.ir.subscriptions" :key="sub.id"
               class="cbx-sub-card transition-all p-3.5 space-y-2.5">
@@ -223,6 +230,12 @@
                     <span class="w-1.5 h-1.5 rounded-full shrink-0" :class="app.subHealthMap[sub.id || sub.name]?.dotClass || 'bg-slate-400'"></span>
                     <span>{{ app.subHealthMap[sub.id || sub.name]?.text }}</span>
                   </span>
+                  <span
+                    v-if="sub.last_status === 'error' || sub.last_status === 'circuit_broken'"
+                    :class="['text-[10px] px-1.5 py-0.5 rounded-full font-mono font-bold border shrink-0', sub.last_status === 'circuit_broken' ? 'cbx-badge-warn' : 'cbx-badge-danger']"
+                  >
+                    {{ sub.last_status === 'circuit_broken' ? '防暴跌保底' : '拉取失败' }}
+                  </span>
                 </div>
 
                 <div class="flex items-center gap-1.5 shrink-0 font-mono">
@@ -233,6 +246,13 @@
                   <button @click="app.updateSubscription(sub.id)" title="更新此订阅" class="px-2 py-1 rounded-lg cbx-btn-ghost text-xs cursor-pointer inline-flex items-center justify-center">
                     <CbxIcon name="refresh" :size="13" />
                   </button>
+                  <button
+                    v-if="(app.subSnapshotCounts[sub.id] || 0) > 0"
+                    type="button"
+                    @click="app.openSubRollbackDialog(sub)"
+                    title="从历史快照一键回退"
+                    class="px-2 py-1 rounded-lg cbx-badge-warn border text-[10px] font-bold cursor-pointer inline-flex items-center justify-center tabular-nums"
+                  >回退({{ app.subSnapshotCounts[sub.id] }})</button>
                   <button @click="app.toggleSubscription(sub.id, !sub.enabled)" :title="sub.enabled ? '停用此订阅' : '启用此订阅'" class="px-2 py-1 rounded-lg cbx-btn-ghost text-xs cursor-pointer inline-flex items-center justify-center">
                     <CbxIcon :name="sub.enabled ? 'eye' : 'eye-off'" :size="13" />
                   </button>
@@ -240,6 +260,15 @@
                     <CbxIcon name="trash" :size="13" />
                   </button>
                 </div>
+              </div>
+
+              <div
+                v-if="sub.last_status === 'error' || sub.last_status === 'circuit_broken'"
+                class="px-2.5 py-1.5 rounded-lg border text-[10px] leading-relaxed break-words"
+                :class="sub.last_status === 'circuit_broken' ? 'cbx-badge-warn' : 'cbx-badge-danger'"
+              >
+                <span class="font-bold">{{ app.SUB_ERR_LABELS[sub.last_error_category] || '拉取异常' }}：</span>
+                <span>{{ sub.last_error_hint || sub.last_error_message }}</span>
               </div>
 
               <!-- Telemetry Progress Bar & Data -->

@@ -870,13 +870,13 @@
                     <div class="text-xs font-semibold cbx-text-main flex items-center gap-1.5">
                       <span
                         class="cbx-dot"
-                        :style="{ background: (dev.mode === 'media' || dev.is_media) ? 'var(--cbx-purple-fg)' : (dev.is_proxied && dev.mode !== 'direct' && dev.mode !== 'bypass') ? 'var(--cbx-ok-fg)' : 'var(--cbx-text-muted)' }"
+                        :style="{ background: (dev.mode === 'media' || dev.is_media) ? 'var(--cbx-purple-fg)' : (dev.mode === 'node' && dev.bound_node && !deviceTargetGroupMap[dev.bound_node]) ? 'var(--cbx-warn-fg)' : (dev.mode === 'node' && dev.bound_node) ? 'var(--cbx-accent-fg)' : (dev.is_proxied && dev.mode !== 'direct' && dev.mode !== 'bypass') ? 'var(--cbx-ok-fg)' : 'var(--cbx-text-muted)' }"
                         aria-hidden="true"
                       ></span>
-                      <span>{{ (dev.mode === 'media' || dev.is_media) ? '影音/NAS专属' : (dev.is_proxied && dev.mode !== 'direct' && dev.mode !== 'bypass') ? '旁路加速' : (hostInfo.platform_type === 'routeros' ? '主路由直连' : '网关内核直连') }}</span>
+                      <span class="truncate">{{ (dev.mode === 'media' || dev.is_media) ? '影音/NAS专属' : (dev.mode === 'node' && dev.bound_node && !deviceTargetGroupMap[dev.bound_node]) ? `锁区失效 · ${cleanGroupNameMap[dev.bound_node] || dev.bound_node}` : (dev.mode === 'node' && dev.bound_node) ? `锁定 · ${cleanGroupNameMap[dev.bound_node] || dev.bound_node}` : (dev.is_proxied && dev.mode !== 'direct' && dev.mode !== 'bypass') ? '旁路加速' : (hostInfo.platform_type === 'routeros' ? '主路由直连' : '网关内核直连') }}</span>
                     </div>
                     <div class="text-[10px] cbx-text-muted mt-0.5 truncate">
-                      {{ (dev.mode === 'media' || dev.is_media) ? '刮削与镜像加速 · PT与下载全直通' : (dev.is_proxied && dev.mode !== 'direct' && dev.mode !== 'bypass') ? '智能分流与防泄露' : (hostInfo.platform_type === 'routeros' ? '走主路由默认物理网关' : '经网关内核规则强制直出') }}
+                      {{ (dev.mode === 'media' || dev.is_media) ? '刮削与镜像加速 · PT与下载全直通' : (dev.mode === 'node' && dev.bound_node && !deviceTargetGroupMap[dev.bound_node]) ? '原指定地区/策略组已不存在，已自动回退海外分流' : (dev.mode === 'node' && dev.bound_node) ? `全部流量固定走【${cleanGroupNameMap[dev.bound_node] || dev.bound_node}】出口` : (dev.is_proxied && dev.mode !== 'direct' && dev.mode !== 'bypass') ? '智能分流与防泄露' : (hostInfo.platform_type === 'routeros' ? '走主路由默认物理网关' : '经网关内核规则强制直出') }}
                     </div>
                   </div>
 
@@ -884,7 +884,7 @@
                     <div class="inline-flex items-center p-0.5 rounded-lg border shrink-0" style="background: var(--cbx-surface-card); border-color: var(--cbx-border);">
                       <button @click="setClientMode(dev, 'proxy')" :disabled="togglingClientIP === dev.ip"
                         class="px-2 py-1 rounded-md text-xs transition-colors cursor-pointer flex items-center gap-1 font-medium"
-                        :class="(dev.is_proxied && dev.mode !== 'media' && dev.mode !== 'direct' && dev.mode !== 'bypass') ? 'cbx-btn-primary' : 'cbx-text-sub hover:cbx-text-main'">
+                        :class="(dev.is_proxied && dev.mode !== 'media' && dev.mode !== 'node' && dev.mode !== 'direct' && dev.mode !== 'bypass') ? 'cbx-btn-primary' : 'cbx-text-sub hover:cbx-text-main'">
                         <CbxIcon v-if="togglingClientIP === dev.ip && targetTogglingMode === 'proxy'" name="refresh" :size="12" class="animate-spin" />
                         <span>旁路</span>
                       </button>
@@ -915,6 +915,30 @@
                       {{ verifyingClientIP === dev.ip ? '检验中' : '验档' }}
                     </button>
                   </div>
+                </div>
+
+                <!-- 单设备快捷指定地区/策略组 -->
+                <div v-if="dev.ip && dev.ip !== '-'" class="mt-2 flex items-center gap-2 text-[11px]">
+                  <span class="cbx-text-muted shrink-0">指定线路:</span>
+                  <select
+                    :value="dev.mode === 'node' ? (dev.bound_node || '') : ''"
+                    :disabled="togglingClientIP === dev.ip"
+                    @change="onDeviceGroupSelectChange(dev, $event)"
+                    aria-label="为该设备指定地区或策略组"
+                    class="flex-1 min-w-0 px-2 py-1 rounded-lg border text-[11px] font-medium cursor-pointer focus:outline-none truncate"
+                    style="background: var(--cbx-surface-card); border-color: var(--cbx-border); color: var(--cbx-text-main);"
+                  >
+                    <option value="">随全局智能分流（未锁区）</option>
+                    <option v-for="grp in deviceTargetGroups" :key="grp.name" :value="grp.name">
+                      {{ cleanGroupNameMap[grp.name] || grp.name }}{{ grp.now ? ` · ${cleanGroupNameMap[grp.now] || grp.now}` : '' }}
+                    </option>
+                    <option
+                      v-if="dev.mode === 'node' && dev.bound_node && !deviceTargetGroupMap[dev.bound_node]"
+                      :value="dev.bound_node"
+                    >
+                      {{ cleanGroupNameMap[dev.bound_node] || dev.bound_node }}（已失效·请重选）
+                    </option>
+                  </select>
                 </div>
 
                 <!-- 实时验档诊断内联回显 -->
@@ -999,11 +1023,11 @@
                   <input type="checkbox" v-model="batchPreserveMedia" class="mt-0.5 rounded cursor-pointer accent-sky-500" />
                   <div class="text-xs leading-relaxed">
                     <div class="font-semibold cbx-text-main">
-                      保留已设为【影音/NAS】的设备档位（推荐）
-                      <span v-if="mediaClientsCount > 0" class="ml-1 font-mono tabular-nums cbx-text-muted">当前 {{ mediaClientsCount }} 台</span>
+                      保留已设为【影音/NAS】或【指定地区】的设备档位（推荐）
+                      <span v-if="mediaClientsCount + lockedClientsCount > 0" class="ml-1 font-mono tabular-nums cbx-text-muted">当前 影音 {{ mediaClientsCount }} · 锁区 {{ lockedClientsCount }} 台</span>
                     </div>
                     <div class="text-[11px] cbx-text-sub mt-0.5">
-                      防止误覆盖 NAS 刮削加速与 PT 下载直通策略。
+                      防止误覆盖 NAS 刮削直通与电视/工作电脑的固定地区出口绑定。
                     </div>
                   </div>
                 </label>
@@ -2158,6 +2182,23 @@
 
               <SubscriptionMatrix />
 
+              <!-- 批量同步失败持久化汇总横幅 -->
+              <div v-if="subBatchFailures.length > 0" class="p-3.5 rounded-xl border cbx-badge-warn space-y-2">
+                <div class="flex items-center justify-between gap-2">
+                  <div class="text-xs font-bold flex items-center gap-1.5">
+                    <span>部分订阅同步异常（共 {{ subBatchFailures.length }} 个，已保留原可用节点）</span>
+                  </div>
+                  <button type="button" @click="subBatchFailures = []" class="text-xs px-1.5 py-0.5 rounded cbx-btn-ghost cursor-pointer" aria-label="关闭订阅失败汇总">✕</button>
+                </div>
+                <div class="space-y-1 text-[11px] leading-relaxed">
+                  <div v-for="(fail, fIdx) in subBatchFailures" :key="fail.id || fIdx" class="flex flex-wrap items-baseline gap-1.5">
+                    <span class="font-semibold">[{{ fail.name || fail.domain || '未知订阅' }}]</span>
+                    <span class="font-mono px-1 rounded border text-[10px]">{{ SUB_ERR_LABELS[fail.category] || fail.category }}<template v-if="fail.http_status"> · HTTP {{ fail.http_status }}</template></span>
+                    <span class="opacity-90">{{ fail.hint || fail.error }}</span>
+                  </div>
+                </div>
+              </div>
+
               <!-- Empty State -->
 
               <div v-if="filteredSubscriptions.length === 0" class="p-10 text-center cbx-card cbx-text-sub space-y-3 flex flex-col items-center">
@@ -2219,12 +2260,28 @@
 
                         </span>
 
+                        <span
+                          v-if="sub.last_status === 'error' || sub.last_status === 'circuit_broken'"
+                          :class="['text-[10px] px-2 py-0.5 rounded-full font-mono font-bold border', sub.last_status === 'circuit_broken' ? 'cbx-badge-warn' : 'cbx-badge-danger']"
+                        >
+                          {{ sub.last_status === 'circuit_broken' ? '防暴跌保底' : '拉取失败' }}<template v-if="sub.last_error_http"> · HTTP {{ sub.last_error_http }}</template>
+                        </span>
+
                       </div>
 
                       <div class="text-[11px] font-mono cbx-text-sub mt-0.5">
 
                         {{ subMetaMap[sub.id]?.updatedAtText }}
 
+                      </div>
+
+                      <div
+                        v-if="sub.last_status === 'error' || sub.last_status === 'circuit_broken'"
+                        class="mt-1.5 px-2.5 py-1.5 rounded-lg border text-[11px] leading-relaxed break-words"
+                        :class="sub.last_status === 'circuit_broken' ? 'cbx-badge-warn' : 'cbx-badge-danger'"
+                      >
+                        <span class="font-bold">{{ SUB_ERR_LABELS[sub.last_error_category] || '拉取异常' }}：</span>
+                        <span>{{ sub.last_error_hint || sub.last_error_message }}</span>
                       </div>
 
                     </div>
@@ -2262,6 +2319,16 @@
 
                           <span class="text-[10px] font-bold">更新</span>
 
+                        </button>
+
+                        <button
+                          v-if="(subSnapshotCounts[sub.id] || 0) > 0"
+                          type="button"
+                          @click="openSubRollbackDialog(sub)"
+                          title="查看历史可用快照并一键回退"
+                          class="p-1.5 px-2.5 rounded-xl cbx-badge-warn border text-xs transition flex items-center gap-1 cursor-pointer tabular-nums"
+                        >
+                          <span class="text-[10px] font-bold">回退 ({{ subSnapshotCounts[sub.id] }})</span>
                         </button>
 
                         <button @click="toggleSubscription(sub.id, !sub.enabled)" :title="sub.enabled ? '停用此订阅' : '启用此订阅'"
@@ -3408,6 +3475,57 @@
     <LogsModal v-if="showLogsModal" />
     <AISettingsModal v-if="showAISettingsModal" />
     <ImportModal v-if="showImportModal" />
+    <!-- 原生 <dialog> 单订阅历史快照一键回退弹窗（三关契约：✕ + Esc + 遮罩点击，支持订阅页与 ImportModal 共用） -->
+    <dialog
+      v-if="rollbackTargetSub !== null"
+      ref="subRollbackDialogRef"
+      closedby="any"
+      aria-label="单订阅历史快照一键回退"
+      class="p-0 rounded-2xl border shadow-2xl max-w-md w-[92vw] overflow-hidden backdrop:bg-slate-950/65 backdrop:backdrop-blur-sm"
+      style="background: var(--cbx-surface-card, #00223e); border-color: var(--cbx-border-strong, rgba(56,189,248,0.28)); color: var(--cbx-text-main, #e2e8f0);"
+      @cancel.prevent="closeSubRollbackDialog"
+      @click.self="closeSubRollbackDialog"
+    >
+      <div class="p-5 space-y-4" @click.stop>
+        <div class="flex items-start justify-between gap-3 border-b pb-3" style="border-color: var(--cbx-border-soft);">
+          <div class="min-w-0">
+            <h4 class="text-sm sm:text-base font-bold cbx-text-main truncate">历史快照回退 · {{ rollbackTargetSub?.name }}</h4>
+            <p class="text-xs cbx-text-sub mt-1">每次替换节点前自动保留最近 3 份可用快照，点击即可无感恢复并重载双核。</p>
+          </div>
+          <button
+            type="button"
+            aria-label="关闭订阅快照弹窗"
+            @click="closeSubRollbackDialog"
+            class="w-7 h-7 rounded-lg border cbx-btn-ghost flex items-center justify-center text-xs cursor-pointer shrink-0"
+          >✕</button>
+        </div>
+
+        <div v-if="loadingSubSnapshots" class="py-6 text-center text-xs cbx-text-sub">正在读取快照清单...</div>
+        <div v-else-if="rollbackSnapshots.length === 0" class="py-6 text-center text-xs cbx-text-muted">暂无历史可用快照（在下次订阅节点变更前会自动留存）。</div>
+        <div v-else class="space-y-2 max-h-64 overflow-y-auto">
+          <div
+            v-for="(snap, sIdx) in rollbackSnapshots"
+            :key="snap.snapshot_id"
+            class="p-3 rounded-xl border flex items-center justify-between gap-3"
+            style="border-color: var(--cbx-border); background: var(--cbx-surface-sub);"
+          >
+            <div class="min-w-0">
+              <div class="text-xs font-bold cbx-text-main flex items-center gap-1.5">
+                <span>{{ sIdx === 0 ? '最近可用快照' : `历史快照 #${sIdx + 1}` }}</span>
+                <span class="px-1.5 py-0.2 rounded cbx-badge-info border font-mono text-[10px] tabular-nums">{{ snap.node_count }} 节点</span>
+              </div>
+              <div class="text-[11px] font-mono cbx-text-muted mt-0.5 tabular-nums">{{ snap.saved_at }} · {{ snap.reason }}</div>
+            </div>
+            <button
+              type="button"
+              :disabled="rollingBackSub"
+              @click="confirmSubRollback(snap.snapshot_id)"
+              class="px-3 py-1.5 rounded-lg text-xs font-bold cbx-btn-primary cursor-pointer shrink-0 disabled:opacity-50"
+            >{{ rollingBackSub ? '恢复中...' : '一键恢复' }}</button>
+          </div>
+        </div>
+      </div>
+    </dialog>
         <IPPerspectiveModal ref="ipPerspectiveModalRef" v-model:visible="showIPPerspectiveModal" :node-name="currentPerspectiveNode" @burst-done="fetchTriangleScores" />
 
     <!-- ════════════════════════════════════════════════════════════════════ -->
@@ -3520,7 +3638,7 @@
                         </span>
                       </div>
                     </div>
-                    <div v-if="panelUpgradeLog" class="p-2.5 rounded-xl cbx-terminal-box border text-xs text-emerald-300 font-mono">
+                    <div v-if="panelUpgradeLog" class="p-2.5 rounded-xl cbx-badge-info border text-xs font-mono">
                       {{ panelUpgradeLog }}
                     </div>
                   </div>
@@ -10293,11 +10411,14 @@ async function copyDoctorCard() {
 const SUB_ERR_LABELS = {
   dns_failed: 'DNS 解析失败（请检查上游 DNS 或是否自环）',
   connect_timeout: '连接订阅服务器超时（请检查网络/镜像/代理回退）',
-  tls_failed: 'TLS/SSL 握手失败（请检查系统时间或根证书）',
-  http_status: '订阅服务器返回异常 HTTP 状态码（链接可能失效）',
+  tls_failed: 'TLS/SSL 握手失败（请检查系统时间或 SNI 阻断）',
+  http_status: '订阅服务器返回异常 HTTP 状态码',
+  empty_body: '订阅接口返回空白内容（0 字节）',
+  html_challenge: '订阅返回了网页或验证页（非节点配置）',
   body_too_large: '订阅响应体超过 15MB 上限',
   parse_failed: '订阅内容解析失败（格式非有效 Clash/Base64/SIP002）',
   invalid_url: '订阅链接格式非法',
+  circuit_broken: '触发节点异常骤降熔断保护（已保留原可用节点）',
   network_error: '网络请求失败',
 }
 
@@ -10305,9 +10426,11 @@ function formatSubFetchError(data, fallback = '订阅拉取失败') {
   const cat = data?.error_category
   if (!cat) return data?.error || fallback
   const label = SUB_ERR_LABELS[cat] || data?.error || fallback
+  const httpStr = data?.http_status ? ` [HTTP ${data.http_status}]` : ''
   const dom = data?.error_domain ? ` [${data.error_domain}]` : ''
   const via = data?.used_proxy ? '（已尝试本地代理回退）' : ''
-  return `${label}${dom}${via}`
+  const hint = data?.error_hint ? `：${data.error_hint}` : ''
+  return `${label}${httpStr}${dom}${via}${hint}`
 }
 
 async function fetchSystemOverview() {
@@ -13136,46 +13259,62 @@ async function fetchLanClients(silent = false) {
 
 }
 
-async function setClientMode(client, targetMode) {
+async function setClientMode(client, targetMode, boundNode = '') {
   if (!client || !client.ip || client.ip === '-' || togglingClientIP.value) return
   togglingClientIP.value = client.ip
   targetTogglingMode.value = targetMode
 
+  const cleanBound = String(boundNode || '').trim()
+  const usePolicyEndpoint = targetMode === 'node' || cleanBound !== ''
+  const endpoint = usePolicyEndpoint ? '/api/v1/devices/policy' : '/api/v1/host/router/clients/toggle'
+  const payload = usePolicyEndpoint
+    ? { ip: client.ip, mac: client.mac, name: client.name, mode: targetMode, bound_node: cleanBound }
+    : { ip: client.ip, mac: client.mac, mode: targetMode }
   try {
-    const res = await apiFetch('/api/v1/host/router/clients/toggle', {
+    const res = await apiFetch(endpoint, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        ip: client.ip,
-        mac: client.mac,
-        mode: targetMode
-      })
+      body: JSON.stringify(payload)
     })
     const data = await res.json()
-    if (data.status === 'ok') {
-      client.mode = targetMode
-      client.is_proxied = (targetMode !== 'direct')
-      client.is_media = (targetMode === 'media')
+    if (data.status === 'ok' || data.status === 'saved' || data.status === 'saved_with_warning') {
+      const effMode = data.mode || targetMode
+      const effBound = data.bound_node ?? cleanBound
+      client.mode = effMode
+      client.bound_node = effMode === 'node' ? effBound : ''
+      client.is_proxied = (effMode !== 'direct' && effMode !== 'bypass')
+      client.is_media = (effMode === 'media')
       const name = client.name || client.hostname || client.ip
-      if (targetMode === 'media') {
+      if (effMode === 'media') {
         showToast(`[${name}] 已开启影音/NAS专属档位（刮削加速 · PT与下载全直通）`)
-      } else if (targetMode === 'proxy') {
+      } else if (effMode === 'node' && effBound) {
+        showToast(`[${name}] 已锁定出口【${effBound}】`)
+      } else if (effMode === 'proxy' || effMode === 'rule') {
         showToast(`[${name}] 已切换为旁路加速`)
       } else {
-        showToast(data.effective_layer === 'routeros_hardware' ? `[${name}] 已切换为主路由硬件直连` : `[${name}] 已切换为网关内核直连`)
+        showToast((data.effective_layer === 'routeros_hardware' || hostInfo.value?.platform_type === 'routeros') ? `[${name}] 已切换为主路由硬件直连` : `[${name}] 已切换为网关内核直连`)
       }
       if (deviceVerifyResults[client.ip]) {
         verifyClientPolicy(client)
       }
       fetchRouterHardware(true)
     } else {
-      showToast('模式切换失败: ' + (data.error || '未知错误'), true)
+      showToast('模式切换失败: ' + (data.error || data.warning || '未知错误'), true)
     }
   } catch (e) {
     showToast('请求异常: ' + e.message, true)
   } finally {
     togglingClientIP.value = ''
     targetTogglingMode.value = ''
+  }
+}
+
+function onDeviceGroupSelectChange(dev, event) {
+  const targetGroup = String(event?.target?.value || '').trim()
+  if (!targetGroup) {
+    setClientMode(dev, 'proxy', '')
+  } else {
+    setClientMode(dev, 'node', targetGroup)
   }
 }
 
@@ -13348,6 +13487,29 @@ const mediaClientsCount = computed(() => {
   return (lanClients.value || []).filter(c => c.mode === 'media' || c.is_media).length
 })
 
+const lockedClientsCount = computed(() => {
+  return (lanClients.value || []).filter(c => c.mode === 'node' && c.bound_node).length
+})
+
+const deviceTargetGroups = computed(() => {
+  const groups = (ir.value?.groups || []).filter(g => g && !g.disabled && g.name)
+  const sorted = [...groups].sort((a, b) => {
+    const aReg = a.category === 'region' ? 0 : 1
+    const bReg = b.category === 'region' ? 0 : 1
+    if (aReg !== bReg) return aReg - bReg
+    return 0
+  })
+  return sorted
+})
+
+const deviceTargetGroupMap = computed(() => {
+  const m = {}
+  for (const g of deviceTargetGroups.value) {
+    m[g.name] = true
+  }
+  return m
+})
+
 const directClientsCount = computed(() => {
   return (lanClients.value || []).filter(c => !c.is_proxied || c.mode === 'direct' || c.mode === 'bypass').length
 })
@@ -13459,27 +13621,8 @@ async function saveDeviceAlias(dev) {
 }
 
 async function setDeviceRouting(dev, mode, boundNode = '') {
-
-  dev.mode = mode
-
-  dev.bound_node = boundNode
-
-  try {
-
-    await apiFetch('/api/v1/devices/policy', {
-
-      method: 'POST',
-
-      headers: { 'Content-Type': 'application/json' },
-
-      body: JSON.stringify({ ip: dev.ip, mac: dev.mac, name: dev.name, mode, bound_node: boundNode })
-
-    })
-
-    showToast(`已为 ${dev.name} 应用策略: ${mode === 'rule' ? '智能分流' : (mode === 'bypass' ? '直连绕过' : '锁定出口')}`)
-
-  } catch (e) {}
-
+  const mappedMode = mode === 'rule' ? 'proxy' : (mode === 'bypass' ? 'direct' : mode)
+  await setClientMode(dev, mappedMode, boundNode)
 }
 
 function onTopoUpdateDeviceMode({ dev, mode }) {
@@ -14536,19 +14679,21 @@ async function inspectAndCleanReapplyRos() {
 
     const msg = isErr
 
-      ? ('全栈自愈提示: ' + errors.join('; '))
+      ? ('自愈加固提示: ' + errors.join('; '))
 
-      : (data1.message || '🎉 全栈全链路自愈完成！核心安全规则已加固，宿主策略路由与防泄露基线已全部生效！')
+      : (data1.message || '自愈加固已完成：核心安全规则、策略路由与防泄露配置已重新校准，局域网设备可正常分流。')
 
     showToast(msg, isErr)
 
     hostLastExecution.value = {
 
-      title: '全栈全链路自愈加固 (核心规则 · 策略回指 · 0秒逃生 · IPv6 防泄露)',
+      title: '自愈加固完成 (核心规则 · 策略回指 · 断网逃生 · IPv6 防泄露)',
 
       message: msg,
 
       success: !isErr,
+
+      level: isErr ? 'danger' : 'ok',
 
       time: new Date().toLocaleTimeString(),
 
@@ -14560,7 +14705,7 @@ async function inspectAndCleanReapplyRos() {
 
       visible: true,
 
-      title: 'CubeX 全栈全链路自愈报告',
+      title: 'CubeX 规则自愈与加固报告',
 
       status: isErr ? 'warning' : 'success',
 
@@ -14618,17 +14763,19 @@ async function setupRosIpv6() {
 
     const isErr = !!data.error
 
-    const msg = data.message || (isErr ? ('IPv6 配置提示: ' + data.error) : (isOw ? '🎉 OpenWrt IPv6 防 DNS 泄露已加固（未改动原有 IPv6 工作模式）！' : '🎉 RouterOS IPv6 防 DNS 泄露已加固（未改动原有地址池与模式）！'))
+    const msg = data.message || (isErr ? ('IPv6 配置提示: ' + data.error) : (isOw ? 'OpenWrt IPv6 防 DNS 泄露加固已完成（未改动原有 IPv6 工作模式）。' : 'RouterOS IPv6 防 DNS 泄露加固已完成（未改动原有地址池与模式）。'))
 
     showToast(msg, isErr)
 
     hostLastExecution.value = {
 
-      title: isOw ? 'OpenWrt 原生 IPv6 锁定与防 DNS 泄露加固' : 'RouterOS 原生 IPv6 双栈防泄露加固',
+      title: isOw ? 'OpenWrt IPv6 防泄露加固' : 'RouterOS IPv6 防泄露加固',
 
       message: msg,
 
       success: !isErr,
+
+      level: isErr ? 'danger' : 'ok',
 
       time: new Date().toLocaleTimeString(),
 
@@ -14710,17 +14857,19 @@ async function applyLinuxHostFirewall() {
 
     const isErr = !data.success && !!data.error
 
-    const msg = data.message || (isOw ? '🎉 OpenWrt 策略回指 (198.18.0.0/15)、DHCP Option 6 DNS 引导与 0 秒逃生看门狗已全量配置加固！' : (isIk ? '🎉 爱快静态回指路由 (198.18.0.0/15) 与 DHCP 首选 DNS 已全量配置加固！' : `🎉 ${hostBadge.value.name} 防火墙已全量配置就绪！内核转发与转发链放行生效！`))
+    const msg = data.message || (isOw ? 'OpenWrt 策略回指 (198.18.0.0/15)、DHCP Option 6 与断网逃生守护已重新校准。' : (isIk ? '爱快静态回指路由 (198.18.0.0/15) 与 DHCP 首选 DNS 已重新校准。' : `${hostBadge.value.name} 防火墙与内核转发规则已校准生效。`))
 
     showToast(msg, isErr)
 
     hostLastExecution.value = {
 
-      title: isOw ? 'OpenWrt 策略回指与 DHCP 逃生联动加固' : (isIk ? '爱快静态回指路由与 DHCP 联动加固' : `${hostBadge.value.name} 防火墙与内核转发配置`),
+      title: isOw ? 'OpenWrt 策略回指与逃生校准' : (isIk ? '爱快静态回指路由与 DHCP 校准' : `${hostBadge.value.name} 防火墙与转发校准`),
 
       message: msg,
 
       success: !isErr,
+
+      level: isErr ? 'danger' : 'ok',
 
       time: new Date().toLocaleTimeString(),
 
@@ -16580,7 +16729,7 @@ function getCleanGroupName(name) {
 
   // 过滤开头的 emoji 和多余问号/空格
 
-  let clean = name.replace(/^[\p{Emoji}\p{Symbol}\s?？]+/u, '').trim()
+  let clean = name.replace(/[\u{1F1E6}-\u{1F1FF}]{2}/gu, '').replace(/^[\p{Emoji}\p{Symbol}\s?？]+/u, '').trim()
 
   // 针对特定应用进行规范化显示
 
@@ -17939,6 +18088,20 @@ const cleanGroupNameMap = computed(() => {
   for (let i = 0; i < groups.length; i++) {
     const grp = groups[i]
     map[grp.name] = getCleanGroupName(grp.name)
+  }
+  const clients = lanClients.value || []
+  for (let i = 0; i < clients.length; i++) {
+    const bn = clients[i]?.bound_node
+    if (bn && !map[bn]) {
+      map[bn] = getCleanGroupName(bn)
+    }
+  }
+  const policies = ir.value?.device_policies || []
+  for (let i = 0; i < policies.length; i++) {
+    const bn = policies[i]?.bound_node
+    if (bn && !map[bn]) {
+      map[bn] = getCleanGroupName(bn)
+    }
   }
   return map
 })
@@ -20989,6 +21152,79 @@ async function toggleSubscription(subId, enabled) {
 
 }
 
+const subSnapshotCounts = ref({})
+const subBatchFailures = ref([])
+const subRollbackDialogRef = ref(null)
+const rollbackTargetSub = ref(null)
+const rollbackSnapshots = ref([])
+const loadingSubSnapshots = ref(false)
+const rollingBackSub = ref(false)
+
+async function fetchSubSnapshotCounts() {
+  try {
+    const res = await apiFetch('/api/v1/config/subscriptions/snapshots', { timeoutMs: 4000 })
+    const data = await res.json()
+    if (data?.ok && data.counts) {
+      subSnapshotCounts.value = data.counts
+    }
+  } catch (e) {}
+}
+
+async function openSubRollbackDialog(sub) {
+  if (!sub || !sub.id) return
+  rollbackTargetSub.value = sub
+  rollbackSnapshots.value = []
+  loadingSubSnapshots.value = true
+  await nextTick()
+  const dlgEl = Array.isArray(subRollbackDialogRef.value) ? subRollbackDialogRef.value[0] : subRollbackDialogRef.value
+  if (dlgEl && !dlgEl.open) {
+    dlgEl.showModal()
+  }
+  try {
+    const res = await apiFetch(`/api/v1/config/subscriptions/snapshots?id=${encodeURIComponent(sub.id)}`, { timeoutMs: 5000 })
+    const data = await res.json()
+    rollbackSnapshots.value = Array.isArray(data?.snapshots) ? data.snapshots : []
+  } catch (e) {
+    showToast('读取订阅历史快照失败: ' + (e?.message || '网络异常'), true)
+  } finally {
+    loadingSubSnapshots.value = false
+  }
+}
+
+function closeSubRollbackDialog() {
+  const dlgEl = Array.isArray(subRollbackDialogRef.value) ? subRollbackDialogRef.value[0] : subRollbackDialogRef.value
+  if (dlgEl && dlgEl.open) {
+    dlgEl.close()
+  }
+  rollbackTargetSub.value = null
+}
+
+async function confirmSubRollback(snapshotId) {
+  const target = rollbackTargetSub.value
+  if (!target || !target.id || rollingBackSub.value) return
+  rollingBackSub.value = true
+  try {
+    const res = await apiFetch('/api/v1/config/subscriptions/rollback', {
+      method: 'POST',
+      json: { id: target.id, snapshot_id: snapshotId || '' },
+      timeoutMs: 30000
+    })
+    const data = await res.json()
+    if (data?.ok) {
+      subBatchFailures.value = (subBatchFailures.value || []).filter(f => f.id !== target.id)
+      showToast(data.message || `已恢复「${target.name}」至历史快照（${data.node_count || 0} 个节点）`)
+      closeSubRollbackDialog()
+      await fetchIR()
+    } else {
+      showToast('订阅回退失败: ' + (data?.error || '未知错误'), true)
+    }
+  } catch (e) {
+    showToast('订阅回退请求异常: ' + (e?.message || '网络异常'), true)
+  } finally {
+    rollingBackSub.value = false
+  }
+}
+
 async function updateSubscription(subId) {
   showToast('正在重新拉取此订阅源最新节点...')
   try {
@@ -21004,6 +21240,7 @@ async function updateSubscription(subId) {
       } else if (data.status === 'circuit_broken') {
         showToast('⚠️ 触发订阅防跌落熔断保护：' + (data.message || '已保留原配置'), true)
       } else {
+        subBatchFailures.value = (subBatchFailures.value || []).filter(f => f.id !== subId)
         showToast(data.message || `🎉 订阅已更新！当前收录 ${data.total_nodes || 0} 个有效节点`)
       }
       await fetchIR()
@@ -21012,7 +21249,8 @@ async function updateSubscription(subId) {
       await fetchIR()
     }
   } catch (e) {
-    showToast('更新指令已完成')
+    showToast('⚠️ 订阅更新超时或网络异常，请核实订阅状态并重试', true)
+    await fetchIR()
   }
 }
 
@@ -21026,7 +21264,10 @@ async function updateAllSubscriptions() {
     })
     const data = await res.json()
     if (data.ok) {
-      if (data.status === 'skipped_unchanged') {
+      subBatchFailures.value = Array.isArray(data.failed_items) ? data.failed_items : []
+      if (data.failed_count > 0) {
+        showToast(`⚠️ 全量同步完成，但有 ${data.failed_count} 个订阅源异常（已保留原可用节点），请在订阅卡片查看排障提示`, true)
+      } else if (data.status === 'skipped_unchanged') {
         showToast('🛡️ 节点无变更，已静默刷新流量配额（0 内核重启）')
       } else if (data.status === 'circuit_broken') {
         showToast('⚠️ 触发订阅防跌落熔断保护，已自动拦截并保留原配置', true)
@@ -21036,7 +21277,8 @@ async function updateAllSubscriptions() {
       await fetchIR()
     }
   } catch (e) {
-    showToast('全量更新完成')
+    showToast('⚠️ 全量订阅更新请求超时或网络异常，请核实订阅状态', true)
+    await fetchIR()
   }
 }
 
@@ -21259,7 +21501,7 @@ function getSubHealth(sub) {
 
   if (realNodes.length === 0) {
 
-    return { dotClass: 'bg-slate-400', text: '无节点', class: 'text-slate-400 bg-slate-900 border-slate-800' }
+    return { dotClass: 'bg-slate-400', text: '无节点', class: 'cbx-btn-ghost cbx-text-muted' }
 
   }
 
@@ -21267,7 +21509,7 @@ function getSubHealth(sub) {
 
   if (testedNodes.length === 0) {
 
-    return { dotClass: 'bg-slate-400', text: '未测速', class: 'text-slate-400 bg-slate-900 border-slate-800' }
+    return { dotClass: 'bg-slate-400', text: '未测速', class: 'cbx-btn-ghost cbx-text-muted' }
 
   }
 
@@ -21279,15 +21521,15 @@ function getSubHealth(sub) {
 
   if (rate >= 90) {
 
-    return { dotClass: 'bg-emerald-400', text: `极佳 ${rate}% (${avgDelay}ms)`, class: 'text-emerald-300 bg-emerald-950/80 border-emerald-500/40' }
+    return { dotClass: 'bg-emerald-500', text: `极佳 ${rate}% (${avgDelay}ms)`, class: 'cbx-badge-ok' }
 
   } else if (rate >= 70) {
 
-    return { dotClass: 'bg-cyan-400', text: `良好 ${rate}% (${avgDelay}ms)`, class: 'text-emerald-300 bg-cyan-950/80 border-cyan-500/40' }
+    return { dotClass: 'bg-sky-500', text: `良好 ${rate}% (${avgDelay}ms)`, class: 'cbx-badge-info' }
 
   } else {
 
-    return { dotClass: 'bg-rose-400', text: `较弱 ${rate}% (${onlineNodes.length}/${realNodes.length})`, class: 'text-rose-400 bg-rose-950/80 border-rose-500/40' }
+    return { dotClass: 'bg-rose-500', text: `较弱 ${rate}% (${onlineNodes.length}/${realNodes.length})`, class: 'cbx-badge-danger' }
 
   }
 
@@ -21399,29 +21641,29 @@ function getNodeDelayClass(delay, status = '') {
 
     if (delay < 80) return 'text-emerald-400 bg-emerald-950/80 border-emerald-500/40'
 
-    if (delay < 180) return 'text-emerald-300 bg-emerald-500/15 border-emerald-400/30 font-bold'
+    if (delay < 180) return 'cbx-badge-ok font-bold'
 
-    if (delay < 300) return 'text-amber-300 bg-amber-950/80 border-amber-500/40'
+    if (delay < 300) return 'cbx-badge-warn'
 
-    return 'text-rose-400 bg-rose-950/80 border-rose-500/40'
+    return 'cbx-badge-danger'
 
   }
 
-  if (!status || status === 'not_found') return 'text-slate-400 bg-slate-900/60 border-slate-700/40'
+  if (!status || status === 'not_found') return 'cbx-btn-ghost cbx-text-muted'
 
-  if (status === 'dns_failed') return 'text-amber-400 bg-amber-950/70 border-amber-500/40 font-bold'
+  if (status === 'dns_failed') return 'cbx-badge-warn font-bold'
 
-  if (status === 'timeout') return 'text-rose-400 bg-rose-950/70 border-rose-500/40'
+  if (status === 'timeout') return 'cbx-badge-danger'
 
-  if (status === 'conn_refused') return 'text-red-400 bg-red-950/70 border-red-500/40'
+  if (status === 'conn_refused') return 'cbx-badge-danger'
 
-  if (status === 'resource_limit') return 'text-purple-400 bg-purple-950/70 border-purple-500/40 font-bold'
+  if (status === 'resource_limit') return 'cbx-badge-purple font-bold'
 
-  if (status === 'tls_failed') return 'text-orange-400 bg-orange-950/70 border-orange-500/40'
+  if (status === 'tls_failed') return 'cbx-badge-warn'
 
-  if (status === 'conn_reset') return 'text-pink-400 bg-pink-950/70 border-pink-500/40'
+  if (status === 'conn_reset') return 'cbx-badge-danger'
 
-  return 'text-rose-400/80 bg-rose-950/50 border-rose-800/40'
+  return 'cbx-badge-danger'
 
 }
 
@@ -21538,9 +21780,9 @@ async function fetchIR() {
 
     const data = await res.json()
 
-    if (data && data.groups && data.proxies) {
+    if (data && typeof data === 'object' && !data.error) {
 
-      data.groups = data.groups.filter(g => !g.name.endsWith('手动'))
+      data.groups = (data.groups || []).filter(g => g && g.name && !g.name.endsWith('手动'))
 
       for (const g of data.groups) {
 
@@ -21552,9 +21794,11 @@ async function fetchIR() {
 
       }
 
-      data.proxies = freezeTelemetryPayload(data.proxies)
+      data.proxies = freezeTelemetryPayload(data.proxies || [])
 
       ir.value = { ...ir.value, ...data }
+
+      fetchSubSnapshotCounts()
 
     }
 
@@ -21766,6 +22010,8 @@ async function runAuthorizedMountLoad() {
 
   if (dashboardInitialLoaded) return
   dashboardInitialLoaded = true
+  const initialIRPromise = fetchIR()
+  fetchLanClients(true)
 
   try {
 
@@ -21835,10 +22081,8 @@ async function runAuthorizedMountLoad() {
 
   } catch (e) {}
 
-  // Fetch Universal IR & Host Config
-
-  await fetchIR()
-
+  // Ensure initial Universal IR & Host Config settle cleanly
+  await initialIRPromise
   await fetchHostConfig()
 
 
@@ -21895,7 +22139,7 @@ let handleHashChange = null
 let unbindGeekCommandPalette = null
 
 provide('cubexApp', reactive({
-  needsAuthUnlock, colorMode, toggleColorMode, showToast, isBackendOnline, checkBackendHeartbeat, activeEngine, adblockStats, addFakeIpFilter, addWhitelistItem, aiActionResult, aiActions, aiConfig, aiLoading, aiPresetQuestions, aiPrompt, aiProviders, aiReply, authState, batchAddingNodes, batchImportingSubs, batchNodeText, batchSubText, chaosDrillReport, chaosReportModal, checkHostUpgrade, checkingGeoUpgrade, checkingHostUpgrade, cleanActionLabelMap, cleaningRosFirewall, clearSystemLogs, confirmSystemReboot, copyDiagnosticMarkdown, copyText, coreUpgradeFrozen, coreUpgradeLog, creatingGithubIssue, customNodes, deleteDnsRewriteRule, deleteNode, deleteSourceItem, deleteSubscription, diagnosticModal, displayedLogs, dnsBlockedLastY, dnsBlockedPath, dnsFilterStats, dnsLatencyLastY, dnsLatencyPath, dnsQueryLastY, dnsQueryPath, dnsRewriteConfig, editingDnsRewriteRule, editingRuleSource, executeAIAction, executeHostUpgrade, executingAIActionId, executingHostUpgrade, executionModal, exportBackup, exportingBackup, fakeIpBuiltinCount, fakeIpBuiltinEnabled, fakeIpFilters, fakeIpLoading, fetchDnsFilterStats, fetchRouterHardware, fetchSystemLogs, filterConfig, filteredGeodataFiles, formatExpire, geoAutoUpdateEnabled, geoUpdateLog, geodataFilterCategory, geodataFilterEngine, geodataLastUpdateText, geodataSearchQuery, geodataStatus, formatNodeDelayLabel, getNodeDelayClass, getNodeDelayTooltip, getSubRegions, hasAnyUpdate, healingSteps, hostBadge, hostConfig, hostInfo, hostLastExecution, hostUpgradeDetails, hostUpgradeResult, localRuntimeDisplay, importBackup, importingBackup, inspectAndCleanReapplyRos, ir, isHotRestarting, isIKuai, isOpenWrt, isProbingAll, isRouterOS, isSubDrawerExpanded, isUpdatingSource, lockConsoleNow, logContainerRef, logFilterLevel, logFilterModule, logSearchQuery, newFakeIpInput, newWhitelistDomain, openAddDnsRewriteModal, openAddSourceModal, openEditDnsRewriteModal, openEditSourceModal, openGitHubIssuePrompt, openProbeModal, openSourcePreview, openUpgradeModal, onHostPlatformChange, panelUpgradeLog, parsedBatchNodes, parsedBatchSubs, previewingSource, probeAllFourDimensions, probeChecked, probeLastTime, refreshSourceItem, removeFakeIpFilter, removeWhitelistItem, resetDnsRewriteDefaults, routerHW, routerHWMemoryDisplay, runSecurityAudit, runSubSpeedTest, saveAIConfig, saveDnsRewriteRule, saveFilterAutoUpdate, saveRuleSource, savingAndLinkingHost, savingAndLinkingStage, securityAudit, selectAIProvider, sendAIChat, setNodeAsPrimaryOutbound, showAISettingsModal, showAuthManageModal, showDnsRewriteModal, showImportModal, showLogsModal, showProbeModal, showGeodataDetailModal, showRuleSourceModal, showSourcePreviewModal, saveCredentialsAndLinkHost, subHealthMap, subMetaMap, subModalTab, subNodesMap, subQuotaMap, subSpeedTesting, submitBatchNodes, submitBatchSubs, systemOverview, systemStatus, toggleCoreUpgradeFreeze, toggleDnsRewriteMaster, toggleDnsRewriteRule, toggleFakeIpBuiltin, toggleFilterMaster, toggleGeoAutoUpdate, toggleSourceItem, toggleSubDrawer, toggleSubscription, triggerFastSelfHeal, triggerHotRestart, triggerWANHeal, triggerQuickAIPrompt, updateAllSubscriptions, updateDetailText, updateGeoData, updateSubscription, updateSummaryText, updatingGeo, upgradeCore, upgradePanel, upgradingCoreMihomo, upgradingCoreSingbox, upgradingPanel, uploadToGithubIssue, withdrawHostBypass, withdrawingHostBypass
+  needsAuthUnlock, colorMode, toggleColorMode, showToast, isBackendOnline, checkBackendHeartbeat, activeEngine, adblockStats, addFakeIpFilter, addWhitelistItem, aiActionResult, aiActions, aiConfig, aiLoading, aiPresetQuestions, aiPrompt, aiProviders, aiReply, authState, batchAddingNodes, batchImportingSubs, batchNodeText, batchSubText, chaosDrillReport, chaosReportModal, checkHostUpgrade, checkingGeoUpgrade, checkingHostUpgrade, cleanActionLabelMap, cleaningRosFirewall, clearSystemLogs, confirmSystemReboot, copyDiagnosticMarkdown, copyText, coreUpgradeFrozen, coreUpgradeLog, creatingGithubIssue, customNodes, deleteDnsRewriteRule, deleteNode, deleteSourceItem, deleteSubscription, diagnosticModal, displayedLogs, dnsBlockedLastY, dnsBlockedPath, dnsFilterStats, dnsLatencyLastY, dnsLatencyPath, dnsQueryLastY, dnsQueryPath, dnsRewriteConfig, editingDnsRewriteRule, editingRuleSource, executeAIAction, executeHostUpgrade, executingAIActionId, executingHostUpgrade, executionModal, exportBackup, exportingBackup, fakeIpBuiltinCount, fakeIpBuiltinEnabled, fakeIpFilters, fakeIpLoading, fetchDnsFilterStats, fetchRouterHardware, fetchSystemLogs, filterConfig, filteredGeodataFiles, formatExpire, geoAutoUpdateEnabled, geoUpdateLog, geodataFilterCategory, geodataFilterEngine, geodataLastUpdateText, geodataSearchQuery, geodataStatus, formatNodeDelayLabel, getNodeDelayClass, getNodeDelayTooltip, getSubRegions, hasAnyUpdate, healingSteps, hostBadge, hostConfig, hostInfo, hostLastExecution, hostUpgradeDetails, hostUpgradeResult, localRuntimeDisplay, importBackup, importingBackup, inspectAndCleanReapplyRos, ir, isHotRestarting, isIKuai, isOpenWrt, isProbingAll, isRouterOS, isSubDrawerExpanded, isUpdatingSource, lockConsoleNow, logContainerRef, logFilterLevel, logFilterModule, logSearchQuery, newFakeIpInput, newWhitelistDomain, openAddDnsRewriteModal, openAddSourceModal, openEditDnsRewriteModal, openEditSourceModal, openGitHubIssuePrompt, openProbeModal, openSourcePreview, openSubRollbackDialog, openUpgradeModal, onHostPlatformChange, panelUpgradeLog, parsedBatchNodes, parsedBatchSubs, previewingSource, probeAllFourDimensions, probeChecked, probeLastTime, refreshSourceItem, removeFakeIpFilter, removeWhitelistItem, resetDnsRewriteDefaults, routerHW, routerHWMemoryDisplay, runSecurityAudit, runSubSpeedTest, saveAIConfig, saveDnsRewriteRule, saveFilterAutoUpdate, saveRuleSource, savingAndLinkingHost, savingAndLinkingStage, securityAudit, selectAIProvider, sendAIChat, setNodeAsPrimaryOutbound, showAISettingsModal, showAuthManageModal, showDnsRewriteModal, showImportModal, showLogsModal, showProbeModal, showGeodataDetailModal, showRuleSourceModal, showSourcePreviewModal, saveCredentialsAndLinkHost, SUB_ERR_LABELS, subBatchFailures, subHealthMap, subMetaMap, subModalTab, subNodesMap, subQuotaMap, subSnapshotCounts, subSpeedTesting, submitBatchNodes, submitBatchSubs, systemOverview, systemStatus, toggleCoreUpgradeFreeze, toggleDnsRewriteMaster, toggleDnsRewriteRule, toggleFakeIpBuiltin, toggleFilterMaster, toggleGeoAutoUpdate, toggleSourceItem, toggleSubDrawer, toggleSubscription, triggerFastSelfHeal, triggerHotRestart, triggerWANHeal, triggerQuickAIPrompt, updateAllSubscriptions, updateDetailText, updateGeoData, updateSubscription, updateSummaryText, updatingGeo, upgradeCore, upgradePanel, upgradingCoreMihomo, upgradingCoreSingbox, upgradingPanel, uploadToGithubIssue, withdrawHostBypass, withdrawingHostBypass
 }))
 
 const commitConfirmBanner = ref(null)

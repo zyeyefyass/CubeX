@@ -377,16 +377,22 @@ type DNSRule struct {
 }
 
 type Subscription struct {
-	ID         string    `json:"id" yaml:"id"`
-	Name       string    `json:"name" yaml:"name"`
-	URL        string    `json:"url" yaml:"url"`
-	Type       string    `json:"type" yaml:"type"` // clash / singbox / v2ray
-	Enabled    bool      `json:"enabled" yaml:"enabled"`
-	NodeCount  int       `json:"node_count" yaml:"node_count"`
-	UsedBytes  int64     `json:"used_bytes" yaml:"used_bytes"`
-	TotalBytes int64     `json:"total_bytes" yaml:"total_bytes"`
-	ExpireAt   int64     `json:"expire_at" yaml:"expire_at"`
-	UpdatedAt  time.Time `json:"updated_at" yaml:"updated_at"`
+	ID                string    `json:"id" yaml:"id"`
+	Name              string    `json:"name" yaml:"name"`
+	URL               string    `json:"url" yaml:"url"`
+	Type              string    `json:"type" yaml:"type"` // clash / singbox / v2ray
+	Enabled           bool      `json:"enabled" yaml:"enabled"`
+	NodeCount         int       `json:"node_count" yaml:"node_count"`
+	UsedBytes         int64     `json:"used_bytes" yaml:"used_bytes"`
+	TotalBytes        int64     `json:"total_bytes" yaml:"total_bytes"`
+	ExpireAt          int64     `json:"expire_at" yaml:"expire_at"`
+	UpdatedAt         time.Time `json:"updated_at" yaml:"updated_at"`
+	LastStatus        string    `json:"last_status,omitempty" yaml:"last_status,omitempty"` // ok | error | circuit_broken
+	LastErrorCategory string    `json:"last_error_category,omitempty" yaml:"last_error_category,omitempty"`
+	LastErrorHTTP     int       `json:"last_error_http,omitempty" yaml:"last_error_http,omitempty"`
+	LastErrorMessage  string    `json:"last_error_message,omitempty" yaml:"last_error_message,omitempty"`
+	LastErrorHint     string    `json:"last_error_hint,omitempty" yaml:"last_error_hint,omitempty"`
+	LastErrorAt       int64     `json:"last_error_at,omitempty" yaml:"last_error_at,omitempty"`
 }
 
 // ProxyNode represents an outbound node in standard representation.
