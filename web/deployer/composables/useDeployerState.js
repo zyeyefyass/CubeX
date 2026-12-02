@@ -69,6 +69,7 @@ export function useDeployerState() {
   const fixingDoctor = ref(false)
   const doctorFixReport = ref(null)
   const hostManuallyEdited = ref(false)
+  const platformManuallyChosen = ref(false)
   const actionError = ref('')
 
   const bootstrap = ref({
@@ -83,6 +84,8 @@ export function useDeployerState() {
     subnet_cidr: '',
     fake_ip_cidr: '198.18.0.0/15',
     interface_name: '',
+    cubex_local_url: 'http://cubex.local:2026',
+    router_fingerprint: null,
     storage_layout: { mode: 'single_store', data_dir: '/app/store/data' },
     existing_manifest: null,
     registered_drivers: [],
@@ -152,7 +155,10 @@ export function useDeployerState() {
     }
   }
 
-  function selectPlatform(platformId) {
+  function selectPlatform(platformId, userInitiated = true) {
+    if (userInitiated) {
+      platformManuallyChosen.value = true
+    }
     const meta = PLATFORM_CATALOG.find(p => p.id === platformId)
     if (!meta) return
     targetForm.platform = platformId
@@ -304,6 +310,14 @@ export function useDeployerState() {
       bootstrap.value = { ...bootstrap.value, ...json.data }
       if (json.data.gateway_ip && !targetForm.gateway_ip) {
         targetForm.gateway_ip = json.data.gateway_ip
+      }
+      // Auto-select recommended platform from router fingerprint when user hasn't manually switched
+      const fp = json.data.router_fingerprint
+      if (!platformManuallyChosen.value && fp && fp.confidence === 'high') {
+        const rec = fp.recommended_platform === 'manual' ? 'generic' : fp.recommended_platform
+        if (['routeros', 'ikuai', 'openwrt', 'generic'].includes(rec) && targetForm.platform !== rec) {
+          selectPlatform(rec, false)
+        }
       }
       autoFillHostFromGateway(targetForm.platform)
       if (json.data.local_ip && !targetForm.container_ip) {

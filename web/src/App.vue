@@ -179,8 +179,10 @@
         :active-engine="activeEngine"
         :is-switching-engine="switchingEngine"
         :color-mode="colorMode"
+        :view-mode="uiViewMode"
         @switch-engine="switchEngine"
         @toggle-color-mode="toggleColorMode"
+        @toggle-view-mode="setUiViewMode"
         @open-logs="showLogsModal = !showLogsModal"
       />
 
@@ -549,8 +551,14 @@
             :fallback-node-name="currentActiveRoute.nodeName"
           />
 
-          <!-- 视区 2: 常用主流网站响应速度 -->
-          <section :class="['p-5 space-y-4 relative overflow-visible cbx-card', activeProbeDropdown !== null ? 'z-40' : 'z-20']">
+          <!-- 四大家庭场景一键开关（极简/专家双视图均直达） -->
+          <FamilyScenesCard
+            @updated="fetchLanClients(true)"
+            @notify="onFamilyScenesNotify"
+          />
+
+          <!-- 视区 2: 常用主流网站响应速度（专家模式展示，极简模式保持清爽聚焦） -->
+          <section v-if="uiViewMode === 'expert'" :class="['p-5 space-y-4 relative overflow-visible cbx-card', activeProbeDropdown !== null ? 'z-40' : 'z-20']">
             <div class="flex items-center justify-between flex-wrap gap-3 pb-3 border-b" style="border-color: var(--cbx-border-soft);">
               <div>
                 <div class="flex items-center gap-3 flex-wrap">
@@ -859,35 +867,73 @@
                         :style="{ background: (dev.mode === 'media' || dev.is_media) ? 'var(--cbx-purple-fg)' : (dev.is_proxied && dev.mode !== 'direct') ? 'var(--cbx-ok-fg)' : 'var(--cbx-text-muted)' }"
                         aria-hidden="true"
                       ></span>
-                      <span>{{ (dev.mode === 'media' || dev.is_media) ? '影音/NAS专属' : (dev.is_proxied && dev.mode !== 'direct') ? '旁路加速' : '主路由直连' }}</span>
+                      <span>{{ (dev.mode === 'media' || dev.is_media) ? '影音/NAS专属' : (dev.is_proxied && dev.mode !== 'direct') ? '旁路加速' : (hostInfo.platform_type === 'routeros' ? '主路由直连' : '网关内核直连') }}</span>
                     </div>
                     <div class="text-[10px] cbx-text-muted mt-0.5 truncate">
-                      {{ (dev.mode === 'media' || dev.is_media) ? '海报刮削加速 · PT直通' : (dev.is_proxied && dev.mode !== 'direct') ? '智能分流与防泄露' : '走主路由默认物理网关' }}
+                      {{ (dev.mode === 'media' || dev.is_media) ? '刮削与镜像加速 · PT与下载全直通' : (dev.is_proxied && dev.mode !== 'direct') ? '智能分流与防泄露' : (hostInfo.platform_type === 'routeros' ? '走主路由默认物理网关' : '经网关内核规则强制直出') }}
                     </div>
                   </div>
 
-                  <div class="inline-flex items-center p-0.5 rounded-lg border shrink-0 self-end sm:self-auto" style="background: var(--cbx-surface-card); border-color: var(--cbx-border);">
-                    <button @click="setClientMode(dev, 'proxy')" :disabled="togglingClientIP === dev.ip"
-                      class="px-2 py-1 rounded-md text-xs transition-colors cursor-pointer flex items-center gap-1 font-medium"
-                      :class="(dev.is_proxied && dev.mode !== 'media' && dev.mode !== 'direct') ? 'cbx-btn-primary' : 'cbx-text-sub hover:cbx-text-main'">
-                      <CbxIcon v-if="togglingClientIP === dev.ip && targetTogglingMode === 'proxy'" name="refresh" :size="12" class="animate-spin" />
-                      <span>旁路</span>
-                    </button>
+                  <div class="flex items-center gap-1.5 shrink-0 self-end sm:self-auto">
+                    <div class="inline-flex items-center p-0.5 rounded-lg border shrink-0" style="background: var(--cbx-surface-card); border-color: var(--cbx-border);">
+                      <button @click="setClientMode(dev, 'proxy')" :disabled="togglingClientIP === dev.ip"
+                        class="px-2 py-1 rounded-md text-xs transition-colors cursor-pointer flex items-center gap-1 font-medium"
+                        :class="(dev.is_proxied && dev.mode !== 'media' && dev.mode !== 'direct') ? 'cbx-btn-primary' : 'cbx-text-sub hover:cbx-text-main'">
+                        <CbxIcon v-if="togglingClientIP === dev.ip && targetTogglingMode === 'proxy'" name="refresh" :size="12" class="animate-spin" />
+                        <span>旁路</span>
+                      </button>
 
-                    <button @click="setClientMode(dev, 'media')" :disabled="togglingClientIP === dev.ip"
-                      class="px-2 py-1 rounded-md text-xs transition-colors cursor-pointer flex items-center gap-1 font-medium"
-                      :class="(dev.mode === 'media' || dev.is_media) ? 'cbx-btn-primary' : 'cbx-text-sub hover:cbx-text-main'">
-                      <CbxIcon v-if="togglingClientIP === dev.ip && targetTogglingMode === 'media'" name="refresh" :size="12" class="animate-spin" />
-                      <span>影音</span>
-                    </button>
+                      <button @click="setClientMode(dev, 'media')" :disabled="togglingClientIP === dev.ip"
+                        class="px-2 py-1 rounded-md text-xs transition-colors cursor-pointer flex items-center gap-1 font-medium"
+                        :class="(dev.mode === 'media' || dev.is_media) ? 'cbx-btn-primary' : 'cbx-text-sub hover:cbx-text-main'">
+                        <CbxIcon v-if="togglingClientIP === dev.ip && targetTogglingMode === 'media'" name="refresh" :size="12" class="animate-spin" />
+                        <span>影音</span>
+                      </button>
 
-                    <button @click="setClientMode(dev, 'direct')" :disabled="togglingClientIP === dev.ip"
-                      class="px-2 py-1 rounded-md text-xs transition-colors cursor-pointer flex items-center gap-1 font-medium"
-                      :class="(!dev.is_proxied || dev.mode === 'direct') ? 'cbx-btn-primary' : 'cbx-text-sub hover:cbx-text-main'">
-                      <CbxIcon v-if="togglingClientIP === dev.ip && targetTogglingMode === 'direct'" name="refresh" :size="12" class="animate-spin" />
-                      <span>直连</span>
+                      <button @click="setClientMode(dev, 'direct')" :disabled="togglingClientIP === dev.ip"
+                        class="px-2 py-1 rounded-md text-xs transition-colors cursor-pointer flex items-center gap-1 font-medium"
+                        :class="(!dev.is_proxied || dev.mode === 'direct') ? 'cbx-btn-primary' : 'cbx-text-sub hover:cbx-text-main'">
+                        <CbxIcon v-if="togglingClientIP === dev.ip && targetTogglingMode === 'direct'" name="refresh" :size="12" class="animate-spin" />
+                        <span>直连</span>
+                      </button>
+                    </div>
+
+                    <button
+                      v-if="dev.ip && dev.ip !== '-'"
+                      type="button"
+                      @click="verifyClientPolicy(dev)"
+                      :disabled="verifyingClientIP === dev.ip"
+                      class="px-2 py-1 rounded-lg border text-[11px] font-medium cbx-btn-ghost cursor-pointer whitespace-nowrap shrink-0 disabled:opacity-50"
+                      title="实时检查该设备分流规则是否已编译下发并核对活跃连接去向"
+                    >
+                      {{ verifyingClientIP === dev.ip ? '检验中' : '验档' }}
                     </button>
                   </div>
+                </div>
+
+                <!-- 实时验档诊断内联回显 -->
+                <div
+                  v-if="deviceVerifyResults[dev.ip]"
+                  class="mt-2.5 px-3 py-2 rounded-lg border text-[11px] leading-relaxed flex items-start justify-between gap-2"
+                  :style="{
+                    borderColor: deviceVerifyResults[dev.ip].ok ? 'var(--cbx-ok-border, var(--cbx-border))' : 'var(--cbx-warn-border, var(--cbx-border))',
+                    background: 'var(--cbx-surface-card)'
+                  }"
+                >
+                  <div class="space-y-0.5 min-w-0">
+                    <div class="font-semibold cbx-text-main flex items-center gap-1.5 flex-wrap">
+                      <span class="cbx-dot" :style="{ background: deviceVerifyResults[dev.ip].ok ? 'var(--cbx-ok-fg)' : 'var(--cbx-warn-fg)' }" aria-hidden="true"></span>
+                      <span>{{ deviceVerifyResults[dev.ip].effective_layer_label }}</span>
+                      <span class="font-mono cbx-text-muted tabular-nums">({{ deviceVerifyResults[dev.ip].active_engine }} · {{ deviceVerifyResults[dev.ip].checked_at }})</span>
+                    </div>
+                    <div class="cbx-text-sub break-words">{{ deviceVerifyResults[dev.ip].summary }}</div>
+                  </div>
+                  <button
+                    type="button"
+                    @click="clearDeviceVerify(dev.ip)"
+                    class="cbx-text-muted hover:cbx-text-main text-xs px-1 cursor-pointer shrink-0"
+                    aria-label="收起验档结果"
+                  >✕</button>
                 </div>
               </div>
             </div>
@@ -899,6 +945,23 @@
               <div class="text-xs cbx-text-muted">点击右上角刷新，或清除搜索条件</div>
             </div>
           </section>
+
+          <!-- 极简模式底部柔和过渡提示 -->
+          <div
+            v-if="uiViewMode === 'simple'"
+            class="cbx-card px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs"
+          >
+            <div class="cbx-text-sub">
+              当前为<strong class="cbx-text-main">极简模式</strong>，已为您收起底层测速走势与高阶参数；需要精细分流或深度网络排障时可随时切换。
+            </div>
+            <button
+              type="button"
+              @click="setUiViewMode('expert')"
+              class="px-3 py-1.5 rounded-lg cbx-btn-ghost font-semibold cursor-pointer whitespace-nowrap shrink-0 self-start sm:self-auto"
+            >
+              切换至专家模式
+            </button>
+          </div>
 
 
 
@@ -3592,6 +3655,7 @@
 
 import { ref, reactive, computed, watch, onMounted, onUnmounted, nextTick, provide, defineAsyncComponent } from 'vue'
 import TwilightTopBar from './components/TwilightTopBar.vue'
+import FamilyScenesCard from './components/FamilyScenesCard.vue'
 import ThemeBackground from './components/ThemeBackground.vue'
 const CockpitDualCards = defineAsyncComponent(() => import('./components/CockpitDualCards.vue'))
 import { useDataplane } from './composables/useDataplane.js'
@@ -4179,6 +4243,52 @@ function getInitialTab() {
 }
 
 const activeMasterTab = ref(getInitialTab())
+
+// v10.1.0 小白极简 / 极客专家双视图（首次默认进入极简模式）
+const uiViewMode = ref((() => {
+  try {
+    const saved = localStorage.getItem('cubex_ui_view_mode')
+    return saved === 'expert' ? 'expert' : 'simple'
+  } catch (_) {
+    return 'simple'
+  }
+})())
+
+function setUiViewMode(mode) {
+  const next = mode === 'expert' ? 'expert' : 'simple'
+  uiViewMode.value = next
+  try {
+    localStorage.setItem('cubex_ui_view_mode', next)
+  } catch (_) {}
+  showToast(next === 'simple' ? '已切换至极简模式（聚焦家庭场景与设备分流）' : '已切换至专家模式（展示全部高级策略与诊断）')
+}
+
+function onFamilyScenesNotify(payload) {
+  if (!payload) return
+  showToast(payload.message || '家庭场景配置已更新', Boolean(payload.isError))
+}
+
+const verifyingClientIP = ref('')
+const deviceVerifyResults = reactive({})
+
+async function verifyClientPolicy(dev) {
+  if (!dev || !dev.ip || dev.ip === '-' || verifyingClientIP.value) return
+  verifyingClientIP.value = dev.ip
+  try {
+    const res = await apiFetch(`/api/v1/devices/verify?ip=${encodeURIComponent(dev.ip)}`)
+    const data = await res.json()
+    deviceVerifyResults[dev.ip] = data
+    showToast(data.ok ? `[${dev.name || dev.ip}] 规则核验通过` : `[${dev.name || dev.ip}] 规则待重新下发`, !data.ok)
+  } catch (e) {
+    showToast('验档请求异常: ' + e.message, true)
+  } finally {
+    verifyingClientIP.value = ''
+  }
+}
+
+function clearDeviceVerify(ip) {
+  delete deviceVerifyResults[ip]
+}
 
 const systemRunningStatus = computed(() => {
 
@@ -12828,18 +12938,21 @@ async function setClientMode(client, targetMode) {
       client.is_media = (targetMode === 'media')
       const name = client.name || client.hostname || client.ip
       if (targetMode === 'media') {
-        showToast(`🎬 [${name}] 已开启【影音/NAS专属加速】(海报刮削加速 · PT/下载物理直通)`)
+        showToast(`[${name}] 已开启影音/NAS专属档位（刮削加速 · PT与下载全直通）`)
       } else if (targetMode === 'proxy') {
-        showToast(`⚡ [${name}] 已切换为【CubeX 旁路极速加速】`)
+        showToast(`[${name}] 已切换为旁路加速`)
       } else {
-        showToast(`🏠 [${name}] 已切换为【主路由原生直连】`)
+        showToast(data.effective_layer === 'routeros_hardware' ? `[${name}] 已切换为主路由硬件直连` : `[${name}] 已切换为网关内核直连`)
+      }
+      if (deviceVerifyResults[client.ip]) {
+        verifyClientPolicy(client)
       }
       fetchRouterHardware(true)
     } else {
-      showToast('⚠️ 模式切换失败: ' + (data.error || '未知错误'), true)
+      showToast('模式切换失败: ' + (data.error || '未知错误'), true)
     }
   } catch (e) {
-    showToast('⚠️ 请求异常: ' + e.message, true)
+    showToast('请求异常: ' + e.message, true)
   } finally {
     togglingClientIP.value = ''
     targetTogglingMode.value = ''

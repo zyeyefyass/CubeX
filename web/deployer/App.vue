@@ -770,6 +770,19 @@
                 <span class="cbx-text-sub">上级主路由 IP</span>
                 <span class="cbx-text-main font-semibold">{{ bootstrap.gateway_ip || '待探测' }}</span>
               </div>
+              <div v-if="bootstrap.router_fingerprint?.brand" class="py-2 flex items-center justify-between gap-2">
+                <span class="cbx-text-sub">识别到的主路由</span>
+                <span class="cbx-text-main font-semibold font-sans truncate">{{ bootstrap.router_fingerprint.brand }}</span>
+              </div>
+              <div class="py-2 flex items-center justify-between gap-2">
+                <span class="cbx-text-sub">免查 IP 快捷入口</span>
+                <button
+                  type="button"
+                  @click="copyManualValue('cubex-local', bootstrap.cubex_local_url || 'http://cubex.local:2026')"
+                  class="cbx-text-main font-semibold hover:underline cursor-pointer truncate"
+                  title="点击复制局域网免查 IP 访问地址"
+                >{{ copiedFieldKey === 'cubex-local' ? '已复制' : 'cubex.local:2026' }}</button>
+              </div>
               <div class="py-2 flex items-center justify-between gap-2">
                 <span class="cbx-text-sub">局域网网段</span>
                 <span class="cbx-text-main font-semibold">{{ bootstrap.subnet_cidr || '--' }}</span>
@@ -808,9 +821,15 @@
                 v-for="brand in ROUTER_BRAND_PATHS"
                 :key="brand.id"
                 class="px-4 py-2.5 text-xs space-y-1"
-                style="border-color: var(--cbx-border-soft);"
+                :style="{
+                  borderColor: 'var(--cbx-border-soft)',
+                  background: bootstrap.router_fingerprint?.manual_guide_key === brand.id ? 'var(--cbx-surface-hover)' : 'transparent'
+                }"
               >
-                <div class="font-semibold cbx-text-main">{{ brand.name }}</div>
+                <div class="font-semibold cbx-text-main flex items-center justify-between gap-2">
+                  <span>{{ brand.name }}</span>
+                  <span v-if="bootstrap.router_fingerprint?.manual_guide_key === brand.id" class="cbx-dot-badge text-[10px]">当前主路由</span>
+                </div>
                 <div class="cbx-text-sub leading-relaxed">
                   <span class="font-medium cbx-text-main">静态路由：</span>{{ brand.routePath }}
                 </div>

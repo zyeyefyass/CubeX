@@ -540,6 +540,10 @@ func BuildMihomoWithSlot(ir *schema.ConfigIR, slot *SlotCompileOptions) ([]byte,
 		"doh.pub": []string{"1.12.12.12", "120.53.53.53"},
 	}
 
+	if lanIP := ResolveCubexLocalIPv4(ir.Network.LocalLANIP); lanIP != "" {
+		hostsMap[CubexLocalHostname] = lanIP
+	}
+
 	if ir.DNSRewriteEnabled {
 
 		for _, rw := range ir.DNSRewrites {
@@ -1716,6 +1720,15 @@ func BuildMihomoWithSlot(ir *schema.ConfigIR, slot *SlotCompileOptions) ([]byte,
 		}
 	}
 	rulesList = append(rulesList, "DOMAIN,dns.alidns.com,DIRECT", "DOMAIN,doh.pub,DIRECT")
+	proxyOverrideSet := make(map[string]struct{}, len(dnsPolicy.ForceProxyDomains))
+	for _, pd := range dnsPolicy.ForceProxyDomains {
+		proxyOverrideSet[pd] = struct{}{}
+	}
+	for _, ddns := range BuiltinDDNSDirectDomains {
+		if !isCoveredByDomainSet(ddns, proxyOverrideSet) {
+			rulesList = append(rulesList, fmt.Sprintf("DOMAIN,%s,DIRECT", ddns))
+		}
+	}
 
 	if hasProxyPath && validTargets[foreignGroup] {
 		seenDoHIP := make(map[string]struct{}, 4)
@@ -1777,19 +1790,57 @@ func BuildMihomoWithSlot(ir *schema.ConfigIR, slot *SlotCompileOptions) ([]byte,
 			} else if target == "" || !validTargets[target] {
 				target = "DIRECT"
 			}
-			// 🎬 影音/NAS 专属模式：海报刮削/字幕/Docker/GitHub 精准走加速通道
-			mediaKeywords := []string{"tmdb", "themoviedb", "opensubtitles", "subscene", "fanart", "trakt"}
+			var extraMedia []string
+			if ir.FamilyScenes != nil {
+				extraMedia = ir.FamilyScenes.CustomMediaDomains
+			}
+			mediaKeywords, mediaSuffixes := ResolveMediaDomains(extraMedia)
+			// 影音/NAS 专属模式：海报刮削/字幕/Docker/GitHub 白名单精准走加速通道
 			for _, kw := range mediaKeywords {
 				rulesList = append(rulesList, fmt.Sprintf("AND,((SRC-IP-CIDR,%s),(DOMAIN-KEYWORD,%s)),%s", cidr, kw, target))
 			}
-			mediaSuffixes := []string{"themoviedb.org", "tmdb.org", "thetvdb.com", "opensubtitles.org", "opensubtitles.com", "fanart.tv", "trakt.tv", "docker.io", "docker.com", "ghcr.io", "github.com", "githubusercontent.com"}
 			for _, suf := range mediaSuffixes {
 				rulesList = append(rulesList, fmt.Sprintf("AND,((SRC-IP-CIDR,%s),(DOMAIN-SUFFIX,%s)),%s", cidr, suf, target))
 			}
-			// 紧随其后：该设备所有其他流量（包括全部 PT/BT 下载、P2P 传输、大流量媒体）100% 物理直连！
+			// 紧随其后：该设备所有其他流量（含 PT/BT 下载、P2P 保种与本地大流量传输）100% 物理直连
 			rulesList = append(rulesList, fmt.Sprintf("SRC-IP-CIDR,%s,DIRECT", cidr))
 		}
 
+	}
+
+	// 1a. Household Family Scenes (NAS/PT Guard & Gaming Low-Latency)
+	if ir.FamilyScenes != nil {
+		if ir.FamilyScenes.NASMediaPTGuard {
+			rulesList = append(rulesList, "DST-PORT,6881-6889,DIRECT")
+			for _, ptDom := range ir.FamilyScenes.CustomPTDomains {
+				cleanPT := normalizeBaseDomain(ptDom)
+				if cleanPT != "" && !isCoveredByDomainSet(cleanPT, proxyOverrideSet) {
+					rulesList = append(rulesList, fmt.Sprintf("DOMAIN-SUFFIX,%s,DIRECT", cleanPT))
+				}
+			}
+		}
+		if ir.FamilyScenes.GamingLowLatency {
+			gameTarget := "DIRECT"
+			if hasProxyPath && validTargets[foreignGroup] {
+				gameTarget = foreignGroup
+			}
+			for _, gIP := range ir.FamilyScenes.GamingDeviceIPs {
+				trimmed := strings.TrimSpace(gIP)
+				if trimmed == "" || stdnet.ParseIP(trimmed) == nil {
+					continue
+				}
+				gCIDR := trimmed + "/32"
+				if strings.Contains(trimmed, ":") {
+					gCIDR = trimmed + "/128"
+				}
+				rulesList = append(rulesList, fmt.Sprintf("AND,((SRC-IP-CIDR,%s),(NETWORK,UDP),(DST-PORT,3478-3479)),DIRECT", gCIDR))
+			}
+			for _, gs := range BuiltinGameConsoleSuffixes {
+				if !isCoveredByDomainSet(gs, proxyOverrideSet) {
+					rulesList = append(rulesList, fmt.Sprintf("DOMAIN-SUFFIX,%s,%s", gs, gameTarget))
+				}
+			}
+		}
 	}
 
 	// 1b. Domain Filter Whitelist (放行域名 / 优先直连放行，彻底消除误杀)

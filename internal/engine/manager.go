@@ -1010,6 +1010,13 @@ func (m *Manager) streamLogPipe(eng schema.EngineType, pipeType string, r io.Rea
 
 	}
 
+	type dedupEntry struct {
+		lastSeen time.Time
+		suppressed int
+	}
+	const dedupWindow = 3 * time.Second
+	dedupMap := make(map[string]*dedupEntry, 16)
+
 	for scanner.Scan() {
 
 		line := strings.TrimSpace(scanner.Text())
@@ -1108,10 +1115,20 @@ func (m *Manager) streamLogPipe(eng schema.EngineType, pipeType string, r io.Rea
 		isRaceCanceled := (strings.Contains(lower, "context canceled") ||
 			strings.Contains(lower, "operation was canceled")) && !isRealFailure
 
+		isHealthCheckWarn := strings.Contains(lower, "activate health check") ||
+			(strings.Contains(lower, "failed multiple times") && strings.Contains(lower, "health check"))
+		isRoutineNodeDialTimeout := (strings.Contains(lower, "[tcp] dial ") || strings.Contains(lower, "[udp] dial ")) &&
+			!isDNSDiagRelevant && !isNodeHandshakeFailure &&
+			(strings.Contains(lower, "i/o timeout") || strings.Contains(lower, "context deadline exceeded"))
+
 		if isRaceCanceled {
 			continue
 		}
-		if isBenign && !isDNSDiagRelevant && !isNodeHandshakeFailure {
+		if isHealthCheckWarn {
+			level = "WARN"
+		} else if isRoutineNodeDialTimeout {
+			level = "WARN"
+		} else if isBenign && !isDNSDiagRelevant && !isNodeHandshakeFailure {
 			continue
 		} else if isLifecycleInfo || isStartupListeningInfo {
 			level = "INFO"
@@ -1179,6 +1196,30 @@ func (m *Manager) streamLogPipe(eng schema.EngineType, pipeType string, r io.Rea
 
 			}
 
+		}
+
+		// 3-second burst deduplication for identical WARN/ERROR core lines (prevents 16x health-check spam)
+		if level == "WARN" || level == "ERROR" {
+			now := time.Now()
+			dedupKey := level + "|" + displayMsg
+			if prev, ok := dedupMap[dedupKey]; ok && now.Sub(prev.lastSeen) < dedupWindow {
+				prev.suppressed++
+				continue
+			}
+			if len(dedupMap) >= 64 {
+				for k, v := range dedupMap {
+					if now.Sub(v.lastSeen) >= dedupWindow {
+						delete(dedupMap, k)
+					}
+				}
+				if len(dedupMap) >= 64 {
+					clear(dedupMap)
+				}
+			}
+			if prev, ok := dedupMap[dedupKey]; ok && prev.suppressed > 0 {
+				displayMsg = fmt.Sprintf("%s (过去 3s 内已折叠 %d 条重复告警)", displayMsg, prev.suppressed)
+			}
+			dedupMap[dedupKey] = &dedupEntry{lastSeen: now}
 		}
 
 		m.log(level, module, displayMsg)

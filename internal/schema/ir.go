@@ -57,9 +57,22 @@ type ConfigIR struct {
 	AdBlockWhitelist  []string         `json:"adblock_whitelist,omitempty" yaml:"adblock_whitelist,omitempty"`
 	AdBlockEnabled    bool             `json:"adblock_enabled" yaml:"adblock_enabled"`
 	DNSRewriteEnabled bool             `json:"dns_rewrite_enabled" yaml:"dns_rewrite_enabled"`
-	DNSRewrites       []DNSRewriteRule `json:"dns_rewrites,omitempty" yaml:"dns_rewrites,omitempty"`
+	DNSRewrites       []DNSRewriteRule   `json:"dns_rewrites,omitempty" yaml:"dns_rewrites,omitempty"`
 	UserOverrides     *UserOverrideRules `json:"user_overrides,omitempty" yaml:"user_overrides,omitempty"`
-	UpdatedAt         time.Time        `json:"updated_at" yaml:"updated_at"`
+	FamilyScenes      *FamilyScenesConfig `json:"family_scenes,omitempty" yaml:"family_scenes,omitempty"`
+	UpdatedAt         time.Time          `json:"updated_at" yaml:"updated_at"`
+}
+
+// FamilyScenesConfig 定义四大家庭场景一键开关的真实持久化状态（直接驱动双核编译与设备策略）
+type FamilyScenesConfig struct {
+	IoTDirectUmbrella         bool     `json:"iot_direct_umbrella" yaml:"iot_direct_umbrella"`
+	NewDevicesDefaultDirect   bool     `json:"new_devices_default_direct" yaml:"new_devices_default_direct"`
+	NASMediaPTGuard           bool     `json:"nas_media_pt_guard" yaml:"nas_media_pt_guard"`
+	CustomMediaDomains        []string `json:"custom_media_domains,omitempty" yaml:"custom_media_domains,omitempty"`
+	CustomPTDomains           []string `json:"custom_pt_domains,omitempty" yaml:"custom_pt_domains,omitempty"`
+	GamingLowLatency          bool     `json:"gaming_low_latency" yaml:"gaming_low_latency"`
+	GamingDeviceIPs           []string `json:"gaming_device_ips,omitempty" yaml:"gaming_device_ips,omitempty"`
+	SingleDeviceGuideExpanded bool     `json:"single_device_guide_expanded,omitempty" yaml:"single_device_guide_expanded,omitempty"`
 }
 
 // UserOverrideRules 定义用户最高优先级的持久化自定义分流规则（与订阅解耦，永不冲刷）
@@ -95,6 +108,7 @@ type NetworkConfig struct {
 	IPv6            bool   `json:"ipv6" yaml:"ipv6"`
 	QUICPolicy      string `json:"quic_policy" yaml:"quic_policy"` // smart (default) / block / direct
 	RouteAllTraffic bool   `json:"route_all_traffic,omitempty" yaml:"route_all_traffic,omitempty"` // false (default): Fake-IP convergence (198.18.0.0/15) - zeroes NAS STUN/PT conflicts; true: traditional 0.0.0.0/0
+	LocalLANIP      string `json:"local_lan_ip,omitempty" yaml:"local_lan_ip,omitempty"`           // dynamic LAN IPv4 for cubex.local hosts/mDNS binding
 }
 
 type DNSConfig struct {
@@ -795,6 +809,18 @@ func (ir *ConfigIR) Clone() *ConfigIR {
 			ForceDirectDomains: append([]string(nil), ir.UserOverrides.ForceDirectDomains...),
 			ForceProxyDomains:  append([]string(nil), ir.UserOverrides.ForceProxyDomains...),
 			ForceRejectDomains: append([]string(nil), ir.UserOverrides.ForceRejectDomains...),
+		}
+	}
+	if ir.FamilyScenes != nil {
+		cp.FamilyScenes = &FamilyScenesConfig{
+			IoTDirectUmbrella:         ir.FamilyScenes.IoTDirectUmbrella,
+			NewDevicesDefaultDirect:   ir.FamilyScenes.NewDevicesDefaultDirect,
+			NASMediaPTGuard:           ir.FamilyScenes.NASMediaPTGuard,
+			CustomMediaDomains:        append([]string(nil), ir.FamilyScenes.CustomMediaDomains...),
+			CustomPTDomains:           append([]string(nil), ir.FamilyScenes.CustomPTDomains...),
+			GamingLowLatency:          ir.FamilyScenes.GamingLowLatency,
+			GamingDeviceIPs:           append([]string(nil), ir.FamilyScenes.GamingDeviceIPs...),
+			SingleDeviceGuideExpanded: ir.FamilyScenes.SingleDeviceGuideExpanded,
 		}
 	}
 

@@ -111,7 +111,6 @@ func isDNSDiagRelevantLine(lower string) bool {
 	return strings.Contains(lower, "dns") ||
 		strings.Contains(lower, "doh") ||
 		strings.Contains(lower, "nameserver") ||
-		strings.Contains(lower, "dial") ||
 		strings.Contains(lower, "servfail") ||
 		strings.Contains(lower, "dns-query") ||
 		strings.Contains(lower, "hysteria") ||

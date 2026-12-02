@@ -2,7 +2,7 @@
   "name": "CubeX",
   "codename": "TwilightCrystal",
   "subtitle": "HOST-SYMBIOTIC ZERO-PERCEPTION GATEWAY",
-  "version": "v10.0.9",
+  "version": "v10.1.0",
   "core_versions": {
     "sing_box": "v1.14.7",
     "mihomo": "v1.19.34"

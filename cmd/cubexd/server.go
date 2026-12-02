@@ -22,6 +22,7 @@ import (
 	"github.com/zyeyefyass/CubeX/internal/healing"
 	"github.com/zyeyefyass/CubeX/internal/host"
 	"github.com/zyeyefyass/CubeX/internal/mcp"
+	"github.com/zyeyefyass/CubeX/internal/mdns"
 	"github.com/zyeyefyass/CubeX/internal/netenv"
 	"github.com/zyeyefyass/CubeX/internal/netstack"
 	"github.com/zyeyefyass/CubeX/internal/netutil"
@@ -633,6 +634,8 @@ func NewServer(dir string, listenAddr string) (*Server, error) {
 	}
 
 	srv.loadPersistentDelayCache()
+	srv.mdnsResponder = mdns.NewResponder(mdns.DefaultHostname, 2026, nil)
+	srv.mdnsResponder.Start(context.Background(), SafeGo)
 	return srv, nil
 }
 
@@ -641,6 +644,8 @@ type LogEntry struct {
 	ID int64 `json:"id"`
 
 	Timestamp string `json:"time"`
+
+	TS int64 `json:"ts,omitempty"`
 
 	Level string `json:"level"` // INFO, WARN, ERROR, DEBUG
 
@@ -683,9 +688,11 @@ func (b *RingLogBuffer) Add(level, module, msg string) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	b.counter++
+	now := time.Now()
 	entry := LogEntry{
 		ID:        b.counter,
-		Timestamp: time.Now().Format("15:04:05"),
+		Timestamp: now.Format("15:04:05"),
+		TS:        now.Unix(),
 		Level:     level,
 		Module:    module,
 		Message:   msg,
@@ -720,9 +727,11 @@ func (b *RingLogBuffer) Clear() {
 	b.head = 0
 	b.count = 0
 	b.counter = 1
+	now := time.Now()
 	b.entries[0] = LogEntry{
 		ID:        b.counter,
-		Timestamp: time.Now().Format("15:04:05"),
+		Timestamp: now.Format("15:04:05"),
+		TS:        now.Unix(),
 		Level:     "INFO",
 		Module:    "SYS",
 		Message:   "环形实时日志缓冲区已手动清空",
@@ -976,6 +985,7 @@ type Server struct {
 	multiWANRacingMgr  *netstack.MultiWANRacingManager
 	authMgr            *ConsoleAuthManager
 	commitConfirmMgr   *CommitConfirmManager
+	mdnsResponder      *mdns.Responder
 	ewmaMgr            *probe.EWMAManager
 	ewmaSched          *probe.EWMAScheduler
 	coordinator        *RuntimeCoordinator

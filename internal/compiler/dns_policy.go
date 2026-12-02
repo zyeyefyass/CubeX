@@ -379,6 +379,10 @@ func ResolveDomainDNSPolicy(ir *schema.ConfigIR, hasCNDomainMRS bool) DomainDNSP
 			}
 			appendFakeIP(builtin)
 		}
+		for _, ddns := range BuiltinDDNSDirectDomains {
+			appendFakeIP(ddns)
+		}
+		appendFakeIP(CubexLocalHostname)
 	}
 
 	for _, f := range ir.DNS.FakeIPFilter {
@@ -448,6 +452,9 @@ func ResolveDomainDNSPolicy(ir *schema.ConfigIR, hasCNDomainMRS bool) DomainDNSP
 		for _, pt := range BuiltinPTDirectDomains {
 			appendNSDirect(pt)
 		}
+		for _, ddns := range BuiltinDDNSDirectDomains {
+			appendNSDirect(ddns)
+		}
 	}
 
 	// sing-box direct suffixes & regexes (with ForceProxyDomains strictly exempted)
@@ -504,6 +511,9 @@ func ResolveDomainDNSPolicy(ir *schema.ConfigIR, hasCNDomainMRS bool) DomainDNSP
 	if ir.DNS.IsFakeIPBuiltinEnabled() {
 		for _, builtin := range schema.BuiltinFakeIPFilterDomains {
 			addPattern(builtin)
+		}
+		for _, ddns := range BuiltinDDNSDirectDomains {
+			addPattern(ddns)
 		}
 		addRegex(`^(stun|turn)[0-9]*\.`)
 		addRegex(`\.(stun|turn)[0-9]*\.`)

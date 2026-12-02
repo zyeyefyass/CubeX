@@ -160,6 +160,7 @@ func (o *Orchestrator) Bootstrap() BootstrapInfo {
 	activeJob := cloneJobSnapshot(o.currentJob)
 	o.mu.RUnlock()
 
+	fp := netenv.DetectRouterFingerprint(topo.GatewayIP, true)
 	return BootstrapInfo{
 		Version: o.version,
 		CoreVersions: map[string]string{
@@ -175,6 +176,8 @@ func (o *Orchestrator) Bootstrap() BootstrapInfo {
 		SubnetCIDR:        detectLocalSubnetCIDR(topo.LocalIP),
 		FakeIPCIDR:        topo.FakeIPCIDR,
 		InterfaceName:     topo.Interface,
+		CubexLocalURL:     "http://cubex.local:2026",
+		RouterFingerprint: &fp,
 		StorageLayout:     layout,
 		ExistingManifest:  existing,
 		RegisteredDrivers: o.registry.Platforms(),

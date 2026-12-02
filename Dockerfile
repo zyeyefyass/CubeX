@@ -42,6 +42,8 @@ RUN apk add --no-cache \
     procps \
     && rm -rf /var/cache/apk/*
 
+ENV TZ=Asia/Shanghai
+
 # OCI Image Brand Annotations & Standard Metadata
 LABEL org.opencontainers.image.title="CubeX" \
       org.opencontainers.image.description="CubeX ${CUBEX_VERSION} · 双引擎宿主共生零感网关 · 多架构通用兼容" \

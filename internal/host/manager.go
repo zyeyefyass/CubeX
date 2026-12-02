@@ -67,6 +67,11 @@ type HostInfo struct {
 	// Multi-WAN Multi-Broadband Telemetry
 	MultiWANEnabled bool           `json:"multi_wan_enabled"`
 	WANList         []WANInterface `json:"wan_list,omitempty"`
+
+	// v10.1.0 Local mDNS Access & Auto Router Fingerprint
+	CubexLocalURL     string                    `json:"cubex_local_url,omitempty"`
+	CubexLocalStatus  any                       `json:"cubex_local_status,omitempty"`
+	RouterFingerprint *netenv.RouterFingerprint `json:"router_fingerprint,omitempty"`
 }
 
 // LocalHostInfo strictly describes the local host / container where cubexd runs,

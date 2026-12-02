@@ -7,6 +7,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/zyeyefyass/CubeX/internal/netenv"
 	"github.com/zyeyefyass/CubeX/internal/schema"
 )
 
@@ -252,30 +253,8 @@ func (m *TopologyManager) parseARPTable(gatewayIP, cubexIP string) []TopologyNod
 }
 
 func detectVendor(mac string) string {
-	if len(mac) < 8 {
-		return "通用网卡"
-	}
-	prefix := mac[:8]
-	switch prefix {
-	case "00:E0:4C", "B8:AE:ED":
-		return "Realtek"
-	case "00:1A:2B", "F0:99:B6", "AC:DE:48", "BC:D1:D3":
-		return "Apple"
-	case "BC:24:11", "08:55:31":
-		return "MikroTik"
-	case "00:11:32":
-		return "Synology"
-	case "68:D7:9A", "50:D4:F7":
-		return "TP-Link"
-	case "28:6C:07", "74:AC:5F":
-		return "Xiaomi"
-	case "00:50:56", "00:0C:29":
-		return "VMware"
-	case "52:54:00":
-		return "QEMU/VirtIO"
-	default:
-		return "以太网终端"
-	}
+	brand, _, _, _, _ := netenv.LookupOUI(mac)
+	return brand
 }
 
 // GetGraph returns the latest cached graph.

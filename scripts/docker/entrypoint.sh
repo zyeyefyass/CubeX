@@ -1,6 +1,8 @@
 #!/bin/sh
 set -e
 
+export TZ="${TZ:-Asia/Shanghai}"
+
 echo "🚀 [CubeX] Starting CubeX Container Initialization..."
 
 # 0. Storage Contract v10: Unified /app/store Single-Volume + Legacy Dual-Mount Compatibility

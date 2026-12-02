@@ -188,6 +188,7 @@ func (s *Server) RegisterRoutes(mux *http.ServeMux) {
 
 	// 维度二：三大极客场景模式一键切换
 	mux.HandleFunc("/api/v1/profile/scene", s.handleProfileScene)
+	mux.HandleFunc("/api/v1/profile/family-scenes", s.handleFamilyScenes)
 
 	// 维度三：全网 24h 流量时光机与历史回溯
 	mux.HandleFunc("/api/v1/telemetry/timemachine", s.handleTimeMachine)
@@ -494,6 +495,8 @@ func (s *Server) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/v1/devices/alias", s.handleDeviceAlias)
 
 	mux.HandleFunc("/api/v1/devices/policy", s.handleDevicePolicy)
+
+	mux.HandleFunc("/api/v1/devices/verify", s.handleDeviceVerify)
 
 	// 11.1 Router Panorama & Hardware Telemetry (方向一：主路由全景透视驾驶舱)
 

@@ -13,12 +13,14 @@ import (
 	"github.com/zyeyefyass/CubeX/internal/config"
 	"github.com/zyeyefyass/CubeX/internal/netutil"
 	"github.com/zyeyefyass/CubeX/internal/ros"
+	"github.com/zyeyefyass/CubeX/internal/schema"
 )
 
 // DevicePolicy defines the routing strategy for a device.
 type DevicePolicy struct {
-	Mode      string `json:"mode"`       // "rule" | "bypass" | "node" | "media"
-	BoundNode string `json:"bound_node"` // specific node or proxy group
+	Mode      string `json:"mode"`                 // "rule" | "bypass" | "node" | "media"
+	BoundNode string `json:"bound_node"`           // specific node or proxy group
+	LastIP    string `json:"last_ip,omitempty"`    // last observed LAN IPv4 for MAC-keyed offline recovery
 }
 
 // Device represents an identified LAN endpoint.
@@ -46,27 +48,32 @@ type DeviceStore struct {
 
 // Manager manages LAN device discovery, alias persistence, and RouterOS sync.
 type Manager struct {
-	rootDir    string
-	storeFile  string
-	rosMgr     *ros.Manager
-	clashURL   string
-	mu         sync.RWMutex
-	store      DeviceStore
-	httpClient *http.Client
+	rootDir         string
+	storeFile       string
+	legacyStoreFile string
+	rosMgr          *ros.Manager
+	clashURL        string
+	mu              sync.RWMutex
+	store           DeviceStore
+	httpClient      *http.Client
 }
 
-// NewManager creates a new device Manager.
+// NewManager creates a new device Manager aligned with the unified storage layout (store/data or legacy data).
 func NewManager(rootDir string, rosMgr *ros.Manager, clashURL string) *Manager {
 	if clashURL == "" {
 		clashURL = config.ResolveClashAPIBase(0)
 	}
+	layout := config.ResolveStorageLayout(rootDir)
+	storeFile := filepath.Join(layout.DataDir, "devices.json")
+	legacyStoreFile := filepath.Join(rootDir, "data", "devices.json")
 	m := &Manager{
-		rootDir:    rootDir,
-		storeFile:  filepath.Join(rootDir, "data", "devices.json"),
-		rosMgr:     rosMgr,
-		clashURL:   clashURL,
-		httpClient: &http.Client{Timeout: 3 * time.Second},
-		store:      DeviceStore{Aliases: make(map[string]string), Policies: make(map[string]DevicePolicy)},
+		rootDir:         rootDir,
+		storeFile:       storeFile,
+		legacyStoreFile: legacyStoreFile,
+		rosMgr:          rosMgr,
+		clashURL:        clashURL,
+		httpClient:      &http.Client{Timeout: 3 * time.Second},
+		store:           DeviceStore{Aliases: make(map[string]string), Policies: make(map[string]DevicePolicy)},
 	}
 	m.loadStore()
 	return m
@@ -80,6 +87,12 @@ func (m *Manager) loadStore() {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	data, err := os.ReadFile(m.storeFile)
+	if err != nil && m.legacyStoreFile != "" && m.legacyStoreFile != m.storeFile {
+		if legacyData, lErr := os.ReadFile(m.legacyStoreFile); lErr == nil {
+			data = legacyData
+			err = nil
+		}
+	}
 	if err == nil {
 		_ = json.Unmarshal(data, &m.store)
 	}
@@ -92,12 +105,11 @@ func (m *Manager) loadStore() {
 }
 
 func (m *Manager) saveStoreLocked() error {
-	_ = os.MkdirAll(filepath.Dir(m.storeFile), 0755)
 	data, err := json.MarshalIndent(m.store, "", "  ")
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(m.storeFile, data, 0644)
+	return schema.WriteFileAtomicSecure(m.storeFile, data)
 }
 
 // SetAlias updates or deletes a custom name for an IP or MAC address.
@@ -193,6 +205,7 @@ func (m *Manager) SetPolicy(ip, mac, mode, boundNode string) error {
 	policy := DevicePolicy{
 		Mode:      mode,
 		BoundNode: boundNode,
+		LastIP:    ip,
 	}
 
 	if ip != "" {
@@ -534,6 +547,9 @@ func (m *Manager) GetDevices() []Device {
 					if pol, ok := m.store.Policies[key]; ok {
 						dev.Mode = pol.Mode
 						dev.BoundNode = pol.BoundNode
+						if dev.IP == "-" && pol.LastIP != "" && pol.LastIP != "-" {
+							dev.IP = pol.LastIP
+						}
 					}
 					dev.IsProxied = (dev.Mode == "proxy" || dev.Mode == "rule" || dev.Mode == "node" || dev.Mode == "media")
 					dev.IsMedia = (dev.Mode == "media")
@@ -565,6 +581,9 @@ func (m *Manager) GetDevices() []Device {
 					if pol, ok := m.store.Policies[key]; ok {
 						dev.Mode = pol.Mode
 						dev.BoundNode = pol.BoundNode
+						if dev.IP == "-" && pol.LastIP != "" && pol.LastIP != "-" {
+							dev.IP = pol.LastIP
+						}
 					}
 					dev.IsProxied = (dev.Mode == "proxy" || dev.Mode == "rule" || dev.Mode == "node" || dev.Mode == "media")
 					dev.IsMedia = (dev.Mode == "media")
@@ -593,7 +612,8 @@ func (m *Manager) GetDevices() []Device {
 				IsCustom:  isCustom,
 				Online:    false,
 				LastSeen:  now,
-				IsProxied: pol.Mode == "proxy" || pol.Mode == "rule" || pol.Mode == "node",
+				IsProxied: pol.Mode == "proxy" || pol.Mode == "rule" || pol.Mode == "node" || pol.Mode == "media",
+				IsMedia:   pol.Mode == "media",
 			})
 		}
 	}

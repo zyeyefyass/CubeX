@@ -17,7 +17,7 @@ import (
 )
 
 var (
-	version = "v10.0.9"
+	version = "v10.1.0"
 
 	startTime = time.Now()
 )
@@ -109,7 +109,24 @@ func bindWithFallback(initialAddr string) (net.Listener, string, error) {
 
 
 
+func configureDefaultTimezone() {
+	tz := strings.TrimSpace(os.Getenv("TZ"))
+	if tz == "" {
+		tz = "Asia/Shanghai"
+		_ = os.Setenv("TZ", tz)
+	}
+	if loc, err := time.LoadLocation(tz); err == nil {
+		time.Local = loc
+		return
+	}
+	if tz == "Asia/Shanghai" {
+		time.Local = time.FixedZone("CST", 8*3600)
+	}
+}
+
 func main() {
+	configureDefaultTimezone()
+	startTime = time.Now()
 	configureAdaptiveMemoryLimit()
 
 	listenAddr := flag.String("listen", ":2026", "Listen address (e.g. :2026 or 0.0.0.0:2026)")

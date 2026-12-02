@@ -1,7 +1,6 @@
 package main
 
 import (
-	"context"
 	"encoding/json"
 	"fmt"
 	"github.com/zyeyefyass/CubeX/internal/device"
@@ -921,6 +920,15 @@ func (s *Server) handleHostInfo(w http.ResponseWriter, r *http.Request) {
 		info.IsContainer = localHost.IsContainer
 		info.ContainerType = localHost.ContainerType
 		info.RuntimeLabel = host.FormatLocalRuntimeLabel(localHost)
+		info.CubexLocalURL = "http://cubex.local:2026"
+		if s.mdnsResponder != nil {
+			info.CubexLocalStatus = s.mdnsResponder.Status()
+		}
+		topo := netenv.DetectHostTopology("", "")
+		if topo.GatewayIP != "" {
+			fp := netenv.DetectRouterFingerprint(topo.GatewayIP, true)
+			info.RouterFingerprint = &fp
+		}
 	}
 
 	sendJSON(w, info)
@@ -1872,29 +1880,29 @@ func (s *Server) handleDevicePolicy(w http.ResponseWriter, r *http.Request) {
 
 	}
 
-	if err := s.devMgr.SetPolicy(req.IP, req.MAC, req.Mode, req.BoundNode); err != nil {
-
-		sendJSON(w, map[string]any{"error": err.Error()})
-
-		return
-
+	if req.Name != "" {
+		_ = s.devMgr.SetAlias(req.IP, req.MAC, req.Name)
 	}
 
-	if req.Name != "" {
-
-		_ = s.devMgr.SetAlias(req.IP, req.MAC, req.Name)
-
+	reloaded, reloadErr := s.applyDevicePolicyAndReload(req.IP, req.MAC, req.Mode, req.BoundNode)
+	if reloadErr != nil && !reloaded {
+		sendJSON(w, map[string]any{
+			"status":     "saved_with_warning",
+			"ip":         req.IP,
+			"mode":       req.Mode,
+			"bound_node": req.BoundNode,
+			"reloaded":   false,
+			"warning":    reloadErr.Error(),
+		})
+		return
 	}
 
 	sendJSON(w, map[string]any{
-
-		"status": "saved",
-
-		"ip": req.IP,
-
-		"mode": req.Mode,
-
+		"status":     "saved",
+		"ip":         req.IP,
+		"mode":       req.Mode,
 		"bound_node": req.BoundNode,
+		"reloaded":   reloaded,
 	})
 
 }
@@ -1970,6 +1978,21 @@ func (s *Server) syncDevicePoliciesToIR(ir *schema.ConfigIR) {
 			}
 		}
 	}
+	if ir.FamilyScenes != nil && ir.FamilyScenes.NewDevicesDefaultDirect {
+		for _, d := range devices {
+			if d.IP == "" || d.IP == "-" || seenIPs[d.IP] {
+				continue
+			}
+			// Explicit policy not yet configured for this newly discovered LAN device -> default direct
+			seenIPs[d.IP] = true
+			devPolicies = append(devPolicies, schema.DevicePolicy{
+				IP:   d.IP,
+				MAC:  d.MAC,
+				Name: d.Name,
+				Mode: "bypass",
+			})
+		}
+	}
 	ir.DevicePolicies = devPolicies
 }
 
@@ -2002,47 +2025,36 @@ func (s *Server) handleDeviceToggle(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	if err := s.devMgr.SetDeviceMode(req.IP, req.MAC, targetMode); err != nil {
-		sendJSON(w, map[string]any{"status": "error", "error": err.Error()})
+	reloaded, reloadErr := s.applyDevicePolicyAndReload(req.IP, req.MAC, targetMode, "")
+	if reloadErr != nil && !reloaded {
+		sendJSON(w, map[string]any{"status": "error", "error": reloadErr.Error()})
 		return
 	}
 
-	msg := fmt.Sprintf("设备 %s 已切换为【CubeX 旁路极速加速】！", req.IP)
-	if targetMode == "media" {
-		msg = fmt.Sprintf("设备 %s 已切换为【🎬 影音/NAS 专属模式 (海报刮削加速 · PT下载物理直通)】！", req.IP)
-	} else if targetMode == "direct" || targetMode == "bypass" {
-		msg = fmt.Sprintf("设备 %s 已切换为【主路由原生直连】！", req.IP)
+	effectiveLayer := "gateway_kernel"
+	if s.rosMgr != nil && s.rosMgr.IsConfigured() {
+		effectiveLayer = "routeros_hardware"
 	}
 
-	// 联动同步终端分流策略至 Universal IR 并极速预热目标内核
-	if s.engMgr != nil {
-		ir := s.engMgr.GetIR()
-		if ir != nil {
-			s.syncDevicePoliciesToIR(ir)
-			s.engMgr.UpdateIR(ir)
-			SafeGo("DevicePolicyHotReload", func() {
-				_, _ = s.engMgr.SwitchEngine(s.engMgr.GetActiveEngine())
-			})
+	msg := fmt.Sprintf("设备 %s 已切换为【CubeX 旁路加速】", req.IP)
+	if targetMode == "media" {
+		msg = fmt.Sprintf("设备 %s 已切换为【影音/NAS专属（刮削加速 · PT直通）】", req.IP)
+	} else if targetMode == "direct" || targetMode == "bypass" {
+		if effectiveLayer == "routeros_hardware" {
+			msg = fmt.Sprintf("设备 %s 已切换为【主路由硬件直连】", req.IP)
+		} else {
+			msg = fmt.Sprintf("设备 %s 已切换为【网关内核直连】", req.IP)
 		}
 	}
 
-	// 0.1秒秒切清道夫：精准斩断该设备旧代理长连接，无需重连 Wi-Fi 立即生效
-	if s.staleFlowKiller != nil && req.IP != "" && req.IP != "-" {
-		SafeGo("KillClientConns", func() {
-			ctx, cancel := context.WithTimeout(context.Background(), 800*time.Millisecond)
-			defer cancel()
-			if _, kErr := s.staleFlowKiller.KillClientConnections(ctx, req.IP); kErr != nil {
-				log.Printf("⚠️ [StaleKiller] 斩断终端 %s 旧连接失败: %v", req.IP, kErr)
-			}
-		})
-	}
-
 	sendJSON(w, map[string]any{
-		"status":  "ok",
-		"ip":      req.IP,
-		"mode":    targetMode,
-		"enable":  targetMode != "direct" && targetMode != "bypass",
-		"message": msg,
+		"status":          "ok",
+		"ip":              req.IP,
+		"mode":            targetMode,
+		"enable":          targetMode != "direct" && targetMode != "bypass",
+		"reloaded":        reloaded,
+		"effective_layer": effectiveLayer,
+		"message":         msg,
 	})
 }
 

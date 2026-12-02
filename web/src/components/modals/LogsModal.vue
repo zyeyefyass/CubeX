@@ -110,7 +110,7 @@
         <!-- Tab Content 1: System Logs -->
         <div v-if="activeModalTab === 'logs'" :ref="(el) => { app.logContainerRef = el }" class="h-[520px] max-h-[70vh] overflow-y-auto no-scrollbar p-3.5 sm:p-4 font-mono text-xs select-text transition-all" style="background-color: #05070e !important; color: #f8fafc !important;">
           <div class="space-y-1">
-            <div v-if="app.displayedLogs.length === 0" class="h-full flex flex-col items-center justify-center cbx-term-muted space-y-2 py-12">
+            <div v-if="renderedLogs.length === 0" class="h-full flex flex-col items-center justify-center cbx-term-muted space-y-2 py-12">
               <CbxIcon name="logs" :size="32" class="opacity-60" />
               <span class="text-xs">当前过滤器下暂无日志记录</span>
               <button v-if="app.logFilterLevel !== 'ALL' || app.logFilterModule !== 'ALL' || app.logSearchQuery"
@@ -120,8 +120,8 @@
               </button>
             </div>
 
-            <div v-for="entry in app.displayedLogs" :key="entry.id" class="flex items-start gap-2.5 leading-normal hover:bg-white/[0.08] px-2 py-1 rounded transition font-mono group modern-cv-auto">
-              <span class="cbx-term-warn text-[11px] shrink-0 select-none tabular-nums font-semibold">{{ entry.time }}</span>
+            <div v-for="entry in renderedLogs" :key="entry.id" class="flex items-start gap-2.5 leading-normal hover:bg-white/[0.08] px-2 py-1 rounded transition font-mono group modern-cv-auto">
+              <span class="cbx-term-warn text-[11px] shrink-0 select-none tabular-nums font-semibold">{{ entry.displayTime }}</span>
               <span :class="['px-1.5 py-0.2 rounded text-[10px] font-bold shrink-0 select-none uppercase tracking-wider',
                 entry.level === 'ERROR' ? 'bg-rose-950 text-rose-300 border border-rose-500/60 animate-pulse' :
                 entry.level === 'WARN' ? 'bg-amber-950 text-amber-300 border border-amber-500/60' :
@@ -623,6 +623,23 @@ async function quickOverride(target, outbound) {
     showToast('改分流请求异常: ' + e.message)
   }
 }
+
+const renderedLogs = computed(() => {
+  const list = app?.displayedLogs || []
+  return list.map(entry => {
+    let displayTime = entry.time || ''
+    if (entry.ts && Number.isFinite(Number(entry.ts))) {
+      const d = new Date(Number(entry.ts) * 1000)
+      if (!Number.isNaN(d.getTime())) {
+        const hh = String(d.getHours()).padStart(2, '0')
+        const mm = String(d.getMinutes()).padStart(2, '0')
+        const ss = String(d.getSeconds()).padStart(2, '0')
+        displayTime = `${hh}:${mm}:${ss}`
+      }
+    }
+    return { ...entry, displayTime }
+  })
+})
 
 let connTimer = null
 onMounted(() => {

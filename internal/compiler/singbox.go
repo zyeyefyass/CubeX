@@ -400,24 +400,22 @@ func BuildSingBoxWithResolvConfAndSlot(ir *schema.ConfigIR, resolvConfPath strin
 
 			"type": "hosts",
 
-			"predefined": map[string]any{
-
-				"probe.test": []string{"127.0.0.1"},
-
-				"probe.internal": []string{"127.0.0.1"},
-
-				"dns.alidns.com": []string{"223.5.5.5", "223.6.6.6"},
-
-				"doh.pub": []string{"1.12.12.12", "120.53.53.53"},
-
-				"dns.google": []string{"8.8.8.8", "8.8.4.4"},
-
-				"cloudflare-dns.com": []string{"1.1.1.1", "1.0.0.1"},
-
-				"1.1.1.1": []string{"1.1.1.1"},
-
-				"8.8.8.8": []string{"8.8.8.8"},
-			},
+			"predefined": func() map[string]any {
+				pre := map[string]any{
+					"probe.test":         []string{"127.0.0.1"},
+					"probe.internal":     []string{"127.0.0.1"},
+					"dns.alidns.com":     []string{"223.5.5.5", "223.6.6.6"},
+					"doh.pub":            []string{"1.12.12.12", "120.53.53.53"},
+					"dns.google":         []string{"8.8.8.8", "8.8.4.4"},
+					"cloudflare-dns.com": []string{"1.1.1.1", "1.0.0.1"},
+					"1.1.1.1":            []string{"1.1.1.1"},
+					"8.8.8.8":            []string{"8.8.8.8"},
+				}
+				if lanIP := ResolveCubexLocalIPv4(ir.Network.LocalLANIP); lanIP != "" {
+					pre[CubexLocalHostname] = []string{lanIP}
+				}
+				return pre
+			}(),
 		},
 
 		{
@@ -505,6 +503,16 @@ func BuildSingBoxWithResolvConfAndSlot(ir *schema.ConfigIR, resolvConfPath strin
 
 				}
 
+			}
+
+			cubexLocalIP := ResolveCubexLocalIPv4(ir.Network.LocalLANIP)
+			if cubexLocalIP != "" {
+				rules = append(rules, map[string]any{
+					"domain": []string{CubexLocalHostname},
+					"action": "predefined",
+					"rcode":  "NOERROR",
+					"answer": []string{fmt.Sprintf("%s. 60 IN A %s", CubexLocalHostname, cubexLocalIP)},
+				})
 			}
 
 			if isDirectPassthrough {
@@ -2150,6 +2158,22 @@ func BuildSingBoxWithResolvConfAndSlot(ir *schema.ConfigIR, resolvConfPath strin
 		},
 		"outbound": "direct",
 	})
+	sbProxyOverrideSet := make(map[string]struct{}, len(dnsPolicy.ForceProxyDomains))
+	for _, pd := range dnsPolicy.ForceProxyDomains {
+		sbProxyOverrideSet[pd] = struct{}{}
+	}
+	ddnsDirectList := make([]string, 0, len(BuiltinDDNSDirectDomains))
+	for _, ddns := range BuiltinDDNSDirectDomains {
+		if !isCoveredByDomainSet(ddns, sbProxyOverrideSet) {
+			ddnsDirectList = append(ddnsDirectList, ddns)
+		}
+	}
+	if len(ddnsDirectList) > 0 {
+		routeRules = append(routeRules, map[string]any{
+			"domain":   ddnsDirectList,
+			"outbound": "direct",
+		})
+	}
 
 	// Overseas DoH IP-CIDR proxy routing rule (prevents direct timeout when proxy path is active)
 	if hasProxyPath && validOutbounds[foreignDetour] {
@@ -2580,27 +2604,94 @@ func BuildSingBoxWithResolvConfAndSlot(ir *schema.ConfigIR, resolvConfPath strin
 			} else if target == "" || !validOutbounds[target] {
 				target = "direct"
 			}
-			// 🎬 影音/NAS 专属模式：海报刮削/字幕/Docker/GitHub 精准走加速
-			routeRules = append(routeRules,
-				map[string]any{
+			var extraMedia []string
+			if ir.FamilyScenes != nil {
+				extraMedia = ir.FamilyScenes.CustomMediaDomains
+			}
+			mediaKeywords, mediaSuffixes := ResolveMediaDomains(extraMedia)
+			// 影音/NAS 专属模式：拆分为独立 domain_keyword 与 domain_suffix 规则，确保 sing-box 语义为逻辑 OR
+			if len(mediaKeywords) > 0 {
+				routeRules = append(routeRules, map[string]any{
 					"source_ip_cidr": []string{cidr},
-					"domain_keyword": []string{"tmdb", "themoviedb", "opensubtitles", "subscene", "fanart", "trakt"},
-					"domain_suffix": []string{
-						"themoviedb.org", "tmdb.org", "thetvdb.com",
-						"opensubtitles.org", "opensubtitles.com",
-						"fanart.tv", "trakt.tv",
-						"docker.io", "docker.com", "ghcr.io",
-						"github.com", "githubusercontent.com",
-					},
-					"outbound": target,
-				},
-				map[string]any{
+					"domain_keyword": mediaKeywords,
+					"outbound":       target,
+				})
+			}
+			if len(mediaSuffixes) > 0 {
+				routeRules = append(routeRules, map[string]any{
 					"source_ip_cidr": []string{cidr},
-					"outbound":       "direct",
-				},
-			)
+					"domain_suffix":  mediaSuffixes,
+					"outbound":       target,
+				})
+			}
+			// 紧随其后：该设备所有其他流量（PT/BT 下载、P2P 保种与大流量媒体传输）100% 直连
+			routeRules = append(routeRules, map[string]any{
+				"source_ip_cidr": []string{cidr},
+				"outbound":       "direct",
+			})
 		}
 
+	}
+
+	// D2. Household Family Scenes (NAS/PT Guard & Gaming Low-Latency)
+	if ir.FamilyScenes != nil {
+		if ir.FamilyScenes.NASMediaPTGuard {
+			routeRules = append(routeRules, map[string]any{
+				"port_range": []string{"6881:6889"},
+				"outbound":   "direct",
+			})
+			var customPT []string
+			for _, ptDom := range ir.FamilyScenes.CustomPTDomains {
+				cleanPT := normalizeBaseDomain(ptDom)
+				if cleanPT != "" && !isCoveredByDomainSet(cleanPT, sbProxyOverrideSet) {
+					customPT = append(customPT, cleanPT)
+				}
+			}
+			if len(customPT) > 0 {
+				routeRules = append(routeRules, map[string]any{
+					"domain_suffix": customPT,
+					"outbound":      "direct",
+				})
+			}
+		}
+		if ir.FamilyScenes.GamingLowLatency {
+			var gameCIDRs []string
+			for _, gIP := range ir.FamilyScenes.GamingDeviceIPs {
+				trimmed := strings.TrimSpace(gIP)
+				if trimmed == "" || stdnet.ParseIP(trimmed) == nil {
+					continue
+				}
+				if strings.Contains(trimmed, ":") {
+					gameCIDRs = append(gameCIDRs, trimmed+"/128")
+				} else {
+					gameCIDRs = append(gameCIDRs, trimmed+"/32")
+				}
+			}
+			if len(gameCIDRs) > 0 {
+				routeRules = append(routeRules, map[string]any{
+					"source_ip_cidr": gameCIDRs,
+					"network":        []string{"udp"},
+					"port_range":     []string{"3478:3479"},
+					"outbound":       "direct",
+				})
+			}
+			gameTarget := "direct"
+			if hasProxyPath && validOutbounds[foreignDetour] {
+				gameTarget = foreignDetour
+			}
+			var gameSuffixes []string
+			for _, gs := range BuiltinGameConsoleSuffixes {
+				if !isCoveredByDomainSet(gs, sbProxyOverrideSet) {
+					gameSuffixes = append(gameSuffixes, gs)
+				}
+			}
+			if len(gameSuffixes) > 0 {
+				routeRules = append(routeRules, map[string]any{
+					"domain_suffix": gameSuffixes,
+					"outbound":      gameTarget,
+				})
+			}
+		}
 	}
 
 	// E1. Domain Filter Whitelist (放行域名 / 优先直连放行，彻底消除误杀)

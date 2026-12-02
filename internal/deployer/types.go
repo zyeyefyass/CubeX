@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/zyeyefyass/CubeX/internal/config"
+	"github.com/zyeyefyass/CubeX/internal/netenv"
 )
 
 // PlatformType 标识 CubeX 10.0 支持的 6 大目标部署底座
@@ -271,8 +272,10 @@ type BootstrapInfo struct {
 	GatewayIP         string                  `json:"gateway_ip,omitempty"`
 	SubnetCIDR        string                  `json:"subnet_cidr,omitempty"`
 	FakeIPCIDR        string                  `json:"fake_ip_cidr"`
-	InterfaceName     string                  `json:"interface_name,omitempty"`
-	StorageLayout     config.StoreLayout      `json:"storage_layout"`
+	InterfaceName     string                    `json:"interface_name,omitempty"`
+	CubexLocalURL     string                    `json:"cubex_local_url,omitempty"`
+	RouterFingerprint *netenv.RouterFingerprint `json:"router_fingerprint,omitempty"`
+	StorageLayout     config.StoreLayout        `json:"storage_layout"`
 	ExistingManifest  *config.InstallManifest `json:"existing_manifest,omitempty"`
 	RegisteredDrivers []PlatformType          `json:"registered_drivers"`
 	ActiveJob         *JobSnapshot            `json:"active_job,omitempty"`
