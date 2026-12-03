@@ -318,8 +318,54 @@ func SanitizeNodeRawConfig(raw map[string]any) map[string]any {
 			default:
 				cleaned[k] = v
 			}
+		case "ws-opts", "httpupgrade-opts", "transport":
+			cleaned[k] = sanitizeTransportOptions(v)
 		default:
 			cleaned[k] = v
+		}
+	}
+	return cleaned
+}
+
+// sanitizeTransportOptions normalizes transport headers emitted by third-party
+// subscriptions. Some providers serialize header values as single-element arrays
+// (for example {"Host": ["example.com"]}), which Mihomo rejects at startup.
+func sanitizeTransportOptions(v any) any {
+	opts, ok := v.(map[string]any)
+	if !ok {
+		return v
+	}
+
+	cleaned := make(map[string]any, len(opts))
+	for k, val := range opts {
+		if strings.EqualFold(k, "headers") {
+			cleaned[k] = sanitizeHeaderMap(val)
+			continue
+		}
+		cleaned[k] = val
+	}
+	return cleaned
+}
+
+func sanitizeHeaderMap(v any) any {
+	headers, ok := v.(map[string]any)
+	if !ok {
+		return v
+	}
+
+	cleaned := make(map[string]any, len(headers))
+	for k, val := range headers {
+		switch typed := val.(type) {
+		case []any:
+			if len(typed) > 0 && typed[0] != nil {
+				cleaned[k] = strings.TrimSpace(fmt.Sprintf("%v", typed[0]))
+			}
+		case []string:
+			if len(typed) > 0 {
+				cleaned[k] = strings.TrimSpace(typed[0])
+			}
+		default:
+			cleaned[k] = val
 		}
 	}
 	return cleaned
@@ -364,29 +410,6 @@ func IsLoopbackOrDeadlockDNS(addr string) bool {
 		}
 	}
 	return false
-}
-
-// ResolveDialerProxyTarget resolves dialer-proxy / underlying-proxy / detour references safely.
-// If rawTarget matches an entry in validTargets directly, it is kept.
-// Otherwise if the node belongs to a subscription, it attempts to remap "[<SubName>] <rawTarget>".
-// Self-references and dangling targets return ok=false so callers can strip them and avoid core boot aborts.
-func ResolveDialerProxyTarget(nodeName, subID, rawTarget string, subNameByID map[string]string, validTargets map[string]bool) (resolved string, remapped bool, ok bool) {
-	t := strings.TrimSpace(rawTarget)
-	if t == "" || t == nodeName {
-		return "", t != "", false
-	}
-	if validTargets[t] {
-		return t, false, true
-	}
-	if subID != "" {
-		if subName := strings.TrimSpace(subNameByID[subID]); subName != "" {
-			prefixed := fmt.Sprintf("[%s] %s", subName, t)
-			if prefixed != nodeName && validTargets[prefixed] {
-				return prefixed, true, true
-			}
-		}
-	}
-	return "", true, false
 }
 
 // SanitizeDNS scrubs loopback, unspecified, and deadlocking recursive DNS servers

@@ -121,6 +121,37 @@ func TestSanitizeAndDeduplicateNodes(t *testing.T) {
 	}
 }
 
+func TestSanitizeNodeRawConfigNormalizesTransportHeaders(t *testing.T) {
+	raw := map[string]any{
+		"type": "vless",
+		"ws-opts": map[string]any{
+			"path": "/ws",
+			"headers": map[string]any{
+				"Host": []any{"edge.example.com"},
+			},
+		},
+		"transport": map[string]any{
+			"type": "ws",
+			"headers": map[string]any{
+				"Host": []string{"singbox.example.com"},
+			},
+		},
+	}
+
+	cleaned := SanitizeNodeRawConfig(raw)
+	wsOpts := cleaned["ws-opts"].(map[string]any)
+	wsHeaders := wsOpts["headers"].(map[string]any)
+	if got := wsHeaders["Host"]; got != "edge.example.com" {
+		t.Fatalf("ws-opts Host must be normalized to string, got %#v", got)
+	}
+
+	transport := cleaned["transport"].(map[string]any)
+	transportHeaders := transport["headers"].(map[string]any)
+	if got := transportHeaders["Host"]; got != "singbox.example.com" {
+		t.Fatalf("transport Host must be normalized to string, got %#v", got)
+	}
+}
+
 func TestReconcilePolicyGroups(t *testing.T) {
 	validNodes := []schema.ProxyNode{
 		{Name: "香港 01", Server: "hk01.com", Port: 443, Type: "shadowsocks"},
