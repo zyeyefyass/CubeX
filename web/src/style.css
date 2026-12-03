@@ -16,21 +16,6 @@
 }
 
 /* 历史卡片类名兼容映射 */
-.macos-glass-card,
-.macos-card {
-  background: var(--cbx-surface-card);
-  border: 1px solid var(--cbx-border);
-  border-bottom-color: var(--cbx-border-outer);
-  border-radius: 12px;
-  box-shadow: var(--cbx-shadow);
-  color: var(--cbx-text-primary);
-  transition: border-color 0.15s ease, background-color 0.15s ease;
-}
-
-.macos-glass-card:hover,
-.macos-card:hover {
-  border-color: var(--cbx-border-strong);
-}
 
 .macos-sub-card {
   background: var(--cbx-surface-sub);
@@ -120,22 +105,6 @@
 [data-theme="dark"] .cbx-status-bar-action:hover {
   background: var(--cbx-surface-sub-hover);
   border-color: var(--cbx-active-indicator);
-}
-
-/* 标题光学衬底 */
-.macos-title-shield {
-  display: inline-block;
-  padding: 10px 20px;
-  border-radius: 12px;
-  background: var(--cbx-surface-card);
-  border: 1px solid var(--cbx-border);
-  box-shadow: var(--cbx-shadow-card);
-  color: var(--cbx-text-primary);
-}
-
-.macos-title {
-  color: var(--cbx-text-primary);
-  text-wrap: balance;
 }
 
 .macos-sidebar h1 {
@@ -245,8 +214,6 @@
 
 /* 主控台专用高对比度模式回退 */
 @media (forced-colors: active) {
-  .macos-glass-card,
-  .macos-card,
   .macos-sub-card,
   .macos-capsule,
   #cubex-topbar-engine-switch.cbx-engine-track,

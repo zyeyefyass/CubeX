@@ -31,7 +31,7 @@
         id="cubex-topbar-engine-switch"
         role="group"
         aria-label="双核引擎切换"
-        class="cbx-engine-track flex items-center gap-1 h-10 sm:h-11 md:h-[46px] px-1.5 rounded-full max-w-full"
+        class="cbx-engine-track flex items-center gap-1 h-10 sm:h-11 md:h-[46px] px-1.5 rounded-full shrink-0 max-w-full"
       >
         <button
           type="button"
@@ -125,25 +125,49 @@
       </span>
     </div>
 
-    <!-- 右侧：极简/专家视图切换 + 部署向导 + 主路由胶囊 + 主题切换 -->
-    <div class="flex items-center gap-1.5 sm:gap-2 shrink-0">
+    <!-- 右侧：使用说明 + 部署向导 + 日志 + 主路由胶囊 + 主题切换 -->
+    <div class="flex items-center gap-1.5 shrink-0">
+      <button
+        type="button"
+        data-testid="topbar-guide-btn"
+        @click="$emit('open-guide')"
+        class="h-8 w-8 sm:h-10 lg:w-auto lg:px-2.5 xl:px-3 rounded-full macos-capsule text-xs xl:text-[13px] font-semibold cbx-text-main inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0 cbx-touch-extend"
+        title="查看内置使用说明与 30 秒外网不通自查"
+        aria-label="使用说明"
+      >
+        <CbxIcon name="book" :size="16" style="color: var(--cbx-accent-fg);" class="shrink-0" />
+        <span class="hidden lg:inline">使用说明</span>
+      </button>
+
       <a
         href="/deploy"
-        class="h-8 w-8 sm:w-auto sm:h-10 sm:px-3.5 rounded-full macos-capsule text-[13px] md:text-sm font-semibold cbx-text-main inline-flex items-center justify-center gap-2 transition-colors cursor-pointer whitespace-nowrap shrink-0 cbx-touch-extend"
+        class="h-8 w-8 sm:w-auto sm:h-10 sm:px-2.5 xl:px-3.5 rounded-full macos-capsule text-xs xl:text-[13px] font-semibold cbx-text-main inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0 cbx-touch-extend"
         title="打开 CubeX 独立部署与主路由联动向导"
       >
-        <CbxIcon name="rocket" :size="18" style="color: var(--cbx-accent-fg);" class="shrink-0" />
+        <CbxIcon name="rocket" :size="17" style="color: var(--cbx-accent-fg);" class="shrink-0" />
         <span class="hidden sm:inline">部署向导</span>
       </a>
 
+      <button
+        type="button"
+        data-testid="topbar-logs-btn"
+        @click="$emit('open-logs')"
+        class="h-8 w-8 sm:w-auto sm:h-10 sm:px-2.5 xl:px-3 rounded-full macos-capsule text-xs xl:text-[13px] font-semibold cbx-text-main inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0 cbx-touch-extend"
+        title="查看实时系统日志、活跃连接树与复制脱敏诊断报告"
+        aria-label="查看系统日志"
+      >
+        <CbxIcon name="logs" :size="16" style="color: var(--cbx-accent-fg);" class="shrink-0" />
+        <span class="hidden sm:inline">日志</span>
+      </button>
+
       <div
-        class="h-8 sm:h-10 flex items-center justify-center gap-1.5 sm:gap-2 px-2 sm:px-3.5 rounded-full macos-capsule text-[13px] md:text-sm select-none transition-colors cursor-default whitespace-nowrap shrink-0"
+        class="h-8 sm:h-10 flex items-center justify-center gap-1.5 px-2 sm:px-2.5 xl:px-3 rounded-full macos-capsule text-xs xl:text-[13px] select-none transition-colors cursor-default whitespace-nowrap shrink-0"
         :title="`主路由: ${routerName} ${routerVersion}`"
       >
-        <img :src="routerLogo" class="w-[18px] h-[18px] sm:w-[22px] sm:h-[22px] object-contain shrink-0" alt="" aria-hidden="true" />
-        <span class="font-semibold cbx-text-main hidden xl:inline truncate max-w-[120px]">{{ routerName }}</span>
-        <span class="cbx-text-muted font-mono text-xs hidden xl:inline" aria-hidden="true">·</span>
-        <span class="font-mono text-xs sm:text-[13px] md:text-sm font-semibold truncate max-w-[88px] sm:max-w-none tabular-nums hidden min-[440px]:inline" style="color: var(--cbx-accent-fg);">{{ routerVersion }}</span>
+        <img :src="routerLogo" class="w-[18px] h-[18px] sm:w-[20px] sm:h-[20px] object-contain shrink-0" alt="" aria-hidden="true" />
+        <span class="font-semibold cbx-text-main hidden 2xl:inline truncate max-w-[110px]">{{ routerName }}</span>
+        <span class="cbx-text-muted font-mono text-xs hidden 2xl:inline" aria-hidden="true">·</span>
+        <span class="font-mono text-xs xl:text-[13px] font-semibold truncate max-w-[76px] sm:max-w-none tabular-nums hidden min-[440px]:inline" style="color: var(--cbx-accent-fg);">{{ routerVersion }}</span>
       </div>
 
       <!-- 深色哑光 / 浅色陶瓷 一键切换 -->
@@ -199,7 +223,7 @@ const props = defineProps({
   }
 })
 
-defineEmits(['switch-engine', 'toggle-color-mode', 'open-logs'])
+defineEmits(['switch-engine', 'toggle-color-mode', 'open-logs', 'open-guide'])
 
 function normalizeCoreVersion(raw) {
   if (!raw || typeof raw !== 'string') return ''

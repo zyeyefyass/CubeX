@@ -424,21 +424,15 @@ func (s *Server) handleSubAdd(w http.ResponseWriter, r *http.Request) {
 	s.engMgr.UpdateIR(ir)
 
 	// Re-trigger compilation for active engine
-
-	_, _ = s.engMgr.SwitchEngine(s.engMgr.GetActiveEngine())
-
-	sendJSON(w, map[string]any{
-
-		"ok": true,
-
-		"status": "added",
-
-		"sub_id": subID,
-
-		"node_count": res.NodeCount,
-
+	resp := map[string]any{
+		"ok":          true,
+		"status":      "added",
+		"sub_id":      subID,
+		"node_count":  res.NodeCount,
 		"duration_ms": res.DurationMs,
-	})
+	}
+	s.reloadActiveEngineWithNotice("订阅已保存", resp)
+	sendJSON(w, resp)
 
 }
 
@@ -575,19 +569,20 @@ func (s *Server) handleSubBatchAdd(w http.ResponseWriter, r *http.Request) {
 		addedCount++
 	}
 
-	if addedCount > 0 {
-		schema.SyncAllStrategyGroups(ir)
-		s.engMgr.UpdateIR(ir)
-		_, _ = s.engMgr.SwitchEngine(s.engMgr.GetActiveEngine())
-	}
-
-	sendJSON(w, map[string]any{
+	resp := map[string]any{
 		"ok":           true,
 		"added_subs":   addedCount,
 		"total_nodes":  totalNodes,
 		"failed_count": len(failedItems),
 		"failed_items": failedItems,
-	})
+	}
+	if addedCount > 0 {
+		schema.SyncAllStrategyGroups(ir)
+		s.engMgr.UpdateIR(ir)
+		s.reloadActiveEngineWithNotice("批量订阅已保存", resp)
+	}
+
+	sendJSON(w, resp)
 
 }
 
@@ -858,14 +853,12 @@ func (s *Server) handleNodeAdd(w http.ResponseWriter, r *http.Request) {
 
 	s.engMgr.UpdateIR(ir)
 
-	_, _ = s.engMgr.SwitchEngine(s.engMgr.GetActiveEngine())
-
-	sendJSON(w, map[string]any{
-
-		"ok": true,
-
+	resp := map[string]any{
+		"ok":   true,
 		"node": node,
-	})
+	}
+	s.reloadActiveEngineWithNotice("自建节点已保存", resp)
+	sendJSON(w, resp)
 
 }
 
@@ -1357,9 +1350,9 @@ func (s *Server) handleCustomGroupAdd(w http.ResponseWriter, r *http.Request) {
 
 	s.engMgr.UpdateIR(ir)
 
-	_, _ = s.engMgr.SwitchEngine(s.engMgr.GetActiveEngine())
-
-	sendJSON(w, map[string]any{"ok": true, "group": newGroup})
+	resp := map[string]any{"ok": true, "group": newGroup}
+	s.reloadActiveEngineWithNotice("策略组已保存", resp)
+	sendJSON(w, resp)
 
 }
 
@@ -1441,6 +1434,13 @@ func (s *Server) handleSubEdit(w http.ResponseWriter, r *http.Request) {
 
 	if req.URL == ir.Subscriptions[subIdx].URL {
 
+		resp := map[string]any{
+			"ok":         true,
+			"node_count": ir.Subscriptions[subIdx].NodeCount,
+			"name":       ir.Subscriptions[subIdx].Name,
+			"url":        ir.Subscriptions[subIdx].URL,
+		}
+
 		if req.Name != "" && req.Name != ir.Subscriptions[subIdx].Name {
 
 			oldName := ir.Subscriptions[subIdx].Name
@@ -1469,20 +1469,13 @@ func (s *Server) handleSubEdit(w http.ResponseWriter, r *http.Request) {
 
 			s.engMgr.UpdateIR(ir)
 
-			_, _ = s.engMgr.SwitchEngine(s.engMgr.GetActiveEngine())
+			s.reloadActiveEngineWithNotice("订阅信息已保存", resp)
+
+			resp["name"] = ir.Subscriptions[subIdx].Name
 
 		}
 
-		sendJSON(w, map[string]any{
-
-			"ok": true,
-
-			"node_count": ir.Subscriptions[subIdx].NodeCount,
-
-			"name": ir.Subscriptions[subIdx].Name,
-
-			"url": ir.Subscriptions[subIdx].URL,
-		})
+		sendJSON(w, resp)
 
 		return
 
@@ -1581,18 +1574,14 @@ func (s *Server) handleSubEdit(w http.ResponseWriter, r *http.Request) {
 
 	s.engMgr.UpdateIR(ir)
 
-	_, _ = s.engMgr.SwitchEngine(s.engMgr.GetActiveEngine())
-
-	sendJSON(w, map[string]any{
-
-		"ok": true,
-
+	resp := map[string]any{
+		"ok":         true,
 		"node_count": res.NodeCount,
-
-		"name": ir.Subscriptions[subIdx].Name,
-
-		"url": ir.Subscriptions[subIdx].URL,
-	})
+		"name":       ir.Subscriptions[subIdx].Name,
+		"url":        ir.Subscriptions[subIdx].URL,
+	}
+	s.reloadActiveEngineWithNotice("订阅链接已更新", resp)
+	sendJSON(w, resp)
 
 }
 
@@ -1859,7 +1848,14 @@ func (s *Server) handleSubUpdate(w http.ResponseWriter, r *http.Request) {
 				s.logBuffer.Add("INFO", "SUB_GUARD", fmt.Sprintf("单订阅更新已平滑生效: %s", report.Message))
 			}
 		}
-	} else {
+	}
+	resp := map[string]any{
+		"ok":          true,
+		"status":      outcomeStatus,
+		"message":     msg,
+		"total_nodes": totalNodes,
+	}
+	if s.autoSyncGuard == nil {
 		if pendingSnapshotSub != nil {
 			snapshotSubBeforeReplace(s, *pendingSnapshotSub, oldSubNodes, "订阅更新前自动备份")
 		}
@@ -1867,18 +1863,13 @@ func (s *Server) handleSubUpdate(w http.ResponseWriter, r *http.Request) {
 		ir.Proxies = updatedProxies
 		schema.SyncAllStrategyGroups(ir)
 		s.engMgr.UpdateIR(ir)
-		_, _ = s.engMgr.SwitchEngine(s.engMgr.GetActiveEngine())
+		s.reloadActiveEngineWithNotice("订阅更新已保存", resp)
 	}
 
 	runtime.GC()
 	debug.FreeOSMemory()
 
-	sendJSON(w, map[string]any{
-		"ok":          true,
-		"status":      outcomeStatus,
-		"message":     msg,
-		"total_nodes": totalNodes,
-	})
+	sendJSON(w, resp)
 }
 
 // UpdateAllSubscriptions fetches all active enabled subscriptions, updates node counts and metadata,
@@ -2359,6 +2350,9 @@ func (s *Server) testNodeRealDelayWithOpts(node schema.ProxyNode, clashPort int,
 
 	// 2. In-Flight Singleflight 并发去重 (同节点多策略组共享同一物理探针)
 	s.delaySFMu.Lock()
+	if s.delaySFGroup == nil {
+		s.delaySFGroup = make(map[string]*delayFlightCall)
+	}
 	if call, ok := s.delaySFGroup[node.Name]; ok {
 		s.delaySFMu.Unlock()
 		call.wg.Wait()
@@ -2747,8 +2741,8 @@ func (s *Server) handleSubSpeedTest(w http.ResponseWriter, r *http.Request) {
 	var mu sync.Mutex
 
 	onlineCount := 0
-
 	totalDelay := int64(0)
+	diagnostics := make(map[string]NodeDelayResult)
 
 	reqCtx := r.Context()
 subSpeedLoop:
@@ -2774,6 +2768,7 @@ subSpeedLoop:
 				ir.Proxies[item.index].Delay = res.Delay
 				ir.Proxies[item.index].DelayStatus = res.Status
 				ir.Proxies[item.index].DelayText = res.StatusText
+				diagnostics[item.node.Name] = res
 				if res.Delay > 0 {
 					onlineCount++
 					totalDelay += int64(res.Delay)
@@ -2787,33 +2782,28 @@ subSpeedLoop:
 	wg.Wait()
 
 	// Immediate memory reclamation after sub test
-
 	runtime.GC()
-
 	debug.FreeOSMemory()
 
 	avgDelay := 0
-
 	if onlineCount > 0 {
-
 		avgDelay = int(totalDelay / int64(onlineCount))
-
 	}
 
 	s.engMgr.UpdateIR(ir)
 
-	sendJSON(w, map[string]any{
-
-		"ok": true,
-
-		"sub_id": req.ID,
-
+	resp := map[string]any{
+		"ok":           true,
+		"sub_id":       req.ID,
 		"tested_count": len(items),
-
 		"online_count": onlineCount,
-
-		"avg_delay": avgDelay,
-	})
+		"avg_delay":    avgDelay,
+		"diagnostics":  diagnostics,
+	}
+	if summary := summarizeSpeedTestZeroOnline(onlineCount, len(items), diagnostics); summary != "" {
+		resp["error_summary"] = summary
+	}
+	sendJSON(w, resp)
 
 }
 
@@ -3016,22 +3006,81 @@ proxiesSpeedLoop:
 		})
 	}
 
-	sendJSON(w, map[string]any{
-
-		"ok": true,
-
+	resp := map[string]any{
+		"ok":           true,
 		"tested_count": len(items),
-
 		"online_count": onlineCount,
+		"avg_delay":    avgDelay,
+		"min_delay":    minDelay,
+		"results":      results,
+		"diagnostics":  diagnostics,
+	}
+	if summary := summarizeSpeedTestZeroOnline(onlineCount, len(items), diagnostics); summary != "" {
+		resp["error_summary"] = summary
+	}
+	sendJSON(w, resp)
 
-		"avg_delay": avgDelay,
+}
 
-		"min_delay": minDelay,
+func (s *Server) reloadActiveEngineWithNotice(action string, resp map[string]any) error {
+	if s.engMgr == nil {
+		return nil
+	}
+	_, err := s.engMgr.SwitchEngine(s.engMgr.GetActiveEngine())
+	if err != nil {
+		log.Printf("[Sub] %s engine reload error: %v", action, err)
+		if s.logBuffer != nil {
+			s.logBuffer.Add("WARN", "ENGINE_RELOAD", fmt.Sprintf("%s后代理内核重载异常: %v", action, err))
+		}
+		if resp != nil {
+			resp["reload_error"] = err.Error()
+			resp["warning"] = fmt.Sprintf("%s，但代理内核重载异常: %v", action, err)
+		}
+		return err
+	}
+	return nil
+}
 
-		"results":     results,
-		"diagnostics": diagnostics,
-	})
-
+func summarizeSpeedTestZeroOnline(onlineCount, totalCount int, diagnostics map[string]NodeDelayResult) string {
+	if onlineCount > 0 || totalCount == 0 || len(diagnostics) == 0 {
+		return ""
+	}
+	counts := make(map[string]int)
+	hintByLabel := map[string]string{
+		"未加载":   "订阅节点尚未加载到当前内核（请查看日志中配置编译或内核重载异常）",
+		"DNS解析失败": "节点域名 DNS 解析失败（请检查本机/宿主 DNS 防自环与上游 DNS）",
+		"TLS握手异常": "TLS 握手失败或证书异常（请检查节点端口、SNI 或宿主机系统时间）",
+		"连接被拒":  "目标节点端口拒绝连接（节点可能已下线或端口变更）",
+		"握手超时":  "直连节点端口超时（节点可能被阻断或网络不可达）",
+		"连接重置":  "TCP/TLS 连接被对端重置",
+		"系统资源受限": "系统连接数或文件句柄受限，请稍后重试",
+		"节点未就绪": "代理内核 API 未就绪，请先确认内核正常运行",
+	}
+	for _, res := range diagnostics {
+		if res.Delay > 0 {
+			continue
+		}
+		label := strings.TrimSpace(res.StatusText)
+		if label == "" {
+			label = "连接异常"
+		}
+		counts[label]++
+	}
+	topLabel := ""
+	topCount := 0
+	for label, c := range counts {
+		if c > topCount || (c == topCount && label < topLabel) {
+			topLabel = label
+			topCount = c
+		}
+	}
+	if topLabel == "" {
+		return "全部节点均未测通（0 在线），请检查代理内核状态与节点配置。"
+	}
+	if hint, ok := hintByLabel[topLabel]; ok {
+		return fmt.Sprintf("0/%d 在线（主因: %s，%d 个节点）— %s；若上级主路由曾开启 OpenClash / Nikki / ShellCrash 等透明代理插件，请先将其关闭或将 CubeX 本机 IP 加入直连绕过白名单，避免双重劫持导致全部节点测速归零", totalCount, topLabel, topCount, hint)
+	}
+	return fmt.Sprintf("0/%d 在线（主因: %s，%d 个节点），请查看系统错误日志；若上级主路由曾开启 OpenClash / Nikki / ShellCrash 等透明代理插件，请先将其关闭或将 CubeX 本机 IP 加入直连绕过白名单。", totalCount, topLabel, topCount)
 }
 
 

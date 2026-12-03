@@ -1735,6 +1735,48 @@ func BuildSingBoxWithResolvConfAndSlot(ir *schema.ConfigIR, resolvConfPath strin
 
 	}
 
+	subNameByID := make(map[string]string, len(ir.Subscriptions))
+	for _, s := range ir.Subscriptions {
+		if s.ID != "" && s.Name != "" {
+			subNameByID[s.ID] = s.Name
+		}
+	}
+	proxyMetaByName := make(map[string]schema.ProxyNode, len(ir.Proxies))
+	for _, pr := range ir.Proxies {
+		if pr.Name != "" {
+			proxyMetaByName[pr.Name] = pr
+		}
+	}
+	for _, ob := range outbounds {
+		tag, _ := ob["tag"].(string)
+		if tag == "" {
+			continue
+		}
+		pr, found := proxyMetaByName[tag]
+		if !found || pr.RawConfig == nil {
+			continue
+		}
+		var rawDetour string
+		for _, k := range []string{"detour", "dialer-proxy", "underlying-proxy"} {
+			if v, exists := pr.RawConfig[k]; exists && v != nil {
+				if s := strings.TrimSpace(fmt.Sprintf("%v", v)); s != "" {
+					rawDetour = s
+					break
+				}
+			}
+		}
+		if rawDetour == "" {
+			continue
+		}
+		resolved, _, ok := ResolveDialerProxyTarget(tag, pr.SubID, rawDetour, subNameByID, validOutbounds)
+		if !ok || strings.EqualFold(resolved, "DIRECT") || strings.EqualFold(resolved, "REJECT") || strings.EqualFold(resolved, "block") {
+			delete(ob, "detour")
+			log.Printf("⚠️ [Singbox] 节点 [%s] 的前置链式目标 %q 不存在或不可链路化，已自动剥离以防内核启动失败", tag, rawDetour)
+		} else {
+			ob["detour"] = resolved
+		}
+	}
+
 	// Strategy groups -> sing-box selector / urltest
 
 	for _, g := range ir.Groups {

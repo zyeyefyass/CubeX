@@ -203,6 +203,17 @@
             </button>
           </div>
 
+          <div v-if="app.lastSpeedTestErrorSummary" class="p-3 rounded-xl border cbx-badge-warn text-[11px] flex flex-wrap items-center justify-between gap-2">
+            <div class="flex items-center gap-2 min-w-0">
+              <CbxIcon name="alert" :size="14" class="shrink-0" />
+              <span class="break-words">{{ app.lastSpeedTestErrorSummary }}</span>
+            </div>
+            <div class="flex items-center gap-1.5 shrink-0">
+              <button type="button" @click="app.showImportModal = false; app.showLogsModal = true" class="px-2.5 py-1 rounded-lg cbx-btn-ghost font-semibold cursor-pointer whitespace-nowrap">查看错误日志</button>
+              <button type="button" @click="app.lastSpeedTestErrorSummary = ''" class="px-1.5 py-1 rounded-lg cbx-btn-ghost cursor-pointer" aria-label="关闭测速诊断提示">✕</button>
+            </div>
+          </div>
+
           <div v-if="app.subBatchFailures && app.subBatchFailures.length > 0" class="p-3 rounded-xl border cbx-badge-warn text-[11px] space-y-1">
             <div class="font-bold">部分订阅拉取异常（共 {{ app.subBatchFailures.length }} 个，已保留原可用节点）：</div>
             <div v-for="(fail, fIdx) in app.subBatchFailures" :key="fail.id || fIdx" class="opacity-95">
@@ -238,7 +249,7 @@
                   </span>
                 </div>
 
-                <div class="flex items-center gap-1.5 shrink-0 font-mono">
+                <div class="flex items-center gap-1.5 shrink-0 flex-wrap justify-end w-full sm:w-auto font-mono">
                   <button @click="app.runSubSpeedTest(sub.id)" :disabled="app.subSpeedTesting[sub.id]" title="仅对该订阅源测速诊断"
                     class="px-2 py-1 rounded-lg cbx-badge-ok border text-xs cursor-pointer inline-flex items-center justify-center">
                     <CbxIcon name="bolt" :size="13" :class="{ 'animate-spin': app.subSpeedTesting[sub.id] }" />
@@ -251,7 +262,7 @@
                     type="button"
                     @click="app.openSubRollbackDialog(sub)"
                     title="从历史快照一键回退"
-                    class="px-2 py-1 rounded-lg cbx-badge-warn border text-[10px] font-bold cursor-pointer inline-flex items-center justify-center tabular-nums"
+                    class="px-2 py-1 rounded-lg cbx-badge-warn border text-[10px] font-bold cursor-pointer inline-flex items-center justify-center tabular-nums whitespace-nowrap shrink-0"
                   >回退({{ app.subSnapshotCounts[sub.id] }})</button>
                   <button @click="app.toggleSubscription(sub.id, !sub.enabled)" :title="sub.enabled ? '停用此订阅' : '启用此订阅'" class="px-2 py-1 rounded-lg cbx-btn-ghost text-xs cursor-pointer inline-flex items-center justify-center">
                     <CbxIcon :name="sub.enabled ? 'eye' : 'eye-off'" :size="13" />

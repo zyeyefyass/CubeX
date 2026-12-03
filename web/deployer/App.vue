@@ -1092,14 +1092,16 @@ const templateSubnetCIDR = computed(() => String(bootstrap.value.subnet_cidr || 
 const xiaomiStaticRouteCmd = computed(() => {
   const cubex = templateCubeXIP.value
   return [
-    `# 立即生效（临时写入内核路由表）`,
+    `# 1. 立即生效（临时写入内核路由表）`,
     `ip route replace 198.18.0.0/15 via ${cubex}`,
-    `# 小米 / OpenWrt 类固件持久化（重启不丢）`,
+    `# 2. 小米 / OpenWrt 类固件持久化（拆分 target 与 netmask，仅 commit 不重载无线）`,
+    `uci -q delete network.cubex_fakeip || true`,
     `uci set network.cubex_fakeip=route`,
     `uci set network.cubex_fakeip.interface='lan'`,
-    `uci set network.cubex_fakeip.target='198.18.0.0/15'`,
+    `uci set network.cubex_fakeip.target='198.18.0.0'`,
+    `uci set network.cubex_fakeip.netmask='255.254.0.0'`,
     `uci set network.cubex_fakeip.gateway='${cubex}'`,
-    `uci commit network && /etc/init.d/network reload`,
+    `uci commit network`,
   ].join('\n')
 })
 

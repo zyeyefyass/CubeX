@@ -1287,6 +1287,37 @@ func BuildMihomoWithSlot(ir *schema.ConfigIR, slot *SlotCompileOptions) ([]byte,
 
 	}
 
+	subNameByID := make(map[string]string, len(ir.Subscriptions))
+	for _, s := range ir.Subscriptions {
+		if s.ID != "" && s.Name != "" {
+			subNameByID[s.ID] = s.Name
+		}
+	}
+	proxySubByName := make(map[string]string, len(ir.Proxies))
+	for _, pr := range ir.Proxies {
+		if pr.Name != "" && pr.SubID != "" {
+			proxySubByName[pr.Name] = pr.SubID
+		}
+	}
+	for _, pMap := range proxiesList {
+		pName, _ := pMap["name"].(string)
+		subID := proxySubByName[pName]
+		for _, field := range []string{"dialer-proxy", "underlying-proxy"} {
+			if rawRef, exists := pMap[field]; exists && rawRef != nil {
+				rawStr := strings.TrimSpace(fmt.Sprintf("%v", rawRef))
+				resolved, remapped, ok := ResolveDialerProxyTarget(pName, subID, rawStr, subNameByID, validTargets)
+				if !ok {
+					delete(pMap, field)
+					if rawStr != "" {
+						log.Printf("⚠️ [Mihomo] 节点 [%s] 的前置链式目标 %s=%q 不存在，已自动剥离以防内核启动失败", pName, field, rawStr)
+					}
+				} else if remapped {
+					pMap[field] = resolved
+				}
+			}
+		}
+	}
+
 	// Proxy Groups
 
 	groupsList := make([]map[string]any, 0, len(ir.Groups))

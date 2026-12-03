@@ -175,6 +175,16 @@ func NewServer(dir string, listenAddr string) (*Server, error) {
 		if resolvAudit.HasSelfLoop {
 			log.Printf("⚠️ [DNS防自环预检] %s\n👉 修复指引:\n%s", resolvAudit.Warning, resolvAudit.Remediation)
 			logBuffer.Add("WARN", "DNS_GUARD", resolvAudit.Warning)
+			if fixRes := diagnostics.AutoRemediateResolvSelfLoopIfNeeded(context.Background(), "", dir); fixRes != nil {
+				switch fixRes.Status {
+				case "fixed":
+					logBuffer.Add("INFO", "DNS_GUARD", "已自动执行防 DNS 自环加固（保留 .cubex.bak 备份）: "+fixRes.Message)
+					telemetry.GetGlobalFlightRecorder().Record(telemetry.EventCategory("DNS_GUARD"), "INFO", "运行时自动修复宿主机 DNS 自环: "+fixRes.Message, 0)
+				case "manual_required":
+					logBuffer.Add("WARN", "DNS_GUARD", fixRes.Message)
+					telemetry.GetGlobalFlightRecorder().Record(telemetry.EventCategory("DNS_GUARD"), "WARN", fixRes.Message, 0)
+				}
+			}
 		} else if resolvAudit.Readable {
 			logBuffer.Add("INFO", "DNS_GUARD", fmt.Sprintf("宿主机 /etc/resolv.conf 启动预检通过，无自环风险 (nameservers: %s)", strings.Join(resolvAudit.Nameservers, ", ")))
 		}

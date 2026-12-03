@@ -10,7 +10,7 @@ RED='\033[0;31m'
 NC='\033[0m'
 BOLD='\033[1m'
 
-CUBEX_DEFAULT_TAG="v10.1.5"
+CUBEX_DEFAULT_TAG="v10.1.6"
 CUBEX_GH_MIRRORS="https://gh-proxy.com DIRECT https://ghfast.top https://ghproxy.net https://gh.ddlc.top"
 CUBEX_FASTEST_MIRROR=""
 
@@ -322,6 +322,11 @@ cubex_is_html_error_page() {
     return 1
 }
 
+cubex_has_cmd() {
+    command -v "$1" >/dev/null 2>&1 && return 0
+    [ -x "/usr/sbin/$1" ] || [ -x "/sbin/$1" ] || [ -x "/usr/local/sbin/$1" ] || [ -x "/usr/bin/$1" ] || [ -x "/bin/$1" ]
+}
+
 cubex_preflight_check_deps() {
     _cpcd_missing=""
     if ! command -v curl >/dev/null 2>&1 && ! command -v wget >/dev/null 2>&1; then
@@ -330,10 +335,10 @@ cubex_preflight_check_deps() {
     if ! command -v tar >/dev/null 2>&1; then
         _cpcd_missing="${_cpcd_missing} tar"
     fi
-    if ! command -v ip >/dev/null 2>&1; then
+    if ! cubex_has_cmd ip; then
         _cpcd_missing="${_cpcd_missing} iproute2(ip)"
     fi
-    if ! command -v nft >/dev/null 2>&1 && ! command -v iptables >/dev/null 2>&1; then
+    if ! cubex_has_cmd nft && ! cubex_has_cmd iptables; then
         _cpcd_missing="${_cpcd_missing} nftables/iptables"
     fi
     if [ ! -f /etc/ssl/certs/ca-certificates.crt ] && [ ! -f /etc/ssl/cert.pem ] && [ ! -f /etc/pki/tls/certs/ca-bundle.crt ]; then
@@ -982,9 +987,22 @@ if [ "$PURGE_DATA" -eq 1 ]; then
                 rm -f "${_u_netcfg}.cubex_tmp" 2>/dev/null || true
             fi
         fi
+        rm -f "${_u_netcfg}.cubex.bak" 2>/dev/null || true
     done
-    if [ -f /etc/systemd/resolved.conf.d/99-cubex.conf ]; then
-        rm -f /etc/systemd/resolved.conf.d/99-cubex.conf 2>/dev/null || true
+    if [ -f /etc/resolv.conf.cubex.bak ]; then
+        if [ -f /etc/resolv.conf ] && [ ! -L /etc/resolv.conf ] && grep -q '# cubex-managed' /etc/resolv.conf 2>/dev/null; then
+            mv -f /etc/resolv.conf.cubex.bak /etc/resolv.conf 2>/dev/null || true
+        fi
+        rm -f /etc/resolv.conf.cubex.bak 2>/dev/null || true
+    fi
+    _u_resolved_changed=0
+    for _u_resdrop in /etc/systemd/resolved.conf.d/99-cubex.conf /etc/systemd/resolved.conf.d/99-cubex-dns.conf; do
+        if [ -f "$_u_resdrop" ]; then
+            rm -f "$_u_resdrop" 2>/dev/null || true
+            _u_resolved_changed=1
+        fi
+    done
+    if [ "$_u_resolved_changed" -eq 1 ]; then
         if command -v systemctl >/dev/null 2>&1 && systemctl is-active --quiet systemd-resolved 2>/dev/null; then
             systemctl restart systemd-resolved >/dev/null 2>&1 || true
         fi
@@ -1380,6 +1398,13 @@ check_resolv_self_loop() {
     fi
 }
 
+_cadf_backup_once() {
+    _cbo_file="$1"
+    if [ -f "$_cbo_file" ] && [ ! -e "${_cbo_file}.cubex.bak" ]; then
+        cp -p "$_cbo_file" "${_cbo_file}.cubex.bak" 2>/dev/null || cp "$_cbo_file" "${_cbo_file}.cubex.bak" 2>/dev/null || true
+    fi
+}
+
 cubex_apply_dns_self_loop_fix() {
     _cadf_gw="${RESOLV_SAFE_GW:-${DEFAULT_GW:-223.5.5.5}}"
     if [ "$_cadf_gw" = "$LOCAL_IP" ] || [ -z "$_cadf_gw" ]; then
@@ -1393,6 +1418,7 @@ cubex_apply_dns_self_loop_fix() {
         elif [ -f /etc/dhcpcd.conf ] && grep -Fq '# cubex-managed' /etc/dhcpcd.conf 2>/dev/null; then
             msg "${CYAN}  ℹ️  /etc/dhcpcd.conf 已存在 # cubex-managed 标记，跳过重复追加。${NC}"
         else
+            _cadf_backup_once /etc/dhcpcd.conf
             if printf '\n# cubex-managed-next\nnohook resolv.conf\n' >> /etc/dhcpcd.conf 2>/dev/null; then
                 msg "${GREEN}  ✓ 已幂等写入 /etc/dhcpcd.conf (nohook resolv.conf # cubex-managed)${NC}"
                 _cadf_changed=1
@@ -1413,12 +1439,32 @@ cubex_apply_dns_self_loop_fix() {
         elif [ -f /etc/dhcp/dhclient.conf ] && grep -Fq '# cubex-managed' /etc/dhcp/dhclient.conf 2>/dev/null; then
             msg "${CYAN}  ℹ️  /etc/dhcp/dhclient.conf 已存在 # cubex-managed 标记，跳过重复追加。${NC}"
         else
+            _cadf_backup_once /etc/dhcp/dhclient.conf
             if printf '\n# cubex-managed-next\nsupersede domain-name-servers %s, 223.5.5.5;\n' "$_cadf_gw" >> /etc/dhcp/dhclient.conf 2>/dev/null; then
                 msg "${GREEN}  ✓ 已幂等写入 /etc/dhcp/dhclient.conf (supersede domain-name-servers # cubex-managed)${NC}"
                 _cadf_changed=1
             else
                 msg "${YELLOW}  ⚠️  无法写入 /etc/dhcp/dhclient.conf，请手动按指引配置。${NC}"
             fi
+        fi
+    fi
+
+    if command -v nmcli >/dev/null 2>&1 && nmcli -t -f RUNNING general 2>/dev/null | grep -qi running; then
+        _cadf_nm_updated=0
+        for _cadf_nm_uuid in $(nmcli -t -f UUID connection show --active 2>/dev/null || true); do
+            [ -z "$_cadf_nm_uuid" ] && continue
+            _cadf_nm_cur=$(nmcli -g ipv4.dns connection show "$_cadf_nm_uuid" 2>/dev/null || true)
+            _cadf_nm_ign=$(nmcli -g ipv4.ignore-auto-dns connection show "$_cadf_nm_uuid" 2>/dev/null || true)
+            if [ "$_cadf_nm_ign" != "yes" ] || [ -z "$_cadf_nm_cur" ] || printf '%s\n' "$_cadf_nm_cur" | grep -Eq "(^|[,[:space:]])(127\.0\.0\.1|${LOCAL_IP})([,[:space:]]|$)"; then
+                if nmcli connection modify "$_cadf_nm_uuid" ipv4.dns "${_cadf_gw},223.5.5.5" ipv4.ignore-auto-dns yes >/dev/null 2>&1; then
+                    nmcli connection up "$_cadf_nm_uuid" >/dev/null 2>&1 || true
+                    _cadf_nm_updated=1
+                    _cadf_changed=1
+                fi
+            fi
+        done
+        if [ "$_cadf_nm_updated" -eq 1 ]; then
+            msg "${GREEN}  ✓ 已通过 NetworkManager (nmcli) 固化活跃连接上游 DNS (${_cadf_gw}, 223.5.5.5)${NC}"
         fi
     fi
 
@@ -1438,7 +1484,8 @@ cubex_apply_dns_self_loop_fix() {
     fi
 
     if [ -f /etc/resolv.conf ] && [ ! -L /etc/resolv.conf ]; then
-        if [ -n "$RESOLV_LOOP_MATCHES" ] || [ "${CUBEX_FIX_DNS:-0}" = "1" ]; then
+        if [ -n "$RESOLV_LOOP_MATCHES" ] || [ "${CUBEX_FIX_DNS_EXPLICIT:-0}" = "1" ]; then
+            _cadf_backup_once /etc/resolv.conf
             if {
                 printf '# cubex-managed resolv.conf (do not use chattr +i)\n'
                 printf 'nameserver %s\n' "$_cadf_gw"

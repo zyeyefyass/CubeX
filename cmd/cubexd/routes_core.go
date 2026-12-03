@@ -496,13 +496,9 @@ func (s *Server) RegisterRoutes(mux *http.ServeMux) {
 	// 10.3 Native Model Context Protocol (MCP Server JSON-RPC 2.0 / SSE)
 	mux.Handle("/api/v1/mcp", s.mcpServer)
 
-	// 11. LAN Devices & Per-Device Policy Matrix
-
-	mux.HandleFunc("/api/v1/devices", s.handleDevices)
+	// 11. LAN Devices & Per-Device Policy Matrix (listing & toggle unified on /api/v1/host/router/clients*)
 
 	mux.HandleFunc("/api/v1/devices/alias", s.handleDeviceAlias)
-
-	mux.HandleFunc("/api/v1/devices/policy", s.handleDevicePolicy)
 
 	mux.HandleFunc("/api/v1/devices/verify", s.handleDeviceVerify)
 

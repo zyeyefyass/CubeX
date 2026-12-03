@@ -135,6 +135,7 @@
                 <option value="routeros">RouterOS v7 (REST)</option>
                 <option value="ikuai">爱快 iKuai (Web-RPC)</option>
                 <option value="openwrt">OpenWrt / iStoreOS (SSH)</option>
+                <option value="generic_router">普通硬路由 / 小米 (SSH 静态回指)</option>
               </select>
             </div>
             <div>
@@ -145,7 +146,7 @@
             <div>
               <label class="block text-[11px] cbx-text-main font-bold mb-1">
                 管理端口
-                <span class="text-[10px] font-normal cbx-text-muted">({{ app.hostConfig.platform_type === 'openwrt' ? 'SSH:22' : 'Web:80/443' }})</span>
+                <span class="text-[10px] font-normal cbx-text-muted">({{ (app.hostConfig.platform_type === 'openwrt' || app.hostConfig.platform_type === 'generic_router') ? 'SSH:22' : 'Web:80/443' }})</span>
               </label>
               <input v-model.number="app.hostConfig.port" type="number" min="1" max="65535" placeholder="80 / 443 / 22"
                 class="w-full px-3 py-2 rounded-xl text-xs font-mono focus:outline-none transition-all font-medium tabular-nums" />
@@ -166,8 +167,12 @@
             <p v-if="app.hostConfig.password === '******'" class="text-[11px] font-bold font-mono" style="color: var(--cbx-ok-fg);">
               ✓ 密码已加密脱敏保存（不修改将沿用已存凭据）
             </p>
+            <p v-else-if="app.hostConfig.platform_type === 'generic_router'" class="text-[11px] cbx-text-muted leading-relaxed">
+              通用硬路由 SSH 模式仅写入 / 撤回 198.18.0.0/15 静态回指与 UCI 路由项，绝不修改 dnsmasq、防火墙或重启无线；DHCP 首选 DNS 仍需在路由器管理页手动指向本机。
+              <a href="/deploy?platform=generic" class="underline font-semibold ml-1 whitespace-nowrap" style="color: var(--cbx-accent-fg);">查看硬路由 2 步引导 ↗</a>
+            </p>
             <p v-else class="text-[11px] cbx-text-muted leading-relaxed">
-              仅联动 RouterOS / 爱快 / OpenWrt 三大主路由；普通家用硬路由无需此处填写密码，在路由器后台配好静态回指路由与 DHCP DNS 即可。
+              支持 RouterOS / 爱快 / OpenWrt 三大主路由全自动联动，以及已开启 SSH 的普通硬路由（小米等）一键写入 198.18.0.0/15 静态回指；无 SSH 凭据也可手工 2 步配置。
               <a href="/deploy?platform=generic" class="underline font-semibold ml-1 whitespace-nowrap" style="color: var(--cbx-accent-fg);">查看硬路由 2 步引导 ↗</a>
             </p>
             <button @click="app.saveCredentialsAndLinkHost" :disabled="app.savingAndLinkingHost"

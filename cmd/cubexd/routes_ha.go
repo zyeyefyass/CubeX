@@ -1291,7 +1291,7 @@ func (s *Server) handleROSCleanAndReapply(w http.ResponseWriter, r *http.Request
 	platID, hostCfg, _ := s.resolveActiveHostPlatform()
 
 	switch platID {
-	case "ikuai", "openwrt":
+	case "ikuai", "openwrt", "generic_router", "generic":
 		if s.hostMgr == nil || !hostCfg.Enabled || hostCfg.Host == "" {
 			sendJSON(w, &ros.ApplyResult{
 				Success: false,
@@ -1306,7 +1306,7 @@ func (s *Server) handleROSCleanAndReapply(w http.ResponseWriter, r *http.Request
 			actions = append(actions, fwRes.Logs...)
 		}
 		if err != nil {
-			// If a stale OpenWrt/iKuai host config fails while RouterOS REST API is actively connected, switch cleanly to RouterOS
+			// If a stale OpenWrt/iKuai/generic host config fails while RouterOS REST API is actively connected, switch cleanly to RouterOS
 			if s.rosMgr != nil && strings.TrimSpace(s.rosMgr.GetConfig()["host"]) != "" && s.rosMgr.IsConnected() {
 				platID = "routeros"
 				break
@@ -1321,6 +1321,8 @@ func (s *Server) handleROSCleanAndReapply(w http.ResponseWriter, r *http.Request
 		msg := "爱快 iKuai 原生联动完成：198.18.0.0/15 静态回指路由与 DHCP DNS 已校准生效。"
 		if platID == "openwrt" {
 			msg = "OpenWrt 原生联动完成：静态回指路由、防火墙放行与 DHCP Option 6 已校准生效。"
+		} else if host.IsGenericRouterPlatform(platID) {
+			msg = "普通硬路由 / 小米 SSH 静态回指已完成：198.18.0.0/15 回指路由已生效（未修改 dnsmasq 与防火墙，不中断 WiFi）。"
 		}
 		sendJSON(w, &ros.ApplyResult{
 			Success: true,
@@ -1791,20 +1793,6 @@ func (s *Server) handleHostUpgradeExecute(w http.ResponseWriter, r *http.Request
 // ──────────────────────────────────────────────
 
 
-func (s *Server) handleDevices(w http.ResponseWriter, r *http.Request) {
-
-	devices := s.devMgr.GetDevices()
-
-	sendJSON(w, map[string]any{
-
-		"devices": devices,
-
-		"total": len(devices),
-	})
-
-}
-
-
 func (s *Server) handleDeviceAlias(w http.ResponseWriter, r *http.Request) {
 
 	if r.Method != http.MethodPost {
@@ -1840,71 +1828,6 @@ func (s *Server) handleDeviceAlias(w http.ResponseWriter, r *http.Request) {
 	}
 
 	sendJSON(w, map[string]any{"status": "saved", "ip": req.IP, "name": req.Name})
-
-}
-
-
-func (s *Server) handleDevicePolicy(w http.ResponseWriter, r *http.Request) {
-
-	if r.Method != http.MethodPost {
-
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
-
-		return
-
-	}
-
-	var req struct {
-		IP string `json:"ip"`
-
-		MAC string `json:"mac"`
-
-		Name string `json:"name"`
-
-		Mode string `json:"mode"` // "rule" | "bypass" | "node"
-
-		BoundNode string `json:"bound_node"` // specific node or proxy group
-
-	}
-
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-
-		http.Error(w, err.Error(), http.StatusBadRequest)
-
-		return
-
-	}
-
-	if req.Mode == "" {
-
-		req.Mode = "rule"
-
-	}
-
-	if req.Name != "" {
-		_ = s.devMgr.SetAlias(req.IP, req.MAC, req.Name)
-	}
-
-	reloaded, reloadErr := s.applyDevicePolicyAndReload(req.IP, req.MAC, req.Mode, req.BoundNode)
-	if reloadErr != nil && !reloaded {
-		sendJSON(w, map[string]any{
-			"status":     "saved_with_warning",
-			"ip":         req.IP,
-			"mode":       req.Mode,
-			"bound_node": req.BoundNode,
-			"reloaded":   false,
-			"warning":    reloadErr.Error(),
-		})
-		return
-	}
-
-	sendJSON(w, map[string]any{
-		"status":     "saved",
-		"ip":         req.IP,
-		"mode":       req.Mode,
-		"bound_node": req.BoundNode,
-		"reloaded":   reloaded,
-	})
 
 }
 
@@ -2198,6 +2121,19 @@ func (s *Server) handleHostAutoSetup(w http.ResponseWriter, r *http.Request) {
 
 	}
 
+	if (cached != nil && host.IsGenericRouterPlatform(cached.PlatformID)) || host.IsGenericRouterPlatform(hostCfg.PlatformType) {
+		fwRes, err := s.hostMgr.ApplyFirewall("permissive", true)
+		if err == nil {
+			sendJSON(w, map[string]any{
+				"ok":        true,
+				"host_type": "generic_router",
+				"message":   "普通硬路由 SSH 静态回指已生效：198.18.0.0/15 回指路由已写入（未触动 dnsmasq 与防火墙）。",
+				"result":    fwRes,
+			})
+			return
+		}
+	}
+
 	// 2. Check if ROS is connected
 
 	if s.rosMgr.IsConnected() {
@@ -2320,7 +2256,7 @@ func (s *Server) handleHostBypassRemove(w http.ResponseWriter, r *http.Request) 
 
 	platID, hostCfg, _ := s.resolveActiveHostPlatform()
 	rosConfigured := s.rosMgr != nil && strings.TrimSpace(s.rosMgr.GetConfig()["host"]) != ""
-	if platID == "routeros" || (platID != "ikuai" && platID != "openwrt" && rosConfigured) {
+	if platID == "routeros" || (platID != "ikuai" && platID != "openwrt" && !host.IsGenericRouterPlatform(platID) && rosConfigured) {
 		if s.rosMgr == nil {
 			sendJSON(w, map[string]any{"ok": false, "error": "RouterOS 管理器未就绪"})
 			return

@@ -3,6 +3,7 @@ package diagnostics
 import (
 	"context"
 	"crypto/x509"
+	"encoding/json"
 	"fmt"
 	"io"
 	"net"
@@ -73,7 +74,7 @@ func RunDoctorCardWithWorkDir(ctx context.Context, hostIP string, controlPort in
 	checks = append(checks, checkResolvConfSelfLoop(hostIP))
 	persistCheck := checkPersistMount(workDir)
 	checks = append(checks, persistCheck)
-	checks = append(checks, checkDomesticVsProxyConnectivity(ctx))
+	checks = append(checks, checkDomesticVsProxyConnectivityWithWorkDir(ctx, workDir))
 	checks = append(checks, checkHostIPForward())
 	checks = append(checks, checkHostRPFilter(ctx))
 	checks = append(checks, checkHostNatPostroutingMasquerade(ctx))
@@ -187,16 +188,48 @@ func checkNetAdminCapability(ctx context.Context) CheckItemStatus {
 	return item
 }
 
+func isContainerEnvironment() bool {
+	if isContainerRuntimeEnv() {
+		return true
+	}
+	if raw, err := os.ReadFile("/proc/1/environ"); err == nil {
+		lower := strings.ToLower(string(raw))
+		if strings.Contains(lower, "container=lxc") || strings.Contains(lower, "container=docker") || strings.Contains(lower, "container=podman") {
+			return true
+		}
+	}
+	return false
+}
+
+func findHostBinary(name string, extraDirs ...string) (string, bool) {
+	if p, err := exec.LookPath(name); err == nil && strings.TrimSpace(p) != "" {
+		return p, true
+	}
+	dirs := append([]string{"/usr/sbin", "/sbin", "/usr/local/sbin", "/usr/bin", "/bin"}, extraDirs...)
+	for _, d := range dirs {
+		cand := filepath.Join(d, name)
+		if fi, err := os.Stat(cand); err == nil && !fi.IsDir() {
+			return cand, true
+		}
+	}
+	return "", false
+}
+
 func checkNftablesSupport() CheckItemStatus {
 	item := CheckItemStatus{
 		ID:       "nftables_fastpath",
 		Title:    "nftables 内核态零拷贝快转引擎",
 		Severity: "RECOMMENDED",
 	}
-	if _, err := exec.LookPath("nft"); err != nil {
+	if _, ok := findHostBinary("nft"); !ok {
 		item.Passed = false
-		item.Detail = "未检测到 nft 命令（已自动平滑降级为用户态 TUN 分流）"
-		item.Remediation = "如需开启千兆国内流量内核态零拷贝直通，请在容器/宿主安装 nftables 包：apt install -y nftables 或 apk add nftables"
+		if isContainerEnvironment() {
+			item.Detail = "当前 CubeX 容器内部未检测到 nft 命令（非宿主机；已自动平滑降级为用户态 TUN 分流）"
+			item.Remediation = "如需开启千兆国内流量内核态零拷贝直通，请在 CubeX 容器内部安装 nftables 包（如 Alpine 容器执行 apk add --no-cache nftables；Debian 容器执行 apt install -y nftables），无需在 PVE/物理宿主机重复安装。"
+		} else {
+			item.Detail = "未检测到 nft 命令（已自动平滑降级为用户态 TUN 分流）"
+			item.Remediation = "如需开启千兆国内流量内核态零拷贝直通，请在当前宿主机安装 nftables 包：apt install -y nftables 或 apk add --no-cache nftables"
+		}
 		return item
 	}
 	item.Passed = true
@@ -457,32 +490,141 @@ func probeDomesticDirectHTTP(ctx context.Context) ConnectivityProbeResult {
 }
 
 func probeProxyOutboundHTTP(ctx context.Context) ConnectivityProbeResult {
-	proxyAddr := config.ResolveMixedProxyAddr(0)
+	return probeProxyOutboundHTTPWithPorts(ctx, 0)
+}
+
+func probeProxyOutboundHTTPWithPorts(ctx context.Context, mixedPort int) ConnectivityProbeResult {
+	proxyAddr := config.ResolveMixedProxyAddr(mixedPort)
 	return probeHTTPTargets(ctx, []string{
-		"http://cp.cloudflare.com/generate_204",
-		"http://www.gstatic.com/generate_204",
+		"https://www.google.com/generate_204",
+		"https://www.youtube.com/generate_204",
 	}, proxyAddr)
 }
 
+type doctorIRSummary struct {
+	Known            bool
+	NonDirectProxies int
+	MixedPort        int
+	ClashAPIPort     int
+}
+
+func readDoctorIRSummary(workDir string) doctorIRSummary {
+	if strings.TrimSpace(workDir) == "" {
+		return doctorIRSummary{}
+	}
+	layout := config.ResolveStorageLayout(workDir)
+	irPath := filepath.Join(layout.DataDir, "config.ir.json")
+	raw, err := os.ReadFile(irPath)
+	if err != nil {
+		return doctorIRSummary{}
+	}
+	var parsed struct {
+		Proxies []struct {
+			Type string `json:"type"`
+		} `json:"proxies"`
+		Network struct {
+			MixedPort    int `json:"mixed_port"`
+			ClashAPIPort int `json:"clash_api_port"`
+		} `json:"network"`
+	}
+	if err := json.Unmarshal(raw, &parsed); err != nil {
+		return doctorIRSummary{}
+	}
+	nonDirect := 0
+	for _, p := range parsed.Proxies {
+		pt := strings.ToLower(strings.TrimSpace(p.Type))
+		if pt != "" && pt != "direct" && pt != "reject" {
+			nonDirect++
+		}
+	}
+	return doctorIRSummary{
+		Known:            true,
+		NonDirectProxies: nonDirect,
+		MixedPort:        parsed.Network.MixedPort,
+		ClashAPIPort:     parsed.Network.ClashAPIPort,
+	}
+}
+
+func checkForeignGroupIsDirect(ctx context.Context, clashPort int) bool {
+	if clashPort <= 0 {
+		return false
+	}
+	base := config.ResolveClashAPIBase(clashPort)
+	reqCtx, cancel := context.WithTimeout(ctx, 900*time.Millisecond)
+	defer cancel()
+	req, err := http.NewRequestWithContext(reqCtx, http.MethodGet, base+"/proxies/"+url.PathEscape("国外流量"), nil)
+	if err != nil {
+		return false
+	}
+	resp, err := (&http.Client{Timeout: 900 * time.Millisecond}).Do(req)
+	if err != nil || resp == nil {
+		return false
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return false
+	}
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 4096))
+	if err != nil {
+		return false
+	}
+	return regexp.MustCompile(`"now"\s*:\s*"(?i:DIRECT|REJECT)"`).Match(body)
+}
+
 func checkDomesticVsProxyConnectivity(ctx context.Context) CheckItemStatus {
+	return checkDomesticVsProxyConnectivityWithWorkDir(ctx, "")
+}
+
+func checkDomesticVsProxyConnectivityWithWorkDir(ctx context.Context, workDir string) CheckItemStatus {
 	item := CheckItemStatus{
 		ID:       "domestic_proxy_connectivity",
 		Title:    "国内直连 vs 当前分流出口连通性",
 		Severity: "RECOMMENDED",
 	}
+	irInfo := readDoctorIRSummary(workDir)
 	pCtx, cancel := context.WithTimeout(ctx, 3500*time.Millisecond)
 	defer cancel()
 
 	var domRes, prxRes ConnectivityProbeResult
 	var wg sync.WaitGroup
-	wg.Add(2)
+	wg.Add(1)
 	go func() {
 		defer wg.Done()
 		domRes = domesticConnectivityProber(pCtx)
 	}()
+
+	if irInfo.Known && irInfo.NonDirectProxies == 0 {
+		wg.Wait()
+		item.Passed = false
+		if domRes.Reachable {
+			item.Detail = fmt.Sprintf("国内直连正常（%d ms），但尚未导入任何可用代理节点（当前仅直连兜底，无法验证国际分流出口）", domRes.LatencyMs)
+		} else {
+			item.Detail = fmt.Sprintf("宿主机国内直连异常（%s），且尚未导入任何可用代理节点", domRes.Err)
+		}
+		item.Remediation = "请先在【订阅与节点】导入订阅或添加自建节点，再重新执行体检以验证真实国际分流出口。"
+		return item
+	}
+
+	if irInfo.Known && checkForeignGroupIsDirect(pCtx, irInfo.ClashAPIPort) {
+		wg.Wait()
+		item.Passed = false
+		if domRes.Reachable {
+			item.Detail = fmt.Sprintf("国内直连正常（%d ms），但当前「国外流量」策略组停留在 DIRECT 直连（未走代理节点）", domRes.LatencyMs)
+		} else {
+			item.Detail = fmt.Sprintf("宿主机国内直连异常（%s），且当前「国外流量」停留在 DIRECT 直连", domRes.Err)
+		}
+		item.Remediation = "排查顺序：① 前往【应用分流】将『国外流量』切换为有效地区组或节点；② 若刚导入节点请点击「全员测速」确认节点可用。"
+		return item
+	}
+
+	wg.Add(1)
 	go func() {
 		defer wg.Done()
-		prxRes = proxyConnectivityProber(pCtx)
+		if workDir != "" && irInfo.Known && irInfo.MixedPort > 0 && irInfo.MixedPort != 7890 {
+			prxRes = probeProxyOutboundHTTPWithPorts(pCtx, irInfo.MixedPort)
+		} else {
+			prxRes = proxyConnectivityProber(pCtx)
+		}
 	}()
 	wg.Wait()
 
@@ -651,7 +793,11 @@ func defaultListNatPostrouting(ctx context.Context) (string, error) {
 	}
 	cCtx, cancel := context.WithTimeout(ctx, 1500*time.Millisecond)
 	defer cancel()
-	out, err := exec.CommandContext(cCtx, "iptables", "-t", "nat", "-S", "POSTROUTING").CombinedOutput()
+	iptBin := "iptables"
+	if resolved, ok := findHostBinary("iptables"); ok {
+		iptBin = resolved
+	}
+	out, err := exec.CommandContext(cCtx, iptBin, "-t", "nat", "-S", "POSTROUTING").CombinedOutput()
 	return string(out), err
 }
 

@@ -65,7 +65,9 @@ type autoFixDeps struct {
 	dhcpcdConfPath    string
 	dhclientConfPath  string
 	resolvedDropIn    string
+	resolvedDNSDropIn string
 	systemdResolvReal string
+	nmcliBin          string
 	runCmd            func(ctx context.Context, name string, args ...string) (string, error)
 	listPort53        func(ctx context.Context) (string, error)
 	listNatRules      func(ctx context.Context) (string, error)
@@ -82,7 +84,9 @@ func defaultAutoFixDeps() autoFixDeps {
 		dhcpcdConfPath:    "/etc/dhcpcd.conf",
 		dhclientConfPath:  "/etc/dhcp/dhclient.conf",
 		resolvedDropIn:    "/etc/systemd/resolved.conf.d/99-cubex.conf",
+		resolvedDNSDropIn: "/etc/systemd/resolved.conf.d/99-cubex-dns.conf",
 		systemdResolvReal: "/run/systemd/resolve/resolv.conf",
+		nmcliBin:          "nmcli",
 		runCmd: func(ctx context.Context, name string, args ...string) (string, error) {
 			cCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 			defer cancel()
@@ -405,6 +409,21 @@ func autoFixNatMasquerade(ctx context.Context, deps autoFixDeps, backupDir strin
 	return res
 }
 
+func backupSiblingOnceIfPresent(path string) {
+	if strings.TrimSpace(path) == "" {
+		return
+	}
+	bakPath := path + ".cubex.bak"
+	if _, err := os.Stat(bakPath); err == nil {
+		return
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return
+	}
+	_ = config.WriteFileAtomic(bakPath, raw, 0644)
+}
+
 func autoFixResolvLoop(ctx context.Context, deps autoFixDeps, hostIP, backupDir string, res DoctorAutoFixItemResult) DoctorAutoFixItemResult {
 	gw, _ := deps.detectDefaultGw()
 	safeGW := gw
@@ -413,21 +432,92 @@ func autoFixResolvLoop(ctx context.Context, deps autoFixDeps, hostIP, backupDir 
 	}
 
 	backupResolv := backupFileIfPresent(deps.resolvConfPath, backupDir, "resolv.conf")
+	backupSiblingOnceIfPresent(deps.resolvConfPath)
 	res.BackupPath = backupResolv
 
-	// 1. 幂等加固 /etc/dhcpcd.conf 防止 DHCP 续租把本机 IP 写回 /etc/resolv.conf
+	var fixedStacks []string
+
+	// 1. dhcpcd 栈：追加 nohook resolv.conf
 	if raw, err := os.ReadFile(deps.dhcpcdConfPath); err == nil {
 		text := string(raw)
 		if !strings.Contains(text, "# cubex-managed") && !strings.Contains(text, "nohook resolv.conf") {
 			_ = backupFileIfPresent(deps.dhcpcdConfPath, backupDir, "dhcpcd.conf")
+			backupSiblingOnceIfPresent(deps.dhcpcdConfPath)
 			updated := strings.TrimRight(text, "\n") + "\n\n# cubex-managed-next\nnohook resolv.conf\n"
 			if wErr := config.WriteFileAtomic(deps.dhcpcdConfPath, []byte(updated), 0644); wErr == nil {
 				_, _ = deps.runCmd(ctx, "systemctl", "reload-or-restart", "dhcpcd")
+				fixedStacks = append(fixedStacks, "dhcpcd")
 			}
 		}
 	}
 
-	// 2. 重写 /etc/resolv.conf 为安全独立上游（不指向本机自身，严禁 chattr +i）
+	// 2. dhclient 栈（仅在配置文件或 dhclient 二进制+配置目录实际存在时处理，绝不在无 dhclient 的最小化 Debian 上盲写报错）
+	dhclientDirExists := false
+	if st, err := os.Stat(filepath.Dir(deps.dhclientConfPath)); err == nil && st.IsDir() {
+		dhclientDirExists = true
+	}
+	_, hasDhclientBin := findHostBinary("dhclient")
+	if raw, err := os.ReadFile(deps.dhclientConfPath); err == nil {
+		text := string(raw)
+		if !strings.Contains(text, "# cubex-managed") && !strings.Contains(text, "supersede domain-name-servers") {
+			_ = backupFileIfPresent(deps.dhclientConfPath, backupDir, "dhclient.conf")
+			backupSiblingOnceIfPresent(deps.dhclientConfPath)
+			updated := strings.TrimRight(text, "\n") + fmt.Sprintf("\n\n# cubex-managed-next\nsupersede domain-name-servers %s, 223.5.5.5;\n", safeGW)
+			if wErr := config.WriteFileAtomic(deps.dhclientConfPath, []byte(updated), 0644); wErr == nil {
+				fixedStacks = append(fixedStacks, "dhclient")
+			}
+		}
+	} else if os.IsNotExist(err) && hasDhclientBin && dhclientDirExists {
+		line := fmt.Sprintf("# cubex-managed-next\nsupersede domain-name-servers %s, 223.5.5.5;\n", safeGW)
+		if wErr := config.WriteFileAtomic(deps.dhclientConfPath, []byte(line), 0644); wErr == nil {
+			fixedStacks = append(fixedStacks, "dhclient")
+		}
+	}
+
+	// 3. systemd-resolved 栈（仅当服务活跃时写入独立 DNS drop-in）
+	if deps.resolvedDNSDropIn != "" {
+		if _, err := deps.runCmd(ctx, "systemctl", "is-active", "--quiet", "systemd-resolved"); err == nil {
+			if os.MkdirAll(filepath.Dir(deps.resolvedDNSDropIn), 0755) == nil {
+				_ = backupFileIfPresent(deps.resolvedDNSDropIn, backupDir, "99-cubex-dns")
+				content := fmt.Sprintf("# cubex-managed systemd-resolved anti-loop upstream\n[Resolve]\nDNS=%s 223.5.5.5\nFallbackDNS=119.29.29.29\n", safeGW)
+				if wErr := config.WriteFileAtomic(deps.resolvedDNSDropIn, []byte(content), 0644); wErr == nil {
+					_, _ = deps.runCmd(ctx, "systemctl", "restart", "systemd-resolved")
+					fixedStacks = append(fixedStacks, "systemd-resolved")
+				}
+			}
+		}
+	}
+
+	// 4. NetworkManager 栈（存在活跃连接时锁定独立上游并开启 ignore-auto-dns）
+	if nmOut, err := deps.runCmd(ctx, "systemctl", "is-active", "--quiet", "NetworkManager"); err == nil {
+		_ = nmOut
+		if activeRaw, aErr := deps.runCmd(ctx, deps.nmcliBin, "-t", "-f", "NAME,TYPE", "connection", "show", "--active"); aErr == nil {
+			for _, line := range strings.Split(strings.TrimSpace(activeRaw), "\n") {
+				parts := strings.SplitN(strings.TrimSpace(line), ":", 2)
+				if len(parts) != 2 {
+					continue
+				}
+				connName, connType := strings.TrimSpace(parts[0]), strings.ToLower(strings.TrimSpace(parts[1]))
+				if connName == "" || strings.Contains(connType, "loopback") || strings.Contains(connType, "tun") || strings.Contains(connType, "bridge") {
+					continue
+				}
+				if _, mErr := deps.runCmd(ctx, deps.nmcliBin, "con", "mod", connName, "ipv4.dns", safeGW+" 223.5.5.5", "ipv4.ignore-auto-dns", "yes"); mErr == nil {
+					_, _ = deps.runCmd(ctx, deps.nmcliBin, "con", "up", connName)
+					fixedStacks = append(fixedStacks, "NetworkManager("+connName+")")
+				}
+			}
+		}
+	}
+
+	// 5. 非符号链接 /etc/resolv.conf 写入安全独立上游（绝不使用 chattr +i）
+	if info, lErr := os.Lstat(deps.resolvConfPath); lErr == nil && (info.Mode()&os.ModeSymlink) != 0 {
+		if len(fixedStacks) > 0 {
+			res.Status = "fixed"
+			res.Message = fmt.Sprintf("已加固 %s 防 DNS 自环（上游 %s / 223.5.5.5 / 119.29.29.29），/etc/resolv.conf 为托管符号链接保持完整。", strings.Join(fixedStacks, ", "), safeGW)
+			return res
+		}
+	}
+
 	var sb strings.Builder
 	sb.WriteString("# cubex-managed resolv.conf (do not use chattr +i)\n")
 	if safeGW != "223.5.5.5" {
@@ -437,6 +527,11 @@ func autoFixResolvLoop(ctx context.Context, deps autoFixDeps, hostIP, backupDir 
 	sb.WriteString("nameserver 119.29.29.29\n")
 
 	if err := config.WriteFileAtomic(deps.resolvConfPath, []byte(sb.String()), 0644); err != nil {
+		if len(fixedStacks) > 0 {
+			res.Status = "fixed"
+			res.Message = fmt.Sprintf("已加固 %s 防覆盖配置，但 /etc/resolv.conf 只读（%v），可按需在宿主机核对。", strings.Join(fixedStacks, ", "), err)
+			return res
+		}
 		res.Status = "manual_required"
 		res.Message = fmt.Sprintf("无法写入 /etc/resolv.conf（只读挂载或权限不足：%v），请在宿主机手动执行：", err)
 		res.ManualCommands = []string{
@@ -445,8 +540,30 @@ func autoFixResolvLoop(ctx context.Context, deps autoFixDeps, hostIP, backupDir 
 		return res
 	}
 	res.Status = "fixed"
-	res.Message = fmt.Sprintf("已将宿主机 /etc/resolv.conf 修复为安全独立上游（%s / 223.5.5.5 / 119.29.29.29），并加固 dhcpcd 防复写。", safeGW)
+	if len(fixedStacks) > 0 {
+		res.Message = fmt.Sprintf("已将宿主机 /etc/resolv.conf 与 %s 修复加固为独立上游（%s / 223.5.5.5 / 119.29.29.29）。", strings.Join(fixedStacks, ", "), safeGW)
+	} else {
+		res.Message = fmt.Sprintf("已将宿主机 /etc/resolv.conf 修复为安全独立上游（%s / 223.5.5.5 / 119.29.29.29）。", safeGW)
+	}
 	return res
+}
+
+// AutoRemediateResolvSelfLoopIfNeeded 在运行时/启动期检测到宿主机真实 DNS 自环时自动安全修复（带 .cubex.bak 备份，绝不使用 chattr +i）。
+func AutoRemediateResolvSelfLoopIfNeeded(ctx context.Context, hostIP, workDir string) *DoctorAutoFixItemResult {
+	if runtime.GOOS != "linux" {
+		return nil
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	deps := defaultAutoFixDeps()
+	layout := config.ResolveStorageLayout(workDir)
+	backupDir := filepath.Join(layout.DataDir, "backups", "doctor")
+	res := autoFixResolvLoop(ctx, deps, hostIP, backupDir, DoctorAutoFixItemResult{
+		ID:           "resolv_conf_loop_guard",
+		BeforePassed: false,
+	})
+	return &res
 }
 
 func hasNonLoopbackNameserver(raw, hostIP string) bool {

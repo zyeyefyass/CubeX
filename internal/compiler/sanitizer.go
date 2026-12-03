@@ -366,6 +366,29 @@ func IsLoopbackOrDeadlockDNS(addr string) bool {
 	return false
 }
 
+// ResolveDialerProxyTarget resolves dialer-proxy / underlying-proxy / detour references safely.
+// If rawTarget matches an entry in validTargets directly, it is kept.
+// Otherwise if the node belongs to a subscription, it attempts to remap "[<SubName>] <rawTarget>".
+// Self-references and dangling targets return ok=false so callers can strip them and avoid core boot aborts.
+func ResolveDialerProxyTarget(nodeName, subID, rawTarget string, subNameByID map[string]string, validTargets map[string]bool) (resolved string, remapped bool, ok bool) {
+	t := strings.TrimSpace(rawTarget)
+	if t == "" || t == nodeName {
+		return "", t != "", false
+	}
+	if validTargets[t] {
+		return t, false, true
+	}
+	if subID != "" {
+		if subName := strings.TrimSpace(subNameByID[subID]); subName != "" {
+			prefixed := fmt.Sprintf("[%s] %s", subName, t)
+			if prefixed != nodeName && validTargets[prefixed] {
+				return prefixed, true, true
+			}
+		}
+	}
+	return "", true, false
+}
+
 // SanitizeDNS scrubs loopback, unspecified, and deadlocking recursive DNS servers
 // from DirectDNS, RemoteDNS, and FallbackDNS, auto-recovering with resilient defaults.
 func SanitizeDNS(dns *schema.DNSConfig) {

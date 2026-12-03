@@ -182,6 +182,7 @@
         @switch-engine="switchEngine"
         @toggle-color-mode="toggleColorMode"
         @open-logs="showLogsModal = !showLogsModal"
+        @open-guide="showGuideModal = !showGuideModal"
       />
 
       <!-- 离线失联通知条 (文档流占位 · 绝不遮挡顶栏) -->
@@ -468,6 +469,58 @@
                     <div :class="['absolute top-0.5 left-0.5 w-4 h-4 rounded-full bg-white transition-transform duration-200', autoPilotEnabled ? 'translate-x-4' : 'translate-x-0']"></div>
                   </div>
                 </label>
+              </div>
+            </div>
+
+            <!-- 首次空状态开箱引导条 (仅 0 订阅且 0 非直连节点时展示) -->
+            <div
+              v-if="(ir.subscriptions || []).length === 0 && (ir.proxies || []).filter(p => p.type !== 'direct' && p.type !== 'block' && p.type !== 'reject').length === 0"
+              data-testid="empty-sub-onboarding"
+              class="mt-4 p-3.5 rounded-xl border flex flex-col lg:flex-row lg:items-center justify-between gap-3"
+              style="border-color: var(--cbx-border); background: var(--cbx-surface-sub);"
+            >
+              <div class="space-y-1 min-w-0">
+                <div class="text-xs sm:text-sm font-semibold cbx-text-main flex items-center gap-2 flex-wrap">
+                  <span>尚未导入订阅或节点 · 两步启用智能分流</span>
+                  <span class="text-[10px] font-mono px-2 py-0.5 rounded-full cbx-badge-info border">1 导入节点</span>
+                  <span class="text-[10px] font-mono px-2 py-0.5 rounded-full cbx-btn-ghost">2 确认主路由 198.18.0.0/15 回指</span>
+                </div>
+                <p class="text-xs cbx-text-sub leading-relaxed">
+                  当前仅开启国内直连兜底；导入订阅链接或粘贴自建单节点后，即可对所有内网设备进行分流加速与全员测速。
+                </p>
+              </div>
+              <div class="flex items-center gap-2 flex-wrap shrink-0">
+                <button type="button" @click="openImportModal('sub')"
+                  class="px-3.5 py-1.5 rounded-lg cbx-btn-primary text-xs font-semibold cursor-pointer inline-flex items-center gap-1.5 whitespace-nowrap">
+                  <CbxIcon name="plus" :size="13" />
+                  <span>导入订阅</span>
+                </button>
+                <button type="button" @click="openImportModal('node')"
+                  class="px-3 py-1.5 rounded-lg border cbx-btn-ghost text-xs font-medium cursor-pointer whitespace-nowrap">
+                  添加自建节点
+                </button>
+                <a href="/deploy"
+                  class="px-3 py-1.5 rounded-lg border cbx-btn-ghost text-xs font-medium whitespace-nowrap">
+                  主路由引导 ↗
+                </a>
+              </div>
+            </div>
+
+            <!-- 0/N 全灭测速诊断提示条（直达系统日志与环境体检） -->
+            <div
+              v-if="lastSpeedTestErrorSummary"
+              data-testid="speedtest-zero-online-banner"
+              class="mt-4 p-3 rounded-xl border cbx-badge-warn flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs"
+            >
+              <div class="flex items-start gap-2 min-w-0">
+                <CbxIcon name="alert" :size="16" class="shrink-0 mt-0.5" />
+                <span class="leading-relaxed break-words">{{ lastSpeedTestErrorSummary }}</span>
+              </div>
+              <div class="flex items-center gap-2 shrink-0 flex-wrap justify-end">
+                <button type="button" @click="showLogsModal = true" class="px-3 py-1 rounded-lg cbx-btn-primary text-xs font-semibold cursor-pointer whitespace-nowrap">查看错误日志</button>
+                <button type="button" @click="showGuideModal = true" class="px-2.5 py-1 rounded-lg cbx-btn-ghost border text-xs font-medium cursor-pointer whitespace-nowrap">30秒自查</button>
+                <button type="button" @click="activeMasterTab = 'system'" class="px-2.5 py-1 rounded-lg cbx-btn-ghost border text-xs font-medium cursor-pointer whitespace-nowrap">环境体检</button>
+                <button type="button" @click="lastSpeedTestErrorSummary = ''" class="px-2 py-1 rounded-lg cbx-btn-ghost text-xs cursor-pointer" aria-label="关闭测速异常提示">✕</button>
               </div>
             </div>
 
@@ -880,24 +933,24 @@
                     </div>
                   </div>
 
-                  <div class="flex items-center gap-1.5 shrink-0 self-end sm:self-auto">
+                  <div class="flex items-center gap-1.5 flex-wrap justify-between sm:justify-end w-full sm:w-auto shrink-0">
                     <div class="inline-flex items-center p-0.5 rounded-lg border shrink-0" style="background: var(--cbx-surface-card); border-color: var(--cbx-border);">
                       <button @click="setClientMode(dev, 'proxy')" :disabled="togglingClientIP === dev.ip"
-                        class="px-2 py-1 rounded-md text-xs transition-colors cursor-pointer flex items-center gap-1 font-medium"
+                        class="px-2 py-1 rounded-md text-xs transition-colors cursor-pointer flex items-center gap-1 font-medium whitespace-nowrap"
                         :class="(dev.is_proxied && dev.mode !== 'media' && dev.mode !== 'node' && dev.mode !== 'direct' && dev.mode !== 'bypass') ? 'cbx-btn-primary' : 'cbx-text-sub hover:cbx-text-main'">
                         <CbxIcon v-if="togglingClientIP === dev.ip && targetTogglingMode === 'proxy'" name="refresh" :size="12" class="animate-spin" />
                         <span>旁路</span>
                       </button>
 
                       <button @click="setClientMode(dev, 'media')" :disabled="togglingClientIP === dev.ip"
-                        class="px-2 py-1 rounded-md text-xs transition-colors cursor-pointer flex items-center gap-1 font-medium"
+                        class="px-2 py-1 rounded-md text-xs transition-colors cursor-pointer flex items-center gap-1 font-medium whitespace-nowrap"
                         :class="(dev.mode === 'media' || dev.is_media) ? 'cbx-btn-primary' : 'cbx-text-sub hover:cbx-text-main'">
                         <CbxIcon v-if="togglingClientIP === dev.ip && targetTogglingMode === 'media'" name="refresh" :size="12" class="animate-spin" />
                         <span>影音</span>
                       </button>
 
                       <button @click="setClientMode(dev, 'direct')" :disabled="togglingClientIP === dev.ip"
-                        class="px-2 py-1 rounded-md text-xs transition-colors cursor-pointer flex items-center gap-1 font-medium"
+                        class="px-2 py-1 rounded-md text-xs transition-colors cursor-pointer flex items-center gap-1 font-medium whitespace-nowrap"
                         :class="(!dev.is_proxied || dev.mode === 'direct' || dev.mode === 'bypass') ? 'cbx-btn-primary' : 'cbx-text-sub hover:cbx-text-main'">
                         <CbxIcon v-if="togglingClientIP === dev.ip && targetTogglingMode === 'direct'" name="refresh" :size="12" class="animate-spin" />
                         <span>直连</span>
@@ -918,14 +971,14 @@
                 </div>
 
                 <!-- 单设备快捷指定地区/策略组 -->
-                <div v-if="dev.ip && dev.ip !== '-'" class="mt-2 flex items-center gap-2 text-[11px]">
-                  <span class="cbx-text-muted shrink-0">指定线路:</span>
+                <div v-if="dev.ip && dev.ip !== '-'" class="mt-2 flex flex-col sm:flex-row sm:items-center gap-1.5 sm:gap-2 text-[11px]">
+                  <span class="cbx-text-muted shrink-0">指定线路</span>
                   <select
                     :value="dev.mode === 'node' ? (dev.bound_node || '') : ''"
                     :disabled="togglingClientIP === dev.ip"
                     @change="onDeviceGroupSelectChange(dev, $event)"
                     aria-label="为该设备指定地区或策略组"
-                    class="flex-1 min-w-0 px-2 py-1 rounded-lg border text-[11px] font-medium cursor-pointer focus:outline-none truncate"
+                    class="w-full sm:flex-1 min-w-0 px-2 py-1.5 sm:py-1 rounded-lg border text-[11px] font-medium cursor-pointer focus:outline-none truncate"
                     style="background: var(--cbx-surface-card); border-color: var(--cbx-border); color: var(--cbx-text-main);"
                   >
                     <option value="">随全局智能分流（未锁区）</option>
@@ -3473,6 +3526,7 @@
     <!-- 📜 实时系统日志终端模态弹窗 (Live Diagnostics & Ring Buffer Modal) -->
 
     <LogsModal v-if="showLogsModal" />
+    <UserGuideModal v-if="showGuideModal" />
     <AISettingsModal v-if="showAISettingsModal" />
     <ImportModal v-if="showImportModal" />
     <!-- 原生 <dialog> 单订阅历史快照一键回退弹窗（三关契约：✕ + Esc + 遮罩点击，支持订阅页与 ImportModal 共用） -->
@@ -3506,21 +3560,21 @@
           <div
             v-for="(snap, sIdx) in rollbackSnapshots"
             :key="snap.snapshot_id"
-            class="p-3 rounded-xl border flex items-center justify-between gap-3"
+            class="p-3 rounded-xl border flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-3"
             style="border-color: var(--cbx-border); background: var(--cbx-surface-sub);"
           >
             <div class="min-w-0">
-              <div class="text-xs font-bold cbx-text-main flex items-center gap-1.5">
+              <div class="text-xs font-bold cbx-text-main flex items-center gap-1.5 flex-wrap">
                 <span>{{ sIdx === 0 ? '最近可用快照' : `历史快照 #${sIdx + 1}` }}</span>
                 <span class="px-1.5 py-0.2 rounded cbx-badge-info border font-mono text-[10px] tabular-nums">{{ snap.node_count }} 节点</span>
               </div>
-              <div class="text-[11px] font-mono cbx-text-muted mt-0.5 tabular-nums">{{ snap.saved_at }} · {{ snap.reason }}</div>
+              <div class="text-[11px] font-mono cbx-text-muted mt-0.5 tabular-nums break-all">{{ snap.saved_at }} · {{ snap.reason }}</div>
             </div>
             <button
               type="button"
               :disabled="rollingBackSub"
               @click="confirmSubRollback(snap.snapshot_id)"
-              class="px-3 py-1.5 rounded-lg text-xs font-bold cbx-btn-primary cursor-pointer shrink-0 disabled:opacity-50"
+              class="px-3 py-1.5 rounded-lg text-xs font-bold cbx-btn-primary cursor-pointer shrink-0 self-end sm:self-auto disabled:opacity-50"
             >{{ rollingBackSub ? '恢复中...' : '一键恢复' }}</button>
           </div>
         </div>
@@ -3846,6 +3900,7 @@ const ConfirmDialog = defineAsyncComponent(() => import('./components/modals/Con
 const RulesTab = defineAsyncComponent(() => import('./components/tabs/RulesTab.vue'))
 const SystemTab = defineAsyncComponent(() => import('./components/tabs/SystemTab.vue'))
 const LogsModal = defineAsyncComponent(() => import('./components/modals/LogsModal.vue'))
+const UserGuideModal = defineAsyncComponent(() => import('./components/modals/UserGuideModal.vue'))
 const AISettingsModal = defineAsyncComponent(() => import('./components/modals/AISettingsModal.vue'))
 const ImportModal = defineAsyncComponent(() => import('./components/modals/ImportModal.vue'))
 const ProbeModal = defineAsyncComponent(() => import('./components/modals/ProbeModal.vue'))
@@ -4556,6 +4611,7 @@ const RegionFlag = defineAsyncComponent(() => import('./components/RegionFlag.vu
 const VALID_TABS = ['overview', 'routing', 'rules', 'system']
 
 const showLogsModal = ref(false)
+const showGuideModal = ref(false)
 
 const showAISettingsModal = ref(false)
 
@@ -7716,6 +7772,7 @@ const directLatency = ref(0)
 const overseasLatency = ref(0)
 
 const testingLatency = ref(false)
+const lastSpeedTestErrorSummary = ref('')
 
 async function fetchRealLatency() {
 
@@ -9642,8 +9699,6 @@ const cleaningRosFirewall = ref(false)
 
 const applyingLinuxFirewall = ref(false)
 
-const loadingDevices = ref(false)
-
 const currentHostIP = computed(() => {
 
   return typeof window !== 'undefined' && window.location.hostname ? window.location.hostname : '127.0.0.1'
@@ -10967,14 +11022,6 @@ const batchProcessingClients = ref(false)
 const editingClientMAC = ref('')
 
 const editingClientName = ref('')
-
-const lanDevices = ref([])
-
-const editingDeviceIp = ref('')
-
-const editingDeviceName = ref('')
-
-const savingDeviceAlias = ref(false)
 
 // ── Sub-module Modals & Forms ──
 
@@ -13167,9 +13214,15 @@ async function runAllLatencyTest() {
 
       globalLatency.value = data.min_delay || data.avg_delay || 0
 
-      showToast(globalLatency.value > 0
-        ? `🎉 全员测速完成！在线 ${data.online_count || 0}/${data.tested_count || names.length}，最低延迟: ${globalLatency.value}ms`
-        : `🎉 全员测速完成！在线 ${data.online_count || 0}/${data.tested_count || names.length}`)
+      if ((data.online_count || 0) === 0 && data.error_summary) {
+        lastSpeedTestErrorSummary.value = data.error_summary
+        showToast(data.error_summary, true)
+      } else {
+        if ((data.online_count || 0) > 0) lastSpeedTestErrorSummary.value = ''
+        showToast(globalLatency.value > 0
+          ? `🎉 全员测速完成！在线 ${data.online_count || 0}/${data.tested_count || names.length}，最低延迟: ${globalLatency.value}ms`
+          : `全员测速完成！在线 ${data.online_count || 0}/${data.tested_count || names.length}`)
+      }
 
     } else {
 
@@ -13240,11 +13293,7 @@ async function fetchLanClients(silent = false) {
     const data = await res.json()
 
     if (data.status === 'ok' && Array.isArray(data.clients)) {
-
       lanClients.value = data.clients
-
-      lanDevices.value = data.clients
-
     }
 
   } catch (e) {
@@ -13265,13 +13314,15 @@ async function setClientMode(client, targetMode, boundNode = '') {
   targetTogglingMode.value = targetMode
 
   const cleanBound = String(boundNode || '').trim()
-  const usePolicyEndpoint = targetMode === 'node' || cleanBound !== ''
-  const endpoint = usePolicyEndpoint ? '/api/v1/devices/policy' : '/api/v1/host/router/clients/toggle'
-  const payload = usePolicyEndpoint
-    ? { ip: client.ip, mac: client.mac, name: client.name, mode: targetMode, bound_node: cleanBound }
-    : { ip: client.ip, mac: client.mac, mode: targetMode }
+  const payload = {
+    ip: client.ip,
+    mac: client.mac,
+    name: client.name,
+    mode: targetMode,
+    bound_node: targetMode === 'node' ? cleanBound : ''
+  }
   try {
-    const res = await apiFetch(endpoint, {
+    const res = await apiFetch('/api/v1/host/router/clients/toggle', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload)
@@ -13316,12 +13367,6 @@ function onDeviceGroupSelectChange(dev, event) {
   } else {
     setClientMode(dev, 'node', targetGroup)
   }
-}
-
-async function toggleClientProxy(client) {
-  if (!client) return
-  const isCurrentlyProxied = (client.is_proxied && client.mode !== 'direct')
-  await setClientMode(client, isCurrentlyProxied ? 'direct' : 'proxy')
 }
 
 const LAN_CLIENTS_COLLAPSE_LIMIT = 12
@@ -13528,123 +13573,6 @@ function getDeviceIcon(client) {
   return 'plug'
 }
 
-async function fetchLanDevices() {
-
-  loadingDevices.value = true
-
-  try {
-
-    const res = await apiFetch('/api/v1/devices')
-
-    const data = await res.json()
-
-    if (data.devices && data.devices.length > 0) {
-
-      lanDevices.value = data.devices
-
-    }
-
-  } catch (e) {}
-
-  loadingDevices.value = false
-
-}
-
-function startEditDevice(dev) {
-
-  editingDeviceIp.value = dev.ip
-
-  editingDeviceName.value = dev.name
-
-}
-
-function cancelEditDevice() {
-
-  editingDeviceIp.value = ''
-
-  editingDeviceName.value = ''
-
-}
-
-async function saveDeviceAlias(dev) {
-
-  const newName = (editingDeviceName.value || '').trim()
-
-  if (!newName) {
-
-    showToast('设备备注名不能为空', true)
-
-    return
-
-  }
-
-  savingDeviceAlias.value = true
-
-  try {
-
-    const res = await apiFetch('/api/v1/devices/alias', {
-
-      method: 'POST',
-
-      headers: { 'Content-Type': 'application/json' },
-
-      body: JSON.stringify({ ip: dev.ip, mac: dev.mac, name: newName })
-
-    })
-
-    const data = await res.json()
-
-    if (data.status === 'saved' || !data.error) {
-
-      dev.name = newName
-
-      showToast(`已重命名设备: ${newName}`)
-
-      cancelEditDevice()
-
-    } else {
-
-      showToast(`保存失败: ${data.error || '未知错误'}`, true)
-
-    }
-
-  } catch (e) {
-
-    showToast('保存备注失败，网络异常', true)
-
-  } finally {
-
-    savingDeviceAlias.value = false
-
-  }
-
-}
-
-async function setDeviceRouting(dev, mode, boundNode = '') {
-  const mappedMode = mode === 'rule' ? 'proxy' : (mode === 'bypass' ? 'direct' : mode)
-  await setClientMode(dev, mappedMode, boundNode)
-}
-
-function onTopoUpdateDeviceMode({ dev, mode }) {
-
-  setDeviceRouting(dev, mode)
-
-}
-
-async function onTopoRenameDevice({ dev, newName }) {
-
-  editingDeviceName.value = newName
-
-  await saveDeviceAlias(dev)
-
-}
-
-async function autoSetupHostPlatform() {
-
-  return saveCredentialsAndLinkHost()
-
-}
-
 async function refreshHostTelemetry() {
 
   try {
@@ -13680,7 +13608,7 @@ async function fetchHostConfig() {
     if (data && data.host) {
 
       const rawPlat = String(data.platform_type || '').toLowerCase()
-      const normalizedPlat = (rawPlat === 'routeros' || rawPlat === 'ikuai' || rawPlat === 'openwrt') ? rawPlat : ''
+      const normalizedPlat = (rawPlat === 'routeros' || rawPlat === 'ikuai' || rawPlat === 'openwrt' || rawPlat === 'generic_router') ? rawPlat : ''
       hostConfig.value = {
         host: data.host || '',
         port: data.port || 80,
@@ -13702,7 +13630,7 @@ function onHostPlatformChange() {
 
   const curPort = Number(hostConfig.value.port || 0)
 
-  if (plat === 'openwrt') {
+  if (plat === 'openwrt' || plat === 'generic_router') {
 
     if (!curPort || curPort === 80 || curPort === 443) {
 
@@ -13759,7 +13687,7 @@ async function saveCredentialsAndLinkHost() {
 
       ...hostConfig.value,
 
-      port: portNum > 0 ? portNum : ((plat === 'openwrt' || plat === 'linux') ? 22 : 80)
+      port: portNum > 0 ? portNum : ((plat === 'openwrt' || plat === 'linux' || plat === 'generic_router') ? 22 : 80)
 
     }
 
@@ -20756,6 +20684,9 @@ async function submitBatchSubs() {
       if (data.failed_count > 0 && Array.isArray(data.failed_items)) {
         const failedPreview = data.failed_items.slice(0, 2).map(it => it.domain || it.name || '未知订阅').join('、')
         showToast(`已导入 ${data.added_subs} 个订阅（${data.total_nodes} 个节点），另有 ${data.failed_count} 条拉取失败已跳过（${failedPreview}）`, true)
+      } else if (data.reload_error || data.warning) {
+        lastSpeedTestErrorSummary.value = data.warning || data.reload_error
+        showToast(`⚠️ ${data.warning || data.reload_error}`, true)
       } else {
         showToast(`🎉 批量导入完成！成功添加 ${data.added_subs} 个订阅源，共收录 ${data.total_nodes} 个节点`)
       }
@@ -20901,7 +20832,12 @@ async function submitAddSubscription() {
 
     if (data.ok || data.status === 'added') {
 
-      showToast(`🎉 订阅源「${newSubName.value || '订阅'}」导入成功！收录 ${data.node_count || 0} 个节点`)
+      if (data.reload_error || data.warning) {
+        lastSpeedTestErrorSummary.value = data.warning || data.reload_error
+        showToast(`⚠️ ${data.warning || data.reload_error}`, true)
+      } else {
+        showToast(`🎉 订阅源「${newSubName.value || '订阅'}」导入成功！收录 ${data.node_count || 0} 个节点`)
+      }
 
       newSubName.value = ''
 
@@ -20965,7 +20901,12 @@ async function submitAddNode() {
 
     if (data.ok) {
 
-      showToast(`🎉 自建节点「${data.node?.name || '新节点'}」已成功添加！`)
+      if (data.reload_error || data.warning) {
+        lastSpeedTestErrorSummary.value = data.warning || data.reload_error
+        showToast(`⚠️ ${data.warning || data.reload_error}`, true)
+      } else {
+        showToast(`🎉 自建节点「${data.node?.name || '新节点'}」已成功添加！`)
+      }
 
       newNodeName.value = ''
 
@@ -21239,6 +21180,10 @@ async function updateSubscription(subId) {
         showToast('🛡️ 节点配置无变更，已静默刷新流量配额（0 内核重启、0 连接打断）')
       } else if (data.status === 'circuit_broken') {
         showToast('⚠️ 触发订阅防跌落熔断保护：' + (data.message || '已保留原配置'), true)
+      } else if (data.reload_error || data.warning) {
+        lastSpeedTestErrorSummary.value = data.warning || data.reload_error
+        subBatchFailures.value = (subBatchFailures.value || []).filter(f => f.id !== subId)
+        showToast(`⚠️ ${data.warning || data.reload_error}`, true)
       } else {
         subBatchFailures.value = (subBatchFailures.value || []).filter(f => f.id !== subId)
         showToast(data.message || `🎉 订阅已更新！当前收录 ${data.total_nodes || 0} 个有效节点`)
@@ -21691,7 +21636,13 @@ async function runSubSpeedTest(subId) {
 
     if (data.ok) {
 
-      showToast(`🎉 测速诊断完毕！在线节点: ${data.online_count}/${data.tested_count}，均延: ${data.avg_delay}ms`)
+      if ((data.online_count || 0) === 0 && data.error_summary) {
+        lastSpeedTestErrorSummary.value = data.error_summary
+        showToast(data.error_summary, true)
+      } else {
+        if ((data.online_count || 0) > 0) lastSpeedTestErrorSummary.value = ''
+        showToast(`测速诊断完毕！在线节点: ${data.online_count}/${data.tested_count}，均延: ${data.avg_delay}ms`)
+      }
 
       await fetchIR()
 
@@ -22114,8 +22065,6 @@ async function runAuthorizedMountLoad() {
     }
   }, 10000))
 
-  fetchLanDevices()
-
   // Fetch Overview Dynamic Telemetry & DNS Filter Stats & DNS Rewrite
 
   fetchTelemetryTraffic()
@@ -22139,7 +22088,7 @@ let handleHashChange = null
 let unbindGeekCommandPalette = null
 
 provide('cubexApp', reactive({
-  needsAuthUnlock, colorMode, toggleColorMode, showToast, isBackendOnline, checkBackendHeartbeat, activeEngine, adblockStats, addFakeIpFilter, addWhitelistItem, aiActionResult, aiActions, aiConfig, aiLoading, aiPresetQuestions, aiPrompt, aiProviders, aiReply, authState, batchAddingNodes, batchImportingSubs, batchNodeText, batchSubText, chaosDrillReport, chaosReportModal, checkHostUpgrade, checkingGeoUpgrade, checkingHostUpgrade, cleanActionLabelMap, cleaningRosFirewall, clearSystemLogs, confirmSystemReboot, copyDiagnosticMarkdown, copyText, coreUpgradeFrozen, coreUpgradeLog, creatingGithubIssue, customNodes, deleteDnsRewriteRule, deleteNode, deleteSourceItem, deleteSubscription, diagnosticModal, displayedLogs, dnsBlockedLastY, dnsBlockedPath, dnsFilterStats, dnsLatencyLastY, dnsLatencyPath, dnsQueryLastY, dnsQueryPath, dnsRewriteConfig, editingDnsRewriteRule, editingRuleSource, executeAIAction, executeHostUpgrade, executingAIActionId, executingHostUpgrade, executionModal, exportBackup, exportingBackup, fakeIpBuiltinCount, fakeIpBuiltinEnabled, fakeIpFilters, fakeIpLoading, fetchDnsFilterStats, fetchRouterHardware, fetchSystemLogs, filterConfig, filteredGeodataFiles, formatExpire, geoAutoUpdateEnabled, geoUpdateLog, geodataFilterCategory, geodataFilterEngine, geodataLastUpdateText, geodataSearchQuery, geodataStatus, formatNodeDelayLabel, getNodeDelayClass, getNodeDelayTooltip, getSubRegions, hasAnyUpdate, healingSteps, hostBadge, hostConfig, hostInfo, hostLastExecution, hostUpgradeDetails, hostUpgradeResult, localRuntimeDisplay, importBackup, importingBackup, inspectAndCleanReapplyRos, ir, isHotRestarting, isIKuai, isOpenWrt, isProbingAll, isRouterOS, isSubDrawerExpanded, isUpdatingSource, lockConsoleNow, logContainerRef, logFilterLevel, logFilterModule, logSearchQuery, newFakeIpInput, newWhitelistDomain, openAddDnsRewriteModal, openAddSourceModal, openEditDnsRewriteModal, openEditSourceModal, openGitHubIssuePrompt, openProbeModal, openSourcePreview, openSubRollbackDialog, openUpgradeModal, onHostPlatformChange, panelUpgradeLog, parsedBatchNodes, parsedBatchSubs, previewingSource, probeAllFourDimensions, probeChecked, probeLastTime, refreshSourceItem, removeFakeIpFilter, removeWhitelistItem, resetDnsRewriteDefaults, routerHW, routerHWMemoryDisplay, runSecurityAudit, runSubSpeedTest, saveAIConfig, saveDnsRewriteRule, saveFilterAutoUpdate, saveRuleSource, savingAndLinkingHost, savingAndLinkingStage, securityAudit, selectAIProvider, sendAIChat, setNodeAsPrimaryOutbound, showAISettingsModal, showAuthManageModal, showDnsRewriteModal, showImportModal, showLogsModal, showProbeModal, showGeodataDetailModal, showRuleSourceModal, showSourcePreviewModal, saveCredentialsAndLinkHost, SUB_ERR_LABELS, subBatchFailures, subHealthMap, subMetaMap, subModalTab, subNodesMap, subQuotaMap, subSnapshotCounts, subSpeedTesting, submitBatchNodes, submitBatchSubs, systemOverview, systemStatus, toggleCoreUpgradeFreeze, toggleDnsRewriteMaster, toggleDnsRewriteRule, toggleFakeIpBuiltin, toggleFilterMaster, toggleGeoAutoUpdate, toggleSourceItem, toggleSubDrawer, toggleSubscription, triggerFastSelfHeal, triggerHotRestart, triggerWANHeal, triggerQuickAIPrompt, updateAllSubscriptions, updateDetailText, updateGeoData, updateSubscription, updateSummaryText, updatingGeo, upgradeCore, upgradePanel, upgradingCoreMihomo, upgradingCoreSingbox, upgradingPanel, uploadToGithubIssue, withdrawHostBypass, withdrawingHostBypass
+  needsAuthUnlock, colorMode, toggleColorMode, showToast, isBackendOnline, checkBackendHeartbeat, activeEngine, adblockStats, addFakeIpFilter, addWhitelistItem, aiActionResult, aiActions, aiConfig, aiLoading, aiPresetQuestions, aiPrompt, aiProviders, aiReply, authState, batchAddingNodes, batchImportingSubs, batchNodeText, batchSubText, chaosDrillReport, chaosReportModal, checkHostUpgrade, checkingGeoUpgrade, checkingHostUpgrade, cleanActionLabelMap, cleaningRosFirewall, clearSystemLogs, confirmSystemReboot, copyDiagnosticMarkdown, copyText, coreUpgradeFrozen, coreUpgradeLog, creatingGithubIssue, customNodes, deleteDnsRewriteRule, deleteNode, deleteSourceItem, deleteSubscription, diagnosticModal, displayedLogs, dnsBlockedLastY, dnsBlockedPath, dnsFilterStats, dnsLatencyLastY, dnsLatencyPath, dnsQueryLastY, dnsQueryPath, dnsRewriteConfig, editingDnsRewriteRule, editingRuleSource, executeAIAction, executeHostUpgrade, executingAIActionId, executingHostUpgrade, executionModal, exportBackup, exportingBackup, fakeIpBuiltinCount, fakeIpBuiltinEnabled, fakeIpFilters, fakeIpLoading, fetchDnsFilterStats, fetchRouterHardware, fetchSystemLogs, filterConfig, filteredGeodataFiles, formatExpire, geoAutoUpdateEnabled, geoUpdateLog, geodataFilterCategory, geodataFilterEngine, geodataLastUpdateText, geodataSearchQuery, geodataStatus, formatNodeDelayLabel, getNodeDelayClass, getNodeDelayTooltip, getSubRegions, hasAnyUpdate, healingSteps, hostBadge, hostConfig, hostInfo, hostLastExecution, hostUpgradeDetails, hostUpgradeResult, localRuntimeDisplay, importBackup, importingBackup, inspectAndCleanReapplyRos, ir, isHotRestarting, isIKuai, isOpenWrt, isProbingAll, isRouterOS, isSubDrawerExpanded, isUpdatingSource, lockConsoleNow, logContainerRef, logFilterLevel, logFilterModule, logSearchQuery, newFakeIpInput, newWhitelistDomain, openAddDnsRewriteModal, openAddSourceModal, openEditDnsRewriteModal, openEditSourceModal, openGitHubIssuePrompt, openProbeModal, openSourcePreview, openSubRollbackDialog, openUpgradeModal, onHostPlatformChange, panelUpgradeLog, parsedBatchNodes, parsedBatchSubs, previewingSource, probeAllFourDimensions, probeChecked, probeLastTime, refreshSourceItem, removeFakeIpFilter, removeWhitelistItem, resetDnsRewriteDefaults, routerHW, routerHWMemoryDisplay, runSecurityAudit, runSubSpeedTest, saveAIConfig, saveDnsRewriteRule, saveFilterAutoUpdate, saveRuleSource, savingAndLinkingHost, savingAndLinkingStage, securityAudit, selectAIProvider, sendAIChat, setNodeAsPrimaryOutbound, showAISettingsModal, showAuthManageModal, showDnsRewriteModal, showImportModal, showLogsModal, showGuideModal, lastSpeedTestErrorSummary, showProbeModal, showGeodataDetailModal, showRuleSourceModal, showSourcePreviewModal, saveCredentialsAndLinkHost, SUB_ERR_LABELS, subBatchFailures, subHealthMap, subMetaMap, subModalTab, subNodesMap, subQuotaMap, subSnapshotCounts, subSpeedTesting, submitBatchNodes, submitBatchSubs, systemOverview, systemStatus, toggleCoreUpgradeFreeze, toggleDnsRewriteMaster, toggleDnsRewriteRule, toggleFakeIpBuiltin, toggleFilterMaster, toggleGeoAutoUpdate, toggleSourceItem, toggleSubDrawer, toggleSubscription, triggerFastSelfHeal, triggerHotRestart, triggerWANHeal, triggerQuickAIPrompt, updateAllSubscriptions, updateDetailText, updateGeoData, updateSubscription, updateSummaryText, updatingGeo, upgradeCore, upgradePanel, upgradingCoreMihomo, upgradingCoreSingbox, upgradingPanel, uploadToGithubIssue, withdrawHostBypass, withdrawingHostBypass
 }))
 
 const commitConfirmBanner = ref(null)
@@ -22220,6 +22169,11 @@ onMounted(async () => {
       }
       if (showAddGroupModal.value) {
         showAddGroupModal.value = false
+        e.preventDefault()
+        return
+      }
+      if (showGuideModal.value) {
+        showGuideModal.value = false
         e.preventDefault()
         return
       }
@@ -22430,7 +22384,6 @@ onUnmounted(() => {
 
 /* ── P1: 4K 紧凑高密驾驶舱模式样式覆盖 ── */
 
-.density-compact :deep(.macos-glass-card) { padding: 1rem !important; }
 .density-compact :deep(.grid) { gap: 0.625rem !important; }
 @media (min-width: 1536px) {
   .density-compact :deep(.grid-cols-1.sm\:grid-cols-2.lg\:grid-cols-3) { grid-template-columns: repeat(4, minmax(0, 1fr)) !important; }

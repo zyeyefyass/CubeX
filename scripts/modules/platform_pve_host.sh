@@ -376,7 +376,7 @@ REPO
     done
 
     for attempt in 1 2; do
-        if (command -v timeout >/dev/null 2>&1 && { timeout 25 apk add --no-cache curl ca-certificates iptables ip6tables iproute2 tzdata unzip 2>/dev/null || timeout -t 25 apk add --no-cache curl ca-certificates iptables ip6tables iproute2 tzdata unzip 2>/dev/null; }) || (! command -v timeout >/dev/null 2>&1 && apk add --no-cache curl ca-certificates iptables ip6tables iproute2 tzdata unzip 2>/dev/null); then
+        if (command -v timeout >/dev/null 2>&1 && { timeout 25 apk add --no-cache curl ca-certificates iptables ip6tables nftables iproute2 tzdata unzip 2>/dev/null || timeout -t 25 apk add --no-cache curl ca-certificates iptables ip6tables nftables iproute2 tzdata unzip 2>/dev/null; }) || (! command -v timeout >/dev/null 2>&1 && apk add --no-cache curl ca-certificates iptables ip6tables nftables iproute2 tzdata unzip 2>/dev/null); then
             INSTALLED=1
             break
         fi
@@ -387,7 +387,7 @@ fi
 
 if [ "$INSTALLED" -ne 1 ]; then
     if [ "$_PVE_OFFLINE" -eq 1 ] && { command -v wget >/dev/null 2>&1 || command -v curl >/dev/null 2>&1; }; then
-        echo "⚠️ [离线模式] 容器无外网，跳过在线 apk 依赖安装（保留 BusyBox wget），后续连网后请执行: apk add curl iptables iproute2"
+        echo "⚠️ [离线模式] 容器无外网，跳过在线 apk 依赖安装（保留 BusyBox wget），后续连网后请执行: apk add curl iptables nftables iproute2"
     elif ! command -v iptables >/dev/null 2>&1 || { ! command -v curl >/dev/null 2>&1 && ! command -v wget >/dev/null 2>&1; }; then
         echo "❌ [依赖安装失败] 容器内 apk add 失败且关键依赖 (iptables / curl) 缺失！"
         cat /etc/resolv.conf 2>/dev/null || true

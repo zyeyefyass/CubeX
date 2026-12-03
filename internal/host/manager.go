@@ -173,6 +173,12 @@ func (m *Manager) loadConfig() {
 	}
 }
 
+// IsGenericRouterPlatform reports whether platformType represents a generic/Xiaomi Linux router managed solely via SSH static route push.
+func IsGenericRouterPlatform(platformType string) bool {
+	plat := strings.ToLower(strings.TrimSpace(platformType))
+	return plat == "generic_router" || plat == "generic"
+}
+
 // ValidateHostPortForPlatform validates and normalizes the management port per host platform.
 func ValidateHostPortForPlatform(platformType string, port int) (int, error) {
 	if port > 65535 {
@@ -196,7 +202,7 @@ func ValidateHostPortForPlatform(platformType string, port int) (int, error) {
 			return 80, nil
 		}
 		return port, nil
-	case "openwrt", "linux", "fnos", "pve":
+	case "openwrt", "linux", "fnos", "pve", "generic_router", "generic":
 		if port <= 0 {
 			return 22, nil
 		}
@@ -803,12 +809,15 @@ func (m *Manager) TestSSH(cfg HostConfig) (map[string]any, error) {
 		cfg.Port = normPort
 	}
 
-	// 1. If explicitly set to ikuai or openwrt, test directly
+	// 1. If explicitly set to ikuai, openwrt, or generic_router, test directly
 	if cfg.PlatformType == "ikuai" {
 		return m.testIKuaiRPC(cfg)
 	}
 	if cfg.PlatformType == "openwrt" {
 		return m.testOpenWrt(cfg)
+	}
+	if IsGenericRouterPlatform(cfg.PlatformType) {
+		return m.testGenericRouterSSH(cfg)
 	}
 
 	// 2. If port is 80 or 443, or platform is explicitly routeros: this is an HTTP / REST API port!
@@ -992,6 +1001,15 @@ func (m *Manager) ProbeHost() (*HostInfo, error) {
 		// If explicitly set to openwrt, probe OpenWrt
 		if cfg.PlatformType == "openwrt" {
 			if owRes, err := m.testOpenWrt(hostCfg); err == nil && owRes != nil {
+				m.mu.RLock()
+				defer m.mu.RUnlock()
+				return m.cachedInfo, nil
+			}
+		}
+
+		// If explicitly set to generic_router, probe via SSH
+		if IsGenericRouterPlatform(cfg.PlatformType) {
+			if _, err := m.testGenericRouterSSH(hostCfg); err == nil {
 				m.mu.RLock()
 				defer m.mu.RUnlock()
 				return m.cachedInfo, nil
@@ -1274,6 +1292,18 @@ func (m *Manager) ApplyFirewall(mode string, enablePenetration bool) (*FirewallR
 		return &FirewallResult{
 			Success: true,
 			Logs:    append([]string{"[OPENWRT] 成功连接 OpenWrt 主路由", fmt.Sprintf("[OPENWRT] 探测到 CubeX 宿主直连 IP 为: %s", cubexIP), "[OPENWRT] 下发 Fake-IP 回指、DHCP Option 6 引导与毫秒逃生看门狗配置"}, logs...),
+		}, nil
+	}
+
+	// 1.3 Generic / Xiaomi Linux router via SSH: ONLY manage 198.18.0.0/15 static route & UCI cubex_fakeip (never touch dnsmasq/firewall/network reload)
+	if ((cached != nil && IsGenericRouterPlatform(cached.PlatformID)) || IsGenericRouterPlatform(cfg.PlatformType)) && cfg.Host != "" {
+		logs, err := m.applyGenericRouterStaticRouteSSH(cfg)
+		if err != nil {
+			return nil, fmt.Errorf("普通硬路由 SSH 静态回指下发失败: %w", err)
+		}
+		return &FirewallResult{
+			Success: true,
+			Logs:    logs,
 		}, nil
 	}
 
@@ -1642,9 +1672,143 @@ func (m *Manager) RemoveHostBypass(backupDNS string) ([]string, error) {
 			Password: cfg.Password,
 		})
 		return client.RemoveBypass(backupDNS)
+	case "generic_router", "generic":
+		return m.removeGenericRouterStaticRouteSSH(cfg)
 	default:
 		return []string{"当前宿主类型无待撤回的 iKuai/OpenWrt 旁路注入项"}, nil
 	}
+}
+
+// BuildGenericRouterStaticRouteScript builds an atomic SSH shell script that ONLY installs
+// the 198.18.0.0/15 kernel route and persistent UCI network.cubex_fakeip section (splitting target/netmask),
+// without touching dnsmasq, firewall, or calling /etc/init.d/network reload.
+func BuildGenericRouterStaticRouteScript(cubexIP string) (string, error) {
+	ip := net.ParseIP(strings.TrimSpace(cubexIP))
+	if ip == nil || ip.To4() == nil {
+		return "", fmt.Errorf("无效的 CubeX 旁路由 IPv4 地址: %q", cubexIP)
+	}
+	targetIP := ip.To4().String()
+	lines := []string{
+		fmt.Sprintf("ip route replace 198.18.0.0/15 via %s", targetIP),
+		"if command -v uci >/dev/null 2>&1; then",
+		"  uci set network.cubex_fakeip=route",
+		"  uci set network.cubex_fakeip.interface='lan'",
+		"  uci set network.cubex_fakeip.target='198.18.0.0'",
+		"  uci set network.cubex_fakeip.netmask='255.254.0.0'",
+		fmt.Sprintf("  uci set network.cubex_fakeip.gateway='%s'", targetIP),
+		"  uci commit network",
+		"  echo 'UCI_PERSISTED=1'",
+		"else",
+		"  echo 'UCI_PERSISTED=0'",
+		"fi",
+		"ip route show 198.18.0.0/15 || true",
+	}
+	return strings.Join(lines, "\n"), nil
+}
+
+// BuildGenericRouterWithdrawScript builds the symmetric SSH withdrawal script that ONLY removes
+// the 198.18.0.0/15 kernel route and UCI network.cubex_fakeip section.
+func BuildGenericRouterWithdrawScript() string {
+	lines := []string{
+		"ip route del 198.18.0.0/15 2>/dev/null || true",
+		"if command -v uci >/dev/null 2>&1; then",
+		"  uci -q delete network.cubex_fakeip && uci commit network || true",
+		"  echo 'UCI_REMOVED=1'",
+		"fi",
+		"echo 'ROUTE_WITHDRAWN=1'",
+	}
+	return strings.Join(lines, "\n")
+}
+
+func (m *Manager) testGenericRouterSSH(cfg HostConfig) (map[string]any, error) {
+	out, err := m.RunCommand(cfg, "uname -m; if command -v uci >/dev/null 2>&1; then echo HAS_UCI=1; else echo HAS_UCI=0; fi; ip route show 198.18.0.0/15 2>/dev/null || true")
+	if err != nil {
+		return nil, fmt.Errorf("普通硬路由 SSH 连接失败 (端口 %d): %w", cfg.Port, err)
+	}
+	arch := "unknown"
+	hasUCI := strings.Contains(out, "HAS_UCI=1")
+	hasRoute := strings.Contains(out, "198.18.0.0/15")
+	for _, line := range strings.Split(out, "\n") {
+		trim := strings.TrimSpace(line)
+		if trim == "x86_64" || trim == "aarch64" || trim == "arm64" || strings.HasPrefix(trim, "armv7") || trim == "mips" || trim == "mipsel" {
+			arch = trim
+			break
+		}
+	}
+	osName := "普通硬路由 / 小米 (SSH 静态回指)"
+	if hasUCI {
+		osName = "普通硬路由 / 小米 UCI (SSH 静态回指)"
+	}
+	m.mu.Lock()
+	m.cachedInfo = &HostInfo{
+		Connected:          true,
+		OSName:             osName,
+		PlatformID:         "generic_router",
+		Arch:               arch,
+		IPForward:          true,
+		FirewallConfigured: hasRoute,
+		LinkedGateway:      osName,
+	}
+	m.mu.Unlock()
+	return map[string]any{
+		"ok":                  true,
+		"connected":           true,
+		"os_pretty":           osName,
+		"os_name":             osName,
+		"platform_id":         "generic_router",
+		"arch":                arch,
+		"ip_forward":          true,
+		"firewall_configured": hasRoute,
+		"has_uci":             hasUCI,
+		"has_route":           hasRoute,
+	}, nil
+}
+
+func (m *Manager) applyGenericRouterStaticRouteSSH(cfg HostConfig) ([]string, error) {
+	cubexIP := m.GetOutboundIP(cfg.Host)
+	script, err := BuildGenericRouterStaticRouteScript(cubexIP)
+	if err != nil {
+		return nil, err
+	}
+	out, err := m.RunCommand(cfg, script)
+	if err != nil {
+		return []string{out}, err
+	}
+	logs := []string{
+		fmt.Sprintf("[GENERIC_ROUTER] 成功连接主路由 SSH (%s:%d)", cfg.Host, cfg.Port),
+		fmt.Sprintf("[GENERIC_ROUTER] 已写入 198.18.0.0/15 -> %s 内核静态回指路由（未触动 dnsmasq 与防火墙，不中断 WiFi）", cubexIP),
+	}
+	if strings.Contains(out, "UCI_PERSISTED=1") {
+		logs = append(logs, "[GENERIC_ROUTER] 已持久化 UCI network.cubex_fakeip (target='198.18.0.0', netmask='255.254.0.0')")
+	} else {
+		logs = append(logs, "[GENERIC_ROUTER] 当前固件未检测到 UCI，已写入运行时内核静态回指路由")
+	}
+	m.mu.Lock()
+	if m.cachedInfo != nil {
+		m.cachedInfo.FirewallConfigured = true
+	}
+	m.mu.Unlock()
+	return logs, nil
+}
+
+func (m *Manager) removeGenericRouterStaticRouteSSH(cfg HostConfig) ([]string, error) {
+	script := BuildGenericRouterWithdrawScript()
+	out, err := m.RunCommand(cfg, script)
+	if err != nil {
+		return []string{out}, err
+	}
+	logs := []string{
+		fmt.Sprintf("[GENERIC_ROUTER] 已从主路由 %s 撤回 198.18.0.0/15 内核静态回指路由", cfg.Host),
+	}
+	if strings.Contains(out, "UCI_REMOVED=1") {
+		logs = append(logs, "[GENERIC_ROUTER] 已清理 UCI network.cubex_fakeip 并提交配置")
+	}
+	m.mu.Lock()
+	if m.cachedInfo != nil {
+		m.cachedInfo.FirewallConfigured = false
+	}
+	m.mu.Unlock()
+	return logs, nil
 }
 
 // TriadNodeResult represents status for one of the three soft routers.

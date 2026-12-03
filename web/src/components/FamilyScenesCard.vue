@@ -195,6 +195,8 @@ import { ref, reactive, computed, onMounted } from 'vue'
 import CbxIcon from './CbxIcon.vue'
 import { apiFetch } from '../utils/apiFetch'
 
+import { copyTextToClipboard } from '../utils/clipboard'
+
 const emit = defineEmits(['updated', 'notify'])
 
 const saving = ref(false)
@@ -290,20 +292,26 @@ async function toggleField(field, val) {
 
 async function copyLocalURL() {
   const txt = cubexLocal.access_url || 'http://cubex.local:2026'
-  try {
-    await navigator.clipboard.writeText(txt)
+  const ok = await copyTextToClipboard(txt)
+  if (ok) {
     copiedURL.value = true
+    emit('notify', { message: `已复制面板地址: ${txt}`, isError: false })
     setTimeout(() => { copiedURL.value = false }, 1600)
-  } catch (_) {}
+  } else {
+    emit('notify', { message: '复制失败，请手动选中地址复制', isError: true })
+  }
 }
 
 async function copyText(txt, key) {
   if (!txt) return
-  try {
-    await navigator.clipboard.writeText(txt)
+  const ok = await copyTextToClipboard(txt)
+  if (ok) {
     copiedKey.value = key
+    emit('notify', { message: `已复制: ${txt}`, isError: false })
     setTimeout(() => { copiedKey.value = '' }, 1600)
-  } catch (_) {}
+  } else {
+    emit('notify', { message: '复制失败，请手动选中复制', isError: true })
+  }
 }
 
 onMounted(() => {
