@@ -87,6 +87,10 @@
                 <strong>宿主机环境与 TUN 权限验证：</strong>
                 前往【宿主共生 → 一键网络与环境体检】核对 <code class="font-mono text-[11px]">/dev/net/tun</code>、<code class="font-mono text-[11px]">ip_forward=1</code> 与 <code class="font-mono text-[11px]">/etc/resolv.conf</code> 防自环状态，异常项支持安全一键代修。
               </li>
+              <li>
+                <strong>浏览器打不开 <code class="font-mono text-[11px]">http://cubex.local:2026</code>：</strong>
+                Chrome / Edge 若开启「使用安全 DNS (DoH)」会绕过局域网 mDNS，请暂时关闭浏览器安全 DNS 或直接使用局域网 IP 访问。
+              </li>
             </ul>
           </section>
         </div>
@@ -119,13 +123,6 @@
               打开部署向导 ↗
             </a>
           </div>
-          <button
-            type="button"
-            @click="closeModal"
-            class="px-3.5 py-1.5 rounded-lg border cbx-btn-ghost text-xs font-semibold cursor-pointer"
-          >
-            关闭
-          </button>
         </div>
       </div>
     </div>

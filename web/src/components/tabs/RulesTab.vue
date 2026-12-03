@@ -10,18 +10,31 @@
             全维度防泄露安全雷达与自愈中心
           </h2>
         </div>
-        <p class="text-xs cbx-text-sub tracking-normal font-medium">
-          6 项网络防泄露体检 · 0 明文回退保护 · Apple 与 WebRTC 防泄露加固 · 一键闭环自愈
+        <p class="text-xs cbx-text-sub tracking-normal font-medium tabular-nums">
+          {{ (app.securityAudit.report?.items || []).length || 6 }} 项网络防泄露体检 · 0 明文回退保护 · Apple 与 WebRTC 防泄露加固 · 一键闭环自愈
         </p>
       </div>
 
       <!-- Action Controls -->
       <div class="flex flex-wrap items-center gap-3">
         <button @click="app.runSecurityAudit" :disabled="app.securityAudit.loading"
-          class="px-4 py-2 rounded-xl cbx-btn-primary text-xs font-extrabold active:scale-95 transition flex items-center gap-1.5 cursor-pointer">
+          class="px-4 py-2 rounded-xl cbx-btn-primary text-xs font-extrabold active:scale-95 transition flex items-center gap-1.5 cursor-pointer disabled:opacity-60">
           <CbxIcon v-if="app.securityAudit.loading" name="refresh" :size="14" class="animate-spin" />
           <CbxIcon v-else name="bolt" :size="14" />
           <span>一键全维度体检</span>
+        </button>
+
+        <button
+          v-if="app.securityAudit.report?.can_auto_remediate || (typeof app.securityAudit.report?.total_score === 'number' && app.securityAudit.report.total_score < 100)"
+          type="button"
+          data-testid="security-auto-remediate-btn"
+          @click="app.autoRemediateSecurity"
+          :disabled="app.securityAudit.remediating || app.securityAudit.loading"
+          class="px-4 py-2 rounded-xl border cbx-badge-warn text-xs font-extrabold active:scale-95 transition flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+        >
+          <CbxIcon v-if="app.securityAudit.remediating" name="refresh" :size="14" class="animate-spin" />
+          <CbxIcon v-else name="shield" :size="14" />
+          <span>{{ app.securityAudit.remediating ? '正在自愈加固...' : '一键立即自愈' }}</span>
         </button>
 
         <div class="px-3 py-1.5 cbx-sub-card cbx-text-sub text-xs flex items-center gap-1.5 shadow-sm font-medium">
@@ -178,7 +191,7 @@
       </div>
     </div>
 
-    <!-- 3. 低频高级选项就地折叠控制栏（6 项防泄露安全体检明细 + 真实 IP 直连白名单） -->
+    <!-- 3. 低频高级选项就地折叠控制栏（6/7 项防泄露安全体检明细 + 真实 IP 直连白名单） -->
     <div class="cbx-card px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs">
       <div class="cbx-text-sub flex items-center gap-2 flex-wrap">
         <span class="font-semibold cbx-text-main">底层安全体检明细与真实 IP 直连白名单</span>
@@ -196,7 +209,7 @@
       </button>
     </div>
 
-    <!-- 3b. 6 项防泄露安全体检明细（就地展开） -->
+    <!-- 3b. 防泄露安全体检明细（就地展开） -->
     <div v-if="rulesAdvancedOpen" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
       <div v-for="item in (app.securityAudit.report?.items || [])" :key="item.id"
         class="p-4 cbx-sub-card shadow-sm transition-all duration-300 flex flex-col justify-between space-y-3"
@@ -241,9 +254,18 @@
               :class="item.score >= 90 ? 'bg-emerald-600' : (item.score >= 70 ? 'bg-amber-500' : 'bg-rose-600')"
               :style="{ width: item.score + '%' }"></div>
           </div>
-          <div class="text-[10px] cbx-text-muted font-mono font-medium flex items-center justify-between">
+          <div class="text-[10px] cbx-text-muted font-mono font-medium flex items-center justify-between gap-2 flex-wrap">
             <span>{{ item.recommendation }}</span>
-            <span v-if="item.remediated" class="font-bold inline-flex items-center gap-1" style="color: var(--cbx-ok-fg);"><CbxIcon name="shield" :size="12" /><span>已加固</span></span>
+            <button
+              v-if="item.status !== 'PASS' && app.securityAudit.report?.can_auto_remediate"
+              type="button"
+              @click="app.autoRemediateSecurity"
+              :disabled="app.securityAudit.remediating || app.securityAudit.loading"
+              class="px-2 py-0.5 rounded-md border cbx-badge-warn font-bold cursor-pointer hover:opacity-90 disabled:opacity-50 shrink-0"
+            >
+              {{ app.securityAudit.remediating ? '自愈中...' : '立即自愈' }}
+            </button>
+            <span v-else-if="item.remediated" class="font-bold inline-flex items-center gap-1" style="color: var(--cbx-ok-fg);"><CbxIcon name="shield" :size="12" /><span>已加固</span></span>
           </div>
         </div>
       </div>

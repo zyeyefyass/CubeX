@@ -697,7 +697,11 @@ func BuildMihomoWithSlot(ir *schema.ConfigIR, slot *SlotCompileOptions) ([]byte,
 
 			}
 
-			pMap["grpc-opts"] = grpcOpts
+			if sanitized, ok := sanitizeTransportNestedOpts("grpc-opts", grpcOpts); ok {
+				pMap["grpc-opts"] = sanitized
+			} else {
+				pMap["grpc-opts"] = grpcOpts
+			}
 
 		} else if netNorm == "ws" {
 
@@ -715,7 +719,11 @@ func BuildMihomoWithSlot(ir *schema.ConfigIR, slot *SlotCompileOptions) ([]byte,
 
 			}
 
-			pMap["ws-opts"] = wsOpts
+			if sanitized, ok := sanitizeTransportNestedOpts("ws-opts", wsOpts); ok {
+				pMap["ws-opts"] = sanitized
+			} else {
+				pMap["ws-opts"] = wsOpts
+			}
 
 		} else if netNorm == "httpupgrade" {
 
@@ -733,7 +741,11 @@ func BuildMihomoWithSlot(ir *schema.ConfigIR, slot *SlotCompileOptions) ([]byte,
 
 			}
 
-			pMap["httpupgrade-opts"] = huOpts
+			if sanitized, ok := sanitizeTransportNestedOpts("httpupgrade-opts", huOpts); ok {
+				pMap["httpupgrade-opts"] = sanitized
+			} else {
+				pMap["httpupgrade-opts"] = huOpts
+			}
 
 		} else if netNorm == "xhttp" || netNorm == "splithttp" {
 
@@ -753,7 +765,11 @@ func BuildMihomoWithSlot(ir *schema.ConfigIR, slot *SlotCompileOptions) ([]byte,
 
 			}
 
-			pMap["xhttp-opts"] = xhOpts
+			if sanitized, ok := sanitizeTransportNestedOpts("xhttp-opts", xhOpts); ok {
+				pMap["xhttp-opts"] = sanitized
+			} else {
+				pMap["xhttp-opts"] = xhOpts
+			}
 
 		}
 
@@ -885,15 +901,15 @@ func BuildMihomoWithSlot(ir *schema.ConfigIR, slot *SlotCompileOptions) ([]byte,
 
 					wsOpts := make(map[string]any)
 
-					if path, ok := transport["path"].(string); ok && path != "" {
+					if path := UnwrapScalarString(transport["path"]); path != "" {
 
 						wsOpts["path"] = path
 
 					}
 
-					if headers, ok := transport["headers"].(map[string]any); ok {
+					if hdrs := normalizeRawStringHeaderMap(transport["headers"]); len(hdrs) > 0 {
 
-						wsOpts["headers"] = headers
+						wsOpts["headers"] = hdrs
 
 					}
 
@@ -903,7 +919,7 @@ func BuildMihomoWithSlot(ir *schema.ConfigIR, slot *SlotCompileOptions) ([]byte,
 
 					grpcOpts := make(map[string]any)
 
-					if sn, ok := transport["service_name"].(string); ok && sn != "" {
+					if sn := UnwrapScalarString(transport["service_name"]); sn != "" {
 
 						grpcOpts["grpc-service-name"] = sn
 
@@ -915,21 +931,21 @@ func BuildMihomoWithSlot(ir *schema.ConfigIR, slot *SlotCompileOptions) ([]byte,
 
 					huOpts := make(map[string]any)
 
-					if path, ok := transport["path"].(string); ok && path != "" {
+					if path := UnwrapScalarString(transport["path"]); path != "" {
 
 						huOpts["path"] = path
 
 					}
 
-					if host, ok := transport["host"].(string); ok && host != "" {
+					if host := UnwrapScalarString(transport["host"]); host != "" {
 
 						huOpts["host"] = host
 
 					}
 
-					if headers, ok := transport["headers"].(map[string]any); ok {
+					if hdrs := normalizeRawStringHeaderMap(transport["headers"]); len(hdrs) > 0 {
 
-						huOpts["headers"] = headers
+						huOpts["headers"] = hdrs
 
 					}
 
@@ -939,21 +955,27 @@ func BuildMihomoWithSlot(ir *schema.ConfigIR, slot *SlotCompileOptions) ([]byte,
 
 					xhOpts := make(map[string]any)
 
-					if path, ok := transport["path"].(string); ok && path != "" {
+					if path := UnwrapScalarString(transport["path"]); path != "" {
 
 						xhOpts["path"] = path
 
 					}
 
-					if host, ok := transport["host"].(string); ok && host != "" {
+					if host := UnwrapScalarString(transport["host"]); host != "" {
 
 						xhOpts["host"] = host
 
 					}
 
-					if mode, ok := transport["mode"].(string); ok && mode != "" {
+					if mode := UnwrapScalarString(transport["mode"]); mode != "" {
 
 						xhOpts["mode"] = mode
+
+					}
+
+					if hdrs := normalizeRawStringHeaderMap(transport["headers"]); len(hdrs) > 0 {
+
+						xhOpts["headers"] = hdrs
 
 					}
 

@@ -19,17 +19,18 @@
       </div>
 
       <!-- cubex.local zero-IP access capsule -->
-      <div class="flex items-center gap-2 shrink-0 flex-wrap">
+      <div class="flex flex-col sm:items-end gap-1 shrink-0">
         <button
           type="button"
           @click="copyLocalURL"
-          class="px-2.5 py-1.5 rounded-lg border text-xs font-mono cbx-btn-ghost inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+          class="px-2.5 py-1.5 rounded-lg border text-xs font-mono cbx-btn-ghost inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap self-start sm:self-end"
           :title="cubexLocalTip"
         >
           <span class="cbx-dot" :style="{ background: cubexLocal.running ? 'var(--cbx-ok-fg)' : 'var(--cbx-accent-fg)' }" aria-hidden="true"></span>
           <span class="tabular-nums">{{ cubexLocal.access_url || 'http://cubex.local:2026' }}</span>
           <span class="text-[11px] cbx-text-muted">{{ copiedURL ? '已复制' : '复制' }}</span>
         </button>
+        <span class="text-[11px] cbx-text-muted">若 .local 打不开，请关闭浏览器「安全 DNS(DoH)」或改用局域网 IP</span>
       </div>
     </div>
 

@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/zyeyefyass/CubeX/internal/compiler"
 	"github.com/zyeyefyass/CubeX/internal/schema"
 	"gopkg.in/yaml.v3"
 )
@@ -208,20 +209,22 @@ func parseClashNode(p map[string]any) schema.ProxyNode {
 		node.TLS = true
 	}
 
+	p = compiler.SanitizeNodeRawConfig(p)
+
 	if wsOpts, ok := p["ws-opts"].(map[string]any); ok {
-		if path, ok := wsOpts["path"].(string); ok {
+		if path := compiler.UnwrapScalarString(wsOpts["path"]); path != "" {
 			node.Path = path
 		}
 	} else if grpcOpts, ok := p["grpc-opts"].(map[string]any); ok {
-		if sn, ok := grpcOpts["grpc-service-name"].(string); ok {
+		if sn := compiler.UnwrapScalarString(grpcOpts["grpc-service-name"]); sn != "" {
 			node.Path = sn
 		}
 	} else if huOpts, ok := p["httpupgrade-opts"].(map[string]any); ok {
-		if path, ok := huOpts["path"].(string); ok {
+		if path := compiler.UnwrapScalarString(huOpts["path"]); path != "" {
 			node.Path = path
 		}
 	} else if xhOpts, ok := p["xhttp-opts"].(map[string]any); ok {
-		if path, ok := xhOpts["path"].(string); ok {
+		if path := compiler.UnwrapScalarString(xhOpts["path"]); path != "" {
 			node.Path = path
 		}
 	}
@@ -322,15 +325,15 @@ func parseSingboxNode(ob map[string]any) schema.ProxyNode {
 	}
 
 	if transMap, ok := ob["transport"].(map[string]any); ok {
-		node.Network = fmt.Sprintf("%v", transMap["type"])
-		if path, ok := transMap["path"].(string); ok {
+		node.Network = compiler.UnwrapScalarString(transMap["type"])
+		if path := compiler.UnwrapScalarString(transMap["path"]); path != "" {
 			node.Path = path
-		} else if sn, ok := transMap["service_name"].(string); ok {
+		} else if sn := compiler.UnwrapScalarString(transMap["service_name"]); sn != "" {
 			node.Path = sn
 		}
 	}
 
-	node.RawConfig = raw
+	node.RawConfig = compiler.SanitizeNodeRawConfig(raw)
 	return node
 }
 

@@ -270,8 +270,242 @@ func SanitizeAndDeduplicateNodes(nodes []schema.ProxyNode) []schema.ProxyNode {
 	return cleanProxies
 }
 
+// UnwrapScalarString extracts a trimmed scalar string from string, []string, []any, or scalar primitives.
+// Maps are ignored so Go map formatting never leaks into engine configs.
+func UnwrapScalarString(v any) string {
+	switch val := v.(type) {
+	case nil:
+		return ""
+	case string:
+		return strings.TrimSpace(val)
+	case []string:
+		for _, item := range val {
+			if s := strings.TrimSpace(item); s != "" {
+				return s
+			}
+		}
+		return ""
+	case []any:
+		for _, item := range val {
+			if s := UnwrapScalarString(item); s != "" {
+				return s
+			}
+		}
+		return ""
+	case map[string]any, map[string]string, map[any]any:
+		return ""
+	default:
+		return strings.TrimSpace(fmt.Sprintf("%v", val))
+	}
+}
+
+// NormalizeStringSlice preserves slice semantics for fields that genuinely accept []string (e.g. h2-opts.host, http-opts.path).
+func NormalizeStringSlice(v any) []string {
+	switch val := v.(type) {
+	case nil:
+		return nil
+	case []string:
+		out := make([]string, 0, len(val))
+		for _, item := range val {
+			if s := strings.TrimSpace(item); s != "" {
+				out = append(out, s)
+			}
+		}
+		return out
+	case []any:
+		out := make([]string, 0, len(val))
+		for _, item := range val {
+			if s := UnwrapScalarString(item); s != "" {
+				out = append(out, s)
+			}
+		}
+		return out
+	default:
+		if s := UnwrapScalarString(v); s != "" {
+			return []string{s}
+		}
+		return nil
+	}
+}
+
+func toStringKeyMap(v any) (map[string]any, bool) {
+	switch m := v.(type) {
+	case map[string]any:
+		out := make(map[string]any, len(m))
+		for k, val := range m {
+			out[k] = val
+		}
+		return out, true
+	case map[string]string:
+		out := make(map[string]any, len(m))
+		for k, val := range m {
+			out[k] = val
+		}
+		return out, true
+	case map[any]any:
+		out := make(map[string]any, len(m))
+		for k, val := range m {
+			if ks := strings.TrimSpace(fmt.Sprintf("%v", k)); ks != "" {
+				out[ks] = val
+			}
+		}
+		return out, true
+	default:
+		return nil, false
+	}
+}
+
+// NormalizeStringHeaderMap flattens header values (including scalar slices like ["example.com"])
+// into clean strings and deduplicates case-variant Host keys to canonical "Host".
+func NormalizeStringHeaderMap(rawHeaders any) map[string]string {
+	src, ok := toStringKeyMap(rawHeaders)
+	if !ok || len(src) == 0 {
+		return nil
+	}
+	out := make(map[string]string, len(src))
+	exactHostVal := ""
+	foldHostVal := ""
+	for k, v := range src {
+		key := strings.TrimSpace(k)
+		if key == "" {
+			continue
+		}
+		val := UnwrapScalarString(v)
+		if val == "" {
+			continue
+		}
+		if strings.EqualFold(key, "Host") {
+			if key == "Host" {
+				exactHostVal = val
+			} else if foldHostVal == "" {
+				foldHostVal = val
+			}
+			continue
+		}
+		out[key] = val
+	}
+	if exactHostVal != "" {
+		out["Host"] = exactHostVal
+	} else if foldHostVal != "" {
+		out["Host"] = foldHostVal
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
+}
+
+func normalizeRawStringHeaderMap(rawHeaders any) map[string]any {
+	norm := NormalizeStringHeaderMap(rawHeaders)
+	if len(norm) == 0 {
+		return nil
+	}
+	out := make(map[string]any, len(norm))
+	for k, v := range norm {
+		out[k] = v
+	}
+	return out
+}
+
+func normalizeHTTPHeaderSliceMap(rawHeaders any) map[string]any {
+	src, ok := toStringKeyMap(rawHeaders)
+	if !ok || len(src) == 0 {
+		return nil
+	}
+	out := make(map[string]any, len(src))
+	var exactHost, foldHost []string
+	for k, v := range src {
+		key := strings.TrimSpace(k)
+		if key == "" {
+			continue
+		}
+		vals := NormalizeStringSlice(v)
+		if len(vals) == 0 {
+			continue
+		}
+		if strings.EqualFold(key, "Host") {
+			if key == "Host" {
+				exactHost = vals
+			} else if len(foldHost) == 0 {
+				foldHost = vals
+			}
+			continue
+		}
+		out[key] = vals
+	}
+	if len(exactHost) > 0 {
+		out["Host"] = exactHost
+	} else if len(foldHost) > 0 {
+		out["Host"] = foldHost
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
+}
+
+func sanitizeScalarFieldsInMap(m map[string]any, keys ...string) {
+	for _, k := range keys {
+		if v, exists := m[k]; exists {
+			if s := UnwrapScalarString(v); s != "" {
+				m[k] = s
+			} else {
+				delete(m, k)
+			}
+		}
+	}
+}
+
+func sanitizeTransportNestedOpts(sectionKey string, rawVal any) (any, bool) {
+	m, ok := toStringKeyMap(rawVal)
+	if !ok {
+		return nil, false
+	}
+	switch sectionKey {
+	case "ws-opts", "httpupgrade-opts", "xhttp-opts", "transport":
+		sanitizeScalarFieldsInMap(m, "path", "host", "service-name", "service_name", "grpc-service-name", "mode", "early-data-header-name", "type", "sni", "server_name")
+		if hdrRaw, exists := m["headers"]; exists {
+			if norm := normalizeRawStringHeaderMap(hdrRaw); len(norm) > 0 {
+				m["headers"] = norm
+			} else {
+				delete(m, "headers")
+			}
+		}
+	case "grpc-opts":
+		sanitizeScalarFieldsInMap(m, "grpc-service-name", "service-name", "service_name")
+	case "reality-opts":
+		sanitizeScalarFieldsInMap(m, "public-key", "public_key", "short-id", "short_id", "spider-x", "spider_x")
+	case "h2-opts":
+		sanitizeScalarFieldsInMap(m, "path")
+		if hostRaw, exists := m["host"]; exists {
+			if hosts := NormalizeStringSlice(hostRaw); len(hosts) > 0 {
+				m["host"] = hosts
+			} else {
+				delete(m, "host")
+			}
+		}
+	case "http-opts":
+		sanitizeScalarFieldsInMap(m, "method")
+		if pathRaw, exists := m["path"]; exists {
+			if paths := NormalizeStringSlice(pathRaw); len(paths) > 0 {
+				m["path"] = paths
+			} else {
+				delete(m, "path")
+			}
+		}
+		if hdrRaw, exists := m["headers"]; exists {
+			if norm := normalizeHTTPHeaderSliceMap(hdrRaw); len(norm) > 0 {
+				m["headers"] = norm
+			} else {
+				delete(m, "headers")
+			}
+		}
+	}
+	return m, true
+}
+
 // SanitizeNodeRawConfig cleans and normalizes raw map keys from third-party airport subscriptions,
-// strictly guaranteeing that scalar fields (server, port, password, uuid, type) are never arrays.
+// strictly guaranteeing that scalar fields (server, port, password, uuid, type) and nested transport headers are never arrays.
 func SanitizeNodeRawConfig(raw map[string]any) map[string]any {
 	cleaned := make(map[string]any, len(raw))
 	for k, v := range raw {
@@ -281,19 +515,12 @@ func SanitizeNodeRawConfig(raw map[string]any) map[string]any {
 		// String scalar fields: if slice, unwrap first element
 		switch k {
 		case "server", "name", "tag", "type", "password", "uuid", "cipher", "method", "network", "flow", "sni", "servername":
-			switch val := v.(type) {
-			case string:
-				cleaned[k] = strings.TrimSpace(val)
-			case []any:
-				if len(val) > 0 && val[0] != nil {
-					cleaned[k] = strings.TrimSpace(fmt.Sprintf("%v", val[0]))
-				}
-			case []string:
-				if len(val) > 0 {
-					cleaned[k] = strings.TrimSpace(val[0])
-				}
-			default:
-				cleaned[k] = strings.TrimSpace(fmt.Sprintf("%v", val))
+			if s := UnwrapScalarString(v); s != "" {
+				cleaned[k] = s
+			}
+		case "ws-opts", "httpupgrade-opts", "xhttp-opts", "grpc-opts", "reality-opts", "h2-opts", "http-opts", "transport":
+			if sanitized, ok := sanitizeTransportNestedOpts(k, v); ok {
+				cleaned[k] = sanitized
 			}
 		case "port", "server_port":
 			switch val := v.(type) {

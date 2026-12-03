@@ -165,8 +165,8 @@
         :title="`主路由: ${routerName} ${routerVersion}`"
       >
         <img :src="routerLogo" class="w-[18px] h-[18px] sm:w-[20px] sm:h-[20px] object-contain shrink-0" alt="" aria-hidden="true" />
-        <span class="font-semibold cbx-text-main hidden 2xl:inline truncate max-w-[110px]">{{ routerName }}</span>
-        <span class="cbx-text-muted font-mono text-xs hidden 2xl:inline" aria-hidden="true">·</span>
+        <span class="font-semibold cbx-text-main hidden lg:inline truncate max-w-[100px]">{{ routerName }}</span>
+        <span class="cbx-text-muted font-mono text-xs hidden lg:inline" aria-hidden="true">·</span>
         <span class="font-mono text-xs xl:text-[13px] font-semibold truncate max-w-[76px] sm:max-w-none tabular-nums hidden min-[440px]:inline" style="color: var(--cbx-accent-fg);">{{ routerVersion }}</span>
       </div>
 

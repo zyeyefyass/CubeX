@@ -1023,11 +1023,11 @@ func BuildSingBoxWithResolvConfAndSlot(ir *schema.ConfigIR, resolvConfPath strin
 
 		pNet := strings.ToLower(strings.TrimSpace(p.Network))
 		if pNet == "" && p.RawConfig != nil {
-			if n, ok := p.RawConfig["network"].(string); ok {
-				pNet = strings.ToLower(strings.TrimSpace(n))
-			} else if tr, ok := p.RawConfig["transport"].(map[string]any); ok {
-				if t, ok := tr["type"].(string); ok {
-					pNet = strings.ToLower(strings.TrimSpace(t))
+			if n := UnwrapScalarString(p.RawConfig["network"]); n != "" {
+				pNet = strings.ToLower(n)
+			} else if tr, ok := toStringKeyMap(p.RawConfig["transport"]); ok {
+				if t := UnwrapScalarString(tr["type"]); t != "" {
+					pNet = strings.ToLower(t)
 				}
 			}
 		}
@@ -1586,23 +1586,15 @@ func BuildSingBoxWithResolvConfAndSlot(ir *schema.ConfigIR, resolvConfPath strin
 
 			wsPath := p.Path
 
-			if wsOpts, ok := p.RawConfig["ws-opts"].(map[string]any); ok {
+			if wsOpts, ok := toStringKeyMap(p.RawConfig["ws-opts"]); ok {
 
-				if path, ok := wsOpts["path"].(string); ok && path != "" {
+				if path := UnwrapScalarString(wsOpts["path"]); path != "" {
 
 					wsPath = path
 
 				}
 
-				if headers, ok := wsOpts["headers"].(map[string]any); ok && len(headers) > 0 {
-
-					wsHeaders := make(map[string]string)
-
-					for k, v := range headers {
-
-						wsHeaders[k] = fmt.Sprintf("%v", v)
-
-					}
+				if wsHeaders := NormalizeStringHeaderMap(wsOpts["headers"]); len(wsHeaders) > 0 {
 
 					wsMap["headers"] = wsHeaders
 
@@ -1627,33 +1619,32 @@ func BuildSingBoxWithResolvConfAndSlot(ir *schema.ConfigIR, resolvConfPath strin
 
 			huPath := p.Path
 			huHost := ""
-			huHeaders := make(map[string]string)
+			var huHeaders map[string]string
 
-			if huOpts, ok := p.RawConfig["httpupgrade-opts"].(map[string]any); ok {
-				if path, ok := huOpts["path"].(string); ok && path != "" {
+			if huOpts, ok := toStringKeyMap(p.RawConfig["httpupgrade-opts"]); ok {
+				if path := UnwrapScalarString(huOpts["path"]); path != "" {
 					huPath = path
 				}
-				if host, ok := huOpts["host"].(string); ok && host != "" {
+				if host := UnwrapScalarString(huOpts["host"]); host != "" {
 					huHost = host
 				}
-				if headers, ok := huOpts["headers"].(map[string]any); ok {
-					for k, v := range headers {
-						huHeaders[k] = fmt.Sprintf("%v", v)
-						if strings.EqualFold(k, "Host") && huHost == "" {
-							huHost = fmt.Sprintf("%v", v)
-						}
+				if norm := NormalizeStringHeaderMap(huOpts["headers"]); len(norm) > 0 {
+					huHeaders = norm
+					if huHost == "" && norm["Host"] != "" {
+						huHost = norm["Host"]
 					}
 				}
-			} else if trOpts, ok := p.RawConfig["transport"].(map[string]any); ok {
-				if path, ok := trOpts["path"].(string); ok && path != "" {
+			} else if trOpts, ok := toStringKeyMap(p.RawConfig["transport"]); ok {
+				if path := UnwrapScalarString(trOpts["path"]); path != "" {
 					huPath = path
 				}
-				if host, ok := trOpts["host"].(string); ok && host != "" {
+				if host := UnwrapScalarString(trOpts["host"]); host != "" {
 					huHost = host
 				}
-				if headers, ok := trOpts["headers"].(map[string]any); ok {
-					for k, v := range headers {
-						huHeaders[k] = fmt.Sprintf("%v", v)
+				if norm := NormalizeStringHeaderMap(trOpts["headers"]); len(norm) > 0 {
+					huHeaders = norm
+					if huHost == "" && norm["Host"] != "" {
+						huHost = norm["Host"]
 					}
 				}
 			}
@@ -1681,9 +1672,9 @@ func BuildSingBoxWithResolvConfAndSlot(ir *schema.ConfigIR, resolvConfPath strin
 
 			if serviceName == "" {
 
-				if grpcOpts, ok := p.RawConfig["grpc-opts"].(map[string]any); ok {
+				if grpcOpts, ok := toStringKeyMap(p.RawConfig["grpc-opts"]); ok {
 
-					if sn, ok := grpcOpts["grpc-service-name"].(string); ok {
+					if sn := UnwrapScalarString(grpcOpts["grpc-service-name"]); sn != "" {
 
 						serviceName = sn
 

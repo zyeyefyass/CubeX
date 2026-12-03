@@ -127,6 +127,27 @@ func (r *Responder) currentLANIP() net.IP {
 // Start binds 224.0.0.251:5353 and launches a single responder goroutine.
 // If port 5353 is unavailable or multicast is restricted, it degrades gracefully
 // because built-in DNS hosts still serve cubex.local over port 53.
+func detectPreferredMulticastInterface() *net.Interface {
+	topo := netenv.DetectHostTopology("", "")
+	if ifName := strings.TrimSpace(topo.Interface); ifName != "" {
+		if ifi, err := net.InterfaceByName(ifName); err == nil && ifi != nil {
+			if (ifi.Flags&net.FlagUp) != 0 && (ifi.Flags&net.FlagMulticast) != 0 && (ifi.Flags&net.FlagLoopback) == 0 {
+				return ifi
+			}
+		}
+	}
+	return nil
+}
+
+func listenMDNSMulticast(mcastAddr *net.UDPAddr) (*net.UDPConn, error) {
+	if ifi := detectPreferredMulticastInterface(); ifi != nil {
+		if conn, err := net.ListenMulticastUDP("udp4", ifi, mcastAddr); err == nil {
+			return conn, nil
+		}
+	}
+	return net.ListenMulticastUDP("udp4", nil, mcastAddr)
+}
+
 func (r *Responder) Start(parentCtx context.Context, goRunner func(name string, fn func())) {
 	r.mu.Lock()
 	if r.running {
@@ -141,7 +162,7 @@ func (r *Responder) Start(parentCtx context.Context, goRunner func(name string, 
 		return
 	}
 
-	conn, err := net.ListenMulticastUDP("udp4", nil, mcastAddr)
+	conn, err := listenMDNSMulticast(mcastAddr)
 	if err != nil {
 		r.fallbackNote = fmt.Sprintf("宿主机 5353 多播端口受限 (%v)，已由内置 DNS 兜底解析 cubex.local", err)
 		r.mu.Unlock()

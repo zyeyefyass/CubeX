@@ -1798,29 +1798,54 @@ func (s *Server) handleUpgradeGeoData(w http.ResponseWriter, r *http.Request) {
 
 	}
 
-	res, err := s.rosMgr.UpdateGeoData(func() error {
-
+	reloadFn := func() error {
+		if s.engMgr == nil {
+			return nil
+		}
 		_, err := s.engMgr.SwitchEngine(s.engMgr.GetActiveEngine())
-
 		return err
+	}
 
+	if r.URL.Query().Get("async") == "1" {
+		started, alreadyRunning := s.rosMgr.StartGeoDataUpdateAsync(reloadFn, func(res *ros.GeoUpdateResult, err error) {
+			if err == nil && res != nil && res.TotalRules > 0 && s.adblockMgr != nil {
+				s.adblockMgr.SetCachedRules(res.TotalRules)
+			}
+		})
+		sendJSON(w, map[string]any{
+			"success":         true,
+			"status":          "running",
+			"is_updating":     true,
+			"started":         started,
+			"already_running": alreadyRunning,
+		})
+		return
+	}
+
+	type syncOutcome struct {
+		res *ros.GeoUpdateResult
+		err error
+	}
+	doneCh := make(chan syncOutcome, 1)
+	SafeGo("GeoDataSync", func() {
+		res, err := s.rosMgr.UpdateGeoData(reloadFn)
+		if err == nil && res != nil && res.TotalRules > 0 && s.adblockMgr != nil {
+			s.adblockMgr.SetCachedRules(res.TotalRules)
+		}
+		doneCh <- syncOutcome{res: res, err: err}
 	})
 
-	if err != nil {
-
-		sendJSON(w, map[string]any{"success": false, "error": err.Error()})
-
+	select {
+	case out := <-doneCh:
+		if out.err != nil {
+			sendJSON(w, map[string]any{"success": false, "error": out.err.Error()})
+			return
+		}
+		sendJSON(w, out.res)
+	case <-r.Context().Done():
+		// Client closed HTTP connection; detached background update keeps running to completion.
 		return
-
 	}
-
-	if res.TotalRules > 0 {
-
-		s.adblockMgr.SetCachedRules(res.TotalRules)
-
-	}
-
-	sendJSON(w, res)
 
 }
 

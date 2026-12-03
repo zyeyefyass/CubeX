@@ -3910,7 +3910,7 @@ const IPPerspectiveModal = defineAsyncComponent(() => import('./components/modal
 const ConsoleAuthModal = defineAsyncComponent(() => import('./components/modals/ConsoleAuthModal.vue'))
 import { frameScheduler } from './utils/scheduler'
 import { GeekCommandController, bindGeekCommandPalette } from './utils/command-palette'
-import { apiFetch, configureApiClient } from './utils/apiFetch'
+import { apiFetch, configureApiClient, translateRequestError } from './utils/apiFetch'
 import { freezeTelemetryPayload } from './utils/perf-freeze.js'
 import { formatBytes } from './utils/format.js'
 import { copyTextToClipboard } from './utils/clipboard.js'
@@ -3949,8 +3949,8 @@ if (typeof window !== 'undefined' && !window.__cubexNativeFetch) {
       return res
     } catch (err) {
       if (tracker) tracker.done()
-      if (err?.name === 'AbortError' || err === 'engine-switching-silence') {
-        return new Response(JSON.stringify({ ok: false, aborted: true }), { status: 200, headers: { 'Content-Type': 'application/json' } })
+      if (err?.name === 'AbortError' || err?.name === 'TimeoutError' || err?.isAborted || err === 'engine-switching-silence' || /signal is aborted/i.test(String(err?.message || ''))) {
+        return new Response(JSON.stringify({ ok: false, aborted: true, message: translateRequestError(err) }), { status: 200, headers: { 'Content-Type': 'application/json' } })
       }
       throw err
     }
@@ -4113,6 +4113,23 @@ const mainRouterPlatform = computed(() => {
       name: 'RouterOS',
       version: ver,
       logo: '/host-routeros.svg'
+    }
+  }
+  const fp = info.router_fingerprint || {}
+  const fpBrand = (fp.brand || '').trim()
+  const fpFamily = (fp.family || '').toLowerCase()
+  const fpPlatform = (fp.recommended_platform || '').toLowerCase()
+  const fpIp = (fp.gateway_ip || '').trim()
+  const fpLogoMap = {
+    routeros: '/host-routeros.svg',
+    ikuai: '/host-ikuai.svg',
+    openwrt: '/host-openwrt.svg',
+  }
+  if (fpBrand) {
+    return {
+      name: fpBrand,
+      version: fpIp || '--',
+      logo: fpLogoMap[fpFamily] || fpLogoMap[fpPlatform] || '/host-generic-router.svg'
     }
   }
   return {
@@ -12784,7 +12801,7 @@ async function runSecurityAudit() {
 
   securityAudit.value.loading = true
 
-  showToast('正在执行 6 项网络防泄露安全检查...')
+  showToast('正在执行全维度网络防泄露安全检查...')
 
   try {
 
@@ -13894,7 +13911,7 @@ async function triggerOneClickHotUpgrade(force = true) {
 
     const url = force === true ? '/api/v1/upgrade/panel?force=true' : '/api/v1/upgrade/panel'
 
-    const res = await apiFetch(url, { method: 'POST', timeoutMs: 120000 })
+    const res = await apiFetch(url, { method: 'POST', timeoutMs: 300000 })
 
     if (res.status === 401) {
       authState.value.enabled = true
@@ -13927,7 +13944,7 @@ async function triggerOneClickHotUpgrade(force = true) {
 
   } catch (e) {
 
-    showToast(`热更请求异常: ${e.message}`, true)
+    showToast(`热更请求异常: ${translateRequestError(e)}`, true)
 
   } finally {
 
@@ -13953,7 +13970,7 @@ async function upgradePanel(force = false) {
 
     const url = force === true ? '/api/v1/upgrade/panel?force=true' : '/api/v1/upgrade/panel'
 
-    const res = await apiFetch(url, { method: 'POST', timeoutMs: 120000 })
+    const res = await apiFetch(url, { method: 'POST', timeoutMs: 300000 })
 
     if (res.status === 401) {
       authState.value.enabled = true
@@ -14000,9 +14017,10 @@ async function upgradePanel(force = false) {
 
   } catch (e) {
 
-    panelUpgradeLog.value = `请求异常: ${e.message}`
+    const msg = translateRequestError(e)
+    panelUpgradeLog.value = `请求异常: ${msg}`
 
-    showToast(`请求异常: ${e.message}`, true)
+    showToast(`请求异常: ${msg}`, true)
 
   } finally {
 
@@ -14116,7 +14134,7 @@ async function upgradeCore(type) {
   try {
 
     const res = await apiFetch('/api/v1/upgrade/core', {
-      timeoutMs: 120000,
+      timeoutMs: 300000,
 
       method: 'POST',
 
@@ -14156,9 +14174,10 @@ async function upgradeCore(type) {
 
   } catch (e) {
 
-    coreUpgradeLog.value = `❌ [${new Date().toLocaleTimeString()}] ${type} 请求异常: ${e.message}`
+    const msg = translateRequestError(e)
+    coreUpgradeLog.value = `❌ [${new Date().toLocaleTimeString()}] ${type} 请求异常: ${msg}`
 
-    showToast(`${type} 内核更新请求异常: ${e.message}`)
+    showToast(`${type} 内核更新请求异常: ${msg}`)
 
   } finally {
 
@@ -14208,79 +14227,99 @@ async function fetchGeoDataStatus(check = false) {
 
 }
 
+async function applyGeoUpdateSuccessPayload(data) {
+  const timeStr = new Date().toLocaleTimeString()
+  const syncedRules = data.total_rules ?? geodataStatus.value.total_rules ?? 0
+  geodataStatus.value = {
+    ...geodataStatus.value,
+    ...data,
+    has_update: false,
+    total_rules: syncedRules,
+    last_updated: data.updated_at || timeStr,
+  }
+  if (adblockStats.value) {
+    adblockStats.value.total_rules = syncedRules
+  }
+  geodataLastUpdateText.value = `${timeStr} 规则库已同步`
+  const ruleCountStr = syncedRules ? syncedRules.toLocaleString() : '--'
+  geoUpdateLog.value = `🎉 [${timeStr}] 规则库更新完毕！已成功同步 ${data.files_updated || geodataStatus.value.rules_count || 105} 套规则库，全网生效规则达 ${ruleCountStr} 条，内存路由引擎已热重载生效。`
+  showToast(`🎉 规则库更新完毕！全网 ${ruleCountStr} 条规则已装载生效`)
+  await fetchSystemOverview()
+}
+
 async function updateGeoData() {
-
+  if (updatingGeo.value) return
   updatingGeo.value = true
-
-  geoUpdateLog.value = `⏳ 正在全速同步全套 ${geodataStatus.value.rules_count || 105} 套 Geo 基础库及 MRS/SRS 分流规则集...`
-
-  showToast(`⏳ 正在通过 CDN 镜像全速拉取 ${geodataStatus.value.rules_count || 105} 套分流与去广告规则包...`)
+  const totalRuleSets = geodataStatus.value.rules_count || 105
+  geoUpdateLog.value = `⏳ 正在后台启动全套 ${totalRuleSets} 套 Geo 基础库及 MRS/SRS 分流规则集同步...`
+  showToast(`⏳ 已启动后台全速同步 ${totalRuleSets} 套分流与去广告规则包...`)
 
   try {
-
-    const res = await apiFetch('/api/v1/upgrade/geodata', {
-      timeoutMs: 120000, method: 'POST' })
-
+    const res = await apiFetch('/api/v1/upgrade/geodata?async=1', {
+      timeoutMs: 30000,
+      method: 'POST',
+    })
     const data = await res.json()
 
-    const timeStr = new Date().toLocaleTimeString()
-
-    if (data.success !== false) {
-
-      const syncedRules = data.total_rules ?? geodataStatus.value.total_rules ?? 0
-
-      geodataStatus.value = {
-
-        ...geodataStatus.value,
-
-        ...data,
-
-        has_update: false,
-
-        total_rules: syncedRules,
-
-        last_updated: data.updated_at || timeStr
-
+    if (data && (data.status === 'running' || data.is_updating)) {
+      const startedAt = Date.now()
+      const maxPollMs = 280000
+      while (Date.now() - startedAt < maxPollMs) {
+        await new Promise((r) => setTimeout(r, 2000))
+        try {
+          const stRes = await apiFetch('/api/v1/upgrade/geodata', { timeoutMs: 15000 })
+          const st = await stRes.json()
+          if (st && typeof st === 'object') {
+            const elapsedSec = Math.max(1, Math.round((Date.now() - startedAt) / 1000))
+            if (st.is_updating) {
+              const curFiles = st.files_count ?? geodataStatus.value.files_count ?? 0
+              const targetFiles = st.rules_count || totalRuleSets
+              geoUpdateLog.value = `⏳ 规则库后台全速同步中（已耗时 ${elapsedSec}s · 已装 ${curFiles}/${targetFiles} 套）...`
+              continue
+            }
+            if (st.last_error) {
+              const timeStr = new Date().toLocaleTimeString()
+              geoUpdateLog.value = `⚠️ [${timeStr}] 规则库更新反馈: ${st.last_error}`
+              showToast(`⚠️ 规则库更新异常: ${st.last_error}`)
+              return
+            }
+            const payload = st.last_result || {
+              success: st.last_success !== false,
+              total_rules: st.total_rules,
+              files_updated: st.files_count,
+              updated_at: st.last_updated,
+              files: st.files,
+            }
+            geodataStatus.value = { ...geodataStatus.value, ...st, is_updating: false }
+            await applyGeoUpdateSuccessPayload(payload)
+            return
+          }
+        } catch (_) {
+          // Transient polling hiccup: keep polling silently until backend finishes.
+        }
       }
-
-      if (adblockStats.value) {
-
-        adblockStats.value.total_rules = syncedRules
-
-      }
-
-      geodataLastUpdateText.value = `${timeStr} 规则库已同步`
-
-      const ruleCountStr = syncedRules ? syncedRules.toLocaleString() : '--'
-
-      geoUpdateLog.value = `🎉 [${timeStr}] 规则库更新完毕！已成功同步 ${data.files_updated || geodataStatus.value.rules_count || 105} 套规则库，全网生效规则达 ${ruleCountStr} 条，内存路由引擎已热重载生效。`
-
-      showToast(`🎉 规则库更新完毕！全网 ${ruleCountStr} 条规则已装载生效`)
-
-      await fetchSystemOverview()
-
-    } else {
-
-      geoUpdateLog.value = `⚠️ [${timeStr}] 规则库更新反馈: ${data.error || '部分镜像规则同步超时'}`
-
-      showToast(`⚠️ 规则库更新异常: ${data.error || '部分规则同步超时'}`)
-
+      const timeStr = new Date().toLocaleTimeString()
+      geoUpdateLog.value = `⚠️ [${timeStr}] 规则库后台同步耗时较长，请稍候点击刷新查看最终状态`
+      showToast('规则库仍在后台同步中，请稍候查看结果')
+      return
     }
 
-  } catch (e) {
-
     const timeStr = new Date().toLocaleTimeString()
-
-    geoUpdateLog.value = `⚠️ [${timeStr}] 规则库更新请求异常: ${e.message}`
-
-    showToast(`规则库更新请求异常: ${e.message}`)
-
+    if (data && data.success !== false) {
+      await applyGeoUpdateSuccessPayload(data)
+    } else {
+      const errText = data?.error || '部分镜像规则同步超时'
+      geoUpdateLog.value = `⚠️ [${timeStr}] 规则库更新反馈: ${errText}`
+      showToast(`⚠️ 规则库更新异常: ${errText}`)
+    }
+  } catch (e) {
+    const timeStr = new Date().toLocaleTimeString()
+    const msg = translateRequestError(e, '规则库同步请求连接异常')
+    geoUpdateLog.value = `⚠️ [${timeStr}] 规则库更新请求异常: ${msg}`
+    showToast(`规则库更新请求异常: ${msg}`)
   } finally {
-
     updatingGeo.value = false
-
   }
-
 }
 
 async function probeAllFourDimensions() {

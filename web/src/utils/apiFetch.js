@@ -14,6 +14,48 @@ export function configureApiClient({ onUnauthorized, onError, defaultTimeoutMs }
   }
 }
 
+export function translateRequestError(err, fallback = '网络请求异常') {
+  if (!err) return fallback
+  if (typeof err === 'string') {
+    if (/signal is aborted|aborted without reason|The user aborted a request/i.test(err)) {
+      return '请求等待超时或连接被浏览器中断，后台仍会自动收尾，请稍候刷新查看状态'
+    }
+    return err || fallback
+  }
+  const msg = String(err.message || '')
+  if (
+    err.name === 'AbortError' ||
+    err.name === 'TimeoutError' ||
+    err.isAborted ||
+    /signal is aborted|aborted without reason|The user aborted a request/i.test(msg)
+  ) {
+    if (err.isTimeout || err.name === 'TimeoutError') {
+      return '请求等待超时，服务端仍在后台处理或网络链路较慢，请稍候查看结果'
+    }
+    return '请求连接已中断或等待超时，后台仍将继续执行，请稍候刷新查看结果'
+  }
+  return msg || fallback
+}
+
+function normalizeAbortError(err, didTimeout = false) {
+  const msg = String(err?.message || '')
+  const isAbortLike =
+    didTimeout ||
+    err?.name === 'AbortError' ||
+    err?.name === 'TimeoutError' ||
+    /signal is aborted|aborted without reason|The user aborted a request/i.test(msg)
+  if (!isAbortLike) return err
+
+  const friendly = didTimeout
+    ? '请求等待超时，服务端仍在后台处理或网络链路较慢，请稍候查看结果'
+    : '请求连接已中断或等待超时，请稍后刷新查看状态'
+  const normalized = new Error(friendly)
+  normalized.name = err?.name || (didTimeout ? 'TimeoutError' : 'AbortError')
+  normalized.isAborted = true
+  normalized.isTimeout = Boolean(didTimeout || err?.name === 'TimeoutError')
+  return normalized
+}
+
 export async function apiFetch(url, options = {}) {
   const {
     timeoutMs = clientConfig.defaultTimeoutMs,
@@ -40,11 +82,23 @@ export async function apiFetch(url, options = {}) {
 
   let controller = null
   let timer = null
+  let didTimeout = false
   let signal = fetchOpts.signal
   if (!signal && timeoutMs > 0 && typeof AbortController !== 'undefined') {
     controller = new AbortController()
     signal = controller.signal
-    timer = setTimeout(() => controller.abort(), timeoutMs)
+    timer = setTimeout(() => {
+      didTimeout = true
+      try {
+        if (typeof DOMException !== 'undefined') {
+          controller.abort(new DOMException('请求等待超时', 'TimeoutError'))
+        } else {
+          controller.abort()
+        }
+      } catch (_) {
+        controller.abort()
+      }
+    }, timeoutMs)
   }
 
   const requester = (typeof window !== 'undefined' && window.__cubexNativeFetch)
@@ -61,10 +115,11 @@ export async function apiFetch(url, options = {}) {
     }
     return res
   } catch (err) {
-    if (notifyError && clientConfig.onError && err?.name !== 'AbortError') {
-      clientConfig.onError(err?.message || '网络请求异常')
+    const normalizedErr = normalizeAbortError(err, didTimeout)
+    if (notifyError && clientConfig.onError && !normalizedErr?.isAborted && normalizedErr?.name !== 'AbortError') {
+      clientConfig.onError(translateRequestError(normalizedErr))
     }
-    throw err
+    throw normalizedErr
   } finally {
     if (timer) clearTimeout(timer)
   }

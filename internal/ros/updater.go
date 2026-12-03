@@ -136,6 +136,9 @@ type Manager struct {
 	localVerExecHook   func(binPath string, args ...string) ([]byte, error)
 	latestMihomoVerFn  func() (string, error)
 	latestSingboxVerFn func() (string, error)
+
+	lastGeoResult *GeoUpdateResult
+	lastGeoError  string
 }
 
 func (m *Manager) getHTTPClient() *http.Client {
@@ -1457,7 +1460,7 @@ func (m *Manager) TriggerROSFirmwareUpgrade() error {
 // ──────────────────────────────────────────────
 
 func (m *Manager) getLocalPanelVersion() string {
-	return "v10.1.6"
+	return "v10.1.7"
 
 }
 
@@ -2378,6 +2381,16 @@ func (m *Manager) GetFullPlatformInfo() (connected bool, platformName string) {
 }
 
 func (m *Manager) downloadFile(rawURL, destPath string) error {
+	return m.downloadFileContext(context.Background(), rawURL, destPath)
+}
+
+func (m *Manager) downloadFileContext(ctx context.Context, rawURL, destPath string) error {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 
 	cleanGitHubURL := rawURL
 
@@ -2403,7 +2416,7 @@ func (m *Manager) downloadFile(rawURL, destPath string) error {
 
 	// Determine dynamic timeout & min file size based on payload type
 
-	timeout := 60 * time.Second
+	timeout := 35 * time.Second
 
 	minSize := int64(100)
 
@@ -2424,8 +2437,11 @@ func (m *Manager) downloadFile(rawURL, destPath string) error {
 	// Helper to stream write and validate without buffering entire file in memory
 
 	streamDownload := func(client *http.Client, reqURL string) error {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 
-		req, err := http.NewRequest(http.MethodGet, reqURL, nil)
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, reqURL, nil)
 
 		if err != nil {
 
@@ -2604,6 +2620,10 @@ func (m *Manager) downloadFile(rawURL, destPath string) error {
 	var lastErr error
 
 	for _, targetURL := range candidates {
+		if ctx.Err() != nil {
+			lastErr = ctx.Err()
+			break
+		}
 
 		if err := streamDownload(client, targetURL); err == nil {
 
@@ -3891,6 +3911,12 @@ type GeoDataStatus struct {
 	RecentLogs []string `json:"recent_logs"`
 
 	IsUpdating bool `json:"is_updating"`
+
+	LastError string `json:"last_error,omitempty"`
+
+	LastSuccess bool `json:"last_success"`
+
+	LastResult *GeoUpdateResult `json:"last_result,omitempty"`
 }
 
 type GeoUpdateResult struct {
@@ -5907,6 +5933,8 @@ func (m *Manager) readLocalGeoSnapshot() localGeoSnapshot {
 func (m *Manager) GetGeoDataStatus() *GeoDataStatus {
 	m.mu.Lock()
 	isUp := m.isUpdatingGeo
+	lastErr := m.lastGeoError
+	lastRes := m.lastGeoResult
 	m.mu.Unlock()
 
 	snap := m.readLocalGeoSnapshot()
@@ -5921,6 +5949,9 @@ func (m *Manager) GetGeoDataStatus() *GeoDataStatus {
 		GeoSiteSize:    snap.GeoSiteSize,
 		GeoSiteUpdated: snap.GeoSiteUpdated,
 		IsUpdating:     isUp,
+		LastError:      lastErr,
+		LastSuccess:    lastRes != nil && lastRes.Success,
+		LastResult:     lastRes,
 		Files:          make([]GeoRuleFile, 0, len(allGeoRuleDefs)),
 		RecentLogs:     snap.RecentLogs,
 	}
@@ -6062,30 +6093,54 @@ func (m *Manager) fetch217HeidaiMeta() (int, string) {
 
 // UpdateGeoData downloads the latest GeoIP, GeoSite, and 39 217heidai MRS/SRS rules, saves metadata, and reloads core.
 
-func (m *Manager) UpdateGeoData(reloadCoreFn func() error) (*GeoUpdateResult, error) {
-
+func (m *Manager) claimGeoUpdateSlot() bool {
 	m.mu.Lock()
-
+	defer m.mu.Unlock()
 	if m.isUpdatingGeo {
-
-		m.mu.Unlock()
-
-		return nil, fmt.Errorf("规则库正在全速同步中，请稍候...")
-
+		return false
 	}
-
 	m.isUpdatingGeo = true
+	m.lastGeoError = ""
+	m.lastGeoResult = nil
+	return true
+}
 
-	m.mu.Unlock()
+// StartGeoDataUpdateAsync launches a detached background Geo/rule sync under singleflight protection.
+func (m *Manager) StartGeoDataUpdateAsync(reloadCoreFn func() error, onComplete func(*GeoUpdateResult, error)) (started bool, alreadyRunning bool) {
+	if !m.claimGeoUpdateSlot() {
+		return false, true
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 4*time.Minute)
+		defer cancel()
+		res, err := m.executeGeoDataUpdateLocked(ctx, reloadCoreFn)
+		if onComplete != nil {
+			onComplete(res, err)
+		}
+	}()
+	return true, false
+}
 
+func (m *Manager) UpdateGeoData(reloadCoreFn func() error) (*GeoUpdateResult, error) {
+	if !m.claimGeoUpdateSlot() {
+		return nil, fmt.Errorf("规则库正在全速同步中，请稍候...")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Minute)
+	defer cancel()
+	return m.executeGeoDataUpdateLocked(ctx, reloadCoreFn)
+}
+
+func (m *Manager) executeGeoDataUpdateLocked(ctx context.Context, reloadCoreFn func() error) (finalRes *GeoUpdateResult, finalErr error) {
 	defer func() {
-
 		m.mu.Lock()
-
 		m.isUpdatingGeo = false
-
+		if finalErr != nil {
+			m.lastGeoError = finalErr.Error()
+		} else {
+			m.lastGeoError = ""
+		}
+		m.lastGeoResult = finalRes
 		m.mu.Unlock()
-
 	}()
 
 	res := &GeoUpdateResult{
@@ -6153,12 +6208,18 @@ func (m *Manager) UpdateGeoData(reloadCoreFn func() error) (*GeoUpdateResult, er
 			defer wg.Done()
 
 			for job := range jobs {
+				if ctx.Err() != nil {
+					mu.Lock()
+					res.Logs = append(res.Logs, fmt.Sprintf("⚠️ %s 同步中止: 总体更新超时", job.def.Name))
+					mu.Unlock()
+					continue
+				}
 
 				tmpPath := job.dest + ".tmp"
 
 				targetURL := m.optimizeURL(job.def.URL)
 
-				if err := m.downloadFile(targetURL, tmpPath); err != nil {
+				if err := m.downloadFileContext(ctx, targetURL, tmpPath); err != nil {
 
 					mu.Lock()
 

@@ -688,6 +688,40 @@ func (s *Server) handleSecurityRadar(w http.ResponseWriter, r *http.Request) {
 	report := security.RunSecurityAudit(ir)
 
 	// 联动宿主底座安全与路由巡检 (RouterOS, 爱快 iKuai 或 OpenWrt)
+	appendHostLinkageItem := func(ok bool, details string, specs string, warnRec string, logPass string, logWarn string) {
+		item := security.SecurityTestItem{
+			ID:             "host_router_linkage",
+			Name:           "主路由底座联动策略与防泄露巡检",
+			Category:       "宿主联动",
+			RiskLevel:      security.RiskHigh,
+			TechnicalSpecs: specs,
+		}
+		if ok {
+			item.Status = security.StatusPass
+			item.Score = 100
+			item.Details = details
+			item.Remediated = true
+			report.AuditLogs = append(report.AuditLogs, logPass)
+		} else {
+			item.Status = security.StatusWarn
+			item.Score = 85
+			item.Details = details
+			item.Recommendation = warnRec
+			report.CanAutoRemediate = true
+			if report.TotalScore > 85 {
+				report.TotalScore = 85
+				report.SecurityRating = "良好防护 (建议一键自愈)"
+			}
+			report.AuditLogs = append(report.AuditLogs, logWarn)
+		}
+		report.Items = append(report.Items, item)
+		if ok && report.TotalScore >= 100 {
+			report.Summary = fmt.Sprintf("所有 %d 项核心防泄露与宿主底座联动体检全量通过！DNS 0 明文回退、WebRTC Fake-IP 隔离、Apple Type 65 清洗、ECS 隐私保护与主路由回指均处于最高防御级别。", len(report.Items))
+		} else if !ok && report.TotalScore == 85 {
+			report.Summary = fmt.Sprintf("前 6 项核心防泄露检测均已通过，第 %d 项「主路由底座联动策略与防泄露巡检」存在待加固项（85/100），点击【一键立即自愈】即可自动补齐。", len(report.Items))
+		}
+	}
+
 	if s.hostMgr != nil {
 		hostCfg := s.hostMgr.GetConfig()
 		cached := s.hostMgr.GetCachedHostInfo()
@@ -699,18 +733,15 @@ func (s *Server) handleSecurityRadar(w http.ResponseWriter, r *http.Request) {
 			reportROS, err := s.rosMgr.InspectRouting()
 			ts := time.Now().Format("15:04:05")
 			if err == nil && reportROS != nil {
-				if reportROS.AllOK {
-					report.AuditLogs = append(report.AuditLogs, fmt.Sprintf("[%s] 🚀 [RouterOS底座联动] table cubex 策略路由、FastTrack 白名单与 Netwatch 逃生探针状态极佳", ts))
-				} else {
-					report.AuditLogs = append(report.AuditLogs, fmt.Sprintf("[%s] ⚠️ [RouterOS底座联动] 检测到底层策略路由或防火墙项待加固 (请点击【一键自愈与规则加固】自动注入)", ts))
-					report.CanAutoRemediate = true
-					if report.TotalScore > 85 {
-						report.TotalScore = 85
-						report.SecurityRating = "良好防护 (建议一键自愈)"
-					}
-				}
+				appendHostLinkageItem(
+					reportROS.AllOK,
+					fmt.Sprintf("RouterOS table cubex 策略路由、198.18.0.0/15 回指与 FastTrack 防旁路检查 (状态: %v)", reportROS.AllOK),
+					"table cubex · 198.18.0.0/15 · FastTrack 豁免 · Netwatch 逃生",
+					"点击【一键立即自愈】自动同步策略路由、FastTrack 白名单与 Netwatch 0秒逃生探针",
+					fmt.Sprintf("[%s] 🚀 [RouterOS底座联动] table cubex 策略路由、FastTrack 白名单与 Netwatch 逃生探针状态极佳", ts),
+					fmt.Sprintf("[%s] ⚠️ [RouterOS底座联动] 检测到底层策略路由或防火墙项待加固 (请点击【一键立即自愈】自动注入)", ts),
+				)
 			}
-
 		} else if isIKuai && hostCfg.Host != "" {
 			client := ikuai.NewClient(ikuai.Config{
 				Host:     hostCfg.Host,
@@ -722,16 +753,14 @@ func (s *Server) handleSecurityRadar(w http.ResponseWriter, r *http.Request) {
 			hasRoute, hasDNS, details, err := client.InspectRouting(cubexIP)
 			ts := time.Now().Format("15:04:05")
 			if err == nil {
-				if hasRoute && hasDNS {
-					report.AuditLogs = append(report.AuditLogs, fmt.Sprintf("[%s] 🚀 [爱快底座联动] %s (旁路静态回指与 DHCP 状态极佳)", ts, details))
-				} else {
-					report.AuditLogs = append(report.AuditLogs, fmt.Sprintf("[%s] ⚠️ [爱快底座联动] %s (请点击【一键自愈与规则加固】自动注入)", ts, details))
-					report.CanAutoRemediate = true
-					if report.TotalScore > 85 {
-						report.TotalScore = 85
-						report.SecurityRating = "良好防护 (建议一键自愈)"
-					}
-				}
+				appendHostLinkageItem(
+					hasRoute && hasDNS,
+					details,
+					"iKuai 198.18.0.0/15 静态回指 · DHCP Option 6 联动",
+					"点击【一键立即自愈】自动下发爱快 198.18.0.0/15 静态回指与 DHCP DNS 联动规则",
+					fmt.Sprintf("[%s] 🚀 [爱快底座联动] %s (旁路静态回指与 DHCP 状态极佳)", ts, details),
+					fmt.Sprintf("[%s] ⚠️ [爱快底座联动] %s (请点击【一键立即自愈】自动注入)", ts, details),
+				)
 			}
 		} else if isOpenWrt {
 			client := openwrt.NewClient(openwrt.Config{
@@ -744,19 +773,16 @@ func (s *Server) handleSecurityRadar(w http.ResponseWriter, r *http.Request) {
 			hasRoute, hasDNS, details, err := client.InspectRouting(cubexIP)
 			ts := time.Now().Format("15:04:05")
 			if err == nil {
-				if hasRoute && hasDNS {
-					report.AuditLogs = append(report.AuditLogs, fmt.Sprintf("[%s] 🚀 [OpenWrt底座联动] %s (旁路静态回指与 DHCP 状态极佳)", ts, details))
-				} else {
-					report.AuditLogs = append(report.AuditLogs, fmt.Sprintf("[%s] ⚠️ [OpenWrt底座联动] %s (请点击【一键自愈与规则加固】自动注入)", ts, details))
-					report.CanAutoRemediate = true
-					if report.TotalScore > 85 {
-						report.TotalScore = 85
-						report.SecurityRating = "良好防护 (建议一键自愈)"
-					}
-				}
+				appendHostLinkageItem(
+					hasRoute && hasDNS,
+					details,
+					"OpenWrt 198.18.0.0/15 回指 · firewall4 Flow Offloading 豁免",
+					"点击【一键立即自愈】自动注入 OpenWrt 回指路由、Flow Offloading 豁免与 dnsmasq 防环路配置",
+					fmt.Sprintf("[%s] 🚀 [OpenWrt底座联动] %s (旁路静态回指与 DHCP 状态极佳)", ts, details),
+					fmt.Sprintf("[%s] ⚠️ [OpenWrt底座联动] %s (请点击【一键立即自愈】自动注入)", ts, details),
+				)
 			}
 		}
-
 	}
 
 	sendJSON(w, report)
