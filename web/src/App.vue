@@ -1387,7 +1387,7 @@
 
                 :class="[
 
-                  'cbx-card hover:border-sky-400/40 transition-all duration-300 shadow-xl relative p-4 sm:p-5 space-y-4',
+                  'cbx-card cbx-policy-card hover:border-sky-400/40 transition-[transform,border-color] duration-200 shadow-xl relative p-4 sm:p-5 space-y-4',
 
                   draggedGroupIndex === grpIdx ? 'opacity-40 scale-[0.98] border-cyan-400 shadow-2xl shadow-sky-500/20 ring-1 ring-cyan-400/50' : '',
 
@@ -1481,7 +1481,29 @@
 
                   </div>
 
-                  <div class="shrink-0 flex items-center gap-2">
+                  <div class="shrink-0 flex items-center gap-2 flex-wrap justify-end max-w-full">
+
+                    <select
+
+                      v-if="(groupAddableOptionsMap[grp.name] || []).length > 0"
+
+                      name="add-outbound"
+
+                      :aria-label="`为 ${cleanGroupNameMap[grp.name] || grp.name} 增加出站`"
+
+                      @change="restoreCandidateToGroup(grp, $event.target.value); $event.target.value = ''"
+
+                      class="cbx-btn-ghost text-xs font-semibold px-2.5 py-1 rounded-xl whitespace-nowrap max-w-[120px] cursor-pointer">
+
+                      <option value="" disabled selected>+ 增加出站</option>
+
+                      <option v-for="opt in groupAddableOptionsMap[grp.name]" :key="opt.value" :value="opt.value">
+
+                        {{ opt.label }}
+
+                      </option>
+
+                    </select>
 
                     <span :class="[
 
@@ -1535,7 +1557,7 @@
 
                     :class="[
 
-                      'w-full aspect-[3/2] rounded-2xl text-left transition-all duration-200 border select-none cursor-pointer relative group flex flex-col justify-between p-2 sm:p-2.5',
+                      'w-full aspect-[3/2] rounded-2xl text-left transition-[transform,border-color] duration-200 border select-none cursor-pointer relative group flex flex-col justify-between p-2 sm:p-2.5',
 
                       isDirectActive(grp)
 
@@ -1555,7 +1577,7 @@
 
                         :class="[
 
-                          'w-full h-full object-cover transition-all duration-300 group-hover:scale-105',
+                          'w-full h-full object-cover transition-transform duration-200 group-hover:scale-105',
 
                           isDirectActive(grp) ? 'opacity-95' : 'opacity-85 group-hover:opacity-100'
 
@@ -1651,7 +1673,7 @@
 
                         :class="[
 
-                          'w-full aspect-[3/2] rounded-2xl text-left transition-all duration-300 border select-none cursor-pointer relative group flex flex-col justify-between p-2 sm:p-2.5',
+                          'w-full aspect-[3/2] rounded-2xl text-left transition-[transform,border-color] duration-200 border select-none cursor-pointer relative group flex flex-col justify-between p-2 sm:p-2.5',
 
                           isRegionActiveInGroup(grp, reg)
 
@@ -1669,7 +1691,7 @@
 
                             :class="[
 
-                              'w-full h-full object-cover transition-all duration-300 group-hover:scale-105',
+                              'w-full h-full object-cover transition-transform duration-200 group-hover:scale-105',
 
                               isRegionActiveInGroup(grp, reg) ? 'opacity-95' : 'opacity-85 group-hover:opacity-100'
 
@@ -1763,7 +1785,7 @@
 
                       :class="[
 
-                        'w-full aspect-[3/2] rounded-2xl text-left transition-all duration-300 border select-none cursor-pointer relative group flex flex-col justify-between p-2 sm:p-2.5',
+                        'w-full aspect-[3/2] rounded-2xl text-left transition-[transform,border-color] duration-200 border select-none cursor-pointer relative group flex flex-col justify-between p-2 sm:p-2.5',
 
                         isRejectActive(grp)
 
@@ -1781,7 +1803,7 @@
 
                           :class="[
 
-                            'w-full h-full object-cover transition-all duration-300 group-hover:scale-105',
+                            'w-full h-full object-cover transition-transform duration-200 group-hover:scale-105',
 
                             isRejectActive(grp) ? 'opacity-95' : 'opacity-85 group-hover:opacity-100'
 
@@ -1856,40 +1878,6 @@
                         </span>
 
                       </div>
-
-                    </div>
-
-                    <!-- 4. 增加出站候选项 -->
-
-                    <div v-if="hasAddableOutbounds(grp)"
-
-                      class="w-full aspect-[3/2] p-2 sm:p-2.5 rounded-2xl border border-dashed cbx-sub-card hover:border-sky-400/60 flex flex-col items-center justify-center transition select-none group">
-
-                      <CbxIcon name="plus" :size="18" class="cbx-text-sub group-hover:text-sky-600 dark:group-hover:text-cyan-300 mb-1 transition" />
-
-                      <select
-
-                        @change="restoreCandidateToGroup(grp, $event.target.value); $event.target.value = ''"
-
-                        class="w-full text-[10px] font-mono font-semibold py-1 px-1 rounded-lg appearance-none text-center cursor-pointer">
-
-                        <option value="" disabled selected>增加出站</option>
-
-                        <option v-if="canAddCandidate(grp, 'DIRECT')" value="DIRECT">国内直连</option>
-
-                        <option v-for="r in (excludedRegionsMap[grp.name] || [])" :key="r.id" :value="r.id">
-
-                          {{ r.name }}
-
-                        </option>
-
-                        <option v-if="canAddCandidate(grp, 'CUSTOM')" value="CUSTOM">自建</option>
-
-                        <option v-if="canAddCandidate(grp, 'OTHERS')" value="OTHERS">其它</option>
-
-                        <option v-if="grp.name.includes('漏网之鱼') && canAddCandidate(grp, 'REJECT')" value="REJECT">拒绝</option>
-
-                      </select>
 
                     </div>
 
@@ -16966,65 +16954,43 @@ function isCandidateExcluded(grpName, candKey) {
 
 }
 
-function canAddCandidate(grp, candKey) {
-
-  if (!grp || !grp.name) return false
-
-  if (isChinaGroup(grp)) {
-
-    return candKey === 'DIRECT' && isCandidateExcluded(grp.name, 'DIRECT')
-
+// 按策略组名称缓存可增补出站候选项，避免模板 v-for 内重复求值
+const groupAddableOptionsMap = computed(() => {
+  const map = {}
+  const defs = allRegionDefs.value || []
+  const policies = filteredPolicies.value || []
+  const excludedState = groupExcludedCandidates.value || {}
+  const hasCustomDef = defs.some(r => r.id === 'CUSTOM')
+  const hasOthersDef = defs.some(r => r.id === 'OTHERS')
+  for (const grp of policies) {
+    if (!grp || !grp.name) continue
+    if (isChinaGroup(grp)) {
+      map[grp.name] = []
+      continue
+    }
+    const excluded = excludedState[grp.name] || []
+    const opts = []
+    if (!isForeignGroup(grp) && excluded.includes('DIRECT')) {
+      opts.push({ value: 'DIRECT', label: '国内直连' })
+    }
+    for (const r of defs) {
+      if (r.id !== 'CUSTOM' && r.id !== 'OTHERS' && excluded.includes(r.id)) {
+        opts.push({ value: r.id, label: r.name })
+      }
+    }
+    if (excluded.includes('CUSTOM') || !hasCustomDef) {
+      opts.push({ value: 'CUSTOM', label: '自建' })
+    }
+    if (excluded.includes('OTHERS') || !hasOthersDef) {
+      opts.push({ value: 'OTHERS', label: '其它' })
+    }
+    if (grp.name.includes('漏网之鱼') && excluded.includes('REJECT')) {
+      opts.push({ value: 'REJECT', label: '拒绝' })
+    }
+    map[grp.name] = opts
   }
-
-  if (candKey === 'DIRECT') {
-
-    return !isForeignGroup(grp) && isCandidateExcluded(grp.name, 'DIRECT')
-
-  }
-
-  if (candKey === 'REJECT') {
-
-    return isCandidateExcluded(grp.name, 'REJECT')
-
-  }
-
-  if (candKey === 'CUSTOM') {
-
-    // 自建节点出站：只要当前策略卡片没有展示自建（在 excluded 列表中，或者被全局删除/过滤），均可增补
-
-    return isCandidateExcluded(grp.name, 'CUSTOM') || !allRegionDefs.value.some(r => r.id === 'CUSTOM')
-
-  }
-
-  if (candKey === 'OTHERS') {
-
-    // 其它节点出站：只要当前策略卡片没有展示其它，均可增补
-
-    return isCandidateExcluded(grp.name, 'OTHERS') || !allRegionDefs.value.some(r => r.id === 'OTHERS')
-
-  }
-
-  // 常规地区
-
-  return isCandidateExcluded(grp.name, candKey)
-
-}
-
-function hasAddableOutbounds(grp) {
-
-  if (isChinaGroup(grp)) return false
-
-  if (canAddCandidate(grp, 'DIRECT')) return true
-
-  if (canAddCandidate(grp, 'CUSTOM')) return true
-
-  if (canAddCandidate(grp, 'OTHERS')) return true
-
-  if (canAddCandidate(grp, 'REJECT')) return true
-
-  return getExcludedRegionsForGroup(grp).length > 0
-
-}
+  return map
+})
 
 function removeCandidateFromGroup(grp, candKey) {
 
@@ -17120,33 +17086,7 @@ function restoreCandidateToGroup(grp, candKey) {
 
 }
 
-const excludedRegionsMap = computed(() => {
 
-  const map = {}
-
-  const allDefs = allRegionDefs.value || []
-
-  const candidates = groupExcludedCandidates.value || {}
-
-  for (const grpName in candidates) {
-
-    const excludedKeys = candidates[grpName] || []
-
-    map[grpName] = allDefs.filter(r => r.id !== 'CUSTOM' && r.id !== 'OTHERS' && excludedKeys.includes(r.id))
-
-  }
-
-  return map
-
-})
-
-function getExcludedRegionsForGroup(grp) {
-
-  const excludedKeys = groupExcludedCandidates.value[grp.name] || []
-
-  return allRegionDefs.value.filter(r => r.id !== 'CUSTOM' && r.id !== 'OTHERS' && excludedKeys.includes(r.id))
-
-}
 
 // 判定是否为地区路由集群或底层节点分组 (严格杜绝地区出现在应用分流策略中，保持业务策略纯粹性)
 
@@ -22371,6 +22311,18 @@ onUnmounted(() => {
 </script>
 
 <style scoped>
+
+/* 分流策略卡片重绘隔离（原生 select 顶层弹出不受 containment 裁切） */
+.cbx-policy-card {
+  content-visibility: auto;
+  contain-intrinsic-size: auto none auto 220px;
+}
+
+@supports not (content-visibility: auto) {
+  .cbx-policy-card {
+    contain: layout style paint;
+  }
+}
 
 /* ── P1: 4K 紧凑高密驾驶舱模式样式覆盖 ── */
 
