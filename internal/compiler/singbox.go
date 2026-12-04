@@ -722,6 +722,13 @@ func BuildSingBoxWithResolvConfAndSlot(ir *schema.ConfigIR, resolvConfPath strin
 					"rewrite_ttl":   1,
 				})
 			}
+			if hasProxyPath && len(dnsPolicy.GameProxySuffixes) > 0 {
+				baseRules = append(baseRules, map[string]any{
+					"domain_suffix": dnsPolicy.GameProxySuffixes,
+					"server":        "dns-fakeip",
+					"rewrite_ttl":   1,
+				})
+			}
 
 			fakeIPSuffixes, fakeIPRegexes := dnsPolicy.SingboxDirectSuffixes, dnsPolicy.SingboxDirectRegexes
 			if len(fakeIPSuffixes) > 0 {
@@ -1927,50 +1934,10 @@ func BuildSingBoxWithResolvConfAndSlot(ir *schema.ConfigIR, resolvConfPath strin
 	// 4. Route Section with Adaptive sing-box Rule-Sets (.srs)
 
 	ruleSets := []map[string]any{
-
-		{
-
-			"tag": "217heidai-ads",
-
-			"type": "local",
-
-			"format": "binary",
-
-			"path": "rules/adblocksingbox.srs",
-		},
-
-		{
-
-			"tag": "privacy-tracking",
-
-			"type": "local",
-
-			"format": "binary",
-
-			"path": "rules/privacy.srs",
-		},
-
-		{
-
-			"tag": "geosite-cn",
-
-			"type": "local",
-
-			"format": "binary",
-
-			"path": "rules/geosite-cn.srs",
-		},
-
-		{
-
-			"tag": "geoip-cn",
-
-			"type": "local",
-
-			"format": "binary",
-
-			"path": "rules/geoip-cn.srs",
-		},
+		newSingboxLocalSRS("217heidai-ads", "rules/adblocksingbox.srs"),
+		newSingboxLocalSRS("privacy-tracking", "rules/privacy.srs"),
+		newSingboxLocalSRS("geosite-cn", "rules/geosite-cn.srs"),
+		newSingboxLocalSRS("geoip-cn", "rules/geoip-cn.srs"),
 	}
 
 	// Dynamically register available business strategy SRS rule sets
@@ -1981,137 +1948,8 @@ func BuildSingBoxWithResolvConfAndSlot(ir *schema.ConfigIR, resolvConfPath strin
 		aiTargetGroup = "🌐 国外流量"
 	}
 
-	bizSRSMappings := []struct {
-		tag string
-
-		filename string
-
-		outbound string
-	}{
-
-		{"openai-srs", "rules/openai.srs", aiTargetGroup},
-
-		{"google-gemini-srs", "rules/google-gemini.srs", "Gemini & Antigravity"},
-
-		{"google-deepmind-srs", "rules/google-deepmind.srs", "Gemini & Antigravity"},
-
-		{"youtube-srs", "rules/youtube.srs", "YouTube"},
-
-		{"google-srs", "rules/google.srs", "Google"},
-
-		{"github-srs", "rules/github.srs", "GitHub & Docker"},
-
-		{"telegram-srs", "rules/telegram.srs", "Telegram"},
-
-		{"telegram_ip-srs", "rules/telegram_ip.srs", "Telegram"},
-
-		{"twitter-srs", "rules/twitter.srs", "Twitter (X)"},
-
-		{"netflix-srs", "rules/netflix.srs", "Netflix & 流媒体"},
-
-		{"disney-srs", "rules/disney.srs", "Netflix & 流媒体"},
-
-		{"apple-srs", "rules/apple.srs", "Apple 服务"},
-
-		{"microsoft-srs", "rules/microsoft.srs", "Microsoft"},
-
-		{"onedrive-srs", "rules/onedrive.srs", "Microsoft"},
-
-		{"spotify-srs", "rules/spotify.srs", "Spotify"},
-
-		{"steam-srs", "rules/steam.srs", "Steam 游戏"},
-
-		{"epicgames-srs", "rules/epicgames.srs", "Steam 游戏"},
-
-		{"gfw-srs", "rules/gfw.srs", "🌐 国外流量"},
-
-		{"cn_not_domain-srs", "rules/cn_not_domain.srs", "🌐 国外流量"},
-
-		{"cn_domain-srs", "rules/cn_domain.srs", "🎯 国内流量"},
-
-		{"cn_ip-srs", "rules/cn_ip.srs", "🎯 国内流量"},
-
-		// Extended common ecosystems
-
-		{"tencent-srs", "rules/tencent.srs", "🎯 国内流量"},
-
-		{"alibaba-srs", "rules/alibaba.srs", "🎯 国内流量"},
-
-		{"baidu-srs", "rules/baidu.srs", "🎯 国内流量"},
-
-		{"bytedance-srs", "rules/bytedance.srs", "🎯 国内流量"},
-
-		{"netease-srs", "rules/netease.srs", "🎯 国内流量"},
-
-		{"bilibili-srs", "rules/bilibili.srs", "🎯 国内流量"},
-
-		{"discord-srs", "rules/discord.srs", "🌐 国外流量"},
-
-		{"whatsapp-srs", "rules/whatsapp.srs", "Telegram"},
-
-		{"line-srs", "rules/line.srs", "Telegram"},
-
-		{"signal-srs", "rules/signal.srs", "Telegram"},
-
-		{"primevideo-srs", "rules/primevideo.srs", "Netflix & 流媒体"},
-
-		{"hbo-srs", "rules/hbo.srs", "Netflix & 流媒体"},
-
-		{"twitch-srs", "rules/twitch.srs", "Netflix & 流媒体"},
-
-		{"bahamut-srs", "rules/bahamut.srs", "Netflix & 流媒体"},
-
-		{"playstation-srs", "rules/playstation.srs", "Steam 游戏"},
-
-		{"nintendo-srs", "rules/nintendo.srs", "Steam 游戏"},
-
-		{"ea-srs", "rules/ea.srs", "Steam 游戏"},
-
-		{"blizzard-srs", "rules/blizzard.srs", "Steam 游戏"},
-
-		{"binance-srs", "rules/binance.srs", "🌐 国外流量"},
-
-		{"okx-srs", "rules/okx.srs", "🌐 国外流量"},
-
-		{"paypal-srs", "rules/paypal.srs", "🌐 国外流量"},
-
-		{"gitlab-srs", "rules/gitlab.srs", "GitHub & Docker"},
-
-		{"notion-srs", "rules/notion.srs", "Microsoft"},
-
-		{"zoom-srs", "rules/zoom.srs", "Microsoft"},
-
-		{"amazon-srs", "rules/amazon.srs", "🌐 国外流量"},
-
-		{"speedtest-srs", "rules/speedtest.srs", "🌐 国外流量"},
-
-		{"tiktok-srs", "rules/tiktok.srs", "🌐 国外流量"},
-
-		{"reddit-srs", "rules/reddit.srs", "🌐 国外流量"},
-	}
-
 	activeSRSByGroup := make(map[string][]string)
-
-	for _, b := range bizSRSMappings {
-
-		if isSRSAvailable(b.filename) {
-
-			ruleSets = append(ruleSets, map[string]any{
-
-				"tag": b.tag,
-
-				"type": "local",
-
-				"format": "binary",
-
-				"path": b.filename,
-			})
-
-			activeSRSByGroup[b.outbound] = append(activeSRSByGroup[b.outbound], b.tag)
-
-		}
-
-	}
+	ruleSets = populateSingboxBizRuleSets(ruleSets, activeSRSByGroup, aiTargetGroup)
 
 	routeRules := make([]map[string]any, 0)
 

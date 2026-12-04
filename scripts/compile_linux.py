@@ -29,6 +29,16 @@ def main() -> int:
     env_base["CGO_ENABLED"] = "0"
 
     ldflags = f"-s -w -buildid= -X main.version={ver}"
+    gcflags = [
+        "-gcflags=./...=-l",
+        "-gcflags=golang.org/x/...=-l",
+        "-gcflags=gopkg.in/...=-l",
+        "-gcflags=archive/...=-l",
+        "-gcflags=crypto/tls/...=-l",
+        "-gcflags=crypto/x509/...=-l",
+        "-gcflags=crypto/internal/fips140/...=-l",
+        "-gcflags=net/http/...=-l",
+    ]
     targets = [
         ("amd64", "", "./cmd/cubexd", "dist/cubexd-linux-amd64"),
         ("amd64", "", "./cmd/cubex", "dist/cubex-linux-amd64"),
@@ -47,7 +57,7 @@ def main() -> int:
             env["GOARM"] = goarm
         else:
             env.pop("GOARM", None)
-        cmd = ["go", "build", "-trimpath", f"-ldflags={ldflags}", "-o", out, pkg]
+        cmd = ["go", "build", "-trimpath", *gcflags, f"-ldflags={ldflags}", "-o", out, pkg]
         label = f"{arch}v{goarm}" if goarm else arch
         print(f"  -> {out} ({label})")
         res = subprocess.run(cmd, env=env, capture_output=True, text=True)

@@ -26,7 +26,16 @@ COPY --from=web-builder /build/cmd/cubexd/dist ./cmd/cubexd/dist
 RUN GOARM_VAL="" && \
     if [ "${TARGETARCH}" = "arm" ] && [ "${TARGETVARIANT}" = "v7" ]; then GOARM_VAL="7"; fi && \
     CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} GOARM=${GOARM_VAL} \
-    go build -trimpath -ldflags="-s -w" -o /out/cubexd ./cmd/cubexd
+    go build -trimpath \
+      -gcflags="./...=-l" \
+      -gcflags="golang.org/x/...=-l" \
+      -gcflags="gopkg.in/...=-l" \
+      -gcflags="archive/...=-l" \
+      -gcflags="crypto/tls/...=-l" \
+      -gcflags="crypto/x509/...=-l" \
+      -gcflags="crypto/internal/fips140/...=-l" \
+      -gcflags="net/http/...=-l" \
+      -ldflags="-s -w -buildid=" -o /out/cubexd ./cmd/cubexd
 
 # Stage 3: Minimal Runtime Container
 FROM --platform=$TARGETPLATFORM alpine:3.21 AS runtime

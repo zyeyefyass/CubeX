@@ -52,15 +52,17 @@ var BuiltinPTDirectDomains = []string{
 // DomainDNSPolicy holds the single-source-of-truth domain/DNS resolution policy shared by Mihomo and sing-box.
 // Precedence is strictly enforced: ForceProxyDomains > ForceDirectDomains > Builtin PT / FakeIPFilter.
 type DomainDNSPolicy struct {
-	ForceProxyDomains          []string
-	ForceDirectDomains         []string
-	MihomoFakeIPFilter         []string
-	MihomoFakeIPFilterRules    []string
-	MihomoDirectNSPolicyDomains []string
-	MihomoProxyNSPolicyDomains  []string
-	SingboxDirectSuffixes      []string
-	SingboxDirectRegexes       []string
-	SingboxProxySuffixes       []string
+	ForceProxyDomains              []string
+	ForceDirectDomains             []string
+	GameProxySuffixes              []string
+	MihomoFakeIPFilter             []string
+	MihomoFakeIPFilterRules        []string
+	MihomoDirectNSPolicyDomains    []string
+	MihomoProxyNSPolicyDomains     []string
+	MihomoGameProxyNSPolicyDomains []string
+	SingboxDirectSuffixes          []string
+	SingboxDirectRegexes           []string
+	SingboxProxySuffixes           []string
 }
 
 func hasUsableProxyNodes(ir *schema.ConfigIR) bool {
@@ -318,6 +320,7 @@ func ResolveDomainDNSPolicy(ir *schema.ConfigIR, hasCNDomainMRS bool) DomainDNSP
 	}
 
 	proxySet := make(map[string]struct{})
+	directSet := make(map[string]struct{})
 	if ir.UserOverrides != nil {
 		for _, raw := range ir.UserOverrides.ForceProxyDomains {
 			d := normalizeBaseDomain(raw)
@@ -332,7 +335,6 @@ func ResolveDomainDNSPolicy(ir *schema.ConfigIR, hasCNDomainMRS bool) DomainDNSP
 			}
 		}
 
-		directSet := make(map[string]struct{})
 		for _, raw := range ir.UserOverrides.ForceDirectDomains {
 			d := normalizeBaseDomain(raw)
 			if d == "" || isCoveredByDomainSet(d, proxySet) {
@@ -342,6 +344,24 @@ func ResolveDomainDNSPolicy(ir *schema.ConfigIR, hasCNDomainMRS bool) DomainDNSP
 				directSet[d] = struct{}{}
 				policy.ForceDirectDomains = append(policy.ForceDirectDomains, d)
 			}
+		}
+	}
+
+	// When GamingLowLatency + proxy path are active, keep game console domains (and their stun/turn subdomains)
+	// inside Fake-IP / proxy DNS rather than letting global stun.*/turn.* real-ip filters split media from control plane.
+	if ir.FamilyScenes != nil && ir.FamilyScenes.GamingLowLatency && !ir.Meta.ProxyPaused && ir.Meta.ProxyMode != schema.ModeDirect && hasUsableProxyNodes(ir) {
+		seenGame := make(map[string]struct{}, len(BuiltinGameConsoleSuffixes))
+		for _, raw := range BuiltinGameConsoleSuffixes {
+			gs := normalizeBaseDomain(raw)
+			if gs == "" || isCoveredByDomainSet(gs, directSet) {
+				continue
+			}
+			if _, dup := seenGame[gs]; dup {
+				continue
+			}
+			seenGame[gs] = struct{}{}
+			policy.GameProxySuffixes = append(policy.GameProxySuffixes, gs)
+			policy.MihomoGameProxyNSPolicyDomains = append(policy.MihomoGameProxyNSPolicyDomains, "+."+gs)
 		}
 	}
 
@@ -426,6 +446,9 @@ func ResolveDomainDNSPolicy(ir *schema.ConfigIR, hasCNDomainMRS bool) DomainDNSP
 	}
 	for _, d := range policy.ForceProxyDomains {
 		appendFilterRule("DOMAIN-SUFFIX," + d + ",fake-ip")
+	}
+	for _, gs := range policy.GameProxySuffixes {
+		appendFilterRule("DOMAIN-SUFFIX," + gs + ",fake-ip")
 	}
 	for _, raw := range policy.MihomoFakeIPFilter {
 		appendFilterRule(formatMihomoFakeIPRealIPRule(raw))

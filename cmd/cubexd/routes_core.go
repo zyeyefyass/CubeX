@@ -2193,6 +2193,7 @@ func (s *Server) handleSystemDiagnoseExport(w http.ResponseWriter, r *http.Reque
 		"memory_used":    localHost.MemoryUsed,
 		"is_container":   localHost.IsContainer,
 		"container_type": localHost.ContainerType,
+		"ip_forward":     localHost.IPForward,
 	}
 
 	gatewayRouter := map[string]any{

@@ -430,6 +430,11 @@ func BuildMihomoWithSlot(ir *schema.ConfigIR, slot *SlotCompileOptions) ([]byte,
 			for _, pat := range dnsPolicy.MihomoProxyNSPolicyDomains {
 				nsPolicy[pat] = fallbackDNSList
 			}
+			if hasProxyPath {
+				for _, pat := range dnsPolicy.MihomoGameProxyNSPolicyDomains {
+					nsPolicy[pat] = fallbackDNSList
+				}
+			}
 		}
 
 		if hasCNDomainMRS {
@@ -1528,62 +1533,17 @@ func BuildMihomoWithSlot(ir *schema.ConfigIR, slot *SlotCompileOptions) ([]byte,
 	// 217heidai MRS Adaptive Rule Providers for Mihomo (Full Dual-Engine Coverage)
 
 	ruleProviders := map[string]any{
-
-		"217heidai_ads": map[string]any{
-
-			"type": "file",
-
-			"behavior": "domain",
-
-			"format": "mrs",
-
-			"path": "./rules/ads_domain.mrs",
-		},
-
-		"privacy_domain": map[string]any{
-
-			"type": "file",
-
-			"behavior": "domain",
-
-			"format": "mrs",
-
-			"path": "./rules/privacy_domain.mrs",
-		},
-
-		"cn_domain": map[string]any{
-
-			"type": "file",
-
-			"behavior": "domain",
-
-			"format": "mrs",
-
-			"path": "./rules/cn_domain.mrs",
-		},
-
-		"cn_ip": map[string]any{
-
-			"type": "file",
-
-			"behavior": "ipcidr",
-
-			"format": "mrs",
-
-			"path": "./rules/cn_ip.mrs",
-		},
+		"217heidai_ads":  newMihomoMRSProvider("domain", "./rules/ads_domain.mrs"),
+		"privacy_domain": newMihomoMRSProvider("domain", "./rules/privacy_domain.mrs"),
+		"cn_domain":      newMihomoMRSProvider("domain", "./rules/cn_domain.mrs"),
+		"cn_ip":          newMihomoMRSProvider("ipcidr", "./rules/cn_ip.mrs"),
 	}
 
 	domesticGroup := "DIRECT"
-
 	if validTargets["🎯 国内流量"] {
-
 		domesticGroup = "🎯 国内流量"
-
 	} else if validTargets["🎯 全球直连"] {
-
 		domesticGroup = "🎯 全球直连"
-
 	}
 
 	aiTargetGroup := MatchAIGroupName(func(name string) bool {
@@ -1593,130 +1553,11 @@ func BuildMihomoWithSlot(ir *schema.ConfigIR, slot *SlotCompileOptions) ([]byte,
 		aiTargetGroup = foreignGroup
 	}
 
-	bizMRSMappings := []struct {
-		tag string
-
-		filename string
-
-		behavior string
-
-		outbound string
-	}{
-
-		{"openai_mrs", "./rules/openai.mrs", "domain", aiTargetGroup},
-
-		{"google_gemini_mrs", "./rules/google-gemini.mrs", "domain", "Gemini & Antigravity"},
-
-		{"google_deepmind_mrs", "./rules/google-deepmind.mrs", "domain", "Gemini & Antigravity"},
-
-		{"youtube_mrs", "./rules/youtube.mrs", "domain", "YouTube"},
-
-		{"google_mrs", "./rules/google.mrs", "domain", "Google"},
-
-		{"github_mrs", "./rules/github.mrs", "domain", "GitHub & Docker"},
-
-		{"telegram_mrs", "./rules/telegram.mrs", "domain", "Telegram"},
-
-		{"telegram_ip_mrs", "./rules/telegram_ip.mrs", "ipcidr", "Telegram"},
-
-		{"twitter_mrs", "./rules/twitter.mrs", "domain", "Twitter (X)"},
-
-		{"netflix_mrs", "./rules/netflix.mrs", "domain", "Netflix & 流媒体"},
-
-		{"disney_mrs", "./rules/disney.mrs", "domain", "Netflix & 流媒体"},
-
-		{"apple_mrs", "./rules/apple.mrs", "domain", "Apple 服务"},
-
-		{"microsoft_mrs", "./rules/microsoft.mrs", "domain", "Microsoft"},
-
-		{"onedrive_mrs", "./rules/onedrive.mrs", "domain", "Microsoft"},
-
-		{"spotify_mrs", "./rules/spotify.mrs", "domain", "Spotify"},
-
-		{"steam_mrs", "./rules/steam.mrs", "domain", "Steam 游戏"},
-
-		{"epicgames_mrs", "./rules/epicgames.mrs", "domain", "Steam 游戏"},
-
-		{"gfw_mrs", "./rules/gfw_domain.mrs", "domain", foreignGroup},
-
-		{"cn_not_domain_mrs", "./rules/cn_not_domain.mrs", "domain", foreignGroup},
-
-		// Extended common ecosystems
-
-		{"tencent_mrs", "./rules/tencent.mrs", "domain", domesticGroup},
-
-		{"alibaba_mrs", "./rules/alibaba.mrs", "domain", domesticGroup},
-
-		{"baidu_mrs", "./rules/baidu.mrs", "domain", domesticGroup},
-
-		{"bytedance_mrs", "./rules/bytedance.mrs", "domain", domesticGroup},
-
-		{"netease_mrs", "./rules/netease.mrs", "domain", domesticGroup},
-
-		{"bilibili_mrs", "./rules/bilibili.mrs", "domain", domesticGroup},
-
-		{"discord_mrs", "./rules/discord.mrs", "domain", foreignGroup},
-
-		{"whatsapp_mrs", "./rules/whatsapp.mrs", "domain", "Telegram"},
-
-		{"line_mrs", "./rules/line.mrs", "domain", "Telegram"},
-
-		{"signal_mrs", "./rules/signal.mrs", "domain", "Telegram"},
-
-		{"primevideo_mrs", "./rules/primevideo.mrs", "domain", "Netflix & 流媒体"},
-
-		{"hbo_mrs", "./rules/hbo.mrs", "domain", "Netflix & 流媒体"},
-
-		{"twitch_mrs", "./rules/twitch.mrs", "domain", "Netflix & 流媒体"},
-
-		{"bahamut_mrs", "./rules/bahamut.mrs", "domain", "Netflix & 流媒体"},
-
-		{"playstation_mrs", "./rules/playstation.mrs", "domain", "Steam 游戏"},
-
-		{"nintendo_mrs", "./rules/nintendo.mrs", "domain", "Steam 游戏"},
-
-		{"ea_mrs", "./rules/ea.mrs", "domain", "Steam 游戏"},
-
-		{"blizzard_mrs", "./rules/blizzard.mrs", "domain", "Steam 游戏"},
-
-		{"binance_mrs", "./rules/binance.mrs", "domain", foreignGroup},
-
-		{"okx_mrs", "./rules/okx.mrs", "domain", foreignGroup},
-
-		{"paypal_mrs", "./rules/paypal.mrs", "domain", foreignGroup},
-
-		{"gitlab_mrs", "./rules/gitlab.mrs", "domain", "GitHub & Docker"},
-
-		{"notion_mrs", "./rules/notion.mrs", "domain", "Microsoft"},
-
-		{"zoom_mrs", "./rules/zoom.mrs", "domain", "Microsoft"},
-
-		{"amazon_mrs", "./rules/amazon.mrs", "domain", foreignGroup},
-
-		{"speedtest_mrs", "./rules/speedtest.mrs", "domain", foreignGroup},
-
-		{"tiktok_mrs", "./rules/tiktok.mrs", "domain", foreignGroup},
-
-		{"reddit_mrs", "./rules/reddit.mrs", "domain", foreignGroup},
-	}
-
+	bizMRSMappings := buildMihomoBizRuleMappings(foreignGroup, domesticGroup, aiTargetGroup)
 	for _, m := range bizMRSMappings {
-
 		if isMRSAvailable(m.filename) {
-
-			ruleProviders[m.tag] = map[string]any{
-
-				"type": "file",
-
-				"behavior": m.behavior,
-
-				"format": "mrs",
-
-				"path": m.filename,
-			}
-
+			ruleProviders[m.tag] = newMihomoMRSProvider(m.behavior, m.filename)
 		}
-
 	}
 
 	cfg["rule-providers"] = ruleProviders

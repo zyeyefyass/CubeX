@@ -81,6 +81,10 @@ var BuiltinGameConsoleSuffixes = []string{
 	"playstation.com",
 	"nintendo.net",
 	"nintendo.com",
+	"nintendowifi.net",
+	"nintendo.co.jp",
+	"nintendo.jp",
+	"nintendo.eu",
 	"xboxlive.com",
 	"steampowered.com",
 	"steamcontent.com",
@@ -147,4 +151,134 @@ func ResolveCubexLocalIPv4(explicitIP string) string {
 		return strings.TrimSpace(topo.LocalIP)
 	}
 	return ""
+}
+
+const (
+	bizTargetExplicit uint8 = iota
+	bizTargetForeign
+	bizTargetDomestic
+	bizTargetAI
+)
+
+type bizRuleSpec struct {
+	slug       string
+	mrsFile    string // optional override relative to "./rules/"
+	isIPCIDR   bool
+	srsOnly    bool
+	targetKind uint8
+	targetName string
+}
+
+var builtinBizRules = []bizRuleSpec{
+	{slug: "openai", targetKind: bizTargetAI},
+	{slug: "google-gemini", targetName: "Gemini & Antigravity"},
+	{slug: "google-deepmind", targetName: "Gemini & Antigravity"},
+	{slug: "youtube", targetName: "YouTube"},
+	{slug: "google", targetName: "Google"},
+	{slug: "github", targetName: "GitHub & Docker"},
+	{slug: "telegram", targetName: "Telegram"},
+	{slug: "telegram_ip", isIPCIDR: true, targetName: "Telegram"},
+	{slug: "twitter", targetName: "Twitter (X)"},
+	{slug: "netflix", targetName: "Netflix & 流媒体"},
+	{slug: "disney", targetName: "Netflix & 流媒体"},
+	{slug: "apple", targetName: "Apple 服务"},
+	{slug: "microsoft", targetName: "Microsoft"},
+	{slug: "onedrive", targetName: "Microsoft"},
+	{slug: "spotify", targetName: "Spotify"},
+	{slug: "steam", targetName: "Steam 游戏"},
+	{slug: "epicgames", targetName: "Steam 游戏"},
+	{slug: "gfw", mrsFile: "gfw_domain.mrs", targetKind: bizTargetForeign},
+	{slug: "cn_not_domain", targetKind: bizTargetForeign},
+	{slug: "cn_domain", srsOnly: true, targetKind: bizTargetDomestic},
+	{slug: "cn_ip", srsOnly: true, targetKind: bizTargetDomestic},
+	{slug: "tencent", targetKind: bizTargetDomestic},
+	{slug: "alibaba", targetKind: bizTargetDomestic},
+	{slug: "baidu", targetKind: bizTargetDomestic},
+	{slug: "bytedance", targetKind: bizTargetDomestic},
+	{slug: "netease", targetKind: bizTargetDomestic},
+	{slug: "bilibili", targetKind: bizTargetDomestic},
+	{slug: "discord", targetKind: bizTargetForeign},
+	{slug: "whatsapp", targetName: "Telegram"},
+	{slug: "line", targetName: "Telegram"},
+	{slug: "signal", targetName: "Telegram"},
+	{slug: "primevideo", targetName: "Netflix & 流媒体"},
+	{slug: "hbo", targetName: "Netflix & 流媒体"},
+	{slug: "twitch", targetName: "Netflix & 流媒体"},
+	{slug: "bahamut", targetName: "Netflix & 流媒体"},
+	{slug: "playstation", targetName: "Steam 游戏"},
+	{slug: "nintendo", targetName: "Steam 游戏"},
+	{slug: "ea", targetName: "Steam 游戏"},
+	{slug: "blizzard", targetName: "Steam 游戏"},
+	{slug: "binance", targetKind: bizTargetForeign},
+	{slug: "okx", targetKind: bizTargetForeign},
+	{slug: "paypal", targetKind: bizTargetForeign},
+	{slug: "gitlab", targetName: "GitHub & Docker"},
+	{slug: "notion", targetName: "Microsoft"},
+	{slug: "zoom", targetName: "Microsoft"},
+	{slug: "amazon", targetKind: bizTargetForeign},
+	{slug: "speedtest", targetKind: bizTargetForeign},
+	{slug: "tiktok", targetKind: bizTargetForeign},
+	{slug: "reddit", targetKind: bizTargetForeign},
+}
+
+func resolveBizRuleTarget(spec bizRuleSpec, foreign, domestic, ai string) string {
+	switch spec.targetKind {
+	case bizTargetForeign:
+		return foreign
+	case bizTargetDomestic:
+		return domestic
+	case bizTargetAI:
+		return ai
+	default:
+		return spec.targetName
+	}
+}
+
+type mihomoBizRuleMapping struct {
+	tag, filename, behavior, outbound string
+}
+
+func buildMihomoBizRuleMappings(foreignGroup, domesticGroup, aiTargetGroup string) []mihomoBizRuleMapping {
+	out := make([]mihomoBizRuleMapping, 0, len(builtinBizRules))
+	for _, spec := range builtinBizRules {
+		if spec.srsOnly {
+			continue
+		}
+		fn := "./rules/" + spec.slug + ".mrs"
+		if spec.mrsFile != "" {
+			fn = "./rules/" + spec.mrsFile
+		}
+		beh := "domain"
+		if spec.isIPCIDR {
+			beh = "ipcidr"
+		}
+		out = append(out, mihomoBizRuleMapping{
+			tag:      strings.ReplaceAll(spec.slug, "-", "_") + "_mrs",
+			filename: fn,
+			behavior: beh,
+			outbound: resolveBizRuleTarget(spec, foreignGroup, domesticGroup, aiTargetGroup),
+		})
+	}
+	return out
+}
+
+func newMihomoMRSProvider(behavior, path string) map[string]any {
+	return map[string]any{"type": "file", "behavior": behavior, "format": "mrs", "path": path}
+}
+
+func newSingboxLocalSRS(tag, path string) map[string]any {
+	return map[string]any{"tag": tag, "type": "local", "format": "binary", "path": path}
+}
+
+func populateSingboxBizRuleSets(ruleSets []map[string]any, activeSRSByGroup map[string][]string, aiTargetGroup string) []map[string]any {
+	for _, spec := range builtinBizRules {
+		fn := "rules/" + spec.slug + ".srs"
+		if isSRSAvailable(fn) {
+			tag := spec.slug + "-srs"
+			ruleSets = append(ruleSets, newSingboxLocalSRS(tag, fn))
+			grp := resolveBizRuleTarget(spec, "🌐 国外流量", "🎯 国内流量", aiTargetGroup)
+			activeSRSByGroup[grp] = append(activeSRSByGroup[grp], tag)
+		}
+	}
+	return ruleSets
 }

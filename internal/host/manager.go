@@ -88,6 +88,7 @@ type LocalHostInfo struct {
 	MemoryTotal   string `json:"memory_total"`
 	IsContainer   bool   `json:"is_container"`
 	ContainerType string `json:"container_type,omitempty"`
+	IPForward     bool   `json:"ip_forward"`
 }
 
 // WANInterface represents a physical or PPPoE WAN interface on the gateway.
@@ -2324,6 +2325,14 @@ func probeLocalMetrics() (isContainer bool, containerType string, osName string,
 	return
 }
 
+var readLocalIPForwardFunc = func() string {
+	b, err := os.ReadFile("/proc/sys/net/ipv4/ip_forward")
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(b))
+}
+
 // DetectLocalHostInfo always probes the local host / container OS directly from local kernel and OS release files,
 // never allowing remote gateway router cachedInfo (e.g. OpenWrt/RouterOS/iKuai) to overwrite local OS identity.
 func (m *Manager) DetectLocalHostInfo() LocalHostInfo {
@@ -2360,6 +2369,7 @@ func (m *Manager) DetectLocalHostInfo() LocalHostInfo {
 	info.CPULoad = loadStr
 	info.MemoryUsed = memUsed
 	info.MemoryTotal = memTotal
+	info.IPForward = readLocalIPForwardFunc() == "1"
 	return info
 }
 

@@ -4617,6 +4617,7 @@ function handleAuthLocked() {
 }
 
 import CbxIcon from './components/CbxIcon.vue'
+import { getDesensitizedDiagnosticData, buildDiagnosticMarkdown } from './utils/diagnosticReport'
 
 import CubeXLogo from './components/CubeXLogo.vue'
 const BrandLogo = defineAsyncComponent(() => import('./components/BrandLogo.vue'))
@@ -10757,16 +10758,6 @@ async function downloadDiagnosticReport() {
 
 }
 
-async function getDesensitizedDiagnosticData() {
-
-  const res = await apiFetch('/api/v1/system/diagnose/export?mode=json')
-
-  if (!res.ok) throw new Error('Failed to fetch diagnostic data')
-
-  return await res.json()
-
-}
-
 async function copyDiagnosticMarkdown(options = {}) {
   const silent = Boolean(options && options.silent)
   if (!silent) showToast('正在生成脱敏排障报告...')
@@ -10787,46 +10778,6 @@ async function copyDiagnosticMarkdown(options = {}) {
     if (!silent) showToast(errMsg, true)
     return { ok: false, message: errMsg }
   }
-}
-
-function buildDiagnosticMarkdown(data) {
-
-  const meta = data.meta || {}
-
-  const eng = data.engine || {}
-
-  const h = data.host || {}
-
-  const ros = data.routeros || {}
-
-  const logs = (data.recent_logs || []).slice(-15).map(l => `[${l.time}] [${l.level}] [${l.module}] ${l.msg}`).join('\n')
-
-  return `### 🌌 CubeX 运行环境诊断报告 (已脱敏)
-
-- **系统版本**: CubeX ${meta.version || '--'} (${meta.os || 'linux'}/${meta.arch || 'amd64'})
-
-- **双核状态**: 活动内核 \`${eng.active_engine || 'mihomo'}\` (运行正常: ${eng.running ? '是' : '否'})
-
-- **宿主底座**: ${h.os_name || 'MikroTik RouterOS'} (${h.kernel_version || 'Linux 6.x'}, ${h.cpu_cores || 4}核)
-
-- **内核转发 (ip_forward)**: ${h.ip_forward ? '已开启' : '未开启'}
-
-- **RouterOS 联动**: ${ros.connected ? '已连通 (v' + (ros.version || '') + ')' : '未连接/独立运行'}
-
-- **内存占用**: 堆分配 ${(meta.memory_alloc_mb || 0).toFixed(1)} MB / 系统申请 ${(meta.memory_sys_mb || 0).toFixed(1)} MB
-
-- **脱敏合规**: 严格剔除所有网络订阅 URL、Token、节点真实 IP/密码与私钥。
-
-#### 📜 关键日志尾部 (最后15条)
-
-\`\`\`log
-
-${logs || '无近期异常日志'}
-
-\`\`\`
-
-> 💡 导出的完整脱敏 JSON 诊断包可直接拖入 GitHub Issue 描述框附件中。`
-
 }
 
 function saveGithubPatToken() {

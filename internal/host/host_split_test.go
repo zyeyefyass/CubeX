@@ -139,3 +139,24 @@ func TestV1002_LocalRuntimeLabelIsolatedFromLinkedRouterOS(t *testing.T) {
 		t.Fatalf("linked remote RouterOS must not overwrite local runtime label: local=%+v", local)
 	}
 }
+
+func TestV1018_LocalHostInfo_IPForwardDetection(t *testing.T) {
+	orig := readLocalIPForwardFunc
+	defer func() { readLocalIPForwardFunc = orig }()
+
+	mgr := NewManager(t.TempDir())
+	readLocalIPForwardFunc = func() string { return "1" }
+	if got := mgr.DetectLocalHostInfo(); !got.IPForward {
+		t.Fatalf("expected LocalHostInfo.IPForward=true when ip_forward=1, got %+v", got)
+	}
+
+	readLocalIPForwardFunc = func() string { return "0" }
+	if got := mgr.DetectLocalHostInfo(); got.IPForward {
+		t.Fatalf("expected LocalHostInfo.IPForward=false when ip_forward=0, got %+v", got)
+	}
+
+	readLocalIPForwardFunc = func() string { return "" }
+	if got := mgr.DetectLocalHostInfo(); got.IPForward {
+		t.Fatalf("expected LocalHostInfo.IPForward=false when ip_forward unreadable, got %+v", got)
+	}
+}

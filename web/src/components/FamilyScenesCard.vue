@@ -47,6 +47,24 @@
             <p class="text-xs cbx-text-sub leading-relaxed">
               仅将识别出的摄像头、音箱、家电自动设为直连，绝不改动现有电脑和手机档位。
             </p>
+            <div v-if="summary.iot_candidates.length" class="flex items-center gap-1.5 flex-wrap pt-0.5">
+              <span
+                v-for="dev in visibleIotCandidates"
+                :key="dev.mac || dev.ip"
+                class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[11px] font-mono tabular-nums max-w-[200px]"
+                style="border-color: var(--cbx-border); background: var(--cbx-surface);"
+              >
+                <span class="w-1.5 h-1.5 rounded-full shrink-0" :style="{ background: dev.online ? 'var(--cbx-ok-fg)' : 'var(--cbx-border-strong)' }"></span>
+                <span class="truncate font-sans cbx-text-main">{{ dev.name || dev.mac || dev.ip }}</span>
+                <span class="cbx-text-muted shrink-0">{{ dev.ip }}</span>
+              </span>
+              <button
+                v-if="summary.iot_candidates.length > 2"
+                type="button"
+                @click="toggleExpand('iot')"
+                class="text-[11px] cbx-btn-ghost px-1.5 py-0.5 rounded cursor-pointer"
+              >{{ expanded.iot ? '收起' : `+${summary.iot_candidates.length - 2}` }}</button>
+            </div>
           </div>
           <label class="relative inline-flex items-center cursor-pointer shrink-0 mt-0.5">
             <input
@@ -87,6 +105,24 @@
             <p class="text-xs cbx-text-sub leading-relaxed">
               自动为 NAS 启用「影音」档位：仅海报墙、字幕与镜像走加速，PT/BT 下载与本地传输全直通。
             </p>
+            <div v-if="summary.nas_candidates.length" class="flex items-center gap-1.5 flex-wrap pt-0.5">
+              <span
+                v-for="dev in visibleNasCandidates"
+                :key="dev.mac || dev.ip"
+                class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[11px] font-mono tabular-nums max-w-[200px]"
+                style="border-color: var(--cbx-border); background: var(--cbx-surface);"
+              >
+                <span class="w-1.5 h-1.5 rounded-full shrink-0" :style="{ background: dev.online ? 'var(--cbx-ok-fg)' : 'var(--cbx-border-strong)' }"></span>
+                <span class="truncate font-sans cbx-text-main">{{ dev.name || dev.mac || dev.ip }}</span>
+                <span class="cbx-text-muted shrink-0">{{ dev.ip }}</span>
+              </span>
+              <button
+                v-if="summary.nas_candidates.length > 2"
+                type="button"
+                @click="toggleExpand('nas')"
+                class="text-[11px] cbx-btn-ghost px-1.5 py-0.5 rounded cursor-pointer"
+              >{{ expanded.nas ? '收起' : `+${summary.nas_candidates.length - 2}` }}</button>
+            </div>
           </div>
           <label class="relative inline-flex items-center cursor-pointer shrink-0 mt-0.5">
             <input
@@ -119,8 +155,26 @@
               <span class="text-[11px] font-mono tabular-nums cbx-text-muted">已识别 {{ summary.game_count }} 台</span>
             </div>
             <p class="text-xs cbx-text-sub leading-relaxed">
-              针对 PS5 / Switch / Xbox 与主流联机服务优化 UDP 转发与 NAT 穿透，减少跳延迟与掉线。
+              针对 PS5 / Switch / Xbox 与主流联机服务优化 UDP 转发与主机 STUN/TURN 一致性；语音/NAT A 需当前代理节点开启 UDP。
             </p>
+            <div v-if="summary.game_candidates.length" class="flex items-center gap-1.5 flex-wrap pt-0.5">
+              <span
+                v-for="dev in visibleGameCandidates"
+                :key="dev.mac || dev.ip"
+                class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[11px] font-mono tabular-nums max-w-[200px]"
+                style="border-color: var(--cbx-border); background: var(--cbx-surface);"
+              >
+                <span class="w-1.5 h-1.5 rounded-full shrink-0" :style="{ background: dev.online ? 'var(--cbx-ok-fg)' : 'var(--cbx-border-strong)' }"></span>
+                <span class="truncate font-sans cbx-text-main">{{ dev.name || dev.mac || dev.ip }}</span>
+                <span class="cbx-text-muted shrink-0">{{ dev.ip }}</span>
+              </span>
+              <button
+                v-if="summary.game_candidates.length > 2"
+                type="button"
+                @click="toggleExpand('game')"
+                class="text-[11px] cbx-btn-ghost px-1.5 py-0.5 rounded cursor-pointer"
+              >{{ expanded.game ? '收起' : `+${summary.game_candidates.length - 2}` }}</button>
+            </div>
           </div>
           <label class="relative inline-flex items-center cursor-pointer shrink-0 mt-0.5">
             <input
@@ -221,7 +275,24 @@ const summary = reactive({
   nas_count: 0,
   game_count: 0,
   online_devices: 0,
+  iot_candidates: [],
+  nas_candidates: [],
+  game_candidates: [],
 })
+
+const expanded = reactive({
+  iot: false,
+  nas: false,
+  game: false,
+})
+
+const visibleIotCandidates = computed(() => expanded.iot ? summary.iot_candidates : summary.iot_candidates.slice(0, 2))
+const visibleNasCandidates = computed(() => expanded.nas ? summary.nas_candidates : summary.nas_candidates.slice(0, 2))
+const visibleGameCandidates = computed(() => expanded.game ? summary.game_candidates : summary.game_candidates.slice(0, 2))
+
+function toggleExpand(kind) {
+  expanded[kind] = !expanded[kind]
+}
 
 const guide = reactive({
   gateway_ip: '',
@@ -252,7 +323,15 @@ async function fetchFamilyScenes() {
     const data = await res.json()
     if (!data?.ok) return
     if (data.scenes) Object.assign(scenes, data.scenes)
-    if (data.summary) Object.assign(summary, data.summary)
+    if (data.summary) {
+      summary.iot_count = data.summary.iot_count || 0
+      summary.nas_count = data.summary.nas_count || 0
+      summary.game_count = data.summary.game_count || 0
+      summary.online_devices = data.summary.online_devices || 0
+      summary.iot_candidates = Array.isArray(data.summary.iot_candidates) ? data.summary.iot_candidates : []
+      summary.nas_candidates = Array.isArray(data.summary.nas_candidates) ? data.summary.nas_candidates : []
+      summary.game_candidates = Array.isArray(data.summary.game_candidates) ? data.summary.game_candidates : []
+    }
     if (data.single_device_guide) Object.assign(guide, data.single_device_guide)
     if (data.cubex_local) Object.assign(cubexLocal, data.cubex_local)
   } catch (_) {}

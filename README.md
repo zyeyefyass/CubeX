@@ -15,7 +15,7 @@
 <a href="#"><img src="https://img.shields.io/badge/断网保底-秒级自动切回原网-7B2CBF?style=for-the-badge&logo=shield" alt="Fail-Open" /></a>
 <a href="#"><img src="https://img.shields.io/badge/双核切换-Mihomo_%C3%97_sing--box-0077B6?style=for-the-badge&logo=go" alt="Dual-Core" /></a>
 <a href="#"><img src="https://img.shields.io/badge/一键体检-网络故障秒查清-10B981?style=for-the-badge&logo=checkmarx" alt="Doctor" /></a>
-<a href="https://github.com/zyeyefyass/CubeX/releases/latest"><img src="https://img.shields.io/badge/Version-v10.1.7-007AFF?style=for-the-badge&logo=github" alt="Version" /></a>
+<a href="https://github.com/zyeyefyass/CubeX/releases/latest"><img src="https://img.shields.io/badge/Version-v10.1.8-007AFF?style=for-the-badge&logo=github" alt="Version" /></a>
 
 </p>
 
@@ -34,7 +34,7 @@
 | **🧩 OpenWrt / iStoreOS** | **无 Docker 首选** Releases 离线 `.run`（网页端上传或 `sh cubex_istoreos_*_amd64.run`，卸载自动还原系统网络设置不断网）；**已装 Docker** 在 SSH 运行 `install.sh` |
 | **🐳 飞牛 fnOS (.fpk / Docker)** | 应用中心手动安装 `.fpk`（数据统一挂到 `/app/store`）；Docker：`docker run -d --name cubex --restart unless-stopped --network host --privileged --cap-add=NET_ADMIN --device /dev/net/tun:/dev/net/tun -v /vol1/1000/docker/cubex:/app/store fyasshole/cubex:latest` |
 | **📶 RouterOS v7 (单机容器)** | `/tool fetch url="https://gh-proxy.com/https://raw.githubusercontent.com/zyeyefyass/CubeX/main/setup-routeros-v7.rsc" mode=https dst-path=setup-routeros-v7.rsc; /import setup-routeros-v7.rsc`（也支持在浏览器输入 `http://你的设备IP:2026/deploy` 一键推送，联动前需先在主后台设好登录密码） |
-| **🧭 爱快 iKuai (原生容器 / 虚拟机)** | **原生容器（推荐）**：无代理环境下载 `CubeX-v10.1.7-docker-amd64.tar.gz` 在爱快网页后台离线导入，挂载 `-v /docker/cubex:/app/store`；**虚拟机**：在爱快新建 Debian/Alpine 虚拟机后在 SSH 内运行 `install.sh`（爱快物理机不开放命令行权限） |
+| **🧭 爱快 iKuai (原生容器 / 虚拟机)** | **原生容器（推荐）**：无代理环境下载 `CubeX-v10.1.8-docker-amd64.tar.gz` 在爱快网页后台离线导入，挂载 `-v /docker/cubex:/app/store`；**虚拟机**：在爱快新建 Debian/Alpine 虚拟机后在 SSH 内运行 `install.sh`（爱快物理机不开放命令行权限） |
 
 ```sh
 # PVE / Debian / Alpine / Ubuntu 一键安装（点击右侧按钮即可完整复制）
@@ -52,10 +52,10 @@ curl -fsSL https://gh-proxy.com/https://raw.githubusercontent.com/zyeyefyass/Cub
 <div align="center">
 
 #### ☀️ 方案 A · 空间通透液态玻璃（柔光浅色）
-<img src="assets/cubex-v1017-light-hero.png" width="100%" alt="CubeX 空间通透液态玻璃浅色主控总览：全屋网络状态、双核切换、顶栏硬路由指纹展示与常用网站实测" />
+<img src="assets/cubex-v1018-light-hero.png" width="100%" alt="CubeX 空间通透液态玻璃浅色主控总览：全屋网络状态、双核切换、零国旗极光分组与常用网站实测" />
 
 #### 🌙 方案 C · 深空黑钛金属（深邃暗色）
-<img src="assets/cubex-v1017-dark-hero.png" width="100%" alt="CubeX 深空黑钛金属暗色主控总览：全屋网络状态、24小时健康时间轴与实时吞吐监控" />
+<img src="assets/cubex-v1018-dark-hero.png" width="100%" alt="CubeX 深空黑钛金属暗色主控总览：全屋网络状态、24小时健康时间轴与实时吞吐监控" />
 
 </div>
 
@@ -374,10 +374,13 @@ curl -fsSL https://gh-proxy.com/https://raw.githubusercontent.com/zyeyefyass/Cub
 ## 📢 核心演进与最新亮点 (完整记录见 [CHANGELOG.md](CHANGELOG.md) 与 [Releases 最新发布页](https://github.com/zyeyefyass/CubeX/releases/latest))
 
 > [!IMPORTANT]
-> ### 【近期核心演进 · 脏订阅传输头清洗、Geo 后台同步与 7 项安全体检】
+> ### 【近期核心演进 · 无损二进制瘦身、零国旗视觉统一与主机联机增强】
 >
 > | 这次升级了什么？ | 小白也能看懂的真实体验 |
 > | :--- | :--- |
+> | **二进制深度无损瘦身（v10.1.8）** | 精简规则定义与双核重复编排并优化编译内联，`cubexd-linux-amd64` 体积压至约 `12.51 MiB`，基准性能与内存占用零退化 |
+> | **诊断转发真值修复 & 顶栏防重叠（v10.1.8）** | 诊断导出真实汇报本机内核转发状态并与主路由清晰区分；修复 `1280` 宽屏下顶栏双核切换与功能按钮间距冲突 |
+> | **零国旗极光标识 & 主机联机穿透（v10.1.8）** | 全面移除旗帜图形改用功能图标与字母徽标；家庭场景直接展示识别设备明细，补全任天堂等主机域名并修正 STUN/TURN 规则顺序 |
 > | **脏订阅传输头双核自动清洗（v10.1.7）** | 自动兼容第三方不规范订阅里数组格式的 `ws-opts` / `httpupgrade-opts` 等嵌套请求头，老订阅无需重建直接过 Mihomo 与 sing-box 双核启动（修复 `#21`） |
 > | **Geo 规则库后台防超时全量同步（v10.1.7）** | 105 套规则全量更新改为后台单飞执行 + 前端实时轮询进度与中文提示，彻底告别 `signal is aborted` 中断 |
 > | **7 项安全体检、就地自愈与硬路由识别（v10.1.7）** | 安全防护页展示第 7 项「主路由底座联动」明细与就地【一键立即自愈】；顶栏显示探测到的局域网硬路由品牌；优化 `cubex.local` 多网卡广播与 DoH 提醒 |
@@ -388,7 +391,7 @@ curl -fsSL https://gh-proxy.com/https://raw.githubusercontent.com/zyeyefyass/Cub
 > | **订阅故障细分诊断 & 3 份历史快照回退（v10.1.5）** | 细分 403/404/网页验证/空响应等中文排障提示并在卡片持久标明；订阅节点实质变化前自动留存最近 3 份历史快照，上游异常时一键无损回退，批量更新某源失败也不中断其余订阅 |
 > | **安装排障闭环 & 三大主路由防泄露加固** | `install.sh` 自动持久化系统转发并支持防 DNS 自环加固；RouterOS、爱快 iKuai、OpenWrt/iStoreOS 原生联动（IPv6 防 DNS 泄露零侵入、Watchdog/Netwatch 断网保底与 24h 健康时间轴） |
 >
-> **全平台矩阵支持**：`Linux amd64 / arm64 / armv7l (Beta)` 三架构全量覆盖、7 项安全防泄露雷达与就地一键自愈、嵌套传输字段双核防崩溃清洗、Geo 规则库后台防超时全量同步、三大主路由防假活哨兵、`http://cubex.local:2026` 多网卡 mDNS 免查 IP 直达、双核先启后停热切、20 秒防失联回滚、飞牛 `:80` 零抢占与 `/app/store` 单卷统一存储。
+> **全平台矩阵支持**：`Linux amd64 / arm64 / armv7l (Beta)` 三架构全量覆盖、7 项安全防泄露雷达与就地一键自愈、嵌套传输字段双核防崩溃清洗、Geo 规则库后台防超时全量同步、零国旗暮光极光分组卡、四大家庭场景识别明细直览与主机 STUN/TURN 一致性策略、三大主路由防假活哨兵、`http://cubex.local:2026` 多网卡 mDNS 免查 IP 直达、双核先启后停热切、20 秒防失联回滚、飞牛 `:80` 零抢占与 `/app/store` 单卷统一存储。
 
 ---
 
@@ -811,7 +814,7 @@ sh install.sh --uninstall --purge      # 彻底卸载并清空服务、规则与
 
 ## 网页部署向导（`/deploy`）图文使用指南
 
-部署完 CubeX 后，无需再去路由器后台翻查 IP，直接在浏览器输入 `http://cubex.local:2026/deploy`（或 `http://<你的设备IP>:2026/deploy`；若浏览器开启「安全 DNS (DoH)」导致 `.local` 打不开，请关闭 DoH 或改用 IP）即可打开独立「网页部署向导」。向导会自动探测当前设备局域网 IP、上级主路由 IP、**自动识别上级主路由品牌型号**（同步展示于主控顶栏）、网段与双核版本，并在右侧吸顶卡片实时展示运行环境与免查 IP 快捷入口。进入主控台后采用清晰单视图布局（低频高级选项可在本页就地折叠展开），首屏直观展示「全屋网络状态」、常用网站实测、四大家庭场景开关及局域网设备「旁路 / 影音 / 直连」三档一键「验档」核实；【安全规则】内置 7 项防泄露安全雷达（含主路由底座联动与就地【一键立即自愈】）。
+部署完 CubeX 后，无需再去路由器后台翻查 IP，直接在浏览器输入 `http://cubex.local:2026/deploy`（或 `http://<你的设备IP>:2026/deploy`；若浏览器开启「安全 DNS (DoH)」导致 `.local` 打不开，请关闭 DoH 或改用 IP）即可打开独立「网页部署向导」。向导会自动探测当前设备局域网 IP、上级主路由 IP、**自动识别上级主路由品牌型号**（同步展示于主控顶栏）、网段与双核版本，并在右侧吸顶卡片实时展示运行环境与免查 IP 快捷入口。进入主控台后采用清晰单视图布局（低频高级选项可在本页就地折叠展开），首屏直观展示「全屋网络状态」、常用网站实测、四大家庭场景开关（含实时识别的智能家居 / NAS / 游戏主机具体设备与 IP 明细）及局域网设备「旁路 / 影音 / 直连」三档一键「验档」核实；【安全规则】内置 7 项防泄露安全雷达（含主路由底座联动与就地【一键立即自愈】）。
 
 ### 一、三大软路由（RouterOS / 爱快 iKuai / OpenWrt）一键共生自愈
 
@@ -833,7 +836,7 @@ sh install.sh --uninstall --purge      # 彻底卸载并清空服务、规则与
 
 ### 三、飞牛 fnOS / PVE LXC / Linux 沙盒部署要点
 
-- **飞牛 fnOS**：优先通过应用中心安装对应架构 `.fpk` 套件，或使用精确版本标签镜像（如 `fyasshole/cubex:v10.1.7`）配合单卷 `/app/store` 启动；CubeX 在 fnOS 宿主下强制禁用 `:80`，绝不与飞牛 `:5666` 管理页 (`trim_nginx`) 冲突。
+- **飞牛 fnOS**：优先通过应用中心安装对应架构 `.fpk` 套件，或使用精确版本标签镜像（如 `fyasshole/cubex:v10.1.8`）配合单卷 `/app/store` 启动；CubeX 在 fnOS 宿主下强制禁用 `:80`，绝不与飞牛 `:5666` 管理页 (`trim_nginx`) 冲突。
 - **PVE LXC / Linux 宿主**：推荐使用单目录统一持久化 `/app/store`（宿主机高频日志与缓存自动隔离至 `/run/cubex` tmpfs 延寿闪存，`<=256MB` 内存设备自动关闭内核磁盘缓存落盘并施加 `8MiB` 硬上限，严防 OOM）。
 
 ---

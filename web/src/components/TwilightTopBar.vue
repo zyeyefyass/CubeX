@@ -1,6 +1,6 @@
 <template>
   <header
-    class="macos-topbar shrink-0 h-14 sm:h-16 md:h-[68px] px-2.5 sm:px-5 lg:px-7 flex items-center justify-between gap-2 sm:gap-3 lg:gap-4 select-none z-30 transition-colors duration-200"
+    class="macos-topbar shrink-0 h-14 sm:h-16 md:h-[68px] px-2.5 sm:px-4 2xl:px-7 flex items-center justify-between gap-2 2xl:gap-4 select-none z-30 transition-colors duration-200"
     style="contain: layout style paint;"
   >
     <!-- 左侧：CubeX 醒目品牌与常驻版本徽标 -->
@@ -41,8 +41,8 @@
           :class="[
             'rounded-full font-mono transition-all duration-150 flex items-center cursor-pointer select-none whitespace-nowrap shrink-0',
             activeEngine === 'singbox'
-              ? 'active-engine h-8 sm:h-9 md:h-[38px] px-2.5 sm:px-3.5 md:px-4 gap-1.5 sm:gap-2 text-xs sm:text-sm md:text-[15px] font-extrabold'
-              : 'standby-engine h-7 sm:h-8 md:h-[32px] px-2 sm:px-3 md:px-3.5 gap-1.5 text-[11px] sm:text-xs md:text-[13px] font-medium'
+              ? 'active-engine h-8 sm:h-9 md:h-[38px] px-2.5 sm:px-3 2xl:px-4 gap-1.5 text-xs sm:text-sm 2xl:text-[15px] font-extrabold'
+              : 'standby-engine h-7 sm:h-8 md:h-[32px] px-2 sm:px-2.5 2xl:px-3.5 gap-1 text-[11px] sm:text-xs 2xl:text-[13px] font-medium'
           ]"
           :title="singboxVer ? (activeEngine === 'singbox' ? `当前运行内核：sing-box ${singboxVer}` : `切换至 sing-box ${singboxVer} 极速内核`) : '切换至 sing-box 极速内核'"
         >
@@ -81,8 +81,8 @@
           :class="[
             'rounded-full font-mono transition-all duration-150 flex items-center cursor-pointer select-none whitespace-nowrap shrink-0',
             activeEngine === 'mihomo'
-              ? 'active-engine h-8 sm:h-9 md:h-[38px] px-2.5 sm:px-3.5 md:px-4 gap-1.5 sm:gap-2 text-xs sm:text-sm md:text-[15px] font-extrabold'
-              : 'standby-engine h-7 sm:h-8 md:h-[32px] px-2 sm:px-3 md:px-3.5 gap-1.5 text-[11px] sm:text-xs md:text-[13px] font-medium'
+              ? 'active-engine h-8 sm:h-9 md:h-[38px] px-2.5 sm:px-3 2xl:px-4 gap-1.5 text-xs sm:text-sm 2xl:text-[15px] font-extrabold'
+              : 'standby-engine h-7 sm:h-8 md:h-[32px] px-2 sm:px-2.5 2xl:px-3.5 gap-1 text-[11px] sm:text-xs 2xl:text-[13px] font-medium'
           ]"
           :title="mihomoVer ? (activeEngine === 'mihomo' ? `当前运行内核：Mihomo ${mihomoVer}` : `切换至 Mihomo ${mihomoVer} 规则完备内核`) : '切换至 Mihomo 规则完备内核'"
         >
@@ -126,25 +126,25 @@
     </div>
 
     <!-- 右侧：使用说明 + 部署向导 + 日志 + 主路由胶囊 + 主题切换 -->
-    <div class="flex items-center gap-1.5 shrink-0">
+    <div id="cubex-topbar-actions" class="flex items-center gap-1 2xl:gap-1.5 shrink-0">
       <button
         type="button"
         data-testid="topbar-guide-btn"
         @click="$emit('open-guide')"
-        class="h-8 w-8 sm:h-10 lg:w-auto lg:px-2.5 xl:px-3 rounded-full macos-capsule text-xs xl:text-[13px] font-semibold cbx-text-main inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0 cbx-touch-extend"
+        class="h-8 w-8 sm:h-10 lg:w-auto lg:px-2 2xl:px-3 rounded-full macos-capsule text-xs 2xl:text-[13px] font-semibold cbx-text-main inline-flex items-center justify-center gap-1 transition-colors cursor-pointer whitespace-nowrap shrink-0 cbx-touch-extend"
         title="查看内置使用说明与 30 秒外网不通自查"
         aria-label="使用说明"
       >
-        <CbxIcon name="book" :size="16" style="color: var(--cbx-accent-fg);" class="shrink-0" />
+        <CbxIcon name="book" :size="15" style="color: var(--cbx-accent-fg);" class="shrink-0" />
         <span class="hidden lg:inline">使用说明</span>
       </button>
 
       <a
         href="/deploy"
-        class="h-8 w-8 sm:w-auto sm:h-10 sm:px-2.5 xl:px-3.5 rounded-full macos-capsule text-xs xl:text-[13px] font-semibold cbx-text-main inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0 cbx-touch-extend"
+        class="h-8 w-8 sm:w-auto sm:h-10 sm:px-2 2xl:px-3.5 rounded-full macos-capsule text-xs 2xl:text-[13px] font-semibold cbx-text-main inline-flex items-center justify-center gap-1 transition-colors cursor-pointer whitespace-nowrap shrink-0 cbx-touch-extend"
         title="打开 CubeX 独立部署与主路由联动向导"
       >
-        <CbxIcon name="rocket" :size="17" style="color: var(--cbx-accent-fg);" class="shrink-0" />
+        <CbxIcon name="rocket" :size="16" style="color: var(--cbx-accent-fg);" class="shrink-0" />
         <span class="hidden sm:inline">部署向导</span>
       </a>
 
@@ -152,22 +152,22 @@
         type="button"
         data-testid="topbar-logs-btn"
         @click="$emit('open-logs')"
-        class="h-8 w-8 sm:w-auto sm:h-10 sm:px-2.5 xl:px-3 rounded-full macos-capsule text-xs xl:text-[13px] font-semibold cbx-text-main inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0 cbx-touch-extend"
+        class="h-8 w-8 sm:w-auto sm:h-10 sm:px-2 2xl:px-3 rounded-full macos-capsule text-xs 2xl:text-[13px] font-semibold cbx-text-main inline-flex items-center justify-center gap-1 transition-colors cursor-pointer whitespace-nowrap shrink-0 cbx-touch-extend"
         title="查看实时系统日志、活跃连接树与复制脱敏诊断报告"
         aria-label="查看系统日志"
       >
-        <CbxIcon name="logs" :size="16" style="color: var(--cbx-accent-fg);" class="shrink-0" />
+        <CbxIcon name="logs" :size="15" style="color: var(--cbx-accent-fg);" class="shrink-0" />
         <span class="hidden sm:inline">日志</span>
       </button>
 
       <div
-        class="h-8 sm:h-10 flex items-center justify-center gap-1.5 px-2 sm:px-2.5 xl:px-3 rounded-full macos-capsule text-xs xl:text-[13px] select-none transition-colors cursor-default whitespace-nowrap shrink-0"
+        class="h-8 sm:h-10 flex items-center justify-center gap-1.5 px-2 2xl:px-3 rounded-full macos-capsule text-xs 2xl:text-[13px] select-none transition-colors cursor-default whitespace-nowrap shrink-0"
         :title="`主路由: ${routerName} ${routerVersion}`"
       >
         <img :src="routerLogo" class="w-[18px] h-[18px] sm:w-[20px] sm:h-[20px] object-contain shrink-0" alt="" aria-hidden="true" />
-        <span class="font-semibold cbx-text-main hidden lg:inline truncate max-w-[100px]">{{ routerName }}</span>
-        <span class="cbx-text-muted font-mono text-xs hidden lg:inline" aria-hidden="true">·</span>
-        <span class="font-mono text-xs xl:text-[13px] font-semibold truncate max-w-[76px] sm:max-w-none tabular-nums hidden min-[440px]:inline" style="color: var(--cbx-accent-fg);">{{ routerVersion }}</span>
+        <span class="font-semibold cbx-text-main hidden lg:inline truncate max-w-[84px] 2xl:max-w-[100px]">{{ routerName }}</span>
+        <span v-if="routerVersion && routerVersion !== '--'" class="cbx-text-muted font-mono text-xs hidden lg:inline" aria-hidden="true">·</span>
+        <span v-if="routerVersion && routerVersion !== '--'" class="font-mono text-xs 2xl:text-[13px] font-semibold truncate max-w-[76px] sm:max-w-none tabular-nums hidden min-[440px]:inline" style="color: var(--cbx-accent-fg);">{{ routerVersion }}</span>
       </div>
 
       <!-- 深色哑光 / 浅色陶瓷 一键切换 -->
