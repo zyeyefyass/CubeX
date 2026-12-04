@@ -396,7 +396,7 @@ func (s *Server) handleEngineSwitch(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if err != nil {
-		telemetry.GetGlobalFlightRecorder().Record(telemetry.CatEngineSwitch, "CRIT", fmt.Sprintf("双核热切换至 %s 失败: %v", target, err), 0)
+		telemetry.GetGlobalFlightRecorder().Record(telemetry.CatEngineSwitch, "CRIT", fmt.Sprintf("双核热切换至 %s 失败: %s", target, summarizeTimelineErr(err)), 0)
 		sendJSON(w, map[string]any{"status": "error", "success": false, "error": err.Error(), "result": result})
 		return
 	}
@@ -634,5 +634,25 @@ func (s *Server) SwitchEngine(engine string) (string, error) {
 		return "", err
 	}
 	return fmt.Sprintf("%d 毫秒", res.ElapsedMs), nil
+}
+
+// summarizeTimelineErr 将双核切换等底层报错转译为简明中文摘要，防止 Go 英文堆栈直出健康时间轴。
+func summarizeTimelineErr(err error) string {
+	if err == nil {
+		return "未知异常"
+	}
+	low := strings.ToLower(err.Error())
+	switch {
+	case strings.Contains(low, "timeout") || strings.Contains(low, "deadline exceeded"):
+		return "内核启动超时，已自动回退原内核保底"
+	case strings.Contains(low, "address already in use") || strings.Contains(low, "bind"):
+		return "监听端口被占用，已保持原内核继续运行"
+	case strings.Contains(low, "yaml") || strings.Contains(low, "json") || strings.Contains(low, "config") || strings.Contains(low, "parse"):
+		return "配置校验未通过，请查看运行日志或检查订阅内容"
+	case strings.Contains(low, "permission denied") || strings.Contains(low, "operation not permitted"):
+		return "运行权限不足，请检查容器权限配置"
+	default:
+		return "内核加载异常，已触发安全回退并请查看运行日志"
+	}
 }
 

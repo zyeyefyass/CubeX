@@ -57,7 +57,7 @@
           <div class="min-w-0 space-y-0.5">
             <div class="flex items-center gap-2 flex-wrap">
               <span class="text-[11px] font-semibold px-1.5 py-0.5 rounded border" style="border-color: var(--cbx-border-soft); color: var(--cbx-accent-fg);">
-                {{ groupLabel(ev.group) }}
+                {{ groupLabel(ev.group, ev.category) }}
               </span>
               <span v-if="ev.repeat_count > 1" class="text-[11px] font-mono tabular-nums cbx-text-muted">
                 ×{{ ev.repeat_count }}
@@ -136,7 +136,7 @@
               <div class="min-w-0 space-y-1">
                 <div class="flex items-center gap-2 flex-wrap">
                   <span class="text-[11px] font-semibold px-1.5 py-0.5 rounded border" style="border-color: var(--cbx-border-soft); color: var(--cbx-accent-fg);">
-                    {{ groupLabel(ev.group) }}
+                    {{ groupLabel(ev.group, ev.category) }}
                   </span>
                   <span v-if="ev.repeat_count > 1" class="text-[11px] font-mono tabular-nums cbx-text-muted">
                     60秒内合并 {{ ev.repeat_count }} 次
@@ -240,7 +240,10 @@ const modalEvents = computed(() => {
   return timeline.value.events || []
 })
 
-function groupLabel(grp) {
+function groupLabel(grp, category) {
+  if (category === 'SYSTEM_ADAPT') {
+    return '环境适配'
+  }
   return groupLabelMap[grp] || '系统运维'
 }
 

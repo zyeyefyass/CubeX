@@ -3,11 +3,27 @@ package dataplane
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"net"
 	"os/exec"
 	"strings"
+
+	"github.com/zyeyefyass/CubeX/internal/netenv"
 )
+
+// ErrNftBinaryNotFound 表示当前环境未检测到 nftables 可执行文件（含 /usr/sbin、/sbin 兜底目录）。
+var ErrNftBinaryNotFound = errors.New("nft binary not found")
+
+var findNftBinaryFunc = func() (string, bool) {
+	return netenv.FindHostBinary("nft")
+}
+
+var runAtomicNftFunc = func(ctx context.Context, nftPath, script string) ([]byte, error) {
+	cmd := exec.CommandContext(ctx, nftPath, "-f", "-")
+	cmd.Stdin = bytes.NewBufferString(script)
+	return cmd.CombinedOutput()
+}
 
 // FastPathSpec 定义内核态零绕路直通与双栈防漏参数
 type FastPathSpec struct {
@@ -114,10 +130,12 @@ table inet cubex_symbiotic {
 
 // ApplyAtomicNftRules 通过 stdin 管道单事务原子应用规则
 func ApplyAtomicNftRules(ctx context.Context, spec FastPathSpec) error {
+	nftPath, ok := findNftBinaryFunc()
+	if !ok {
+		return ErrNftBinaryNotFound
+	}
 	script := BuildAtomicNftScript(spec)
-	cmd := exec.CommandContext(ctx, "nft", "-f", "-")
-	cmd.Stdin = bytes.NewBufferString(script)
-	out, err := cmd.CombinedOutput()
+	out, err := runAtomicNftFunc(ctx, nftPath, script)
 	if err != nil {
 		return fmt.Errorf("apply atomic nft fastpath failed: %w (out: %s)", err, strings.TrimSpace(string(out)))
 	}
@@ -126,11 +144,13 @@ func ApplyAtomicNftRules(ctx context.Context, spec FastPathSpec) error {
 
 // TeardownAtomicNftRules 在容器停止或进入维护逃生模式时幂等销毁 cubex_symbiotic 表，确保宿主零残留
 func TeardownAtomicNftRules(ctx context.Context) error {
+	nftPath, ok := findNftBinaryFunc()
+	if !ok {
+		return nil
+	}
 	// 先 add 再 delete 保证即使表不存在也不会报错退出（100% 幂等）
 	script := "table inet cubex_symbiotic\ndelete table inet cubex_symbiotic\n"
-	cmd := exec.CommandContext(ctx, "nft", "-f", "-")
-	cmd.Stdin = bytes.NewBufferString(script)
-	_ = cmd.Run()
+	_, _ = runAtomicNftFunc(ctx, nftPath, script)
 	return nil
 }
 

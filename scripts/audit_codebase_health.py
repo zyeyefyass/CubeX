@@ -243,9 +243,49 @@ if len(scripts_root_files) > 25:
     results["checks"]["scripts_hygiene"] = {"status": "WARN", "file_count": len(scripts_root_files)}
     results["warnings"] += 1
 else:
-    print(f"  ✓ scripts/ root hygiene verified ({len(scripts_root_files)}/25 core production files).")
+    print("  ✓ scripts/ root hygiene verified ({}/25 core production files).".format(len(scripts_root_files)))
     results["checks"]["scripts_hygiene"] = {"status": "PASS"}
     results["passed"] += 1
+
+# Guardrail: Prevent raw English sentences or raw err.Error() from leaking into 24h health timeline
+def _extract_paren_call(lines, start_idx, open_col, max_lines=6):
+    depth = 0
+    started = False
+    chunks = []
+    for j in range(start_idx, min(start_idx + max_lines, len(lines))):
+        s = lines[j][open_col:] if j == start_idx else lines[j]
+        for k, ch in enumerate(s):
+            if ch == "(":
+                depth += 1
+                started = True
+            elif ch == ")":
+                depth -= 1
+                if started and depth <= 0:
+                    chunks.append(s[:k + 1])
+                    return "".join(chunks)
+        chunks.append(s)
+    return "".join(chunks)
+
+timeline_en_violations = []
+timeline_en_phrase_re = re.compile(r'"[^"]*\b[A-Za-z]{4,}\s+[A-Za-z]{3,}\s+[A-Za-z]{3,}\b[^"]*"')
+for scan_dir in (os.path.join(ROOT, "cmd"), os.path.join(ROOT, "internal")):
+    for walk_root, _, fnames in os.walk(scan_dir):
+        for fname in sorted(fnames):
+            if not fname.endswith(".go") or fname.endswith("_test.go"):
+                continue
+            fpath = os.path.join(walk_root, fname)
+            with open(fpath, "r", encoding="utf-8", errors="ignore") as tfp:
+                lines = tfp.readlines()
+            for idx, line in enumerate(lines):
+                rec_pos = line.find(".Record(")
+                if rec_pos != -1 and ("telemetry." in line or "recorder.Record(" in line):
+                    snippet = _extract_paren_call(lines, idx, rec_pos + len(".Record"))
+                    if "err.Error()" in snippet or timeline_en_phrase_re.search(snippet):
+                        timeline_en_violations.append(f"{os.path.relpath(fpath, ROOT)}:{idx + 1}")
+if timeline_en_violations:
+    print(f"  ✗ Found non-Chinese / raw error injection in timeline.Record(): {timeline_en_violations}")
+    results["checks"]["timeline_zh_guard"] = {"status": "FAIL", "violations": timeline_en_violations}
+    results["failures"] += 1
 
 # -------------------------------------------------------------
 # CHECK 5: Clean-Room & Zero-Hardcode Network Compliance

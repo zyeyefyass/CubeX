@@ -35,6 +35,7 @@ type Client struct {
 	sessKey    string
 	lastLogin  time.Time
 	isV4       bool
+	useHTTPS   bool
 
 	// 🛡️ 师父防雷补丁 4: 熔断器与失败计数 (防止高并发雪崩与挂起)
 	failCount        int
@@ -64,7 +65,7 @@ type RPCResponse struct {
 
 // IsSuccess checks if the response indicates success across 3.x and 4.0+.
 func (r *RPCResponse) IsSuccess() bool {
-	return r.Result == 10000 || r.Result == 30000 || r.Code == 0
+	return r.Result == 10000 || r.Result == 30000 || r.Code == 0 || r.Code == 20000
 }
 
 // ErrorMessage returns the error description from 3.x or 4.0+.
@@ -121,9 +122,68 @@ func base64Str(s string) string {
 	return base64.StdEncoding.EncodeToString([]byte(s))
 }
 
+func isASCIIIdentByte(b byte) bool {
+	return (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9') || b == '_'
+}
+
+// sanitizeIKuaiJSONNil 在引号状态机保护下，将爱快 4.0 部分接口吐出的裸 nil token 安全清洗为合法 JSON null，绝不误伤字符串内容。
+func sanitizeIKuaiJSONNil(body []byte) []byte {
+	n := len(body)
+	if n < 3 {
+		return body
+	}
+	out := make([]byte, 0, n+8)
+	inString := false
+	changed := false
+	for i := 0; i < n; i++ {
+		c := body[i]
+		if c == '\\' && inString && i+1 < n {
+			out = append(out, c, body[i+1])
+			i++
+			continue
+		}
+		if c == '"' {
+			inString = !inString
+			out = append(out, c)
+			continue
+		}
+		if inString {
+			out = append(out, c)
+			continue
+		}
+		if c == 'n' && i+2 < n && body[i+1] == 'i' && body[i+2] == 'l' {
+			prevOK := i == 0 || !isASCIIIdentByte(body[i-1])
+			nextOK := i+3 >= n || !isASCIIIdentByte(body[i+3])
+			if prevOK && nextOK {
+				out = append(out, 'n', 'u', 'l', 'l')
+				i += 2
+				changed = true
+				continue
+			}
+		}
+		out = append(out, c)
+	}
+	if !changed {
+		return body
+	}
+	return out
+}
+
+// sanitizeIKuaiEditPayload 在 edit 回写前剥离爱快 4.0 只读 *_int 派生字段，防止严格校验固件报参数不合法。
+func sanitizeIKuaiEditPayload(src map[string]any) map[string]any {
+	out := make(map[string]any, len(src))
+	for k, v := range src {
+		if strings.HasSuffix(k, "_int") {
+			continue
+		}
+		out[k] = v
+	}
+	return out
+}
+
 func (c *Client) getBaseURLLocked() string {
 	scheme := "http"
-	if c.cfg.Port == 443 || c.cfg.Port == 8443 {
+	if c.useHTTPS || c.cfg.Port == 443 || c.cfg.Port == 8443 {
 		scheme = "https"
 	}
 	port := c.cfg.Port
@@ -185,7 +245,7 @@ func (c *Client) executeLoginAttempt(targetURL string, payload any) (*RPCRespons
 		}
 
 		var rpcResp RPCResponse
-		if err := json.Unmarshal(respBytes, &rpcResp); err != nil {
+		if err := json.Unmarshal(sanitizeIKuaiJSONNil(respBytes), &rpcResp); err != nil {
 			return nil, "", "", fmt.Errorf("解析爱快响应异常: %w (响应内容: %s)", err, string(respBytes))
 		}
 
@@ -240,12 +300,18 @@ func (c *Client) loginLocked() error {
 	baseURL := c.getBaseURLLocked()
 	c.mu.Unlock()
 
-	// Candidate URLs (auto-resolving port 80 HTTP to 443 HTTPS redirect)
+	// Candidate URLs (auto-resolving port 80 HTTP to 443 HTTPS redirect, plus custom HTTPS port fallback on 4.0.310+)
 	candidateURLs := []string{baseURL + "/Action/login"}
 	if cfg.Port == 80 {
-		candidateURLs = append(candidateURLs, fmt.Sprintf("https://%s:443/Action/login", cfg.Host))
+		candidateURLs = append(candidateURLs, fmt.Sprintf("https://%s/Action/login", net.JoinHostPort(cfg.Host, "443")))
 	} else if cfg.Port == 443 {
-		candidateURLs = append(candidateURLs, fmt.Sprintf("http://%s:80/Action/login", cfg.Host))
+		candidateURLs = append(candidateURLs, fmt.Sprintf("http://%s/Action/login", net.JoinHostPort(cfg.Host, "80")))
+	} else {
+		altScheme := "https"
+		if strings.HasPrefix(baseURL, "https://") {
+			altScheme = "http"
+		}
+		candidateURLs = append(candidateURLs, fmt.Sprintf("%s://%s/Action/login", altScheme, net.JoinHostPort(cfg.Host, strconv.Itoa(cfg.Port))))
 	}
 
 	login4 := map[string]string{
@@ -273,9 +339,10 @@ func (c *Client) loginLocked() error {
 			c.mu.Lock()
 			c.sessKey = sessKey4
 			c.isV4 = true
+			c.useHTTPS = strings.HasPrefix(finalURL4, "https://")
 			c.lastLogin = time.Now()
 			c.failCount = 0
-			if strings.HasPrefix(finalURL4, "https://") {
+			if strings.HasPrefix(finalURL4, "https://") && cfg.Port == 80 {
 				c.cfg.Port = 443
 			}
 			c.mu.Unlock()
@@ -293,9 +360,10 @@ func (c *Client) loginLocked() error {
 			c.mu.Lock()
 			c.sessKey = sessKey3
 			c.isV4 = false
+			c.useHTTPS = strings.HasPrefix(finalURL3, "https://")
 			c.lastLogin = time.Now()
 			c.failCount = 0
-			if strings.HasPrefix(finalURL3, "https://") {
+			if strings.HasPrefix(finalURL3, "https://") && cfg.Port == 80 {
 				c.cfg.Port = 443
 			}
 			c.mu.Unlock()
@@ -431,7 +499,7 @@ func (c *Client) Call(funcName, action string, param any) (*RPCResponse, error) 
 	}
 
 	var rpcResp RPCResponse
-	unmarshalErr := json.Unmarshal(respBytes, &rpcResp)
+	unmarshalErr := json.Unmarshal(sanitizeIKuaiJSONNil(respBytes), &rpcResp)
 
 	// 3. 🛡️ 师父防雷补丁 4: 会话失效自动单飞重登重试 (HTTP 401/403、非 JSON 登录跳转或 10001/10003)
 	needRelogin := statusCode == http.StatusUnauthorized || statusCode == http.StatusForbidden || unmarshalErr != nil ||
@@ -450,13 +518,16 @@ func (c *Client) Call(funcName, action string, param any) (*RPCResponse, error) 
 				req2.AddCookie(&http.Cookie{Name: "sess_key", Value: newSess})
 				resp2, err2 := c.httpClient.Do(req2)
 				if err2 == nil {
-					defer resp2.Body.Close()
-					var rpcResp2 RPCResponse
-					if errDecode := json.NewDecoder(resp2.Body).Decode(&rpcResp2); errDecode == nil {
-						if rpcResp2.IsSuccess() {
-							c.recordSuccess()
+					resp2Bytes, readErr2 := io.ReadAll(resp2.Body)
+					resp2.Body.Close()
+					if readErr2 == nil {
+						var rpcResp2 RPCResponse
+						if errDecode := json.Unmarshal(sanitizeIKuaiJSONNil(resp2Bytes), &rpcResp2); errDecode == nil {
+							if rpcResp2.IsSuccess() {
+								c.recordSuccess()
+							}
+							return &rpcResp2, nil
 						}
-						return &rpcResp2, nil
 					}
 				}
 			}
@@ -681,10 +752,11 @@ func (c *Client) ApplyDHCPOption6(cubexIP, lanIf string) ([]string, error) {
 					if val == cubexIP {
 						logs = append(logs, fmt.Sprintf("爱快自定义 DHCP Option 6 已正确指向 CubeX (%s)", cubexIP))
 					} else {
-						item["ip"] = cubexIP
-						item["content"] = cubexIP
-						item["val"] = cubexIP
-						editResp, editErr := c.Call(fn, "edit", item)
+						editPayload := sanitizeIKuaiEditPayload(item)
+						editPayload["ip"] = cubexIP
+						editPayload["content"] = cubexIP
+						editPayload["val"] = cubexIP
+						editResp, editErr := c.Call(fn, "edit", editPayload)
 						if editErr == nil && editResp.IsSuccess() {
 							logs = append(logs, fmt.Sprintf("成功修正爱快 DHCP Option 6 指向: %s (原值: %s)", cubexIP, val))
 						} else {
@@ -1012,9 +1084,10 @@ func (c *Client) ApplyBypass(cubexIP string) ([]string, error) {
 			if (currDNS1 != cubexIP || currDNS2 != "") && idVal != nil {
 				// Never populate dns2 during active CubeX takeover to prevent dual-DNS race bypassing Fake-IP.
 				clearedBackup := currDNS2
-				d["dns1"] = cubexIP
-				d["dns2"] = ""
-				editResp, editErr := c.Call(fnDHCP, "edit", d)
+				editPayload := sanitizeIKuaiEditPayload(d)
+				editPayload["dns1"] = cubexIP
+				editPayload["dns2"] = ""
+				editResp, editErr := c.Call(fnDHCP, "edit", editPayload)
 				if editErr == nil && editResp.IsSuccess() {
 					if clearedBackup != "" {
 						logs = append(logs, fmt.Sprintf("成功更新爱快 DHCP 首选 DNS 为 CubeX (%s)，并清空原备用 DNS (%s) 防终端抢答绕过 Fake-IP (网关: %s, 接口: %s)", cubexIP, clearedBackup, gw, entryLanIf))
@@ -1286,18 +1359,53 @@ type MultiWANPolicyInfo struct {
 	Details         string   `json:"details"`
 }
 
-// InspectMultiWANPolicy queries iKuai multi-WAN stream rules (stream_ip, stream_port, stream_protocol).
+// matchIKuaiMultiWANAddr 匹配字符串或爱快 4.0 {"custom":[...],"object":[...]} 地址块中的目标子串。
+func matchIKuaiMultiWANAddr(raw any, substr string) bool {
+	if raw == nil {
+		return false
+	}
+	switch v := raw.(type) {
+	case string:
+		return strings.Contains(v, substr)
+	case map[string]any:
+		for _, subKey := range []string{"custom", "object"} {
+			if arr, ok := v[subKey].([]any); ok {
+				for _, item := range arr {
+					if strings.Contains(fmt.Sprintf("%v", item), substr) {
+						return true
+					}
+				}
+			}
+		}
+		return false
+	default:
+		return strings.Contains(fmt.Sprintf("%v", v), substr)
+	}
+}
+
+func isCubeXMultiWANRecord(r map[string]any) bool {
+	comment := fmt.Sprintf("%v", r["comment"])
+	tagname := fmt.Sprintf("%v", r["tagname"])
+	return matchIKuaiMultiWANAddr(r["dst_ip"], "198.18.0.0") ||
+		matchIKuaiMultiWANAddr(r["dst_addr"], "198.18.0.0") ||
+		strings.Contains(comment, "CubeX-MultiWAN") ||
+		strings.Contains(tagname, "CubeX-MultiWAN")
+}
+
+// InspectMultiWANPolicy queries iKuai multi-WAN stream rules (stream_ip, stream_port, stream_ipport).
 func (c *Client) InspectMultiWANPolicy(cubexIP string) (*MultiWANPolicyInfo, error) {
 	info := &MultiWANPolicyInfo{
 		WANInterfaces: make([]string, 0),
 	}
 
-	// 1. Query stream_ip (多线负载与IP分流)
-	resp, err := c.Call("stream_ip", "show", map[string]string{
-		"TYPE":  "data,total",
-		"limit": "0,100",
-	})
-	if err == nil && resp.IsSuccess() && len(resp.Payload()) > 0 {
+	inspectTable := func(fn string) {
+		resp, err := c.Call(fn, "show", map[string]string{
+			"TYPE":  "data,total",
+			"limit": "0,100",
+		})
+		if err != nil || resp == nil || !resp.IsSuccess() || len(resp.Payload()) == 0 {
+			return
+		}
 		var sData struct {
 			Data []map[string]any `json:"data"`
 		}
@@ -1305,34 +1413,24 @@ func (c *Client) InspectMultiWANPolicy(cubexIP string) (*MultiWANPolicyInfo, err
 			info.HasMultiWAN = true
 			info.RuleCount += len(sData.Data)
 			for _, r := range sData.Data {
-				dstIP := fmt.Sprintf("%v", r["dst_ip"])
-				comment := fmt.Sprintf("%v", r["comment"])
 				iface := fmt.Sprintf("%v", r["interface"])
 				if iface != "" && iface != "<nil>" && !strSliceContains(info.WANInterfaces, iface) {
 					info.WANInterfaces = append(info.WANInterfaces, iface)
 				}
-				if strings.Contains(dstIP, "198.18.0.0") || strings.Contains(comment, "CubeX-MultiWAN") {
+				if isCubeXMultiWANRecord(r) {
 					info.FakeIPProtected = true
 				}
 			}
 		}
 	}
 
-	// 2. Query stream_port if stream_ip is empty
+	// 1. Query stream_ip (多线负载与IP分流) 及 4.0 stream_ipport (五元组/端口分流)
+	inspectTable("stream_ip")
+	inspectTable("stream_ipport")
+
+	// 2. Fallback query stream_port if neither stream_ip nor stream_ipport had rules
 	if !info.HasMultiWAN {
-		respPort, errPort := c.Call("stream_port", "show", map[string]string{
-			"TYPE":  "data,total",
-			"limit": "0,50",
-		})
-		if errPort == nil && respPort.IsSuccess() && len(respPort.Payload()) > 0 {
-			var pData struct {
-				Data []map[string]any `json:"data"`
-			}
-			if jsonErr := json.Unmarshal(respPort.Payload(), &pData); jsonErr == nil && len(pData.Data) > 0 {
-				info.HasMultiWAN = true
-				info.RuleCount += len(pData.Data)
-			}
-		}
+		inspectTable("stream_port")
 	}
 
 	if info.HasMultiWAN {
@@ -1349,7 +1447,7 @@ func (c *Client) InspectMultiWANPolicy(cubexIP string) (*MultiWANPolicyInfo, err
 }
 
 // ApplyMultiWANExemption ensures iKuai's multi-WAN policy routing does not hijack Fake-IP packets to public WAN.
-// 🛡️ 师父防雷补丁 3: 严格去重与幂等处理，防止重复条目堆积
+// 🛡️ 师父防雷补丁 3: 严格去重与幂等处理，防止重复条目堆积；兼顾 3.x/4.0 stream_ip 与 4.0.210+ stream_ipport
 func (c *Client) ApplyMultiWANExemption(cubexIP, lanIf string) ([]string, error) {
 	logs := []string{}
 	mwInfo, err := c.InspectMultiWANPolicy(cubexIP)
@@ -1361,43 +1459,49 @@ func (c *Client) ApplyMultiWANExemption(cubexIP, lanIf string) ([]string, error)
 		lanIf = c.DetectLANInterface(cubexIP)
 	}
 
-	// 1. 深度扫描 stream_ip 去重与冲突清理
-	respShow, errShow := c.Call("stream_ip", "show", map[string]string{
-		"TYPE":  "data,total",
-		"limit": "0,100",
-	})
-
 	alreadyConfigured := false
-	if errShow == nil && respShow.IsSuccess() && len(respShow.Payload()) > 0 {
+	dedupTable := func(fn string) (tableSupported bool) {
+		respShow, errShow := c.Call(fn, "show", map[string]string{
+			"TYPE":  "data,total",
+			"limit": "0,100",
+		})
+		if errShow != nil || respShow == nil || !respShow.IsSuccess() || len(respShow.Payload()) == 0 {
+			return false
+		}
 		var sData struct {
 			Data []map[string]any `json:"data"`
 		}
-		if json.Unmarshal(respShow.Payload(), &sData) == nil && len(sData.Data) > 0 {
-			for _, r := range sData.Data {
-				dstIP := fmt.Sprintf("%v", r["dst_ip"])
-				comment := fmt.Sprintf("%v", r["comment"])
-				currIf := fmt.Sprintf("%v", r["interface"])
-				idVal := r["id"]
-
-				if strings.Contains(dstIP, "198.18.0.0") || strings.Contains(comment, "CubeX-MultiWAN") {
-					if currIf == lanIf && !alreadyConfigured {
-						alreadyConfigured = true
-						logs = append(logs, fmt.Sprintf("爱快多线分流 Fake-IP 豁免策略已就绪 (接口: %s)，无需重复配置", lanIf))
-					} else if idVal != nil {
-						// 清理重复条目或接口漂移旧条目
-						_, _ = c.Call("stream_ip", "del", map[string]any{"id": idVal})
-						logs = append(logs, fmt.Sprintf("已自动清理爱快多线流控中的冗余/冲突规则 (ID: %v, 原接口: %s)", idVal, currIf))
-					}
+		if json.Unmarshal(respShow.Payload(), &sData) != nil {
+			return false
+		}
+		for _, r := range sData.Data {
+			currIf := fmt.Sprintf("%v", r["interface"])
+			idVal := r["id"]
+			if idVal == nil {
+				idVal = r["rowid"]
+			}
+			if isCubeXMultiWANRecord(r) {
+				if currIf == lanIf && !alreadyConfigured {
+					alreadyConfigured = true
+					logs = append(logs, fmt.Sprintf("爱快多线分流 Fake-IP 豁免策略已就绪 (表: %s, 接口: %s)，无需重复配置", fn, lanIf))
+				} else if idVal != nil {
+					_, _ = c.Call(fn, "del", map[string]any{"id": idVal})
+					logs = append(logs, fmt.Sprintf("已自动清理爱快多线流控中的冗余/冲突规则 (表: %s, ID: %v, 原接口: %s)", fn, idVal, currIf))
 				}
 			}
 		}
+		return true
 	}
+
+	// 1. 深度扫描 stream_ip 与 4.0 stream_ipport 去重与冲突清理
+	_ = dedupTable("stream_ip")
+	hasIPPortTable := dedupTable("stream_ipport")
 
 	if alreadyConfigured {
 		return logs, nil
 	}
 
-	// In iKuai stream_ip: set dst_ip=198.18.0.0/15 and interface=lanIf
+	// 2. 优先注入 stream_ip；若固件不支持 stream_ip 则回退写入 4.0 stream_ipport (mode=0，规避 >=4.0.210 移除 mode=5)
 	payload := map[string]any{
 		"enabled":   "yes",
 		"comment":   "CubeX-MultiWAN-Exempt",
@@ -1405,8 +1509,33 @@ func (c *Client) ApplyMultiWANExemption(cubexIP, lanIf string) ([]string, error)
 		"interface": lanIf,
 	}
 	addResp, addErr := c.Call("stream_ip", "add", payload)
-	if addErr == nil && addResp.IsSuccess() {
+	if addErr == nil && addResp != nil && addResp.IsSuccess() {
 		logs = append(logs, fmt.Sprintf("成功在爱快多线流控中注入 Fake-IP 豁免规则: 198.18.0.0/15 锁定回指 %s (避免多 WAN 丢包)", lanIf))
+		return logs, nil
+	}
+	if hasIPPortTable {
+		emptyAddr := map[string]any{"custom": []any{}, "object": []any{}}
+		payload4 := map[string]any{
+			"enabled":      "yes",
+			"tagname":      "CubeX-MultiWAN",
+			"comment":      "CubeX-MultiWAN-Exempt",
+			"interface":    lanIf,
+			"type":         0,
+			"mode":         0,
+			"prio":         1,
+			"iface_band":   0,
+			"src_addr_inv": 0,
+			"dst_addr_inv": 0,
+			"protocol":     "any",
+			"src_addr":     emptyAddr,
+			"dst_addr":     map[string]any{"custom": []any{"198.18.0.0/15"}, "object": []any{}},
+			"src_port":     emptyAddr,
+			"dst_port":     emptyAddr,
+		}
+		addResp4, addErr4 := c.Call("stream_ipport", "add", payload4)
+		if addErr4 == nil && addResp4 != nil && addResp4.IsSuccess() {
+			logs = append(logs, fmt.Sprintf("成功在爱快 4.0 端口/五元组分流 (stream_ipport) 中注入 Fake-IP 豁免规则: 198.18.0.0/15 -> %s", lanIf))
+		}
 	}
 
 	return logs, nil
@@ -1485,10 +1614,7 @@ func (c *Client) SetBypassEscape(cubexIP, backupDNS string, escape bool) ([]stri
 			if strings.EqualFold(curEnabled, targetEnabled) {
 				continue
 			}
-			editPayload := make(map[string]any, len(r))
-			for k, v := range r {
-				editPayload[k] = v
-			}
+			editPayload := sanitizeIKuaiEditPayload(r)
 			editPayload["enabled"] = targetEnabled
 			if eResp, eErr := c.Call(funcName, "edit", editPayload); eErr == nil && eResp != nil && eResp.IsSuccess() {
 				toggled++
@@ -1525,8 +1651,9 @@ func (c *Client) SetBypassEscape(cubexIP, backupDNS string, escape bool) ([]stri
 				if currDNS2 != "" && currDNS2 != cubexIP {
 					fb = currDNS2
 				}
-				d["dns1"] = fb
-				if eResp, eErr := c.Call(fnDHCP, "edit", d); eErr == nil && eResp != nil && eResp.IsSuccess() {
+				editPayload := sanitizeIKuaiEditPayload(d)
+				editPayload["dns1"] = fb
+				if eResp, eErr := c.Call(fnDHCP, "edit", editPayload); eErr == nil && eResp != nil && eResp.IsSuccess() {
 					logs = append(logs, fmt.Sprintf("爱快 DHCP 首选 DNS 已临时切换为宽带直连备用 DNS (%s)", fb))
 				} else if eErr != nil {
 					errs = append(errs, fmt.Sprintf("dhcp escape err: %v", eErr))
@@ -1535,9 +1662,10 @@ func (c *Client) SetBypassEscape(cubexIP, backupDNS string, escape bool) ([]stri
 				if currDNS1 == cubexIP && currDNS2 == "" {
 					continue
 				}
-				d["dns1"] = cubexIP
-				d["dns2"] = ""
-				if eResp, eErr := c.Call(fnDHCP, "edit", d); eErr == nil && eResp != nil && eResp.IsSuccess() {
+				editPayload := sanitizeIKuaiEditPayload(d)
+				editPayload["dns1"] = cubexIP
+				editPayload["dns2"] = ""
+				if eResp, eErr := c.Call(fnDHCP, "edit", editPayload); eErr == nil && eResp != nil && eResp.IsSuccess() {
 					logs = append(logs, fmt.Sprintf("爱快 DHCP 首选 DNS 已自动恢复指向 CubeX (%s) 且备用DNS保持留空", cubexIP))
 				} else if eErr != nil {
 					errs = append(errs, fmt.Sprintf("dhcp restore err: %v", eErr))
@@ -1623,8 +1751,9 @@ func (c *Client) RemoveBypass(cubexIP, backupDNS string) ([]string, error) {
 				if currDNS2 != "" && currDNS2 != inferredCubexIP {
 					targetDNS = currDNS2
 				}
-				d["dns1"] = targetDNS
-				if editResp, err := c.Call(fnDHCP, "edit", d); err == nil && editResp.IsSuccess() {
+				editPayload := sanitizeIKuaiEditPayload(d)
+				editPayload["dns1"] = targetDNS
+				if editResp, err := c.Call(fnDHCP, "edit", editPayload); err == nil && editResp.IsSuccess() {
 					logs = append(logs, fmt.Sprintf("✓ [爱快] 已撤回 DHCP 首选 DNS 并恢复为: %s", targetDNS))
 				} else {
 					recordErr(fmt.Errorf("恢复爱快 DHCP DNS 失败: err=%v resp=%v", err, editResp))
@@ -1719,20 +1848,21 @@ func (c *Client) RemoveBypass(cubexIP, backupDNS string) ([]string, error) {
 		}
 	}
 
-	// 5. Remove Multi-WAN exemptions
-	if mwResp, mwErr := c.Call("stream_ip", "show", map[string]string{"TYPE": "data,total", "limit": "0,100"}); mwErr == nil && mwResp.IsSuccess() {
-		var sData struct {
-			Data []map[string]any `json:"data"`
-		}
-		if json.Unmarshal(mwResp.Payload(), &sData) == nil {
-			for _, r := range sData.Data {
-				dstIP := fmt.Sprintf("%v", r["dst_ip"])
-				comment := fmt.Sprintf("%v", r["comment"])
-				if (strings.Contains(dstIP, "198.18.0.0") || strings.Contains(comment, "CubeX")) && r["id"] != nil {
-					if delResp, delErr := c.Call("stream_ip", "del", map[string]any{"id": r["id"]}); delErr == nil && delResp.IsSuccess() {
-						logs = append(logs, fmt.Sprintf("✓ [爱快] 已撤回多线豁免策略 (ID: %v)", r["id"]))
-					} else {
-						recordErr(fmt.Errorf("撤回爱快多线豁免策略 (%v) 失败: err=%v resp=%v", r["id"], delErr, delResp))
+	// 5. Remove Multi-WAN exemptions (stream_ip & 4.0 stream_ipport)
+	for _, mwFn := range []string{"stream_ip", "stream_ipport"} {
+		if mwResp, mwErr := c.Call(mwFn, "show", map[string]string{"TYPE": "data,total", "limit": "0,100"}); mwErr == nil && mwResp.IsSuccess() {
+			var sData struct {
+				Data []map[string]any `json:"data"`
+			}
+			if json.Unmarshal(mwResp.Payload(), &sData) == nil {
+				for _, r := range sData.Data {
+					comment := fmt.Sprintf("%v", r["comment"])
+					if (isCubeXMultiWANRecord(r) || strings.Contains(comment, "CubeX")) && r["id"] != nil {
+						if delResp, delErr := c.Call(mwFn, "del", map[string]any{"id": r["id"]}); delErr == nil && delResp.IsSuccess() {
+							logs = append(logs, fmt.Sprintf("✓ [爱快] 已撤回多线豁免策略 (表: %s, ID: %v)", mwFn, r["id"]))
+						} else {
+							recordErr(fmt.Errorf("撤回爱快多线豁免策略 (%s, %v) 失败: err=%v resp=%v", mwFn, r["id"], delErr, delResp))
+						}
 					}
 				}
 			}

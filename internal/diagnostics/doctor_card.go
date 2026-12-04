@@ -189,30 +189,11 @@ func checkNetAdminCapability(ctx context.Context) CheckItemStatus {
 }
 
 func isContainerEnvironment() bool {
-	if isContainerRuntimeEnv() {
-		return true
-	}
-	if raw, err := os.ReadFile("/proc/1/environ"); err == nil {
-		lower := strings.ToLower(string(raw))
-		if strings.Contains(lower, "container=lxc") || strings.Contains(lower, "container=docker") || strings.Contains(lower, "container=podman") {
-			return true
-		}
-	}
-	return false
+	return netenv.IsContainerEnvironment()
 }
 
 func findHostBinary(name string, extraDirs ...string) (string, bool) {
-	if p, err := exec.LookPath(name); err == nil && strings.TrimSpace(p) != "" {
-		return p, true
-	}
-	dirs := append([]string{"/usr/sbin", "/sbin", "/usr/local/sbin", "/usr/bin", "/bin"}, extraDirs...)
-	for _, d := range dirs {
-		cand := filepath.Join(d, name)
-		if fi, err := os.Stat(cand); err == nil && !fi.IsDir() {
-			return cand, true
-		}
-	}
-	return "", false
+	return netenv.FindHostBinary(name, extraDirs...)
 }
 
 func checkNftablesSupport() CheckItemStatus {
@@ -277,10 +258,7 @@ func checkResolvConfSelfLoop(hostIP string) CheckItemStatus {
 }
 
 func isContainerRuntimeEnv() bool {
-	if _, err := os.Stat("/.dockerenv"); err == nil {
-		return true
-	}
-	return os.Getenv("CUBEX_SUPERVISED") == "1"
+	return netenv.IsContainerRuntimeEnv()
 }
 
 func checkPersistMount(workDir string) CheckItemStatus {

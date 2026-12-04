@@ -1,10 +1,13 @@
 package netstack
 
 import (
+	"context"
 	"fmt"
 	"os/exec"
 	"strings"
 	"sync"
+
+	"github.com/zyeyefyass/CubeX/internal/netenv"
 )
 
 // NetworkStatus holds status of current firewall and netstack interception.
@@ -53,18 +56,18 @@ func (c *Controller) ApplyNFTables() error {
 	c.bypassMode = false
 	script := c.GenerateNFTablesScript()
 
-	cmd := exec.Command("nft", "-f", "-")
+	nftPath, ok := netenv.FindHostBinary("nft")
+	if !ok {
+		netenv.SyncFirewallDNSGuardRules(context.Background(), false)
+		return fmt.Errorf("未检测到 nft 命令，已自动切换至标准兼容模式")
+	}
+
+	cmd := exec.Command(nftPath, "-f", "-")
 	cmd.Stdin = strings.NewReader(script)
 	if err := cmd.Run(); err != nil {
-		// Log error or simulated environment pass; 缺 nft 时降级为 iptables/ip6tables 拦截 53/853 端口防侧漏
-		fallbackCmd := "iptables -C OUTPUT -p tcp --dport 853 -j REJECT 2>/dev/null || iptables -A OUTPUT -p tcp --dport 853 -j REJECT 2>/dev/null || true; " +
-			"iptables -C OUTPUT -p udp --dport 853 -j REJECT 2>/dev/null || iptables -A OUTPUT -p udp --dport 853 -j REJECT 2>/dev/null || true; " +
-			"ip6tables -C OUTPUT -p tcp --dport 853 -j REJECT 2>/dev/null || ip6tables -A OUTPUT -p tcp --dport 853 -j REJECT 2>/dev/null || true; " +
-			"ip6tables -C OUTPUT -p udp --dport 853 -j REJECT 2>/dev/null || ip6tables -A OUTPUT -p udp --dport 853 -j REJECT 2>/dev/null || true; " +
-			"ip6tables -C OUTPUT -p udp --dport 53 -j REJECT 2>/dev/null || ip6tables -A OUTPUT -p udp --dport 53 -j REJECT 2>/dev/null || true; " +
-			"ip6tables -C OUTPUT -p tcp --dport 53 -j REJECT 2>/dev/null || ip6tables -A OUTPUT -p tcp --dport 53 -j REJECT 2>/dev/null || true;"
-		_ = exec.Command("sh", "-c", fallbackCmd).Run()
-		return fmt.Errorf("nftables apply: %w (script simulated)", err)
+		// 缺权限或内核模块时降级为 iptables/ip6tables 拦截 53/853 端口防侧漏
+		netenv.SyncFirewallDNSGuardRules(context.Background(), false)
+		return fmt.Errorf("nftables 规则应用失败: %w", err)
 	}
 	return nil
 }
@@ -75,14 +78,11 @@ func (c *Controller) EmergencyBypass() error {
 	defer c.mu.Unlock()
 
 	c.bypassMode = true
-	flushCmd := "nft delete table inet cubex 2>/dev/null || true; " +
-		"iptables -D OUTPUT -p tcp --dport 853 -j REJECT 2>/dev/null || true; " +
-		"iptables -D OUTPUT -p udp --dport 853 -j REJECT 2>/dev/null || true; " +
-		"ip6tables -D OUTPUT -p tcp --dport 853 -j REJECT 2>/dev/null || true; " +
-		"ip6tables -D OUTPUT -p udp --dport 853 -j REJECT 2>/dev/null || true; " +
-		"ip6tables -D OUTPUT -p udp --dport 53 -j REJECT 2>/dev/null || true; " +
-		"ip6tables -D OUTPUT -p tcp --dport 53 -j REJECT 2>/dev/null || true;"
-	_ = exec.Command("sh", "-c", flushCmd).Run()
+	if nftPath, ok := netenv.FindHostBinary("nft"); ok {
+		cmd := exec.Command(nftPath, "delete", "table", "inet", "cubex")
+		_ = cmd.Run()
+	}
+	netenv.SyncFirewallDNSGuardRules(context.Background(), true)
 	return nil
 }
 

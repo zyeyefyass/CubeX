@@ -26,6 +26,7 @@ const (
 	CatDNSJitter    EventCategory = "DNS_JITTER"    // DNS 上游抖动
 	CatDoctorFix    EventCategory = "DOCTOR_FIX"    // 体检一键代修
 	CatConfigLKG    EventCategory = "CONFIG_LKG"    // 配置快照晋升与回滚
+	CatSystemAdapt  EventCategory = "SYSTEM_ADAPT"  // 环境自适应与内核快转适配
 	CatUpstream     EventCategory = "UPSTREAM_UPD"  // 四维探针与升级
 )
 
@@ -482,7 +483,7 @@ func (g *LKGConfigGuard) PromoteAfterStable(data []byte) error {
 		return err
 	}
 	if g.recorder != nil {
-		g.recorder.Record(CatConfigLKG, "INFO", "Active ConfigIR promoted to Last-Known-Good (LKG) snapshot", 0)
+		g.recorder.Record(CatConfigLKG, "INFO", "当前运行配置已连续稳态运行，自动存为保底可用快照", 0)
 	}
 	return nil
 }
@@ -495,7 +496,7 @@ func (g *LKGConfigGuard) FallbackToLKG() ([]byte, error) {
 	}
 	_ = os.WriteFile(g.activePath, raw, 0644)
 	if g.recorder != nil {
-		g.recorder.Record(CatConfigLKG, "CRIT", "Corrupted active config detected! Auto-healed from LKG snapshot", 0)
+		g.recorder.Record(CatConfigLKG, "CRIT", "检测到运行配置异常，已自动回退至保底可用快照恢复网络", 0)
 	}
 	return raw, nil
 }

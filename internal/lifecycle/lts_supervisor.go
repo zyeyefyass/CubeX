@@ -2,15 +2,18 @@ package lifecycle
 
 import (
 	"context"
+	"errors"
 	"fmt"
-	"os/exec"
+	"os"
 	"runtime"
 	"runtime/debug"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
 
 	"github.com/zyeyefyass/CubeX/internal/dataplane"
+	"github.com/zyeyefyass/CubeX/internal/netenv"
 	"github.com/zyeyefyass/CubeX/internal/telemetry"
 )
 
@@ -24,9 +27,10 @@ type LTSDaemonSupervisor struct {
 	lkgTimer    *time.Timer
 	lkgWindow   time.Duration
 	lkgGuard    *telemetry.LKGConfigGuard
-	recorder    *telemetry.FlightRecorder
-	broadcaster *telemetry.SSEBroadcaster
-	nftActive   atomic.Bool
+	recorder      *telemetry.FlightRecorder
+	broadcaster   *telemetry.SSEBroadcaster
+	nftActive     atomic.Bool
+	fastPathState atomic.Int32 // 0=未初始化, 1=内核快转已启用, 2=已平滑降级用户态
 }
 
 func NewLTSDaemonSupervisor(
@@ -59,7 +63,7 @@ func (s *LTSDaemonSupervisor) BootOrReloadConfig(
 	if err := applyFn(ctx, activeIRBytes); err != nil {
 		if s.recorder != nil {
 			s.recorder.Record(telemetry.CatConfigLKG, "WARN",
-				fmt.Sprintf("Active config (gen=%d) failed to start: %v, attempting LKG fallback", gen, err), 0)
+				fmt.Sprintf("第 %d 版配置启动异常，正在自动切换回保底可用配置", gen), 0)
 		}
 
 		// 启动失败：立即从 LKG 快照回退自愈
@@ -113,31 +117,39 @@ func (s *LTSDaemonSupervisor) cancelPendingLKGTimer() {
 	}
 }
 
-// EnableKernelFastPathSafely 尝试启用 nftables 内核态中国 IP 零绕路直通；若容器缺乏特权则平滑降级
+// formatFastPathDegradeSummary 将底层 nftables 初始化失败原因转译为面向家庭用户的纯中文友好说明（绝不泄露 $PATH / os/exec 原文）
+func formatFastPathDegradeSummary(err error, isContainer bool) string {
+	if errors.Is(err, dataplane.ErrNftBinaryNotFound) || errors.Is(err, os.ErrNotExist) {
+		if isContainer {
+			return "当前容器未安装 nftables 加速组件，已自动采用标准用户态分流模式，上网不受影响"
+		}
+		return "当前系统未安装 nftables 加速组件，已自动采用标准用户态分流模式，上网不受影响"
+	}
+	lower := strings.ToLower(err.Error())
+	if strings.Contains(lower, "operation not permitted") || strings.Contains(lower, "permission denied") {
+		return "当前运行环境权限受限，已自动采用标准用户态分流模式，上网不受影响"
+	}
+	return "内核快转规则未启用，已自动采用标准用户态分流模式，上网不受影响"
+}
+
+// EnableKernelFastPathSafely 尝试启用 nftables 内核态中国 IP 零绕路直通；若容器缺乏特权或组件则平滑降级
 func (s *LTSDaemonSupervisor) EnableKernelFastPathSafely(ctx context.Context, spec dataplane.FastPathSpec) {
 	start := time.Now()
 	if err := dataplane.ApplyAtomicNftRules(ctx, spec); err != nil {
 		s.nftActive.Store(false)
-		if s.recorder != nil {
-			s.recorder.Record(telemetry.CatEngineSwitch, "WARN",
-				"Kernel nftables fastpath unavailable, degraded to user-space routing: "+err.Error(),
-				time.Since(start).Milliseconds())
+		// 缺 nft 时降级为 iptables/ip6tables 拦截 53/853 端口防 DNS 侧漏（统一走 /usr/sbin 兜底探测）
+		netenv.SyncFirewallDNSGuardRules(ctx, false)
+		if s.recorder != nil && s.fastPathState.Swap(2) != 2 {
+			msg := formatFastPathDegradeSummary(err, netenv.IsContainerEnvironment())
+			s.recorder.Record(telemetry.CatSystemAdapt, "INFO", msg, time.Since(start).Milliseconds())
 		}
-		// 缺 nft 时降级为 iptables/ip6tables 拦截 53/853 端口防 DNS 侧漏
-		fallbackCmd := "iptables -C OUTPUT -p tcp --dport 853 -j REJECT 2>/dev/null || iptables -A OUTPUT -p tcp --dport 853 -j REJECT 2>/dev/null || true; " +
-			"iptables -C OUTPUT -p udp --dport 853 -j REJECT 2>/dev/null || iptables -A OUTPUT -p udp --dport 853 -j REJECT 2>/dev/null || true; " +
-			"ip6tables -C OUTPUT -p tcp --dport 853 -j REJECT 2>/dev/null || ip6tables -A OUTPUT -p tcp --dport 853 -j REJECT 2>/dev/null || true; " +
-			"ip6tables -C OUTPUT -p udp --dport 853 -j REJECT 2>/dev/null || ip6tables -A OUTPUT -p udp --dport 853 -j REJECT 2>/dev/null || true; " +
-			"ip6tables -C OUTPUT -p udp --dport 53 -j REJECT 2>/dev/null || ip6tables -A OUTPUT -p udp --dport 53 -j REJECT 2>/dev/null || true; " +
-			"ip6tables -C OUTPUT -p tcp --dport 53 -j REJECT 2>/dev/null || ip6tables -A OUTPUT -p tcp --dport 53 -j REJECT 2>/dev/null || true;"
-		_ = exec.CommandContext(ctx, "sh", "-c", fallbackCmd).Run()
 		return
 	}
 
 	s.nftActive.Store(true)
-	if s.recorder != nil {
-		s.recorder.Record(telemetry.CatEngineSwitch, "INFO",
-			"Kernel nftables fastpath & DNS leak guard activated",
+	if s.recorder != nil && s.fastPathState.Swap(1) != 1 {
+		s.recorder.Record(telemetry.CatSystemAdapt, "INFO",
+			"已启用 nftables 内核快转加速与 DNS 防泄露保护",
 			time.Since(start).Milliseconds())
 	}
 }
@@ -164,13 +176,7 @@ func (s *LTSDaemonSupervisor) DeterministicShutdown(
 	if s.nftActive.Swap(false) {
 		_ = dataplane.TeardownAtomicNftRules(ctx)
 	}
-	cleanupCmd := "iptables -D OUTPUT -p tcp --dport 853 -j REJECT 2>/dev/null || true; " +
-		"iptables -D OUTPUT -p udp --dport 853 -j REJECT 2>/dev/null || true; " +
-		"ip6tables -D OUTPUT -p tcp --dport 853 -j REJECT 2>/dev/null || true; " +
-		"ip6tables -D OUTPUT -p udp --dport 853 -j REJECT 2>/dev/null || true; " +
-		"ip6tables -D OUTPUT -p udp --dport 53 -j REJECT 2>/dev/null || true; " +
-		"ip6tables -D OUTPUT -p tcp --dport 53 -j REJECT 2>/dev/null || true;"
-	_ = exec.CommandContext(ctx, "sh", "-c", cleanupCmd).Run()
+	netenv.SyncFirewallDNSGuardRules(ctx, true)
 
 	// Step 4: 停止双擎子进程组 (SIGTERM -> SIGKILL)
 	if stopEngineFn != nil {

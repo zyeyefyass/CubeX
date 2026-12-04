@@ -615,7 +615,7 @@ func (s *Server) HandlePassiveStallCheck(ctx context.Context, activeConns int, u
 			s.logBuffer.Add("WARN", "STALL_HEAL", fmt.Sprintf("清理死链节点 [%s] 会话失败: %v", prevNode, kErr))
 		}
 	} else if s.wanHealer != nil {
-		if fErr := s.wanHealer.FlushStaleConnections(ctx, "PassiveStallBlackhole"); fErr != nil {
+		if fErr := s.wanHealer.FlushStaleConnections(ctx, "检测到死链黑洞自动清理旧连接"); fErr != nil {
 			log.Printf("⚠️ [STALL_HEAL] 冲刷死链黑洞连接池失败: %v", fErr)
 			s.logBuffer.Add("WARN", "STALL_HEAL", fmt.Sprintf("冲刷死链黑洞连接池失败: %v", fErr))
 		}

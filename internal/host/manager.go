@@ -1546,7 +1546,7 @@ func (m *Manager) SetIKuaiDataplaneEscape(escape bool) (acted bool, notice strin
 	})
 	opLogs, opErr := client.SetBypassEscape(cubexIP, "223.5.5.5", escape)
 	if opErr != nil {
-		return false, fmt.Sprintf("爱快主路由自动%s未完成，已由 DHCP 备用 DNS 兜底 (%v)", map[bool]string{true: "逃生", false: "恢复"}[escape], opErr), opLogs, opErr
+		return false, fmt.Sprintf("爱快主路由自动%s未完成，已由 DHCP 备用 DNS 兜底", map[bool]string{true: "逃生", false: "恢复"}[escape]), opLogs, opErr
 	}
 
 	m.ikuaiEscaped = escape
