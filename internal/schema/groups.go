@@ -272,7 +272,7 @@ func SyncAllStrategyGroups(ir *ConfigIR) {
 			if (reg.ID == "TW" || strings.Contains(reg.Name, "台湾")) && strings.Contains(strings.ToLower(name), "hhost") && strings.Contains(strings.ToLower(name), "jp") {
 				continue
 			}
-			if reg.Regex != nil && reg.Regex.MatchString(name) {
+			if matchRegionDef(reg, name) {
 				regionNodes[reg.ID] = append(regionNodes[reg.ID], name)
 				matched = true
 				break
@@ -287,9 +287,9 @@ func SyncAllStrategyGroups(ir *ConfigIR) {
 		}
 	}
 
-	// Universal Node Quality Sorting: place dedicated lines (MPLS / IPLC / BGP / 优化) at the top
+	// Universal Health Tiering + Quality Sorting: healthy tested nodes first, STANDBY preserved, broken demoted
 	for regID, nList := range regionNodes {
-		SortNodesByQuality(nList)
+		SortNodeNamesByHealthAndQuality(nList, ir.Proxies)
 		regionNodes[regID] = nList
 	}
 
@@ -300,8 +300,9 @@ func SyncAllStrategyGroups(ir *ConfigIR) {
 	}
 
 	newGroups := make([]StrategyGroup, 0)
+	regionGroupMembers := make(map[string][]string, len(StandardRegions)*3)
 
-	// 3. Ensure all 21 Regional Strategy Groups exist (Sorted: 地区自动 -> 地区故转 -> 地区容灾)
+	// 3. Ensure all Regional Strategy Groups exist (Sorted: 地区自动 -> 地区故转 -> 地区容灾)
 	for _, reg := range StandardRegions {
 		nodes := regionNodes[reg.ID]
 		if len(nodes) == 0 {
@@ -319,6 +320,8 @@ func SyncAllStrategyGroups(ir *ConfigIR) {
 			}
 			if len(nodes) == 0 {
 				nodes = []string{"DIRECT"}
+			} else {
+				SortNodeNamesByHealthAndQuality(nodes, ir.Proxies)
 			}
 		}
 
@@ -326,7 +329,7 @@ func SyncAllStrategyGroups(ir *ConfigIR) {
 		autoGrp := StrategyGroup{
 			Name:      reg.AutoName,
 			Type:      "urltest",
-			Proxies:   nodes,
+			Proxies:   append([]string(nil), nodes...),
 			Now:       nodes[0],
 			URL:       "https://www.gstatic.com/generate_204",
 			Interval:  300,
@@ -337,12 +340,13 @@ func SyncAllStrategyGroups(ir *ConfigIR) {
 			Icon:      reg.Flag,
 		}
 		newGroups = append(newGroups, autoGrp)
+		regionGroupMembers[reg.AutoName] = autoGrp.Proxies
 
 		// (2) 地区故转 (fallback 顺位主备)
 		fallGrp := StrategyGroup{
 			Name:     reg.FallName,
 			Type:     "fallback",
-			Proxies:  nodes,
+			Proxies:  append([]string(nil), nodes...),
 			Now:      nodes[0],
 			URL:      "https://www.gstatic.com/generate_204",
 			Interval: 300,
@@ -352,8 +356,9 @@ func SyncAllStrategyGroups(ir *ConfigIR) {
 			Icon:     reg.Flag,
 		}
 		newGroups = append(newGroups, fallGrp)
+		regionGroupMembers[reg.FallName] = fallGrp.Proxies
 
-		// (3) 地区容灾 (disaster 跨区多活容灾兜底: 首选本地地区节点 -> 灾备邻近地区节点 -> 全球节点)
+		// (3) 地区容灾 (disaster 跨区多活容灾兜底: 健康节点前置，明确失联/熔断节点下沉至容灾尾端)
 		disasterNodes := append([]string{}, nodes...)
 		if failoverRegions, ok := RegionalFailoverOrder[reg.ID]; ok {
 			for _, fRegID := range failoverRegions {
@@ -366,6 +371,7 @@ func SyncAllStrategyGroups(ir *ConfigIR) {
 				}
 			}
 		}
+		SortNodeNamesByHealthAndQuality(disasterNodes, ir.Proxies)
 		if !containsString(disasterNodes, "DIRECT") {
 			disasterNodes = append(disasterNodes, "DIRECT")
 		}
@@ -382,6 +388,7 @@ func SyncAllStrategyGroups(ir *ConfigIR) {
 			Icon:     reg.Flag,
 		}
 		newGroups = append(newGroups, disasterGrp)
+		regionGroupMembers[reg.DisasterName] = disasterGrp.Proxies
 	}
 
 	// 4. Ensure Business Routing Groups exist (Order: 地区自动, 地区故转, 地区容灾)
@@ -399,9 +406,22 @@ func SyncAllStrategyGroups(ir *ConfigIR) {
 			concreteNodes = append(concreteNodes, p.Name)
 		}
 	}
-	SortNodesByQuality(concreteNodes)
+	SortNodeNamesByHealthAndQuality(concreteNodes, ir.Proxies)
 	allRegionalCandidateProxies = append(allRegionalCandidateProxies, concreteNodes...)
 	allRegionalCandidateProxies = append(allRegionalCandidateProxies, "DIRECT")
+
+	groupContainsHKOrMO := func(groupName string) bool {
+		members, ok := regionGroupMembers[groupName]
+		if !ok {
+			return false
+		}
+		for _, m := range members {
+			if containsHKOrMONodeName(m) {
+				return true
+			}
+		}
+		return false
+	}
 
 	isAIOrSensitiveGroup := func(name string) bool {
 		lower := strings.ToLower(name)
@@ -429,12 +449,15 @@ func SyncAllStrategyGroups(ir *ConfigIR) {
 			}
 
 			for _, c := range candidates {
-				cLower := strings.ToLower(c)
-				if strings.Contains(c, "香港") || strings.Contains(cLower, "hk") || strings.Contains(c, "🇭🇰") ||
-					strings.Contains(c, "澳门") || strings.Contains(cLower, "macau") || strings.Contains(c, "🇲🇴") ||
-					c == "DIRECT" || c == "REJECT" || c == "block" {
+				if containsHKOrMONodeName(c) || c == "DIRECT" || c == "REJECT" || c == "block" {
 					continue
 				}
+				// Dynamic subgroup leak guard: exclude region subgroups (e.g. 其它自动/故转, 自建自动/故转)
+				// only when their resolved members actually contain HK/MO outbounds.
+				if groupContainsHKOrMO(c) {
+					continue
+				}
+				cLower := strings.ToLower(c)
 
 				// Check if it's one of the preferred dynamic groups
 				if containsString(preferredAIRegions, c) {
@@ -592,10 +615,11 @@ func SyncAllStrategyGroups(ir *ConfigIR) {
 				}
 			}
 
-			// Dynamic multi-keyword filtering (OR / AND logic)
-			if len(g.FilterKeywords) > 0 || g.FilterRegex != "" {
-				matchedNodes := FilterNodesByKeywords(ir.Proxies, g.FilterKeywords, g.FilterLogic, g.FilterRegex)
+			// Dynamic multi-keyword filtering (OR / AND / ALL logic + optional ExcludeKeywords)
+			if len(g.FilterKeywords) > 0 || len(g.ExcludeKeywords) > 0 || g.FilterRegex != "" {
+				matchedNodes := FilterNodesByKeywordsWithExclude(ir.Proxies, g.FilterKeywords, g.ExcludeKeywords, g.FilterLogic, g.FilterRegex)
 				if len(matchedNodes) > 0 {
+					SortNodeNamesByHealthAndQuality(matchedNodes, ir.Proxies)
 					g.Proxies = matchedNodes
 				} else {
 					g.Proxies = []string{"DIRECT"}
@@ -609,10 +633,7 @@ func SyncAllStrategyGroups(ir *ConfigIR) {
 			if isAIOrSensitiveGroup(g.Name) {
 				filteredProxies := make([]string, 0, len(g.Proxies))
 				for _, px := range g.Proxies {
-					pxLower := strings.ToLower(px)
-					if strings.Contains(px, "香港") || strings.Contains(pxLower, "hk") || strings.Contains(px, "🇭🇰") ||
-						strings.Contains(px, "澳门") || strings.Contains(pxLower, "macau") || strings.Contains(px, "🇲🇴") ||
-						px == "DIRECT" {
+					if containsHKOrMONodeName(px) || groupContainsHKOrMO(px) || px == "DIRECT" {
 						continue
 					}
 					filteredProxies = append(filteredProxies, px)
@@ -620,7 +641,7 @@ func SyncAllStrategyGroups(ir *ConfigIR) {
 				if len(filteredProxies) > 0 {
 					g.Proxies = filteredProxies
 				}
-				if strings.Contains(g.Now, "香港") || strings.Contains(strings.ToLower(g.Now), "hk") || strings.Contains(g.Now, "🇭🇰") || g.Now == "DIRECT" {
+				if containsHKOrMONodeName(g.Now) || groupContainsHKOrMO(g.Now) || g.Now == "DIRECT" {
 					if len(g.Proxies) > 0 {
 						g.Now = g.Proxies[0]
 					}
@@ -758,24 +779,169 @@ func containsString(list []string, target string) bool {
 	return false
 }
 
+var (
+	// 组合特征伪节点识别正则：对"更新/重置/到期/流量/官方/备用/额度"等高碰撞词必须匹配公告/数值/日期/网址语境，
+	// 严禁仅凭孤立汉字或 "|0.1x" 等低倍率标识误杀正常自建与高性价比线路。
+	pseudoNodeComboPatterns = []*regexp.Regexp{
+		regexp.MustCompile(`(?i)(?:更新|升级).{0,8}(?:客户端|订阅|软件|版本|app)`),
+		regexp.MustCompile(`(?i)(?:客户端|软件|版本).{0,6}(?:更新|太旧|过旧|升级)`),
+		regexp.MustCompile(`(?i)(?:剩余|已用|可用|本月|重置|套餐|总计|共).{0,6}(?:流量|额度|traffic|balance)`),
+		regexp.MustCompile(`(?i)(?:流量|traffic|balance)\s*[:：]\s*(?:\d|未知|不限)`),
+		regexp.MustCompile(`(?i)\b(?:traffic|balance)\b.{0,12}\d+(?:\.\d+)?\s*(?:kb|mb|gb|tb|pb|g|t|m)`),
+		regexp.MustCompile(`(?i)(?:到期|过期|有效期|重置|续费).{0,10}(?:\d{4}[-/年]\d{1,2}|\d+\s*(?:天|日|小时|个月)|[:：]\s*\S+)`),
+		regexp.MustCompile(`(?i)(?:官网|官方|客服|群组|频道|网站|网址|通知|公告|教程|返利)\s*[:：]\s*\S+`),
+		regexp.MustCompile(`(?i)(?:官网|官方|网址|网站|群组|频道|客服)\s*(?:https?://|[a-z0-9-]+\.[a-z]{2,})`),
+		regexp.MustCompile(`(?i)(?:访问|前往|点击|加入|关注|联系|查看).{0,6}(?:官网|网站|网址|群组|频道|客服|通知|公告|教程)`),
+		regexp.MustCompile(`(?i)备用\s*(?:网址|地址|域名|官网|群组)`),
+	}
+	sgFalsePositiveReplacer = strings.NewReplacer(
+		"新西兰", " ",
+		"new zealand", " ",
+		"更新", " ",
+		"最新", " ",
+		"创新", " ",
+		"刷新", " ",
+		"新增", " ",
+		"全新", " ",
+		"新颖", " ",
+	)
+)
+
+func matchRegionDef(reg RegionDef, name string) bool {
+	if reg.Regex == nil {
+		return false
+	}
+	if reg.ID == "SG" {
+		normalized := sgFalsePositiveReplacer.Replace(strings.ToLower(name))
+		return reg.Regex.MatchString(normalized)
+	}
+	return reg.Regex.MatchString(name)
+}
+
+func containsHKOrMONodeName(name string) bool {
+	lower := strings.ToLower(name)
+	return strings.Contains(name, "香港") || strings.Contains(lower, "hk") || strings.Contains(name, "🇭🇰") ||
+		strings.Contains(lower, "hong kong") || strings.Contains(lower, "hongkong") ||
+		strings.Contains(name, "澳门") || strings.Contains(lower, "macau") || strings.Contains(lower, "macao") ||
+		strings.Contains(name, "🇲🇴")
+}
+
 // IsInformationalOrInvalidNode filters out airport notices, traffic balance notices, and expired tags
+// using unambiguous phrases and combined contextual features (never false-positing low-multiplier or custom nodes).
 func IsInformationalOrInvalidNode(name string) bool {
 	lower := strings.ToLower(name)
-	keywords := []string{
-		"剩余流量", "套餐到期", "官网", "官方", "下次重置", "到期时间",
+	explicitNotices := []string{
+		"剩余流量", "套餐到期", "下次重置", "距离下次重置", "到期时间", "过期时间",
 		"订阅地址失效", "请重新复制", "如果只显示此节点", "客户端太旧",
-		"公告", "通知", "更新客户端", "防失联", "群组", "频道",
-		"重置剩余", "请到网站", "过期时间", "额度", "返利",
-		"expire date", "expiredate", "traffic", "balance",
-		"客服", "网址", "网站", "续费", "教程", "备用",
-		"↓↓", "↑↑", "打开下面", "流量",
+		"更新客户端", "防失联", "重置剩余", "请到网站", "使用教程",
+		"expire date", "expiredate", "↓↓", "↑↑", "打开下面",
+		"最新网址", "最新地址", "永久官网", "永久域名",
 	}
-	for _, kw := range keywords {
-		if strings.Contains(lower, strings.ToLower(kw)) {
+	for _, kw := range explicitNotices {
+		if strings.Contains(lower, kw) {
+			return true
+		}
+	}
+	for _, pat := range pseudoNodeComboPatterns {
+		if pat.MatchString(lower) {
 			return true
 		}
 	}
 	return false
+}
+
+// IsBrokenDelayStatus reports whether a node probe status represents an explicit outage or loop error.
+func IsBrokenDelayStatus(status string) bool {
+	switch strings.ToLower(strings.TrimSpace(status)) {
+	case "timeout", "dns_failed", "conn_refused", "resource_limit", "tls_failed", "conn_reset", "error", "loopback_error", "not_found":
+		return true
+	default:
+		return false
+	}
+}
+
+// ClassifyProxyHealthTier classifies a node into:
+//   - Tier 0: healthy & reachable (preserving 1-3ms LAN/cascade nodes in Tier 0)
+//   - Tier 1: STANDBY untested nodes (preserved available before first probe)
+//   - Tier 2: explicitly broken / failed / loopback-error nodes (demoted to disaster tail)
+func ClassifyProxyHealthTier(p *ProxyNode) (tier int, subTier int) {
+	if p == nil {
+		return 1, 0
+	}
+	if IsBrokenDelayStatus(p.DelayStatus) {
+		return 2, 0
+	}
+	if p.Delay > 0 {
+		switch strings.ToLower(strings.TrimSpace(p.DelayStatus)) {
+		case "", "ok":
+			return 0, 0
+		case "ok_tcp_fallback", "ok_suspect_low":
+			// Keep reachable 1-3ms cascade and TCP-fallback nodes in Tier 0, ordered gently after normal ok probes.
+			return 0, 1
+		default:
+			return 0, 0
+		}
+	}
+	return 1, 0
+}
+
+// SortNodeNamesByHealthAndQuality orders outbound targets by health tier, quality score, and delay,
+// keeping STANDBY nodes eligible and applying all-dead exemption when every concrete node is down.
+func SortNodeNamesByHealthAndQuality(names []string, proxies []ProxyNode) {
+	if len(names) <= 1 {
+		return
+	}
+	proxyMap := make(map[string]*ProxyNode, len(proxies))
+	for i := range proxies {
+		if proxies[i].Name != "" {
+			proxyMap[proxies[i].Name] = &proxies[i]
+		}
+	}
+
+	concreteCount := 0
+	brokenConcreteCount := 0
+	for _, name := range names {
+		if strings.EqualFold(name, "DIRECT") || strings.EqualFold(name, "REJECT") || strings.EqualFold(name, "block") {
+			continue
+		}
+		concreteCount++
+		if p, ok := proxyMap[name]; ok {
+			t, _ := ClassifyProxyHealthTier(p)
+			if t == 2 {
+				brokenConcreteCount++
+			}
+		}
+	}
+	// All-dead exemption: when every concrete candidate is broken, sort by quality score only and preserve all nodes.
+	allBrokenExempt := concreteCount > 0 && brokenConcreteCount == concreteCount
+
+	sort.SliceStable(names, func(i, j int) bool {
+		ni, nj := names[i], names[j]
+		di := strings.EqualFold(ni, "DIRECT") || strings.EqualFold(ni, "REJECT")
+		dj := strings.EqualFold(nj, "DIRECT") || strings.EqualFold(nj, "REJECT")
+		if di != dj {
+			return !di // keep DIRECT/REJECT at the end of sorted proxy lists
+		}
+		if !allBrokenExempt {
+			ti, sti := ClassifyProxyHealthTier(proxyMap[ni])
+			tj, stj := ClassifyProxyHealthTier(proxyMap[nj])
+			if ti != tj {
+				return ti < tj
+			}
+			if sti != stj {
+				return sti < stj
+			}
+		}
+		qi, qj := getNodeQualityScore(ni), getNodeQualityScore(nj)
+		if qi != qj {
+			return qi < qj
+		}
+		pi, pj := proxyMap[ni], proxyMap[nj]
+		if pi != nil && pj != nil && pi.Delay > 0 && pj.Delay > 0 && pi.Delay != pj.Delay {
+			return pi.Delay < pj.Delay
+		}
+		return false
+	})
 }
 
 // SortNodesByQuality prioritizes high-speed, dedicated, low-latency nodes
@@ -805,8 +971,15 @@ func getNodeQualityScore(name string) int {
 	return 5
 }
 
-// FilterNodesByKeywords dynamically filters a proxy node list using comma-separated keywords with OR / AND logic
+// FilterNodesByKeywords dynamically filters a proxy node list using comma-separated keywords with OR / AND / ALL logic.
 func FilterNodesByKeywords(proxies []ProxyNode, keywords []string, logic string, regexStr string) []string {
+	return FilterNodesByKeywordsWithExclude(proxies, keywords, nil, logic, regexStr)
+}
+
+// FilterNodesByKeywordsWithExclude filters proxy nodes using inclusion keywords/logic/regex plus optional exclusion keywords.
+// When exclusion keywords remove all otherwise-matched candidates, an all-excluded exemption falls back to the pre-exclusion matches
+// to prevent empty strategy groups and traffic outages.
+func FilterNodesByKeywordsWithExclude(proxies []ProxyNode, keywords, excludeKeywords []string, logic string, regexStr string) []string {
 	if len(proxies) == 0 {
 		return nil
 	}
@@ -817,19 +990,26 @@ func FilterNodesByKeywords(proxies []ProxyNode, keywords []string, logic string,
 			cleanKws = append(cleanKws, strings.ToLower(kw))
 		}
 	}
-	if len(cleanKws) == 0 && strings.TrimSpace(regexStr) == "" {
-		return nil
+	cleanExcludes := make([]string, 0, len(excludeKeywords))
+	for _, ex := range excludeKeywords {
+		ex = strings.TrimSpace(ex)
+		if ex != "" {
+			cleanExcludes = append(cleanExcludes, strings.ToLower(ex))
+		}
 	}
 	logic = strings.ToUpper(strings.TrimSpace(logic))
-	if logic != "AND" {
+	if logic != "AND" && logic != "ALL" {
 		logic = "OR"
+	}
+	if len(cleanKws) == 0 && strings.TrimSpace(regexStr) == "" && logic != "ALL" {
+		return nil
 	}
 	var compiledRegex *regexp.Regexp
 	if strings.TrimSpace(regexStr) != "" {
 		compiledRegex, _ = regexp.Compile(strings.TrimSpace(regexStr))
 	}
 
-	res := make([]string, 0)
+	baseMatched := make([]string, 0)
 	seen := make(map[string]bool)
 
 	for _, p := range proxies {
@@ -842,7 +1022,9 @@ func FilterNodesByKeywords(proxies []ProxyNode, keywords []string, logic string,
 		}
 		lowerName := strings.ToLower(p.Name)
 		matched := false
-		if len(cleanKws) > 0 {
+		if logic == "ALL" {
+			matched = true
+		} else if len(cleanKws) > 0 {
 			if logic == "AND" {
 				matched = true
 				for _, kw := range cleanKws {
@@ -871,8 +1053,31 @@ func FilterNodesByKeywords(proxies []ProxyNode, keywords []string, logic string,
 
 		if matched && !seen[p.Name] {
 			seen[p.Name] = true
-			res = append(res, p.Name)
+			baseMatched = append(baseMatched, p.Name)
 		}
 	}
-	return res
+
+	if len(cleanExcludes) == 0 || len(baseMatched) == 0 {
+		return baseMatched
+	}
+
+	filtered := make([]string, 0, len(baseMatched))
+	for _, name := range baseMatched {
+		lowerName := strings.ToLower(name)
+		excluded := false
+		for _, ex := range cleanExcludes {
+			if strings.Contains(lowerName, ex) {
+				excluded = true
+				break
+			}
+		}
+		if !excluded {
+			filtered = append(filtered, name)
+		}
+	}
+	// All-excluded safety exemption: never return an empty list if baseMatched had valid candidates.
+	if len(filtered) == 0 {
+		return baseMatched
+	}
+	return filtered
 }

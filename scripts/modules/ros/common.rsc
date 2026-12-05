@@ -15,7 +15,7 @@
 :local arch [/system resource get architecture-name];
 :local pkgArch "";
 :local tarArch "";
-:local cubexDefaultTarPrefix "CubeX-v10.2.0-ros-";
+:local cubexDefaultTarPrefix "CubeX-v10.2.1-ros-";
 
 :if ($arch = "x86_64" or $arch = "x86") do={
     :set pkgArch "x86";

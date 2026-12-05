@@ -486,7 +486,7 @@
                   <span class="text-[10px] font-mono px-2 py-0.5 rounded-full cbx-btn-ghost">2 确认主路由 198.18.0.0/15 回指</span>
                 </div>
                 <p class="text-xs cbx-text-sub leading-relaxed">
-                  当前仅开启国内直连兜底；导入订阅链接或粘贴自建单节点后，即可对所有内网设备进行分流加速与全员测速。
+                  当前仅开启国内直连兜底；<strong class="cbx-text-main">未填写主路由凭据时，CubeX 仅以纯旁路由独立运行，绝不触碰或修改主路由任何配置</strong>。导入订阅链接或添加自建单节点后即可启用分流与测速。
                 </p>
               </div>
               <div class="flex items-center gap-2 flex-wrap shrink-0">
@@ -3051,27 +3051,35 @@
 
           </div>
 
-          <!-- MODAL: 添加自定义节点分组 -->
+          <!-- MODAL: 添加自定义节点分组 (原生 <dialog> 三关契约: ✕ + Esc + 遮罩点击, 零横向溢出) -->
 
-          <div v-if="showAddCustomNodeGroupModal" @click.self="showAddCustomNodeGroupModal = false" class="fixed inset-0 z-50 flex items-center justify-center p-2.5 sm:p-4 bg-black/75 backdrop-blur-md animate-in fade-in overflow-hidden">
+          <dialog
+            v-if="showAddCustomNodeGroupModal"
+            ref="customNodeGroupDialogRef"
+            closedby="any"
+            aria-label="添加自定义节点分组"
+            @cancel.prevent="showAddCustomNodeGroupModal = false"
+            @click.self="showAddCustomNodeGroupModal = false"
+            class="p-0 rounded-2xl border shadow-2xl w-[92vw] max-w-lg max-h-[88dvh] overflow-hidden backdrop:bg-slate-950/75 backdrop:backdrop-blur-md"
+            style="background: var(--cbx-surface-card, #00223e); border-color: var(--cbx-border-strong, rgba(56,189,248,0.28)); color: var(--cbx-text-main, #e2e8f0);"
+          >
+            <div class="flex flex-col w-full max-h-[88dvh] overflow-x-hidden" @click.stop>
 
-            <div class="flex flex-col w-full max-w-lg max-h-[88vh] rounded-2xl sm:cbx-modal-shell shadow-2xl overflow-hidden">
+              <div class="shrink-0 p-4 sm:p-5 border-b flex items-center justify-between gap-2" style="border-color: var(--cbx-border-soft);">
 
-              <div class="shrink-0 p-4 sm:p-5 border-b flex items-center justify-between" style="border-color: var(--cbx-border-soft);">
+                <div class="flex items-center gap-2 min-w-0">
 
-                <div class="flex items-center gap-2">
+                  <CbxIcon name="plus" :size="18" class="shrink-0" style="color: var(--cbx-accent-fg);" />
 
-                  <CbxIcon name="plus" :size="18" style="color: var(--cbx-accent-fg);" />
-
-                  <h3 class="text-base font-bold cbx-text-main">添加自定义节点分组</h3>
+                  <h3 class="text-base font-bold cbx-text-main truncate">添加自定义节点分组</h3>
 
                 </div>
 
-                <button @click="showAddCustomNodeGroupModal = false" class="cbx-btn-ghost px-2.5 py-1 rounded-lg text-sm font-bold cursor-pointer" aria-label="关闭弹窗">✕</button>
+                <button type="button" @click="showAddCustomNodeGroupModal = false" class="cbx-btn-ghost px-2.5 py-1 rounded-lg text-sm font-bold cursor-pointer shrink-0" aria-label="关闭弹窗">✕</button>
 
               </div>
 
-              <div class="flex-1 overflow-y-auto p-4 sm:p-6 space-y-4 text-xs custom-scrollbar">
+              <div class="flex-1 overflow-y-auto overflow-x-hidden p-4 sm:p-6 space-y-4 text-xs custom-scrollbar">
 
                 <div>
 
@@ -3137,7 +3145,25 @@
 
                       placeholder="例: 香港, BGP, 专线 或 0.5x, SG"
 
-                      class="w-full px-3 py-2 rounded-xl outline-none font-mono" />
+                      class="w-full min-w-0 px-3 py-2 rounded-xl outline-none font-mono" />
+
+                  </div>
+
+                  <div>
+
+                    <label class="cbx-text-main font-mono mb-1 font-bold flex items-center justify-between gap-2">
+
+                      <span>排除关键词 (可选，逗号/空格分隔)</span>
+
+                      <span class="text-[10px] cbx-text-muted font-mono shrink-0">大小写不敏感</span>
+
+                    </label>
+
+                    <input v-model="customNodeGroupForm.exclude_keywords_str"
+
+                      placeholder="例: 0.1x, 过期, 测试 (全空自动触发保底豁免)"
+
+                      class="w-full min-w-0 px-3 py-2 rounded-xl outline-none font-mono" />
 
                   </div>
 
@@ -3186,17 +3212,18 @@
 
                   <div class="pt-2 border-t space-y-1.5" style="border-color: var(--cbx-border-soft);">
 
-                    <div class="flex items-center justify-between text-[11px] font-mono">
+                    <div class="flex items-center justify-between gap-2 flex-wrap text-[11px] font-mono">
 
-                      <span class="cbx-text-sub">
+                      <span class="cbx-text-sub flex items-center gap-1.5 flex-wrap">
 
-                        实时匹配：<strong :class="matchedKeywordNodes.length > 0 ? 'text-emerald-600 dark:text-emerald-400' : 'cbx-text-sub'">{{ matchedKeywordNodes.length }}</strong> 个节点
+                        实时匹配：<strong :class="matchedKeywordNodes.length > 0 ? 'text-emerald-600 dark:text-emerald-400' : 'cbx-text-sub'" class="font-tabular">{{ matchedKeywordNodes.length }}</strong> 个节点
+                        <span v-if="keywordExcludeFallback" class="px-1.5 py-0.5 rounded cbx-badge-warn border text-[10px]">已触发全空保底豁免</span>
 
                       </span>
 
                       <span v-if="matchedKeywordNodes.length > 0" class="text-[10px] cbx-text-muted">
 
-                        自动过滤无效/公告节点
+                        自动过滤公告节点
 
                       </span>
 
@@ -3220,7 +3247,7 @@
 
                     </div>
 
-                    <div v-else-if="(customNodeGroupForm.keywords_str || '').trim()" class="text-center cbx-text-muted py-3 text-[11px] font-mono">
+                    <div v-else-if="(customNodeGroupForm.keywords_str || '').trim() || customNodeGroupForm.filter_logic === 'ALL'" class="text-center cbx-text-muted py-3 text-[11px] font-mono">
 
                       未找到包含该关键词的节点，请尝试其他关键词
 
@@ -3449,13 +3476,13 @@
 
               <div class="shrink-0 p-3 sm:p-4 border-t flex flex-wrap items-center justify-end gap-3" style="border-color: var(--cbx-border-soft);">
 
-                <button @click="showAddCustomNodeGroupModal = false" class="px-4 py-2 rounded-xl cbx-btn-ghost text-xs font-semibold cursor-pointer">
+                <button type="button" @click="showAddCustomNodeGroupModal = false" class="px-4 py-2 rounded-xl cbx-btn-ghost text-xs font-semibold cursor-pointer">
 
                   取消
 
                 </button>
 
-                <button @click="submitAddCustomNodeGroup"
+                <button type="button" @click="submitAddCustomNodeGroup"
 
                   class="px-5 py-2.5 rounded-xl cbx-btn-primary text-white font-bold text-xs active:scale-95 transition flex items-center gap-1.5 cursor-pointer">
 
@@ -3497,7 +3524,7 @@
 
             </div>
 
-          </div>
+          </dialog>
 
         </div>
 
@@ -15406,6 +15433,18 @@ function onRegionDrop(event, targetId) {
 // ── Custom Node Group Creation (e.g. Airport Subscription Dedicated Group & Multi-Country Presets) ──
 
 const showAddCustomNodeGroupModal = ref(false)
+const customNodeGroupDialogRef = ref(null)
+
+watch(showAddCustomNodeGroupModal, async (open) => {
+  await nextTick()
+  const dlgEl = Array.isArray(customNodeGroupDialogRef.value) ? customNodeGroupDialogRef.value[0] : customNodeGroupDialogRef.value
+  if (!dlgEl) return
+  if (open && !dlgEl.open && typeof dlgEl.showModal === 'function') {
+    try { dlgEl.showModal() } catch (_) {}
+  } else if (!open && dlgEl.open && typeof dlgEl.close === 'function') {
+    dlgEl.close()
+  }
+})
 
 const customNodeGroupForm = ref({
 
@@ -15431,49 +15470,53 @@ const customNodeGroupForm = ref({
 
   keywords_str: '',
 
-  filter_logic: 'OR' // 'OR' | 'AND'
+  exclude_keywords_str: '',
+
+  filter_logic: 'OR' // 'OR' | 'AND' | 'ALL'
 
 })
 
-const matchedKeywordNodes = computed(() => {
+const matchedKeywordResult = computed(() => {
 
-  if (customNodeGroupForm.value.source_type !== 'keyword') return []
-
-  const kwStr = (customNodeGroupForm.value.keywords_str || '').trim()
-
-  if (!kwStr) return []
-
-  const kws = kwStr.split(/[,，\s]+/).filter(Boolean).map(k => k.toLowerCase())
-
-  if (kws.length === 0) return []
-
-  const logic = (customNodeGroupForm.value.filter_logic || 'OR').toUpperCase()
-
-  const proxies = ir.value.proxies || []
-
-  if (logic === 'ALL') {
-    return proxies.filter(p => p.name && p.type !== 'direct' && p.type !== 'block' && p.type !== 'reject').map(p => p.name)
+  if (customNodeGroupForm.value.source_type !== 'keyword') {
+    return { nodes: [], fallbackTriggered: false }
   }
 
-  return proxies.filter(p => {
+  const kwStr = (customNodeGroupForm.value.keywords_str || '').trim()
+  const kws = kwStr.split(/[,，\s]+/).filter(Boolean).map(k => k.toLowerCase())
+  const exStr = (customNodeGroupForm.value.exclude_keywords_str || '').trim()
+  const exKws = exStr.split(/[,，\s]+/).filter(Boolean).map(k => k.toLowerCase())
+  const logic = (customNodeGroupForm.value.filter_logic || 'OR').toUpperCase()
 
+  if (logic !== 'ALL' && kws.length === 0) {
+    return { nodes: [], fallbackTriggered: false }
+  }
+
+  const proxies = ir.value.proxies || []
+  const baseMatched = proxies.filter(p => {
     if (!p.name || p.type === 'direct' || p.type === 'block' || p.type === 'reject') return false
-
     const name = p.name.toLowerCase()
-
-    if (logic === 'AND') {
-
-      return kws.every(k => name.includes(k))
-
-    } else {
-
-      return kws.some(k => name.includes(k))
-
-    }
-
+    if (logic === 'ALL') return true
+    if (logic === 'AND') return kws.every(k => name.includes(k))
+    return kws.some(k => name.includes(k))
   }).map(p => p.name)
 
+  if (exKws.length === 0 || baseMatched.length === 0) {
+    return { nodes: baseMatched, fallbackTriggered: false }
+  }
+
+  const afterExclude = baseMatched.filter(n => {
+    const lower = n.toLowerCase()
+    return !exKws.some(ex => lower.includes(ex))
+  })
+  if (afterExclude.length === 0) {
+    return { nodes: baseMatched, fallbackTriggered: true }
+  }
+  return { nodes: afterExclude, fallbackTriggered: false }
 })
+
+const matchedKeywordNodes = computed(() => matchedKeywordResult.value.nodes)
+const keywordExcludeFallback = computed(() => matchedKeywordResult.value.fallbackTriggered)
 
 function getCountryName(code) {
 
@@ -15648,10 +15691,12 @@ function submitAddCustomNodeGroup() {
   if (customNodeGroupForm.value.source_type === 'keyword') {
 
     const kws = (customNodeGroupForm.value.keywords_str || '').split(/[,，\s]+/).filter(Boolean)
+    const exKws = (customNodeGroupForm.value.exclude_keywords_str || '').split(/[,，\s]+/).filter(Boolean)
+    const logic = (customNodeGroupForm.value.filter_logic || 'OR').toUpperCase()
 
-    if (kws.length === 0) {
+    if (logic !== 'ALL' && kws.length === 0) {
 
-      showToast('请至少输入一个筛选关键词', 'error')
+      showToast('请至少输入一个筛选关键词，或切换为全部 (ALL)', 'error')
 
       return
 
@@ -15671,7 +15716,9 @@ function submitAddCustomNodeGroup() {
 
     if (!grpName) {
 
-      grpName = `🎯 ${kws.slice(0, 2).join('·')}${customNodeGroupForm.value.filter_logic === 'AND' ? ' 严选' : ' 聚合'}`
+      grpName = kws.length > 0
+        ? `🎯 ${kws.slice(0, 2).join('·')}${logic === 'AND' ? ' 严选' : ' 聚合'}`
+        : (exKws.length > 0 ? `🎯 净选·排除 ${exKws[0]}` : '🎯 全节点动态分组')
 
     }
 
@@ -15691,7 +15738,9 @@ function submitAddCustomNodeGroup() {
 
       keywords: kws,
 
-      filter_logic: customNodeGroupForm.value.filter_logic || 'OR',
+      exclude_keywords: exKws,
+
+      filter_logic: logic,
 
       autoName: `${grpName} 自动`,
 
@@ -15729,15 +15778,22 @@ function submitAddCustomNodeGroup() {
 
         filter_keywords: kws,
 
-        filter_logic: customNodeGroupForm.value.filter_logic || 'OR'
+        exclude_keywords: exKws,
+
+        filter_logic: logic
 
       })
 
     })
 
     showAddCustomNodeGroupModal.value = false
+    customNodeGroupForm.value.keywords_str = ''
+    customNodeGroupForm.value.exclude_keywords_str = ''
+    customNodeGroupForm.value.name = ''
 
-    showToast(`已成功创建「${grpName}」动态关键词分组 (${nodes.length} 个节点)`)
+    showToast(keywordExcludeFallback.value
+      ? `已创建「${grpName}」(${nodes.length} 个节点 · 已触发全空保底豁免)`
+      : `已成功创建「${grpName}」动态关键词分组 (${nodes.length} 个节点)`)
 
     return
 
@@ -15855,7 +15911,13 @@ function submitAddCustomNodeGroup() {
 
         selected_nodes: [],
 
-        policy: 'auto'
+        policy: 'auto',
+
+        keywords_str: '',
+
+        exclude_keywords_str: '',
+
+        filter_logic: 'OR'
 
       }
 
@@ -16021,7 +16083,13 @@ function submitAddCustomNodeGroup() {
 
     selected_nodes: [],
 
-    policy: 'auto'
+    policy: 'auto',
+
+    keywords_str: '',
+
+    exclude_keywords_str: '',
+
+    filter_logic: 'OR'
 
   }
 
@@ -22099,6 +22167,11 @@ onMounted(async () => {
       }
       if (showAddGroupModal.value) {
         showAddGroupModal.value = false
+        e.preventDefault()
+        return
+      }
+      if (showAddCustomNodeGroupModal.value) {
+        showAddCustomNodeGroupModal.value = false
         e.preventDefault()
         return
       }

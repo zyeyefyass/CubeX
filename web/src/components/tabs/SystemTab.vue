@@ -120,10 +120,10 @@
               <CbxIcon name="key" :size="16" style="color: var(--cbx-accent-fg);" />
               <span class="font-bold cbx-text-main tracking-wide">主路由共生凭据与鉴权</span>
               <span class="text-[10px] font-mono px-2.5 py-0.5 rounded-full cbx-badge-ok font-bold">
-                {{ app.isRouterOS ? 'RouterOS REST API' : (app.isOpenWrt ? 'OpenWrt UCI / SSH' : (app.isIKuai ? '爱快 Web-RPC' : '三大主路由联动')) }}
+                {{ app.isRouterOS ? 'RouterOS REST API' : (app.isOpenWrt ? 'OpenWrt UCI / SSH' : (app.isIKuai ? '爱快 Web-RPC' : '可选主路由联动')) }}
               </span>
             </div>
-            <span class="text-[11px] cbx-text-muted font-mono font-medium">凭据仅保存在当前容器，绝不上传云端</span>
+            <span class="text-[11px] cbx-text-muted font-mono font-medium">可选配置 · 不填凭据即为纯旁路由独立运行，绝不改动主路由 · 仅存本地</span>
           </div>
 
           <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 text-xs">
@@ -172,7 +172,7 @@
               <a href="/deploy?platform=generic" class="underline font-semibold ml-1 whitespace-nowrap" style="color: var(--cbx-accent-fg);">查看硬路由 2 步引导 ↗</a>
             </p>
             <p v-else class="text-[11px] cbx-text-muted leading-relaxed">
-              支持 RouterOS / 爱快 / OpenWrt 三大主路由全自动联动，以及已开启 SSH 的普通硬路由（小米等）一键写入 198.18.0.0/15 静态回指；无 SSH 凭据也可手工 2 步配置。
+              <strong class="cbx-text-main">未填写主路由凭据时，CubeX 仅以纯旁路由独立运行，绝不触碰或修改主路由任何配置。</strong>如需全自动写入 198.18.0.0/15 回指与逃生，可在此填写 RouterOS / 爱快 / OpenWrt / SSH 硬路由凭据；也可选择手工 2 步配置。
               <a href="/deploy?platform=generic" class="underline font-semibold ml-1 whitespace-nowrap" style="color: var(--cbx-accent-fg);">查看硬路由 2 步引导 ↗</a>
             </p>
             <button @click="app.saveCredentialsAndLinkHost" :disabled="app.savingAndLinkingHost"

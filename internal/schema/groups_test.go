@@ -350,3 +350,193 @@ func TestV1013_CustomOnlyAndOthersOnlyDefaultSelection(t *testing.T) {
 		}
 	}
 }
+
+func TestV1021_CombinedInformationalNodesAndZeroFalsePositive(t *testing.T) {
+	shouldFilter := []string{
+		"剩余流量：500GB",
+		"套餐到期：2027-01-01",
+		"更新客户端至最新版本",
+		"客户端太旧，请升级",
+		"使用教程：点击查看",
+		"请到网站获取新地址",
+		"官网：https://example.com",
+		"Traffic: 120 GB",
+		"Expire Date: 2027-05-01",
+		"备用网址 https://sub.example.org",
+	}
+	for _, name := range shouldFilter {
+		if !IsInformationalOrInvalidNode(name) {
+			t.Errorf("expected informational notice %q to be filtered, but it was kept", name)
+		}
+	}
+
+	mustPreserve := []string{
+		"🇭🇰 香港 01 |0.1x",
+		"🇸🇬 狮城 0.2x 备用",
+		"❗ 🇯🇵 日本 0.1x",
+		"自建更新测试线",
+		"高速大流量中转节点",
+		"日本官方直连专线",
+		"[自建] 备用中转01",
+	}
+	for _, name := range mustPreserve {
+		if IsInformationalOrInvalidNode(name) {
+			t.Errorf("false positive: normal/low-multiplier node %q was wrongly filtered", name)
+		}
+	}
+}
+
+func TestV1021_SGBoundaryExcludesNewZealandAndNoticeWords(t *testing.T) {
+	ir := NewDefaultIR()
+	ir.Proxies = []ProxyNode{
+		{Name: "🇸🇬 狮城 BGP 01", Type: "vless", Server: "198.51.100.1", Port: 443},
+		{Name: "新01 [IPLC]", Type: "ss", Server: "198.51.100.2", Port: 443},
+		{Name: "🇳🇿 新西兰奥克兰 01", Type: "vless", Server: "198.51.100.3", Port: 443},
+		{Name: "New Zealand AKL", Type: "trojan", Server: "198.51.100.4", Port: 443},
+		{Name: "高速更新测试线", Type: "ss", Server: "198.51.100.5", Port: 443},
+		{Name: "最新中转线路 01", Type: "vmess", Server: "198.51.100.6", Port: 443},
+	}
+
+	SyncAllStrategyGroups(ir)
+
+	var sgAuto, othersAuto *StrategyGroup
+	for i := range ir.Groups {
+		if ir.Groups[i].Name == "🇸🇬 新加坡自动" {
+			sgAuto = &ir.Groups[i]
+		} else if ir.Groups[i].Name == "🌐 其它自动" {
+			othersAuto = &ir.Groups[i]
+		}
+	}
+	if sgAuto == nil || othersAuto == nil {
+		t.Fatalf("missing SG or OTHERS auto groups")
+	}
+	if len(sgAuto.Proxies) != 2 {
+		t.Fatalf("expected 2 SG nodes, got %d: %v", len(sgAuto.Proxies), sgAuto.Proxies)
+	}
+	for _, wrong := range []string{"🇳🇿 新西兰奥克兰 01", "高速更新测试线", "最新中转线路 01"} {
+		if containsString(sgAuto.Proxies, wrong) {
+			t.Errorf("non-SG node %q leaked into 🇸🇬 新加坡自动", wrong)
+		}
+		if !containsString(othersAuto.Proxies, wrong) {
+			t.Errorf("expected %q to fall back to 🌐 其它自动, got %v", wrong, othersAuto.Proxies)
+		}
+	}
+}
+
+func TestV1021_HealthTierSorting_CascadeSafe_And_AllDeadExemption(t *testing.T) {
+	ir := NewDefaultIR()
+	ir.Proxies = []ProxyNode{
+		{Name: "🇸🇬 新加坡-Broken-MPLS", Type: "vless", Server: "198.51.100.10", Port: 443, Delay: 0, DelayStatus: "timeout"},
+		{Name: "🇸🇬 新加坡-Standby", Type: "ss", Server: "198.51.100.11", Port: 443, Delay: 0, DelayStatus: ""},
+		{Name: "🇸🇬 新加坡-LAN级联", Type: "vless", Server: "192.168.50.2", Port: 7890, Delay: 2, DelayStatus: "ok"},
+		{Name: "🇸🇬 新加坡-Normal", Type: "trojan", Server: "198.51.100.12", Port: 443, Delay: 65, DelayStatus: "ok"},
+		{Name: "🇯🇵 日本-Healthy", Type: "vless", Server: "198.51.100.13", Port: 443, Delay: 40, DelayStatus: "ok"},
+	}
+
+	SyncAllStrategyGroups(ir)
+
+	var sgAuto, sgDisaster *StrategyGroup
+	for i := range ir.Groups {
+		if ir.Groups[i].Name == "🇸🇬 新加坡自动" {
+			sgAuto = &ir.Groups[i]
+		} else if ir.Groups[i].Name == "🇸🇬 新加坡容灾" {
+			sgDisaster = &ir.Groups[i]
+		}
+	}
+	if sgAuto == nil || sgDisaster == nil {
+		t.Fatalf("missing SG groups")
+	}
+	// Expected order in SG Auto: 2 healthy nodes first (LAN级联 + Normal), then Standby, then Broken at tail
+	if len(sgAuto.Proxies) != 4 {
+		t.Fatalf("expected 4 nodes in SG Auto, got %v", sgAuto.Proxies)
+	}
+	if sgAuto.Proxies[0] != "🇸🇬 新加坡-LAN级联" || sgAuto.Proxies[1] != "🇸🇬 新加坡-Normal" {
+		t.Errorf("expected 2ms LAN cascade & Normal healthy nodes at top, got %v", sgAuto.Proxies)
+	}
+	if sgAuto.Proxies[2] != "🇸🇬 新加坡-Standby" {
+		t.Errorf("expected STANDBY node at index 2 (not evicted), got %v", sgAuto.Proxies)
+	}
+	if sgAuto.Proxies[3] != "🇸🇬 新加坡-Broken-MPLS" {
+		t.Errorf("expected broken node demoted to tail, got %v", sgAuto.Proxies)
+	}
+	// In disaster group, cross-region healthy JP node must sit before broken local node
+	jpIdx := -1
+	brokenIdx := -1
+	for i, n := range sgDisaster.Proxies {
+		if n == "🇯🇵 日本-Healthy" {
+			jpIdx = i
+		}
+		if n == "🇸🇬 新加坡-Broken-MPLS" {
+			brokenIdx = i
+		}
+	}
+	if jpIdx < 0 || brokenIdx < 0 || jpIdx >= brokenIdx {
+		t.Errorf("expected cross-region healthy node before broken local node in 容灾, got %v", sgDisaster.Proxies)
+	}
+
+	// All-dead exemption: when every concrete node is failed, preserve all nodes and never collapse to DIRECT
+	irDead := NewDefaultIR()
+	irDead.Proxies = []ProxyNode{
+		{Name: "🇯🇵 日本-01", Type: "vless", Server: "198.51.100.21", Port: 443, Delay: 0, DelayStatus: "timeout"},
+		{Name: "🇯🇵 日本-02 [MPLS]", Type: "ss", Server: "198.51.100.22", Port: 443, Delay: 0, DelayStatus: "dns_failed"},
+	}
+	SyncAllStrategyGroups(irDead)
+	for _, g := range irDead.Groups {
+		if g.Name == "🇯🇵 日本自动" {
+			if len(g.Proxies) != 2 || containsString(g.Proxies, "DIRECT") {
+				t.Fatalf("all-dead exemption failed: expected 2 nodes retained without DIRECT fallback, got %v", g.Proxies)
+			}
+		}
+	}
+}
+
+func TestV1021_AIGroupDynamicSubgroupHKMOLeakPrevention(t *testing.T) {
+	// Case 1: Mixed setup with HK + US, and NO custom nodes -> 🏠 自建自动 borrows HK -> must be excluded from AI & Gemini
+	ir := NewDefaultIR()
+	ir.Proxies = []ProxyNode{
+		{Name: "🇭🇰 香港 01", Type: "vless", Server: "198.51.100.30", Port: 443},
+		{Name: "🇺🇸 美国 01", Type: "vless", Server: "198.51.100.31", Port: 443},
+		{Name: "[自建] HK-专线", Type: "vless", Server: "198.51.100.32", Port: 443, SubID: "custom"},
+		{Name: "HongKong-Relay", Type: "trojan", Server: "198.51.100.33", Port: 443},
+	}
+	SyncAllStrategyGroups(ir)
+
+	for _, aiName := range []string{"AI", "Gemini & Antigravity"} {
+		for _, g := range ir.Groups {
+			if g.Name == aiName {
+				for _, forbidden := range []string{"🏠 自建自动", "🏠 自建故转", "🌐 其它自动", "🌐 其它故转"} {
+					if containsString(g.Proxies, forbidden) {
+						t.Errorf("%s leaked HK-containing subgroup %q in %v", aiName, forbidden, g.Proxies)
+					}
+				}
+			}
+		}
+	}
+}
+
+func TestV1021_FilterNodesByKeywordsWithExclude_And_AllExcludedFallback(t *testing.T) {
+	proxies := []ProxyNode{
+		{Name: "[云] 🇭🇰 香港 BGP 0.1x", Type: "vless", Server: "198.51.100.40", Port: 443},
+		{Name: "[云] 🇭🇰 香港 IPLC 专线", Type: "vless", Server: "198.51.100.41", Port: 443},
+		{Name: "[云] 🇸🇬 新加坡 测试 02", Type: "vmess", Server: "198.51.100.42", Port: 443},
+		{Name: "DIRECT", Type: "direct"},
+	}
+
+	// Positive + Exclude with whitespace/case tolerance
+	res := FilterNodesByKeywordsWithExclude(proxies, []string{"香港"}, []string{"", " 0.1X "}, "OR", "")
+	if len(res) != 1 || res[0] != "[云] 🇭🇰 香港 IPLC 专线" {
+		t.Fatalf("expected only IPLC line after excluding 0.1x, got %v", res)
+	}
+
+	// ALL logic with empty include keywords + exclude keywords
+	resAll := FilterNodesByKeywordsWithExclude(proxies, nil, []string{"测试", "0.1x"}, "ALL", "")
+	if len(resAll) != 1 || resAll[0] != "[云] 🇭🇰 香港 IPLC 专线" {
+		t.Fatalf("expected ALL+exclude to return 1 clean node, got %v", resAll)
+	}
+
+	// All-excluded exemption: excluding "香港" when include only matched HK must fall back to pre-exclude matches
+	resExempt := FilterNodesByKeywordsWithExclude(proxies, []string{"香港"}, []string{"香港"}, "OR", "")
+	if len(resExempt) != 2 {
+		t.Fatalf("expected all-excluded exemption to retain 2 HK matches, got %v", resExempt)
+	}
+}

@@ -3,6 +3,8 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"github.com/zyeyefyass/CubeX/internal/adblock"
@@ -432,6 +434,7 @@ func (s *Server) handleSubAdd(w http.ResponseWriter, r *http.Request) {
 		"duration_ms": res.DurationMs,
 	}
 	s.reloadActiveEngineWithNotice("订阅已保存", resp)
+	s.scheduleBackgroundSubNodesProbe([]string{subID})
 	sendJSON(w, resp)
 
 }
@@ -538,12 +541,14 @@ func (s *Server) handleSubBatchAdd(w http.ResponseWriter, r *http.Request) {
 	totalNodes := 0
 	nowTs := time.Now()
 
+	addedIDs := make([]string, 0, len(fetchedItems))
 	for i, it := range fetchedItems {
 		name := it.name
 		if name == "" {
 			name = fmt.Sprintf("网络订阅 %d", len(ir.Subscriptions)+1)
 		}
 		subID := fmt.Sprintf("sub_%d_%d", nowTs.Unix(), i)
+		addedIDs = append(addedIDs, subID)
 		newSub := schema.Subscription{
 			ID:         subID,
 			Name:       name,
@@ -580,6 +585,7 @@ func (s *Server) handleSubBatchAdd(w http.ResponseWriter, r *http.Request) {
 		schema.SyncAllStrategyGroups(ir)
 		s.engMgr.UpdateIR(ir)
 		s.reloadActiveEngineWithNotice("批量订阅已保存", resp)
+		s.scheduleBackgroundSubNodesProbe(addedIDs)
 	}
 
 	sendJSON(w, resp)
@@ -1222,6 +1228,8 @@ func (s *Server) handleCustomGroupAdd(w http.ResponseWriter, r *http.Request) {
 
 		FilterKeywords []string `json:"filter_keywords"`
 
+		ExcludeKeywords []string `json:"exclude_keywords"`
+
 		FilterLogic string `json:"filter_logic"`
 
 		FilterRegex string `json:"filter_regex"`
@@ -1271,12 +1279,13 @@ func (s *Server) handleCustomGroupAdd(w http.ResponseWriter, r *http.Request) {
 
 	}
 
-	if len(req.FilterKeywords) > 0 || req.FilterRegex != "" {
+	if len(req.FilterKeywords) > 0 || len(req.ExcludeKeywords) > 0 || req.FilterRegex != "" {
 
-		matched := schema.FilterNodesByKeywords(ir.Proxies, req.FilterKeywords, req.FilterLogic, req.FilterRegex)
+		matched := schema.FilterNodesByKeywordsWithExclude(ir.Proxies, req.FilterKeywords, req.ExcludeKeywords, req.FilterLogic, req.FilterRegex)
 
 		if len(matched) > 0 {
 
+			schema.SortNodeNamesByHealthAndQuality(matched, ir.Proxies)
 			req.Proxies = matched
 
 		} else {
@@ -1316,6 +1325,8 @@ func (s *Server) handleCustomGroupAdd(w http.ResponseWriter, r *http.Request) {
 		IsCustom: true,
 
 		FilterKeywords: req.FilterKeywords,
+
+		ExcludeKeywords: req.ExcludeKeywords,
 
 		FilterLogic: req.FilterLogic,
 
@@ -1694,6 +1705,16 @@ func (s *Server) handleSubUpdate(w http.ResponseWriter, r *http.Request) {
 
 	oldSubNodes := collectSubProxies(ir.Proxies, req.ID)
 	oldSubCount := len(oldSubNodes)
+	entityMismatch := false
+	for _, subItem := range nextSubs {
+		if subItem.ID == req.ID && subItem.Enabled && subItem.NodeCount > 0 && oldSubCount == 0 {
+			entityMismatch = true
+			break
+		}
+	}
+	if entityMismatch && s.logBuffer != nil {
+		s.logBuffer.Add("INFO", "SUB_GUARD", fmt.Sprintf("检测到已启用订阅 (%s) 声明节点非空但实体为 0，已绕过防抖强制自愈补拉", req.ID))
+	}
 	for _, p := range ir.Proxies {
 		if p.Type == "direct" || p.Type == "block" || p.Type == "reject" || p.SubID == "custom" || p.SubID != req.ID {
 			updatedProxies = append(updatedProxies, p)
@@ -1815,7 +1836,7 @@ func (s *Server) handleSubUpdate(w http.ResponseWriter, r *http.Request) {
 			r.Context(),
 			updatedProxies,
 			targetQuota,
-			req.Force,
+			req.Force || entityMismatch,
 			func(ctx context.Context, validNodes []schema.ProxyNode) error {
 				if pendingSnapshotSub != nil {
 					snapshotSubBeforeReplace(s, *pendingSnapshotSub, oldSubNodes, "订阅更新前自动备份")
@@ -1865,6 +1886,9 @@ func (s *Server) handleSubUpdate(w http.ResponseWriter, r *http.Request) {
 		s.engMgr.UpdateIR(ir)
 		s.reloadActiveEngineWithNotice("订阅更新已保存", resp)
 	}
+	if outcomeStatus == "updated" {
+		s.scheduleBackgroundSubNodesProbe([]string{req.ID})
+	}
 
 	runtime.GC()
 	debug.FreeOSMemory()
@@ -1911,6 +1935,11 @@ func (s *Server) updateAllSubscriptionsWithFailures() (int, int, []subSyncFailur
 	}
 	var snapsToWrite []pendingSnap
 	var totalQuota sub.QuotaTelemetry
+	entityMismatch := hasAnyEnabledSubEntityMismatch(nextSubs, oldBySub)
+	if entityMismatch && s.logBuffer != nil {
+		s.logBuffer.Add("INFO", "SUB_GUARD", "检测到存在已启用且声明有节点但本地实体缺失的订阅，自动同步将绕过防抖强制补拉自愈")
+	}
+	updatedSubIDs := make([]string, 0, len(nextSubs))
 
 	for i := range nextSubs {
 		if !nextSubs[i].Enabled || nextSubs[i].URL == "" {
@@ -1972,6 +2001,7 @@ func (s *Server) updateAllSubscriptionsWithFailures() (int, int, []subSyncFailur
 			}
 			totalNodes += res.NodeCount
 			subsUpdated++
+			updatedSubIDs = append(updatedSubIDs, nextSubs[i].ID)
 		} else {
 			if err == nil {
 				err = &sub.FetchError{Category: "empty_body", Domain: nextSubs[i].Name, Hint: sub.SuggestFetchHint("empty_body", 0, ""), Message: "far-end returned 0 valid nodes"}
@@ -2006,7 +2036,7 @@ func (s *Server) updateAllSubscriptionsWithFailures() (int, int, []subSyncFailur
 			context.Background(),
 			updatedProxies,
 			totalQuota,
-			false,
+			entityMismatch,
 			func(ctx context.Context, validNodes []schema.ProxyNode) error {
 				writePendingSnaps()
 				ir.Subscriptions = nextSubs
@@ -2039,6 +2069,7 @@ func (s *Server) updateAllSubscriptionsWithFailures() (int, int, []subSyncFailur
 			case sub.OutcomeAppliedAndReload:
 				s.logBuffer.Add("INFO", "SUB_GUARD", fmt.Sprintf("定时订阅更新平滑生效: %s", report.Message))
 				log.Printf("✅ [SubGuard] %s", report.Message)
+				s.scheduleBackgroundSubNodesProbe(updatedSubIDs)
 			}
 		}
 	} else {
@@ -2048,6 +2079,7 @@ func (s *Server) updateAllSubscriptionsWithFailures() (int, int, []subSyncFailur
 		schema.SyncAllStrategyGroups(ir)
 		s.engMgr.UpdateIR(ir)
 		_, _ = s.engMgr.SwitchEngine(s.engMgr.GetActiveEngine())
+		s.scheduleBackgroundSubNodesProbe(updatedSubIDs)
 	}
 
 	runtime.GC()
@@ -2463,6 +2495,17 @@ func probeSlashNodeFallback(client *http.Client, clashPort int, clashSecret stri
 }
 
 func (s *Server) executeNodeRealDelayProbe(node schema.ProxyNode, clashPort int, clashSecret string) NodeDelayResult {
+	var irSnap *schema.ConfigIR
+	if s.engMgr != nil {
+		irSnap = s.engMgr.GetIR()
+	}
+	if isSelfLoopbackProxyTarget(node, clashPort, irSnap) {
+		return NodeDelayResult{
+			Delay:      0,
+			Status:     "loopback_error",
+			StatusText: "自身监听端口回环",
+		}
+	}
 	escaped := encodeClashProxyPath(node.Name)
 
 	// 兼容 Hysteria2 / TUIC / QUIC 与常规节点首次建连抖动：
@@ -2686,9 +2729,7 @@ func (s *Server) handleSubSpeedTest(w http.ResponseWriter, r *http.Request) {
 
 		}
 
-		lower := strings.ToLower(p.Name)
-
-		if strings.Contains(lower, "剩余流量") || strings.Contains(lower, "套餐到期") || strings.Contains(lower, "距离下次重置") || strings.Contains(lower, "官网") || strings.Contains(lower, "续费") {
+		if schema.IsInformationalOrInvalidNode(p.Name) {
 
 			continue
 
@@ -2790,15 +2831,17 @@ subSpeedLoop:
 		avgDelay = int(totalDelay / int64(onlineCount))
 	}
 
-	s.engMgr.UpdateIR(ir)
+	prevGroups := cloneStrategyGroupsSnapshot(ir.Groups)
+	groupsChanged := s.syncGroupsAndReloadIfChanged(ir, prevGroups, "订阅批量测速刷新")
 
 	resp := map[string]any{
-		"ok":           true,
-		"sub_id":       req.ID,
-		"tested_count": len(items),
-		"online_count": onlineCount,
-		"avg_delay":    avgDelay,
-		"diagnostics":  diagnostics,
+		"ok":             true,
+		"sub_id":         req.ID,
+		"tested_count":   len(items),
+		"online_count":   onlineCount,
+		"avg_delay":      avgDelay,
+		"groups_updated": groupsChanged,
+		"diagnostics":    diagnostics,
 	}
 	if summary := summarizeSpeedTestZeroOnline(onlineCount, len(items), diagnostics); summary != "" {
 		resp["error_summary"] = summary
@@ -2866,9 +2909,7 @@ func (s *Server) handleProxiesSpeedTest(w http.ResponseWriter, r *http.Request) 
 
 		}
 
-		lower := strings.ToLower(p.Name)
-
-		if strings.Contains(lower, "剩余流量") || strings.Contains(lower, "套餐到期") || strings.Contains(lower, "官网") {
+		if schema.IsInformationalOrInvalidNode(p.Name) {
 
 			continue
 
@@ -2972,8 +3013,6 @@ proxiesSpeedLoop:
 
 	wg.Wait()
 
-	s.engMgr.UpdateIR(ir)
-
 	// Immediate memory reclamation after batch node test
 
 	runtime.GC()
@@ -2992,7 +3031,8 @@ proxiesSpeedLoop:
 
 	}
 
-	s.engMgr.UpdateIR(ir)
+	prevGroups := cloneStrategyGroupsSnapshot(ir.Groups)
+	groupsChanged := s.syncGroupsAndReloadIfChanged(ir, prevGroups, "节点测速刷新")
 
 	if req.Group != "" && ir.Network.ClashAPIPort > 0 {
 		grp, port := req.Group, ir.Network.ClashAPIPort
@@ -3007,13 +3047,14 @@ proxiesSpeedLoop:
 	}
 
 	resp := map[string]any{
-		"ok":           true,
-		"tested_count": len(items),
-		"online_count": onlineCount,
-		"avg_delay":    avgDelay,
-		"min_delay":    minDelay,
-		"results":      results,
-		"diagnostics":  diagnostics,
+		"ok":             true,
+		"tested_count":   len(items),
+		"online_count":   onlineCount,
+		"avg_delay":      avgDelay,
+		"min_delay":      minDelay,
+		"groups_updated": groupsChanged,
+		"results":        results,
+		"diagnostics":    diagnostics,
 	}
 	if summary := summarizeSpeedTestZeroOnline(onlineCount, len(items), diagnostics); summary != "" {
 		resp["error_summary"] = summary
@@ -4027,5 +4068,200 @@ func (s *Server) handleRuleOverrides(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+}
+
+func hasAnyEnabledSubEntityMismatch(subs []schema.Subscription, bySub map[string][]schema.ProxyNode) bool {
+	for _, item := range subs {
+		if item.Enabled && item.NodeCount > 0 && len(bySub[item.ID]) == 0 {
+			return true
+		}
+	}
+	return false
+}
+
+func isSelfLoopbackProxyTarget(node schema.ProxyNode, clashPort int, ir *schema.ConfigIR) bool {
+	if node.Port <= 0 || strings.EqualFold(strings.TrimSpace(node.Type), "direct") {
+		return false
+	}
+	host := strings.ToLower(strings.TrimSpace(strings.TrimSuffix(strings.TrimPrefix(node.Server, "["), "]")))
+	if host == "" {
+		return false
+	}
+	isSelfHost := host == "localhost" || host == "127.0.0.1" || host == "::1"
+	if !isSelfHost {
+		if ip := net.ParseIP(host); ip != nil && ip.IsLoopback() {
+			isSelfHost = true
+		}
+	}
+	if !isSelfHost {
+		if outbound := strings.ToLower(strings.TrimSpace(detectOutboundIP())); outbound != "" && host == outbound {
+			isSelfHost = true
+		}
+	}
+	if !isSelfHost {
+		return false
+	}
+	if clashPort > 0 && node.Port == clashPort {
+		return true
+	}
+	if ir != nil {
+		if ir.Network.MixedPort > 0 && node.Port == ir.Network.MixedPort {
+			return true
+		}
+		if ir.Network.TProxyPort > 0 && node.Port == ir.Network.TProxyPort {
+			return true
+		}
+		if ir.Network.RedirPort > 0 && node.Port == ir.Network.RedirPort {
+			return true
+		}
+		if ir.Network.DNSPort > 0 && node.Port == ir.Network.DNSPort {
+			return true
+		}
+	}
+	return false
+}
+
+func cloneStrategyGroupsSnapshot(groups []schema.StrategyGroup) []schema.StrategyGroup {
+	if len(groups) == 0 {
+		return nil
+	}
+	snap := make([]schema.StrategyGroup, len(groups))
+	for i, g := range groups {
+		cp := g
+		cp.Proxies = append([]string(nil), g.Proxies...)
+		cp.FilterKeywords = append([]string(nil), g.FilterKeywords...)
+		cp.ExcludeKeywords = append([]string(nil), g.ExcludeKeywords...)
+		snap[i] = cp
+	}
+	return snap
+}
+
+func computeStrategyGroupsDigest(groups []schema.StrategyGroup) string {
+	type sigItem struct {
+		Name    string   `json:"name"`
+		Type    string   `json:"type"`
+		Now     string   `json:"now"`
+		Proxies []string `json:"proxies"`
+	}
+	items := make([]sigItem, 0, len(groups))
+	for _, g := range groups {
+		items = append(items, sigItem{
+			Name:    g.Name,
+			Type:    g.Type,
+			Now:     g.Now,
+			Proxies: g.Proxies,
+		})
+	}
+	raw, err := json.Marshal(items)
+	if err != nil {
+		return ""
+	}
+	sum := sha256.Sum256(raw)
+	return hex.EncodeToString(sum[:16])
+}
+
+func (s *Server) syncGroupsAndReloadIfChanged(ir *schema.ConfigIR, prevGroups []schema.StrategyGroup, reason string) bool {
+	if ir == nil {
+		return false
+	}
+	prevDigest := computeStrategyGroupsDigest(prevGroups)
+	schema.SyncAllStrategyGroups(ir)
+	newDigest := computeStrategyGroupsDigest(ir.Groups)
+	changed := prevDigest != newDigest
+
+	if s != nil && s.engMgr != nil {
+		if changed {
+			if s.logBuffer != nil && reason != "" {
+				s.logBuffer.Add("INFO", "ROUTING", fmt.Sprintf("%s: 策略组健康排序已实质变化，触发单次防抖平滑重载", reason))
+			}
+			s.UpdateIRAndReload(ir, 150*time.Millisecond)
+		} else {
+			s.engMgr.UpdateIR(ir)
+		}
+	}
+	return changed
+}
+
+func (s *Server) scheduleBackgroundSubNodesProbe(subIDs []string) {
+	if s == nil || s.engMgr == nil || len(subIDs) == 0 {
+		return
+	}
+	idSet := make(map[string]bool, len(subIDs))
+	for _, id := range subIDs {
+		if trimmed := strings.TrimSpace(id); trimmed != "" {
+			idSet[trimmed] = true
+		}
+	}
+	if len(idSet) == 0 {
+		return
+	}
+
+	SafeGo("AsyncSubPostSyncProbe", func() {
+		ir := s.engMgr.GetIR()
+		if ir == nil {
+			return
+		}
+		clashPort := ir.Network.ClashAPIPort
+		if clashPort <= 0 {
+			clashPort = 9090
+		}
+		clashSecret := ir.Network.ClashSecret
+
+		// Fast-fail if active proxy core API is offline (e.g. unit tests or stopped core).
+		conn, dialErr := net.DialTimeout("tcp", fmt.Sprintf("127.0.0.1:%d", clashPort), 120*time.Millisecond)
+		if dialErr != nil {
+			return
+		}
+		_ = conn.Close()
+
+		var targets []schema.ProxyNode
+		for _, p := range ir.Proxies {
+			if idSet[p.SubID] && p.Type != "direct" && p.Type != "block" && p.Type != "reject" && p.Server != "" && !schema.IsInformationalOrInvalidNode(p.Name) {
+				targets = append(targets, p)
+			}
+		}
+		if len(targets) == 0 {
+			return
+		}
+
+		// Low-concurrency background probing (max 4 concurrent workers) to protect 256MB containers.
+		sem := make(chan struct{}, 4)
+		var wg sync.WaitGroup
+		var mu sync.Mutex
+		resultsByName := make(map[string]NodeDelayResult, len(targets))
+
+		for _, node := range targets {
+			sem <- struct{}{}
+			wg.Add(1)
+			targetNode := node
+			SafeGo("AsyncSubNodeProbeWorker", func() {
+				defer wg.Done()
+				defer func() { <-sem }()
+				res := s.testNodeRealDelay(targetNode, clashPort, clashSecret)
+				mu.Lock()
+				resultsByName[targetNode.Name] = res
+				mu.Unlock()
+			})
+		}
+		wg.Wait()
+
+		s.subSyncMu.Lock()
+		latestIR := s.engMgr.GetIR()
+		if latestIR != nil && len(resultsByName) > 0 {
+			prevGroups := cloneStrategyGroupsSnapshot(latestIR.Groups)
+			for i := range latestIR.Proxies {
+				if res, ok := resultsByName[latestIR.Proxies[i].Name]; ok {
+					latestIR.Proxies[i].Delay = res.Delay
+					latestIR.Proxies[i].DelayStatus = res.Status
+					latestIR.Proxies[i].DelayText = res.StatusText
+				}
+			}
+			s.syncGroupsAndReloadIfChanged(latestIR, prevGroups, "订阅后异步测速排序同步")
+		}
+		s.subSyncMu.Unlock()
+
+		runtime.GC()
+		debug.FreeOSMemory()
+	})
 }
 

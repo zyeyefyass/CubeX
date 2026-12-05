@@ -1411,9 +1411,10 @@ func BuildMihomoWithSlot(ir *schema.ConfigIR, slot *SlotCompileOptions) ([]byte,
 
 		}
 
-		// Quality sort proxies for url-test/fallback so the best dedicated lines are at index 0
+		// Health-tiered + quality sort proxies for url-test/fallback so healthy & dedicated lines sit at index 0
+		// while preserving 1-3ms LAN/cascade nodes, STANDBY nodes, and all-dead exemption.
 		if gType == "url-test" || gType == "fallback" {
-			schema.SortNodesByQuality(proxies)
+			schema.SortNodeNamesByHealthAndQuality(proxies, ir.Proxies)
 		}
 
 		// Guarantee 🎯 国内流量 defaults to DIRECT at index 0 unless explicitly overridden

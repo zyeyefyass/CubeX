@@ -435,10 +435,11 @@ type StrategyGroup struct {
 	Region         string   `json:"region,omitempty" yaml:"region,omitempty"`                   // HK, TW, SG, JPKR, US, OTHERS
 	Policy         string   `json:"policy,omitempty" yaml:"policy,omitempty"`                   // auto, fallback, disaster
 	IsCustom       bool     `json:"is_custom,omitempty" yaml:"is_custom,omitempty"`             // whether user manually added this
-	Disabled       bool     `json:"disabled,omitempty" yaml:"disabled,omitempty"`               // whether rule routing for this group is temporarily bypassed
-	FilterKeywords []string `json:"filter_keywords,omitempty" yaml:"filter_keywords,omitempty"` // dynamic node filtering keywords
-	FilterLogic    string   `json:"filter_logic,omitempty" yaml:"filter_logic,omitempty"`       // 'OR' (default) or 'AND'
-	FilterRegex    string   `json:"filter_regex,omitempty" yaml:"filter_regex,omitempty"`       // optional regex filter
+	Disabled        bool     `json:"disabled,omitempty" yaml:"disabled,omitempty"`                 // whether rule routing for this group is temporarily bypassed
+	FilterKeywords  []string `json:"filter_keywords,omitempty" yaml:"filter_keywords,omitempty"`   // dynamic node filtering keywords
+	ExcludeKeywords []string `json:"exclude_keywords,omitempty" yaml:"exclude_keywords,omitempty"` // dynamic node exclusion keywords
+	FilterLogic     string   `json:"filter_logic,omitempty" yaml:"filter_logic,omitempty"`         // 'OR' (default), 'AND', or 'ALL'
+	FilterRegex     string   `json:"filter_regex,omitempty" yaml:"filter_regex,omitempty"`         // optional regex filter
 }
 
 type Rule struct {
@@ -800,6 +801,7 @@ func (ir *ConfigIR) Clone() *ConfigIR {
 			gCopy := g
 			gCopy.Proxies = append([]string(nil), g.Proxies...)
 			gCopy.FilterKeywords = append([]string(nil), g.FilterKeywords...)
+			gCopy.ExcludeKeywords = append([]string(nil), g.ExcludeKeywords...)
 			cp.Groups[i] = gCopy
 		}
 	}

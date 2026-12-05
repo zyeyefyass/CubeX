@@ -1826,9 +1826,9 @@ func BuildSingBoxWithResolvConfAndSlot(ir *schema.ConfigIR, resolvConfPath strin
 		gType := "selector"
 		if g.Type == "urltest" || g.Type == "url-test" {
 			gType = "urltest"
-			schema.SortNodesByQuality(proxies)
+			schema.SortNodeNamesByHealthAndQuality(proxies, ir.Proxies)
 		} else if g.Type == "fallback" {
-			schema.SortNodesByQuality(proxies)
+			schema.SortNodeNamesByHealthAndQuality(proxies, ir.Proxies)
 		}
 
 		// Guarantee 🎯 国内流量 defaults to direct at index 0 unless explicitly overridden
