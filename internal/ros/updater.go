@@ -137,8 +137,24 @@ type Manager struct {
 	latestMihomoVerFn  func() (string, error)
 	latestSingboxVerFn func() (string, error)
 
+	precheckCfgMu          sync.RWMutex
+	precheckConfigProvider func(coreKind string) ([]byte, error)
+
 	lastGeoResult *GeoUpdateResult
 	lastGeoError  string
+}
+
+// SetPrecheckConfigProvider 注入实时 IR 配置渲染回调，确保在线热更前可基于真实业务配置对新二进制执行静态预检
+func (m *Manager) SetPrecheckConfigProvider(fn func(coreKind string) ([]byte, error)) {
+	m.precheckCfgMu.Lock()
+	m.precheckConfigProvider = fn
+	m.precheckCfgMu.Unlock()
+}
+
+// SetLatestVersionProvidersForTest 供单元测试注入离线目标版本回调，避免测试触发真实外网超时
+func (m *Manager) SetLatestVersionProvidersForTest(mihomoFn, singboxFn func() (string, error)) {
+	m.latestMihomoVerFn = mihomoFn
+	m.latestSingboxVerFn = singboxFn
 }
 
 func (m *Manager) getHTTPClient() *http.Client {
@@ -785,34 +801,103 @@ func (m *Manager) coreUpgradePaths(baseName string) (destPath, tmpPath, backupPa
 	return destPath, destPath + ".new", destPath + ".bak"
 }
 
+// validateDownloadedCoreBinary 校验下载并解压后的临时内核二进制魔数与完整性，阻断镜像站返回 HTML/错误文本伪装包
+func validateDownloadedCoreBinary(binPath string) error {
+	fi, err := os.Stat(binPath)
+	if err != nil {
+		return fmt.Errorf("内核文件不存在: %w", err)
+	}
+	if fi.IsDir() || fi.Size() == 0 {
+		return fmt.Errorf("下载的内核文件为空或格式异常")
+	}
+	f, err := os.Open(binPath)
+	if err != nil {
+		return fmt.Errorf("读取内核文件失败: %w", err)
+	}
+	defer f.Close()
+
+	head := make([]byte, 512)
+	n, _ := io.ReadAtLeast(f, head, 4)
+	head = head[:n]
+	trimmedLower := strings.ToLower(strings.TrimSpace(string(head)))
+	if strings.HasPrefix(trimmedLower, "<!doctype") ||
+		strings.HasPrefix(trimmedLower, "<html") ||
+		strings.HasPrefix(trimmedLower, "<?xml") ||
+		strings.HasPrefix(trimmedLower, "{\"error") ||
+		strings.Contains(trimmedLower, "<title>") {
+		return fmt.Errorf("下载产物为网页或错误提示文本，非合法可执行二进制（可能被上游镜像拦截）")
+	}
+	if runtime.GOOS == "linux" && n >= 4 && !bytes.HasPrefix(head, []byte("\x7fELF")) && !bytes.HasPrefix(head, []byte("#!")) {
+		return fmt.Errorf("下载的内核非有效 Linux ELF 可执行文件（魔数校验失败）")
+	}
+	return nil
+}
+
 func (m *Manager) precheckCoreConfig(coreKind, tmpBinPath string) error {
 	etcDir := m.resolveEtcDir()
+	_ = os.MkdirAll(etcDir, 0755)
 	ctx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
 	defer cancel()
 
+	m.precheckCfgMu.RLock()
+	cfgProvider := m.precheckConfigProvider
+	m.precheckCfgMu.RUnlock()
+
+	resolvePrecheckFile := func(canonicalName, tempName string) (string, func(), error) {
+		canonicalPath := filepath.Join(etcDir, canonicalName)
+		if cfgProvider != nil {
+			cfgBytes, err := cfgProvider(coreKind)
+			if err == nil && len(bytes.TrimSpace(cfgBytes)) > 0 {
+				tempPath := filepath.Join(etcDir, tempName)
+				if wErr := os.WriteFile(tempPath, cfgBytes, 0600); wErr == nil {
+					return tempPath, func() { _ = os.Remove(tempPath) }, nil
+				}
+			}
+			// 若实时 IR 渲染失败但已有磁盘配置，退回校验现有配置文件
+			if err != nil {
+				log.Printf("⚠️ [ROS] 实时 IR 预检配置渲染回退至磁盘配置 (%s): %v", coreKind, err)
+			}
+		}
+		fi, err := os.Stat(canonicalPath)
+		if err != nil || fi.IsDir() || fi.Size() == 0 {
+			return "", nil, nil
+		}
+		return canonicalPath, nil, nil
+	}
+
 	switch coreKind {
 	case "singbox":
-		cfgPath := filepath.Join(etcDir, "config.json")
-		fi, err := os.Stat(cfgPath)
-		if err != nil || fi.IsDir() || fi.Size() == 0 {
+		cfgPath, cleanup, err := resolvePrecheckFile("config.json", ".cubex-precheck-config.json")
+		if cleanup != nil {
+			defer cleanup()
+		}
+		if err != nil || cfgPath == "" {
 			return nil
 		}
 		cmd := exec.CommandContext(ctx, tmpBinPath, "check", "-c", cfgPath, "-D", etcDir)
 		cmd.Dir = etcDir
 		out, err := cmd.CombinedOutput()
-		if err != nil {
-			return fmt.Errorf("sing-box config precheck failed (%s): %w (%s)", cfgPath, err, strings.TrimSpace(string(out)))
+		outText := strings.TrimSpace(string(out))
+		hasDeprecated := strings.Contains(strings.ToLower(outText), "deprecated")
+		if err != nil || hasDeprecated {
+			if hasDeprecated && err == nil {
+				return fmt.Errorf("sing-box config precheck failed (%s): 新版本检出已弃用(DEPRECATED)配置语法，为防后续版本断网已中止切换: %s", cfgPath, outText)
+			}
+			return fmt.Errorf("sing-box config precheck failed (%s): 新核配置静态语法校验未通过: %w (%s)", cfgPath, err, outText)
 		}
 	case "mihomo":
-		cfgPath := filepath.Join(etcDir, "config.yaml")
-		fi, err := os.Stat(cfgPath)
-		if err != nil || fi.IsDir() || fi.Size() == 0 {
+		cfgPath, cleanup, err := resolvePrecheckFile("config.yaml", ".cubex-precheck-config.yaml")
+		if cleanup != nil {
+			defer cleanup()
+		}
+		if err != nil || cfgPath == "" {
 			return nil
 		}
 		cmd := exec.CommandContext(ctx, tmpBinPath, "-t", "-d", etcDir, "-f", cfgPath)
 		out, err := cmd.CombinedOutput()
+		outText := strings.TrimSpace(string(out))
 		if err != nil {
-			return fmt.Errorf("mihomo config precheck failed (%s): %w (%s)", cfgPath, err, strings.TrimSpace(string(out)))
+			return fmt.Errorf("mihomo config precheck failed (%s): 新核配置静态语法校验未通过: %w (%s)", cfgPath, err, outText)
 		}
 	}
 	return nil
@@ -866,6 +951,10 @@ func (m *Manager) UpgradeMihomoCore(restartFn func() error) (string, error) {
 	if err := m.downloadAndDecompress(downloadURL, tmpPath); err != nil {
 		return "", fmt.Errorf("download failed: %w", err)
 	}
+	if err := validateDownloadedCoreBinary(tmpPath); err != nil {
+		_ = os.Remove(tmpPath)
+		return "", fmt.Errorf("downloaded binary verification failed: %w", err)
+	}
 	_ = os.Chmod(tmpPath, 0755)
 
 	verCtx, verCancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -907,14 +996,14 @@ func (m *Manager) UpgradeMihomoCore(restartFn func() error) (string, error) {
 			rbErr := restoreCoreBackup(mihomoPath, backupPath, hadExisting)
 			m.invalidateLocalCoreVersionCache()
 			if rbErr != nil {
-				return "", fmt.Errorf("mihomo restart after upgrade failed (%w) and rollback restore failed: %v", err, rbErr)
+				return "", fmt.Errorf("Mihomo 热更重启失败且回滚旧核文件失败 (%v): %w", rbErr, err)
 			}
 			if hadExisting {
 				if recErr := restartFn(); recErr != nil {
-					return "", fmt.Errorf("mihomo restart after upgrade failed (%w); rolled back binary to %s but recovery restart failed: %v", err, currentVer, recErr)
+					return "", fmt.Errorf("Mihomo 热更重启失败，已回滚文件至 %s 但恢复启动失败 (%v): %w", currentVer, recErr, err)
 				}
 			}
-			return "", fmt.Errorf("mihomo restart after upgrade failed; rolled back binary to %s: %w", currentVer, err)
+			return "", fmt.Errorf("Mihomo 热更后新核未就绪，已自动回滚至旧版本 %s 保持零断网运行: %w", currentVer, err)
 		}
 	}
 
@@ -961,6 +1050,10 @@ func (m *Manager) UpgradeSingboxCore(restartFn func() error) (string, error) {
 			return "", fmt.Errorf("download sing-box failed: %w (fallback: %v)", err, err2)
 		}
 	}
+	if err := validateDownloadedCoreBinary(tmpPath); err != nil {
+		_ = os.Remove(tmpPath)
+		return "", fmt.Errorf("downloaded binary verification failed: %w", err)
+	}
 	_ = os.Chmod(tmpPath, 0755)
 
 	verCtx, verCancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -1002,14 +1095,14 @@ func (m *Manager) UpgradeSingboxCore(restartFn func() error) (string, error) {
 			rbErr := restoreCoreBackup(singboxPath, backupPath, hadExisting)
 			m.invalidateLocalCoreVersionCache()
 			if rbErr != nil {
-				return "", fmt.Errorf("sing-box restart after upgrade failed (%w) and rollback restore failed: %v", err, rbErr)
+				return "", fmt.Errorf("sing-box 热更重启失败且回滚旧核文件失败 (%v): %w", rbErr, err)
 			}
 			if hadExisting {
 				if recErr := restartFn(); recErr != nil {
-					return "", fmt.Errorf("sing-box restart after upgrade failed (%w); rolled back binary to %s but recovery restart failed: %v", err, currentVer, recErr)
+					return "", fmt.Errorf("sing-box 热更重启失败，已回滚文件至 %s 但恢复启动失败 (%v): %w", currentVer, recErr, err)
 				}
 			}
-			return "", fmt.Errorf("sing-box restart after upgrade failed; rolled back binary to %s: %w", currentVer, err)
+			return "", fmt.Errorf("sing-box 热更后新核未就绪，已自动回滚至旧版本 %s 保持零断网运行: %w", currentVer, err)
 		}
 	}
 
@@ -1460,7 +1553,7 @@ func (m *Manager) TriggerROSFirmwareUpgrade() error {
 // ──────────────────────────────────────────────
 
 func (m *Manager) getLocalPanelVersion() string {
-	return "v10.2.1"
+	return "v10.2.2"
 
 }
 

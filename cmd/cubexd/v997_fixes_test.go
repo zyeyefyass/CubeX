@@ -259,7 +259,9 @@ func TestHandleProxyBurstSpeedtest_RealPayloadAndDeadNodeZero(t *testing.T) {
 		logBuffer:    NewRingLogBuffer(50),
 		delayCache:   make(map[string]delayCacheEntry),
 		delaySFGroup: make(map[string]*delayFlightCall),
+		stopCh:       make(chan struct{}),
 	}
+	defer srv.Close()
 
 	// 1. Alive node with real payload -> non-zero bytes and real positive speed_mbps
 	req1 := httptest.NewRequest(http.MethodPost, "/api/v1/config/proxies/burst-speedtest", strings.NewReader(`{"node":"测试节点-01"}`))

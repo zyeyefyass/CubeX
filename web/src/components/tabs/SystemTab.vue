@@ -462,7 +462,7 @@
                 :class="app.systemOverview.singbox_update_avail ? 'cbx-btn-primary font-extrabold' : 'cbx-btn-ghost font-semibold'">
                 <CbxIcon v-if="app.upgradingCoreSingbox" name="refresh" :size="14" class="animate-spin" />
                 <CbxIcon v-else name="rocket" :size="14" />
-                <span>{{ app.upgradingCoreSingbox ? '核对中...' : (app.systemOverview.singbox_update_avail ? '升级 sing-box (自决)' : '升级 sing-box') }}</span>
+                <span>{{ app.upgradingCoreSingbox ? '更新中...' : (app.systemOverview.singbox_update_avail ? '一键热更 sing-box' : '检测并更新 sing-box') }}</span>
               </button>
 
               <button v-if="app.coreUpgradeFrozen" disabled class="h-11 rounded-xl cbx-btn-disabled-neutral font-semibold text-xs sm:text-sm flex items-center justify-center gap-1.5" title="内核升级已冻结锁定">
@@ -473,7 +473,7 @@
                 :class="app.systemOverview.mihomo_update_avail ? 'cbx-btn-primary font-extrabold' : 'cbx-btn-ghost font-semibold'">
                 <CbxIcon v-if="app.upgradingCoreMihomo" name="refresh" :size="14" class="animate-spin" />
                 <CbxIcon v-else name="rocket" :size="14" />
-                <span>{{ app.upgradingCoreMihomo ? '核对中...' : (app.systemOverview.mihomo_update_avail ? '升级 Mihomo (自决)' : '升级 Mihomo') }}</span>
+                <span>{{ app.upgradingCoreMihomo ? '更新中...' : (app.systemOverview.mihomo_update_avail ? '一键热更 Mihomo' : '检测并更新 Mihomo') }}</span>
               </button>
             </div>
 

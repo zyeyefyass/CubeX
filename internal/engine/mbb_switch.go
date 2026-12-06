@@ -264,6 +264,12 @@ func (m *Manager) switchEngineMBBLocked(
 	}
 	availRAM := perf.DetectAvailableRAMMb()
 	strategy := decideMBBStrategy(totalRAM, availRAM)
+	// Mihomo 共用 etc/cache.db bbolt 文件锁：同核重载时自动退避微缓冲串行接力，规避 cache.db 锁冲突
+	if fromEngine == schema.EngineMihomo && target == schema.EngineMihomo && strategy.Parallel {
+		strategy.Parallel = false
+		strategy.DrainDuration = 0
+		strategy.Reason = "Mihomo 同核热重载使用微缓冲串行接力，规避 cache.db 文件锁竞争"
+	}
 
 	// 决定目标槽位（与当前活跃槽位交替），并清理连续重入 (A->B->A) 遗留的排空进程
 	targetSlotName := m.nextSlotName()
@@ -385,12 +391,13 @@ func (m *Manager) switchEngineMBBLocked(
 		}
 	}
 
-	// Step 3: 启动新槽位核心（并行期旧核继续 100% 承载流量）
+	// Step 3: 启动新槽位核心（并行期旧核继续 100% 承载流量），使用独立进程级诊断采集规避旧槽日志串扰
 	m.setLifecycleState(LifecycleStarting, fmt.Sprintf("并行预热 %s (%s)", target, slotOpts.TunInterface))
 	tStart := time.Now()
 	m.clearRecentCoreOutput()
+	newProcDiag := &coreProcDiag{}
 	cmd := m.buildCmd(target, binPath, etcDir, slotConfigPath)
-	pipeWG, err := m.startEngineProcess(target, cmd)
+	pipeWG, err := m.startEngineProcessWithDiag(target, cmd, newProcDiag)
 	if err != nil {
 		return abortLiveSafe(fmt.Sprintf("failed to spawn %s in slot-%s: %v", target, targetSlotName, err), err)
 	}
@@ -412,7 +419,7 @@ func (m *Manager) switchEngineMBBLocked(
 		clashSecret = m.ir.Network.ClashSecret
 	}
 
-	healthy := m.probeCoreHealthForWithPorts(newProc, newDone, target, slotClashURL, clashSecret, slotOpts.MixedPort, 3500*time.Millisecond)
+	healthy := m.probeCoreHealthForWithPorts(newProc, newDone, target, slotClashURL, clashSecret, slotOpts.MixedPort, 6000*time.Millisecond)
 	if healthy {
 		// 补做内部 DNS 实测探针（最多 800ms）
 		dnsOK := false
@@ -431,7 +438,10 @@ func (m *Manager) switchEngineMBBLocked(
 	dProbe := time.Since(tProbe).Milliseconds()
 
 	if !healthy {
-		detail := m.summarizeRecentStderr()
+		detail := TranslateCoreErrorToChinese(newProcDiag.summarize())
+		if detail == "" {
+			detail = m.summarizeRecentStderr()
+		}
 		errMsg := fmt.Sprintf("新槽 %s (slot-%s) 健康探针未通过 (%s)，已保持旧核零中断运行", target, targetSlotName, detail)
 		m.setLastCoreError(errMsg)
 		stopSpecificProcess(newProc, newDone, binName, HotSwitchGracePeriod)

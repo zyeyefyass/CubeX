@@ -382,3 +382,24 @@ func (te *TriangleEngine) UpdateWeights(wLat, wJit, wBw float64) {
 		te.evaluateNodeLocked(m)
 	}
 }
+
+// ImportNodeSnapshot restores a persisted triangle metrics snapshot on cold start.
+func (te *TriangleEngine) ImportNodeSnapshot(nodeName string, snap NodeTriangleMetrics) {
+	if nodeName == "" {
+		return
+	}
+	cp := snap
+	te.mu.Lock()
+	te.nodes[nodeName] = &cp
+	te.mu.Unlock()
+}
+
+// DeleteNode evicts stale metrics when a node changes configuration or disappears.
+func (te *TriangleEngine) DeleteNode(nodeName string) {
+	if nodeName == "" {
+		return
+	}
+	te.mu.Lock()
+	delete(te.nodes, nodeName)
+	te.mu.Unlock()
+}

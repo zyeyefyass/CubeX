@@ -366,6 +366,32 @@ func (m *EWMAManager) PruneStaleNodes(validNodes map[string]struct{}) {
 	}
 }
 
+// ImportNodeSnapshot hydrates a persisted (and optionally TTL-decayed) EWMA node snapshot.
+func (m *EWMAManager) ImportNodeSnapshot(entry NodeEWMA) {
+	if entry.NodeName == "" {
+		return
+	}
+	cp := entry
+	if len(cp.Samples) > m.maxWindowSize {
+		cp.Samples = append([]int(nil), cp.Samples[len(cp.Samples)-m.maxWindowSize:]...)
+	} else if len(cp.Samples) > 0 {
+		cp.Samples = append([]int(nil), cp.Samples...)
+	}
+	m.mu.Lock()
+	m.nodes[cp.NodeName] = &cp
+	m.mu.Unlock()
+}
+
+// DeleteNode removes a node from EWMA tracking (used when content fingerprint mismatches).
+func (m *EWMAManager) DeleteNode(nodeName string) {
+	if nodeName == "" {
+		return
+	}
+	m.mu.Lock()
+	delete(m.nodes, nodeName)
+	m.mu.Unlock()
+}
+
 // ResetPenalty decays or clears the passive blackhole penalty for a node after cooldown expires,
 // restoring its candidacy and resetting failure counters.
 func (m *EWMAManager) ResetPenalty(nodeName string) {

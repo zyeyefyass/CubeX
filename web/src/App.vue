@@ -1293,6 +1293,15 @@
 
                   </button>
 
+                  <button @click="openSwitchHistoryModal"
+                    title="查看系统近期自动切换线路记录与原因"
+                    class="min-h-[40px] px-3.5 rounded-2xl text-xs font-bold cbx-btn-ghost transition flex items-center gap-1.5 whitespace-nowrap cursor-pointer">
+
+                    <CbxIcon name="telemetry" :size="14" />
+                    <span>最近换线记录</span>
+
+                  </button>
+
                 </div>
 
                 <button v-else-if="routingSubTab === 'sub'" @click="openImportModal('sub')"
@@ -2187,6 +2196,13 @@
                               <span v-if="node.name.includes('原生') || (nodeScores[node.name] && nodeScores[node.name].ip_quality_score >= 90)" class="px-1 rounded text-[9px] cbx-badge-ok border">原生</span>
 
                               <span v-if="node.ports || node.mport" class="px-1 rounded text-[9px] cbx-badge-info border font-mono inline-flex items-center gap-0.5" :title="'端口跳跃: ' + (node.ports || node.mport)"><CbxIcon name="bolt" :size="10" /><span>跳</span></span>
+
+                              <span v-if="nodeHealthBadgeMap[node.name]"
+                                class="px-1.5 py-0.2 rounded text-[9px] font-sans font-semibold border whitespace-nowrap shrink-0"
+                                :class="reg.winner === node.name ? 'bg-white/15 text-white border-white/30' : nodeHealthBadgeMap[node.name].cls"
+                                :title="nodeHealthBadgeMap[node.name].tip">
+                                {{ nodeHealthBadgeMap[node.name].label }}
+                              </span>
 
                             </div>
 
@@ -3614,6 +3630,7 @@
           <!-- ════════════════════════════════════════════════════════════════════ -->
 
           <FullHealthModal v-model="showFullHealthModal" :report="fullHealthReport" />
+          <SwitchHistoryModal ref="switchHistoryModalRef" />
 
           <!-- Modal: 新版核心升级亮点与平滑热更过程 (Global Root Upgrade Modal) -->
           <teleport to="body">
@@ -3911,6 +3928,7 @@ import { useStreamBuffer } from './composables/useStreamBuffer.js'
 import { useThemeEngine, disposeThemeStorageListener } from './composables/useThemeEngine.js'
 const SubscriptionMatrix = defineAsyncComponent(() => import('./components/subscriptions/SubscriptionMatrix.vue'))
 const FullHealthModal = defineAsyncComponent(() => import('./components/modals/FullHealthModal.vue'))
+const SwitchHistoryModal = defineAsyncComponent(() => import('./components/modals/SwitchHistoryModal.vue'))
 const ConfirmDialog = defineAsyncComponent(() => import('./components/modals/ConfirmDialog.vue'))
 const RulesTab = defineAsyncComponent(() => import('./components/tabs/RulesTab.vue'))
 const SystemTab = defineAsyncComponent(() => import('./components/tabs/SystemTab.vue'))
@@ -4506,11 +4524,68 @@ async function fetchEWMAMatrix() {
     const res = await apiFetch('/api/v1/probe/ewma/matrix')
     if (res.ok) {
       const data = await res.json()
-      ewmaMatrix.value = data.matrix || []
+      ewmaMatrix.value = data.groups || data.matrix || []
       showToast('🎯 智能低延迟选路矩阵已刷新')
     }
   } catch (e) {}
 }
+
+const switchHistoryModalRef = ref(null)
+function openSwitchHistoryModal() {
+  if (switchHistoryModalRef.value) {
+    switchHistoryModalRef.value.openModal()
+  }
+}
+
+const BROKEN_DELAY_STATUSES = new Set([
+  'timeout', 'dns_failed', 'conn_refused', 'resource_limit',
+  'tls_failed', 'conn_reset', 'error', 'loopback_error', 'not_found'
+])
+
+const nodeHealthBadgeMap = computed(() => {
+  const map = Object.create(null)
+  const proxies = ir.value?.proxies || []
+  const ewmaMap = nodeScores.value || {}
+  const triMap = triangleScores.value || {}
+
+  for (let i = 0; i < proxies.length; i++) {
+    const p = proxies[i]
+    if (!p || !p.name) continue
+    const st = String(p.delay_status || '').toLowerCase().trim()
+    const delay = Number(p.delay) || 0
+    const ew = ewmaMap[p.name]
+    const tri = triMap[p.name]
+    const fails = ew ? Number(ew.consecutive_fails || 0) : 0
+    const triScore = tri && Number(tri.total_score) > 0 ? Number(tri.total_score) : -1
+
+    if (BROKEN_DELAY_STATUSES.has(st) || fails >= 2 || (triScore >= 0 && triScore < 50)) {
+      map[p.name] = {
+        label: '异常降级',
+        cls: 'cbx-badge-danger',
+        tip: '近期探测超时或连接异常，已自动退避降级至灾备尾序'
+      }
+    } else if (delay > 0 && (fails === 1 || delay >= 450 || st === 'ok_suspect_low' || (triScore >= 50 && triScore < 75))) {
+      map[p.name] = {
+        label: '波动观察',
+        cls: 'cbx-badge-warn',
+        tip: '当前延迟偏高或存在瞬时抖动，系统持续观察平滑中'
+      }
+    } else if (delay > 0) {
+      map[p.name] = {
+        label: '稳态优选',
+        cls: 'cbx-badge-ok',
+        tip: '连通稳定且低延迟，处于核心优选梯队'
+      }
+    } else {
+      map[p.name] = {
+        label: '待测就绪',
+        cls: 'cbx-btn-ghost',
+        tip: '待测速或冷却复位（STANDBY），保持随时待选就绪'
+      }
+    }
+  }
+  return map
+})
 
 const geekCommands = computed(() => [
   {
@@ -14078,12 +14153,12 @@ async function upgradeCore(type) {
 
   const latestVer = type === 'mihomo' ? systemOverview.value?.mihomo_latest_version : systemOverview.value?.singbox_latest_version
 
-  const confirmMsg = `【内核升级自主决策确认】\n\n确定要升级 ${type} 内核吗？${latestVer ? `(最新目标版本: ${latestVer})` : ''}\n\n⚠️ 重要提示：请自行决定是否更新到最新版，因为更新会由于配置文件语法、特性、功能等未对齐可能影响使用。\n\n是否确认继续升级？`
+  const confirmMsg = `【内核热更确认】\n\n确定要将 ${type} 内核在线更新至最新稳定版吗？${latestVer ? `\n目标版本: ${latestVer}` : ''}\n\n系统将在替换前自动用新内核预检当前运行配置语法；若启动失败会自动回滚至原版本，保障网络不断连。`
 
   if (!(await askConfirm({
-    title: '内核升级确认',
+    title: '内核热更确认',
     message: confirmMsg,
-    confirmText: '确认升级',
+    confirmText: '确认热更',
     variant: 'warning'
   }))) {
 
@@ -14095,7 +14170,7 @@ async function upgradeCore(type) {
 
   if (type === 'singbox') upgradingCoreSingbox.value = true
 
-  coreUpgradeLog.value = `🔍 正在核对 ${type} 官方 Release 最新稳定版与 musl 兼容架构...`
+  coreUpgradeLog.value = `🔍 正在拉取 ${type} 官方稳定版并执行配置语法预检...`
 
   try {
 
@@ -14116,9 +14191,12 @@ async function upgradeCore(type) {
 
     if (data.status === 'upgraded') {
 
-      coreUpgradeLog.value = `🎉 [${timeStr}] ${type} 内核已成功热更至官方最新版本 (${data.version})！引擎已秒级平滑重载生效。`
+      const okMsg = data.message || (data.standby
+        ? `备核 ${type} 已升级至 ${data.version}（活跃内核保持零中断）`
+        : `${type} 内核已成功热更至 ${data.version}，已平滑重载生效`)
+      coreUpgradeLog.value = `🎉 [${timeStr}] ${okMsg}`
 
-      showToast(`🎉 ${type} 内核已成功热更至 ${data.version}！`)
+      showToast(`🎉 ${okMsg}`)
 
       await fetchSystemOverview()
 
@@ -14132,9 +14210,10 @@ async function upgradeCore(type) {
 
     } else {
 
-      coreUpgradeLog.value = `❌ [${timeStr}] ${type} 升级失败: ${data.error || '未知错误'}`
+      const errText = data.error || '未知错误'
+      coreUpgradeLog.value = `❌ [${timeStr}] ${type} 热更失败${data.rolled_back ? '（已自动回滚旧核）' : ''}: ${errText}`
 
-      showToast(`❌ ${type} 升级失败: ${data.error || '未知错误'}`)
+      showToast(`❌ ${type} 热更失败: ${errText}`)
 
     }
 

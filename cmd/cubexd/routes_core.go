@@ -11,6 +11,7 @@ import (
 	"github.com/zyeyefyass/CubeX/internal/diagnostics"
 	"github.com/zyeyefyass/CubeX/internal/engine"
 	"github.com/zyeyefyass/CubeX/internal/host"
+	"github.com/zyeyefyass/CubeX/internal/probe"
 	"github.com/zyeyefyass/CubeX/internal/profile"
 	"github.com/zyeyefyass/CubeX/internal/ros"
 	"github.com/zyeyefyass/CubeX/internal/schema"
@@ -529,6 +530,7 @@ func (s *Server) RegisterRoutes(mux *http.ServeMux) {
 	// 12.1 HA Drain & Upstream 4D Matrix & EWMA Closed-Loop Routing
 	mux.HandleFunc("/api/v1/ha/drain", s.handleHADrain)
 	mux.HandleFunc("/api/v1/probe/ewma/matrix", s.handleEWMAMatrix)
+	mux.HandleFunc("/api/v1/probe/switch-history", s.handleSwitchHistory)
 	mux.HandleFunc("/api/v1/upstream/matrix", s.handleUpstreamMatrix)
 	mux.HandleFunc("/api/v1/upstream/upgrade", s.handleUpstreamUpgrade)
 
@@ -1672,89 +1674,111 @@ func (s *Server) handleSystemOverview(w http.ResponseWriter, r *http.Request) {
 }
 
 
-func (s *Server) handleUpgradeCore(w http.ResponseWriter, r *http.Request) {
+func (s *Server) upgradeCoreSafely(target schema.EngineType) (ver string, standby bool, rolledBack bool, isLatest bool, err error) {
+	active := s.engMgr.GetActiveEngine()
+	standby = active != target
+	restartFn := func() error {
+		if standby {
+			// 备核升级只刷新备核预编译配置，绝不打断或切换当前正在承载流量的活跃引擎
+			s.engMgr.WarmStandbyConfigs()
+			return nil
+		}
+		_, switchErr := s.engMgr.SwitchEngine(target)
+		return switchErr
+	}
 
-	if r.Method != http.MethodPost {
+	if target == schema.EngineMihomo {
+		ver, err = s.rosMgr.UpgradeMihomoCore(restartFn)
+	} else {
+		ver, err = s.rosMgr.UpgradeSingboxCore(restartFn)
+	}
+	if err != nil {
+		msg := err.Error()
+		isLatest = strings.Contains(msg, "already at latest version")
+		rolledBack = strings.Contains(msg, "已自动回滚") || strings.Contains(msg, "rolled back")
+		return ver, standby, rolledBack, isLatest, err
+	}
+	s.invalidateCoreVersionCache()
+	return ver, standby, false, false, nil
+}
 
+func (s *Server) handleSwitchHistory(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
-
 		return
+	}
+	limit := 64
+	if raw := strings.TrimSpace(r.URL.Query().Get("limit")); raw != "" {
+		if n, err := strconv.Atoi(raw); err == nil && n > 0 && n <= 100 {
+			limit = n
+		}
+	}
+	records := []probe.SwitchHistoryRecord{}
+	total := 0
+	if s.switchHistory != nil {
+		records = s.switchHistory.ListNewestFirst(limit)
+		total = s.switchHistory.Count()
+	}
+	sendJSON(w, map[string]any{
+		"ok":      true,
+		"records": records,
+		"total":   total,
+	})
+}
 
+func (s *Server) handleUpgradeCore(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
 	}
 
 	var req struct {
 		Core string `json:"core"` // "mihomo" or "singbox"
-
 	}
-
 	_ = json.NewDecoder(r.Body).Decode(&req)
 
-	if req.Core == "" || req.Core == "mihomo" {
-
-		ver, err := s.rosMgr.UpgradeMihomoCore(func() error {
-
-			_, err := s.engMgr.SwitchEngine("mihomo")
-
-			return err
-
-		})
-
-		if err != nil {
-
-			if strings.Contains(err.Error(), "already at latest version") {
-
-				sendJSON(w, map[string]any{"status": "latest", "version": ver, "message": "Mihomo 内核已是官方最新稳定版 (" + ver + ")"})
-
-				return
-
-			}
-
-			sendJSON(w, map[string]any{"status": "error", "error": err.Error()})
-
-			return
-
-		}
-
-		s.invalidateCoreVersionCache()
-		sendJSON(w, map[string]any{"status": "upgraded", "version": ver})
-
+	var target schema.EngineType
+	var displayName string
+	switch req.Core {
+	case "", "mihomo":
+		target = schema.EngineMihomo
+		displayName = "Mihomo"
+	case "singbox", "sing-box":
+		target = schema.EngineSingbox
+		displayName = "sing-box"
+	default:
+		sendJSON(w, map[string]any{"status": "error", "error": "unknown core type: " + req.Core})
 		return
-
-	} else if req.Core == "singbox" {
-
-		ver, err := s.rosMgr.UpgradeSingboxCore(func() error {
-
-			_, err := s.engMgr.SwitchEngine("singbox")
-
-			return err
-
-		})
-
-		if err != nil {
-
-			if strings.Contains(err.Error(), "already at latest version") {
-
-				sendJSON(w, map[string]any{"status": "latest", "version": ver, "message": "sing-box 内核已是官方最新稳定版 (" + ver + ")"})
-
-				return
-
-			}
-
-			sendJSON(w, map[string]any{"status": "error", "error": err.Error()})
-
-			return
-
-		}
-
-		s.invalidateCoreVersionCache()
-		sendJSON(w, map[string]any{"status": "upgraded", "version": ver})
-
-		return
-
 	}
 
-	sendJSON(w, map[string]any{"status": "error", "error": "unknown core type: " + req.Core})
+	ver, standby, rolledBack, isLatest, err := s.upgradeCoreSafely(target)
+	if err != nil {
+		if isLatest {
+			sendJSON(w, map[string]any{
+				"status":  "latest",
+				"version": ver,
+				"message": fmt.Sprintf("%s 内核已是官方最新稳定版 (%s)", displayName, ver),
+			})
+			return
+		}
+		sendJSON(w, map[string]any{
+			"status":      "error",
+			"rolled_back": rolledBack,
+			"error":       err.Error(),
+		})
+		return
+	}
 
+	msg := fmt.Sprintf("%s 内核已成功热更至 %s，活跃引擎已无感平滑生效", displayName, ver)
+	if standby {
+		msg = fmt.Sprintf("备核 %s 已成功升级至 %s（当前活跃引擎保持零中断运行，下次切换即刻生效）", displayName, ver)
+	}
+	sendJSON(w, map[string]any{
+		"status":  "upgraded",
+		"version": ver,
+		"standby": standby,
+		"message": msg,
+	})
 }
 
 

@@ -275,6 +275,26 @@ func parseSingboxNode(ob map[string]any) schema.ProxyNode {
 		Cipher:   cipher,
 		Flow:     getString("flow"),
 	}
+	switch sp := ob["server_ports"].(type) {
+	case []any:
+		var parts []string
+		for _, item := range sp {
+			if s := strings.TrimSpace(fmt.Sprintf("%v", item)); s != "" {
+				parts = append(parts, strings.ReplaceAll(s, ":", "-"))
+			}
+		}
+		node.Ports = strings.Join(parts, ",")
+	case []string:
+		var parts []string
+		for _, item := range sp {
+			if s := strings.TrimSpace(item); s != "" {
+				parts = append(parts, strings.ReplaceAll(s, ":", "-"))
+			}
+		}
+		node.Ports = strings.Join(parts, ",")
+	case string:
+		node.Ports = strings.ReplaceAll(strings.TrimSpace(sp), ":", "-")
+	}
 
 	raw := make(map[string]any)
 	for k, v := range ob {
@@ -283,6 +303,10 @@ func parseSingboxNode(ob map[string]any) schema.ProxyNode {
 	if cipher != "" {
 		raw["cipher"] = cipher
 		raw["method"] = cipher
+	}
+	if node.Ports != "" {
+		raw["ports"] = node.Ports
+		raw["mport"] = node.Ports
 	}
 
 	if tlsMap, ok := ob["tls"].(map[string]any); ok {
@@ -493,12 +517,20 @@ func ParseURILink(link string) (schema.ProxyNode, error) {
 		applyURITransport(&node, raw, node.Network, node.Path, q.Get("host"), q.Get("serviceName"), q.Get("mode"), q.Get("extra"))
 		node.RawConfig = raw
 	case "anytls":
+		q := u.Query()
 		node.Type = "anytls"
 		node.Password = u.User.Username()
-		node.SNI = u.Query().Get("sni")
-		node.SkipCertVerify = u.Query().Get("insecure") == "1" || u.Query().Get("insecure") == "true"
+		node.SNI = q.Get("sni")
+		node.SkipCertVerify = q.Get("insecure") == "1" || strings.EqualFold(q.Get("insecure"), "true")
 		node.TLS = true
-		node.RawConfig = map[string]any{
+		if alpnRaw := strings.TrimSpace(q.Get("alpn")); alpnRaw != "" {
+			for _, part := range strings.Split(alpnRaw, ",") {
+				if pTrim := strings.TrimSpace(part); pTrim != "" {
+					node.ALPN = append(node.ALPN, pTrim)
+				}
+			}
+		}
+		raw := map[string]any{
 			"name":             node.Name,
 			"type":             "anytls",
 			"server":           node.Server,
@@ -508,6 +540,13 @@ func ParseURILink(link string) (schema.ProxyNode, error) {
 			"skip-cert-verify": node.SkipCertVerify,
 			"tls":              true,
 		}
+		if len(node.ALPN) > 0 {
+			raw["alpn"] = node.ALPN
+		}
+		if fp := strings.TrimSpace(q.Get("fp")); fp != "" {
+			raw["client-fingerprint"] = fp
+		}
+		node.RawConfig = raw
 	case "trojan":
 		q := u.Query()
 		node.Type = "trojan"

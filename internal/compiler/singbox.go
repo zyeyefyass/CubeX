@@ -14,7 +14,7 @@ import (
 	"net/url"
 
 	"os"
-
+	"path/filepath"
 	"runtime"
 
 	"strconv"
@@ -187,6 +187,21 @@ func buildSingboxFakeIPBypassRules(ir *schema.ConfigIR) (suffixes []string, rege
 // BuildSingBox transcompiles CubeX Universal IR to sing-box v1.14.5+ config.json
 func BuildSingBox(ir *schema.ConfigIR) ([]byte, error) {
 	return BuildSingBoxWithResolvConfAndSlot(ir, "/etc/resolv.conf", nil, schema.DetectDefaultGateway(), nil)
+}
+
+func slotIsolatedCacheDBPath(basePath string, slot *SlotCompileOptions) string {
+	if slot == nil || !slot.Enabled {
+		return basePath
+	}
+	tag := strings.TrimSpace(slot.SlotName)
+	if tag == "" {
+		tag = "slot"
+	}
+	ext := filepath.Ext(basePath)
+	if ext == "" {
+		return basePath + ".slot-" + tag
+	}
+	return strings.TrimSuffix(basePath, ext) + ".slot-" + tag + ext
 }
 
 // BuildSingBoxWithSlot 支持传入 Make-Before-Break 瞬态双槽隔离参数（绝不污染持久化 config.ir.json）
@@ -3043,13 +3058,15 @@ func BuildSingBoxWithResolvConfAndSlot(ir *schema.ConfigIR, resolvConfPath strin
 		clashDefaultMode := string(schema.ModeDirect)
 		memProf := ResolveMemoryTierProfile()
 		clashCtrlHost := "0.0.0.0"
+		cacheDBPath := memProf.SingboxCacheDBPath
 		if slotActive {
 			clashCtrlHost = "127.0.0.1"
+			cacheDBPath = slotIsolatedCacheDBPath(cacheDBPath, slot)
 		}
 		cfg["experimental"] = map[string]any{
 			"cache_file": map[string]any{
 				"enabled":      true,
-				"path":         memProf.SingboxCacheDBPath,
+				"path":         cacheDBPath,
 				"store_fakeip": false,
 				"store_dns":    true,
 			},
@@ -3114,8 +3131,10 @@ func BuildSingBoxWithResolvConfAndSlot(ir *schema.ConfigIR, resolvConfPath strin
 	memProf := ResolveMemoryTierProfile()
 
 	clashCtrlHost := "0.0.0.0"
+	cacheDBPath := memProf.SingboxCacheDBPath
 	if slotActive {
 		clashCtrlHost = "127.0.0.1"
+		cacheDBPath = slotIsolatedCacheDBPath(cacheDBPath, slot)
 	}
 	cfg["experimental"] = map[string]any{
 
@@ -3123,7 +3142,7 @@ func BuildSingBoxWithResolvConfAndSlot(ir *schema.ConfigIR, resolvConfPath strin
 
 			"enabled": true,
 
-			"path": memProf.SingboxCacheDBPath,
+			"path": cacheDBPath,
 
 			"store_fakeip": memProf.StoreFakeIPPersist,
 

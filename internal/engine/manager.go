@@ -1021,6 +1021,10 @@ func (m *Manager) buildCmd(eng schema.EngineType, binPath, etcDir, configPath st
 }
 
 func (m *Manager) streamLogPipe(eng schema.EngineType, pipeType string, r io.Reader) {
+	m.streamLogPipeWithDiag(eng, pipeType, r, nil)
+}
+
+func (m *Manager) streamLogPipeWithDiag(eng schema.EngineType, pipeType string, r io.Reader, procDiag *coreProcDiag) {
 
 	scanner := bufio.NewScanner(r)
 
@@ -1054,6 +1058,9 @@ func (m *Manager) streamLogPipe(eng schema.EngineType, pipeType string, r io.Rea
 		}
 
 		cleanLine := ansiStripRegex.ReplaceAllString(line, "")
+		if procDiag != nil {
+			procDiag.record(pipeType, cleanLine)
+		}
 		m.captureCoreOutput(pipeType, cleanLine)
 
 		level := "INFO"
@@ -1330,6 +1337,10 @@ func (m *Manager) ensureIPv4ForwardBeforeStart() ipForwardEnsureResult {
 }
 
 func (m *Manager) startEngineProcess(eng schema.EngineType, cmd *exec.Cmd) (*sync.WaitGroup, error) {
+	return m.startEngineProcessWithDiag(eng, cmd, nil)
+}
+
+func (m *Manager) startEngineProcessWithDiag(eng schema.EngineType, cmd *exec.Cmd, procDiag *coreProcDiag) (*sync.WaitGroup, error) {
 	// Best-effort non-blocking IPv4 forwarding self-heal before launching any proxy core.
 	m.ensureIPv4ForwardBeforeStart()
 
@@ -1365,7 +1376,7 @@ func (m *Manager) startEngineProcess(eng schema.EngineType, cmd *exec.Cmd) (*syn
 
 			defer pipeWG.Done()
 
-			m.streamLogPipe(eng, "stdout", stdoutPipe)
+			m.streamLogPipeWithDiag(eng, "stdout", stdoutPipe, procDiag)
 
 		})
 
@@ -1379,7 +1390,7 @@ func (m *Manager) startEngineProcess(eng schema.EngineType, cmd *exec.Cmd) (*syn
 
 			defer pipeWG.Done()
 
-			m.streamLogPipe(eng, "stderr", stderrPipe)
+			m.streamLogPipeWithDiag(eng, "stderr", stderrPipe, procDiag)
 
 		})
 
@@ -1427,7 +1438,7 @@ func (m *Manager) waitEngineProcess(eng schema.EngineType, cmd *exec.Cmd, pipeWG
 
 func (m *Manager) dryRunCheck(eng schema.EngineType, binPath, etcDir, configPath string) error {
 
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 
 	defer cancel()
 
@@ -2897,7 +2908,11 @@ func purgeTargetStaleFakeIPCache(etcDir string, target schema.EngineType) []stri
 	case schema.EngineMihomo:
 		baseNames = []string{"cache.db", "cache.db-wal", "cache.db-shm"}
 	case schema.EngineSingbox:
-		baseNames = []string{"singbox_cache.db", "singbox_cache.db-wal", "singbox_cache.db-shm"}
+		baseNames = []string{
+			"singbox_cache.db", "singbox_cache.db-wal", "singbox_cache.db-shm",
+			"singbox_cache.slot-a.db", "singbox_cache.slot-a.db-wal", "singbox_cache.slot-a.db-shm",
+			"singbox_cache.slot-b.db", "singbox_cache.slot-b.db-wal", "singbox_cache.slot-b.db-shm",
+		}
 	default:
 		return nil
 	}

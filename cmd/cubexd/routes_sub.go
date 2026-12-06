@@ -1843,6 +1843,7 @@ func (s *Server) handleSubUpdate(w http.ResponseWriter, r *http.Request) {
 				}
 				ir.Subscriptions = nextSubs
 				ir.Proxies = validNodes
+				s.invalidateChangedNodeHealth(ir)
 				schema.SyncAllStrategyGroups(ir)
 				s.engMgr.UpdateIR(ir)
 				_, err := s.engMgr.SwitchEngine(s.engMgr.GetActiveEngine())
@@ -1882,6 +1883,7 @@ func (s *Server) handleSubUpdate(w http.ResponseWriter, r *http.Request) {
 		}
 		ir.Subscriptions = nextSubs
 		ir.Proxies = updatedProxies
+		s.invalidateChangedNodeHealth(ir)
 		schema.SyncAllStrategyGroups(ir)
 		s.engMgr.UpdateIR(ir)
 		s.reloadActiveEngineWithNotice("订阅更新已保存", resp)
@@ -2041,6 +2043,7 @@ func (s *Server) updateAllSubscriptionsWithFailures() (int, int, []subSyncFailur
 				writePendingSnaps()
 				ir.Subscriptions = nextSubs
 				ir.Proxies = validNodes
+				s.invalidateChangedNodeHealth(ir)
 				schema.SyncAllStrategyGroups(ir)
 				s.engMgr.UpdateIR(ir)
 				_, err := s.engMgr.SwitchEngine(s.engMgr.GetActiveEngine())
@@ -2076,6 +2079,7 @@ func (s *Server) updateAllSubscriptionsWithFailures() (int, int, []subSyncFailur
 		writePendingSnaps()
 		ir.Subscriptions = nextSubs
 		ir.Proxies = updatedProxies
+		s.invalidateChangedNodeHealth(ir)
 		schema.SyncAllStrategyGroups(ir)
 		s.engMgr.UpdateIR(ir)
 		_, _ = s.engMgr.SwitchEngine(s.engMgr.GetActiveEngine())
@@ -2412,7 +2416,11 @@ func (s *Server) testNodeRealDelayWithOpts(node schema.ProxyNode, clashPort int,
 	// 仅缓存有效成功延迟 (Delay > 0)；失败/超时节点严禁写入 20s 缓存污染后续重试，并剔除陈旧缓存
 	s.delayCacheMu.Lock()
 	if res.Delay > 0 {
-		s.setDelayCacheEntryLocked(node.Name, delayCacheEntry{result: res, testedAt: time.Now()})
+		s.setDelayCacheEntryLocked(node.Name, delayCacheEntry{
+			result:      res,
+			testedAt:    time.Now(),
+			fingerprint: schema.ComputeNodeContentFingerprint(node),
+		})
 	} else if s.delayCache != nil {
 		delete(s.delayCache, node.Name)
 	}

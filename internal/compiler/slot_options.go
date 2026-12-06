@@ -3,6 +3,7 @@ package compiler
 // SlotCompileOptions 定义 Make-Before-Break 双槽热切时的瞬态覆盖参数（绝不回写或污染持久化 config.ir.json）
 type SlotCompileOptions struct {
 	Enabled          bool   // 启用双槽隔离编译
+	SlotName         string // 槽位标识 ("a" / "b")，用于隔离 cache_file 防并行 bbolt 锁碰撞
 	TunInterface     string // 如 "cubex-tun-a" / "cubex-tun-b"
 	TunIPv4          string // 如 "172.19.0.1/30" / "172.19.0.5/30"
 	DisableAutoRoute bool   // true 时禁止内核自动写全局路由表，改由 cubexd 探测就绪后原子 ip route replace
@@ -17,6 +18,7 @@ func DefaultSlotOptions(slot string) SlotCompileOptions {
 	if slot == "b" {
 		return SlotCompileOptions{
 			Enabled:          true,
+			SlotName:         "b",
 			TunInterface:     "cubex-tun-b",
 			TunIPv4:          "172.19.0.5/30",
 			DisableAutoRoute: true,
@@ -28,6 +30,7 @@ func DefaultSlotOptions(slot string) SlotCompileOptions {
 	}
 	return SlotCompileOptions{
 		Enabled:          true,
+		SlotName:         "a",
 		TunInterface:     "cubex-tun-a",
 		TunIPv4:          "172.19.0.1/30",
 		DisableAutoRoute: true,

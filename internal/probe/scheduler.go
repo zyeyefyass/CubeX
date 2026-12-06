@@ -388,8 +388,8 @@ func (s *EWMAScheduler) EvaluateAndSwitchGroup(ctx context.Context, groupName, c
 
 	// [Mode A: Fast-Failover Emergency] Active node failed >= 2 times, bypass cooldown immediately
 	if !hasCur || curStat.ConsecutiveFails >= 2 {
-		reason := fmt.Sprintf("fast-failover: active node %s consecutive_fails=%d, switch to %s (eff=%dms)",
-			currentActive, curStat.ConsecutiveFails, best.NodeName, best.EffectiveDelay)
+		reason := fmt.Sprintf("原线路连续多次超时（%d 次），已紧急切往更稳定的低延迟线路「%s」（综合延迟约 %dms）",
+			curStat.ConsecutiveFails, best.NodeName, best.EffectiveDelay)
 		if err := s.switchClashGroup(ctx, groupName, best.NodeName); err != nil {
 			s.logErrorThrottled(fmt.Sprintf("紧急切换策略组 [%s -> %s] 失败", groupName, best.NodeName), err)
 		} else {

@@ -117,6 +117,16 @@ func NewServer(dir string, listenAddr string) (*Server, error) {
 		}
 		return 0
 	})
+	rosMgr.SetPrecheckConfigProvider(func(coreKind string) ([]byte, error) {
+		ir := engMgr.GetIR()
+		if ir == nil {
+			return nil, fmt.Errorf("engine IR not initialized")
+		}
+		if coreKind == "singbox" {
+			return compiler.BuildSingBox(ir)
+		}
+		return compiler.BuildMihomo(ir)
+	})
 
 	// Adblock & Domain Filter Manager
 
@@ -283,6 +293,7 @@ func NewServer(dir string, listenAddr string) (*Server, error) {
 		authMgr:            NewConsoleAuthManager(dir),
 		ewmaMgr:            probe.NewEWMAManager(),
 		triangleEngine:     probe.NewTriangleEngine(0.40, 0.30, 0.30),
+		switchHistory:      probe.NewSwitchHistoryRing(64),
 
 		logBuffer:    logBuffer,
 		delayCache:   make(map[string]delayCacheEntry),
@@ -424,7 +435,11 @@ func NewServer(dir string, listenAddr string) (*Server, error) {
 		ReadinessCheck: engMgr.IsCoreReady,
 		StartupGrace:   30 * time.Second,
 	}, srv.ewmaMgr, func(ev probe.SwitchEvent) {
-		srv.logBuffer.Add("INFO", "EWMA", fmt.Sprintf("微秒闭环选路: 组 [%s] 节点自适应切换: %s -> %s (原因: %s, 紧急: %v)", ev.Group, ev.FromNode, ev.ToNode, ev.Reason, ev.Emergency))
+		if srv.switchHistory != nil {
+			srv.switchHistory.Record(ev)
+		}
+		plainReason := probe.FormatPlainSwitchReason(ev.Reason, ev.Emergency, ev)
+		srv.logBuffer.Add("INFO", "EWMA", fmt.Sprintf("微秒闭环选路: 组 [%s] 节点自适应切换: %s -> %s (原因: %s, 紧急: %v)", ev.Group, ev.FromNode, ev.ToNode, plainReason, ev.Emergency))
 		if srv.staleFlowKiller != nil && ev.FromNode != "" {
 			killed, kErr := srv.staleFlowKiller.KillNodeConnections(context.Background(), ev.FromNode)
 			if kErr != nil {
@@ -597,6 +612,13 @@ func NewServer(dir string, listenAddr string) (*Server, error) {
 	})
 
 
+	// 冷启先完成快照指纹校验与四档 TTL 衰减水合，再启动内核，确保第 0 秒编译即享 Tier-0 优选序
+	srv.loadAndApplyHealthSnapshot(cfgIR)
+	if cfgIR != nil && len(cfgIR.Proxies) > 0 {
+		engMgr.UpdateIR(cfgIR)
+		SafeGo("WarmStandbyPostHydrate", engMgr.WarmStandbyConfigs)
+	}
+
 	// Automatically boot the active engine immediately on daemon startup (Zero-wait cold boot)
 
 	SafeGo("DaemonBoot", func() {
@@ -690,7 +712,6 @@ func NewServer(dir string, listenAddr string) (*Server, error) {
 		})
 	}
 
-	srv.loadPersistentDelayCache()
 	srv.mdnsResponder = mdns.NewResponder(mdns.DefaultHostname, 2026, nil)
 	srv.mdnsResponder.Start(context.Background(), SafeGo)
 	return srv, nil
@@ -937,8 +958,9 @@ func (w *LogBufferWriter) Write(p []byte) (n int, err error) {
 
 
 type delayCacheEntry struct {
-	result   NodeDelayResult
-	testedAt time.Time
+	result      NodeDelayResult
+	testedAt    time.Time
+	fingerprint string
 }
 
 
@@ -1045,6 +1067,7 @@ type Server struct {
 	mdnsResponder      *mdns.Responder
 	ewmaMgr            *probe.EWMAManager
 	ewmaSched          *probe.EWMAScheduler
+	switchHistory      *probe.SwitchHistoryRing
 	coordinator        *RuntimeCoordinator
 	upstreamReg        *upstream.Registry
 	autoSyncGuard      *sub.AutoSyncGuard
@@ -1117,8 +1140,10 @@ type Server struct {
 	reloadTimerMu sync.Mutex
 	reloadTimer   *time.Timer
 
-	delaySaveMu    sync.Mutex
-	delaySaveTimer *time.Timer
+	delaySaveMu         sync.Mutex
+	delaySaveTimer      *time.Timer
+	lastDiagnosticsSave time.Time
+	diagnosticsDirty    atomic.Bool
 
 	stopCh   chan struct{}
 	stopOnce sync.Once
@@ -1179,7 +1204,7 @@ func (s *Server) Close() {
 	s.trafficMu.Lock()
 	s.saveTrafficStateLocked(true)
 	s.trafficMu.Unlock()
-	s.savePersistentDelayCache()
+	s.savePersistentDelayCacheForce()
 
 	if s.monthlyLedger != nil {
 		s.monthlyLedger.Close()
@@ -1305,50 +1330,20 @@ func (s *Server) dataDir() string {
 	return config.ResolveStorageLayout(s.workDir).DataDir
 }
 
-func (s *Server) loadPersistentDelayCache() {
-	path := filepath.Join(s.dataDir(), "node_diagnostics.json")
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return
-	}
-	var saved map[string]struct {
-		Result   NodeDelayResult `json:"result"`
-		TestedAt time.Time       `json:"tested_at"`
-	}
-	if err := json.Unmarshal(data, &saved); err != nil {
-		return
-	}
-	s.delayCacheMu.Lock()
-	defer s.delayCacheMu.Unlock()
-	for k, v := range saved {
-		if time.Since(v.TestedAt) < delayCacheTTL {
-			s.setDelayCacheEntryLocked(k, delayCacheEntry{
-				result:   v.Result,
-				testedAt: v.TestedAt,
-			})
-		}
-	}
-	log.Printf("[Diagnostics] Loaded %d persistent node diagnostics records from cache", len(s.delayCache))
-}
-
-const (
-	maxDelayCacheEntries = 512
-	delayCacheTTL        = 30 * time.Minute
-)
-
 func (s *Server) setDelayCacheEntryLocked(key string, entry delayCacheEntry) {
 	if s.delayCache == nil {
 		s.delayCache = make(map[string]delayCacheEntry)
 	}
 	now := time.Now()
-	if len(s.delayCache) >= maxDelayCacheEntries {
+	maxCap := maxDiagnosticsSnapshotEntries()
+	if len(s.delayCache) >= maxCap {
 		for k, v := range s.delayCache {
-			if now.Sub(v.testedAt) > delayCacheTTL {
+			if now.Sub(v.testedAt) > delayCacheResetStandbyCutoff {
 				delete(s.delayCache, k)
 			}
 		}
 	}
-	for len(s.delayCache) >= maxDelayCacheEntries {
+	for len(s.delayCache) >= maxCap {
 		oldestKey := ""
 		var oldestTime time.Time
 		for k, v := range s.delayCache {
@@ -1363,48 +1358,6 @@ func (s *Server) setDelayCacheEntryLocked(key string, entry delayCacheEntry) {
 		delete(s.delayCache, oldestKey)
 	}
 	s.delayCache[key] = entry
-}
-
-
-func (s *Server) scheduleSavePersistentDelayCache() {
-	s.delaySaveMu.Lock()
-	defer s.delaySaveMu.Unlock()
-	if s.delaySaveTimer != nil {
-		return
-	}
-	s.delaySaveTimer = time.AfterFunc(2*time.Second, func() {
-		s.delaySaveMu.Lock()
-		s.delaySaveTimer = nil
-		s.delaySaveMu.Unlock()
-		if !s.draining.Load() {
-			s.savePersistentDelayCache()
-		}
-	})
-}
-
-func (s *Server) savePersistentDelayCache() {
-	s.delayCacheMu.RLock()
-	toSave := make(map[string]struct {
-		Result   NodeDelayResult `json:"result"`
-		TestedAt time.Time       `json:"tested_at"`
-	}, len(s.delayCache))
-	for k, v := range s.delayCache {
-		toSave[k] = struct {
-			Result   NodeDelayResult `json:"result"`
-			TestedAt time.Time       `json:"tested_at"`
-		}{
-			Result:   v.result,
-			TestedAt: v.testedAt,
-		}
-	}
-	s.delayCacheMu.RUnlock()
-
-	data, err := json.MarshalIndent(toSave, "", "  ")
-	if err != nil {
-		return
-	}
-	path := filepath.Join(s.dataDir(), "node_diagnostics.json")
-	_ = WriteFileAtomic(path, data, 0644)
 }
 
 

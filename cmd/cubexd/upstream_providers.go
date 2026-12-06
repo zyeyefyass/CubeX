@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/zyeyefyass/CubeX/internal/dataplane"
+	"github.com/zyeyefyass/CubeX/internal/schema"
 	"github.com/zyeyefyass/CubeX/internal/telemetry"
 	"github.com/zyeyefyass/CubeX/internal/upstream"
 )
@@ -193,27 +194,31 @@ func (s *Server) handleUpstreamUpgrade(w http.ResponseWriter, r *http.Request) {
 		}
 		sendJSON(w, map[string]any{"ok": true, "rolled_back": false, "message": msg})
 	case "core.mihomo":
-		msg, err := s.rosMgr.UpgradeMihomoCore(func() error {
-			_, switchErr := s.engMgr.SwitchEngine(s.engMgr.GetActiveEngine())
-			return switchErr
-		})
-		if err != nil {
-			sendJSON(w, map[string]any{"ok": false, "rolled_back": false, "error": err.Error()})
+		ver, standby, rolledBack, isLatest, err := s.upgradeCoreSafely(schema.EngineMihomo)
+		if err != nil && !isLatest {
+			sendJSON(w, map[string]any{"ok": false, "rolled_back": rolledBack, "error": err.Error()})
 			return
 		}
-		s.invalidateCoreVersionCache()
-		sendJSON(w, map[string]any{"ok": true, "rolled_back": false, "message": msg})
+		note := ver
+		if standby {
+			note = ver + " (备核无感升级，活跃引擎零中断)"
+		} else if isLatest {
+			note = ver + " (已是最新版本)"
+		}
+		sendJSON(w, map[string]any{"ok": true, "rolled_back": false, "standby": standby, "message": note})
 	case "core.singbox", "core.sing-box":
-		msg, err := s.rosMgr.UpgradeSingboxCore(func() error {
-			_, switchErr := s.engMgr.SwitchEngine(s.engMgr.GetActiveEngine())
-			return switchErr
-		})
-		if err != nil {
-			sendJSON(w, map[string]any{"ok": false, "rolled_back": false, "error": err.Error()})
+		ver, standby, rolledBack, isLatest, err := s.upgradeCoreSafely(schema.EngineSingbox)
+		if err != nil && !isLatest {
+			sendJSON(w, map[string]any{"ok": false, "rolled_back": rolledBack, "error": err.Error()})
 			return
 		}
-		s.invalidateCoreVersionCache()
-		sendJSON(w, map[string]any{"ok": true, "rolled_back": false, "message": msg})
+		note := ver
+		if standby {
+			note = ver + " (备核无感升级，活跃引擎零中断)"
+		} else if isLatest {
+			note = ver + " (已是最新版本)"
+		}
+		sendJSON(w, map[string]any{"ok": true, "rolled_back": false, "standby": standby, "message": note})
 	case "host.ros", "host.routeros":
 		err := s.rosMgr.TriggerROSFirmwareUpgrade()
 		if err != nil {

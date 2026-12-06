@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"log"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/zyeyefyass/CubeX/internal/schema"
@@ -98,20 +99,135 @@ func (m *Manager) setLastCoreError(msg string) {
 	m.faultMu.Unlock()
 }
 
+func isRoutineTrafficLogLine(low string) bool {
+	return strings.Contains(low, "outbound connection to ") ||
+		strings.Contains(low, "inbound connection from ") ||
+		strings.Contains(low, "inbound/tun") && strings.Contains(low, "open connection") ||
+		strings.Contains(low, "outbound/direct") && strings.Contains(low, "connection") ||
+		strings.Contains(low, "dns: match ") ||
+		strings.Contains(low, "dns: lookup succeed")
+}
+
+func isHighSignalCoreDiagLine(pipeType, low string) bool {
+	if isRoutineTrafficLogLine(low) && !strings.Contains(low, "error") && !strings.Contains(low, "fatal") && !strings.Contains(low, "panic") {
+		return false
+	}
+	if strings.Contains(low, "fatal") ||
+		strings.Contains(low, "panic") ||
+		strings.Contains(low, "error") ||
+		strings.Contains(low, "failed") ||
+		strings.Contains(low, "permission denied") ||
+		strings.Contains(low, "operation not permitted") ||
+		strings.Contains(low, "address already in use") ||
+		strings.Contains(low, "bind:") ||
+		strings.Contains(low, "listen") ||
+		strings.Contains(low, "microarchitecture") ||
+		strings.Contains(low, "exec format error") ||
+		strings.Contains(low, "no such file") ||
+		strings.Contains(low, "bbolt") ||
+		strings.Contains(low, "deprecated") ||
+		strings.Contains(low, "invalid") ||
+		strings.Contains(low, "unable to") {
+		return true
+	}
+	return pipeType == "stderr" && strings.Contains(low, "tun")
+}
+
+// TranslateCoreErrorToChinese 将内核启动/探针失败时的原始日志提纯并附带大白话中文归因
+func TranslateCoreErrorToChinese(raw string) string {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return "新核未在规定时间内就绪（未捕获到有效错误日志，可能被内存或系统资源限制中止）"
+	}
+	low := strings.ToLower(trimmed)
+	var reason string
+	switch {
+	case strings.Contains(low, "address already in use") || strings.Contains(low, "bind:"):
+		reason = "监听端口被占用（旧内核或宿主进程未及时释放端口）"
+	case strings.Contains(low, "permission denied") || strings.Contains(low, "operation not permitted") || strings.Contains(low, "cap_net_admin"):
+		reason = "系统权限不足（缺少 NET_ADMIN 权限或 /dev/net/tun 设备不可用）"
+	case strings.Contains(low, "bbolt") || strings.Contains(low, "resource temporarily unavailable") || (strings.Contains(low, ".db") && strings.Contains(low, "timeout")):
+		reason = "缓存数据库文件锁冲突（singbox_cache.db / cache.db 被旧进程占用）"
+	case strings.Contains(low, "exec format error") || strings.Contains(low, "cannot execute binary file") || strings.Contains(low, "microarchitecture"):
+		reason = "下载的内核二进制与当前设备 CPU 架构不兼容"
+	case strings.Contains(low, "no such file") && (strings.Contains(low, ".srs") || strings.Contains(low, ".mrs") || strings.Contains(low, "rule_set") || strings.Contains(low, "rule-providers")):
+		reason = "规则集文件（.srs/.mrs）缺失，请先执行一次【一键自愈与规则加固】"
+	case strings.Contains(low, "decode") || strings.Contains(low, "unknown field") || strings.Contains(low, "unmarshal") || strings.Contains(low, "invalid"):
+		reason = "生成的配置文件语法或字段与该内核版本不兼容"
+	case strings.Contains(low, "tun") && (strings.Contains(low, "busy") || strings.Contains(low, "failed") || strings.Contains(low, "open")):
+		reason = "TUN 虚拟网卡创建或打开失败"
+	}
+	if reason != "" && !strings.Contains(trimmed, reason) {
+		return reason + " | 原始诊断: " + trimmed
+	}
+	return trimmed
+}
+
+type coreProcDiag struct {
+	mu    sync.Mutex
+	lines []string
+	fatal []string
+}
+
+func (d *coreProcDiag) record(pipeType, cleanLine string) {
+	if d == nil {
+		return
+	}
+	line := strings.TrimSpace(cleanLine)
+	if line == "" {
+		return
+	}
+	low := strings.ToLower(line)
+	if isRoutineTrafficLogLine(low) && !strings.Contains(low, "error") && !strings.Contains(low, "fatal") && !strings.Contains(low, "panic") {
+		return
+	}
+	isSig := isHighSignalCoreDiagLine(pipeType, low)
+	d.mu.Lock()
+	if isSig {
+		d.fatal = append(d.fatal, line)
+		if len(d.fatal) > 12 {
+			d.fatal = d.fatal[len(d.fatal)-12:]
+		}
+	} else {
+		d.lines = append(d.lines, line)
+		if len(d.lines) > maxCoreDiagnosticLines {
+			d.lines = d.lines[len(d.lines)-maxCoreDiagnosticLines:]
+		}
+	}
+	d.mu.Unlock()
+}
+
+func (d *coreProcDiag) summarize() string {
+	if d == nil {
+		return ""
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	src := d.fatal
+	if len(src) == 0 {
+		src = d.lines
+	}
+	if len(src) == 0 {
+		return ""
+	}
+	start := len(src) - 3
+	if start < 0 {
+		start = 0
+	}
+	return strings.Join(src[start:], " | ")
+}
+
 func (m *Manager) captureCoreOutput(pipeType, cleanLine string) {
 	line := strings.TrimSpace(cleanLine)
 	if line == "" {
 		return
 	}
 	low := strings.ToLower(line)
-	isImportant := pipeType == "stderr" ||
-		strings.Contains(low, "fatal") ||
-		strings.Contains(low, "panic") ||
-		strings.Contains(low, "error") ||
-		strings.Contains(low, "microarchitecture") ||
-		strings.Contains(low, "permission denied") ||
-		strings.Contains(low, "operation not permitted") ||
-		strings.Contains(low, "tun")
+	// 过滤常态业务连接日志（如 outbound connection to ...），防止掩盖新核启动关键故障
+	if isRoutineTrafficLogLine(low) && !strings.Contains(low, "error") && !strings.Contains(low, "fatal") && !strings.Contains(low, "panic") {
+		return
+	}
+	isImportant := isHighSignalCoreDiagLine(pipeType, low)
 
 	m.faultMu.Lock()
 	m.recentStderr = append(m.recentStderr, line)
@@ -134,13 +250,23 @@ func (m *Manager) summarizeRecentStderr() string {
 	m.faultMu.Lock()
 	defer m.faultMu.Unlock()
 	if len(m.recentStderr) == 0 {
-		return m.lastCoreError
+		return TranslateCoreErrorToChinese(m.lastCoreError)
 	}
-	start := len(m.recentStderr) - 3
+	var highSignal []string
+	for _, ln := range m.recentStderr {
+		if isHighSignalCoreDiagLine("stderr", strings.ToLower(ln)) {
+			highSignal = append(highSignal, ln)
+		}
+	}
+	src := highSignal
+	if len(src) == 0 {
+		src = m.recentStderr
+	}
+	start := len(src) - 3
 	if start < 0 {
 		start = 0
 	}
-	return strings.Join(m.recentStderr[start:], " | ")
+	return TranslateCoreErrorToChinese(strings.Join(src[start:], " | "))
 }
 
 func (m *Manager) tripFailoverCircuit(reason string) {

@@ -90,11 +90,11 @@ func buildRichSampleNodes() []schema.ProxyNode {
 }
 
 func TestSingboxV1146_TwelveScenarioCheckAndBackCompat(t *testing.T) {
-	if got, _ := config.MetaCoreVersions(filepath.Join("..", "..", "meta.json")); got != "v1.14.7" {
-		t.Fatalf("MetaCoreVersions().sing_box = %q, want v1.14.7", got)
+	if got, _ := config.MetaCoreVersions(filepath.Join("..", "..", "meta.json")); got != "v1.14.8" {
+		t.Fatalf("MetaCoreVersions().sing_box = %q, want v1.14.8", got)
 	}
-	if config.DefaultSingBoxVersion != "v1.14.7" {
-		t.Fatalf("DefaultSingBoxVersion = %q, want v1.14.7", config.DefaultSingBoxVersion)
+	if config.DefaultSingBoxVersion != "v1.14.8" {
+		t.Fatalf("DefaultSingBoxVersion = %q, want v1.14.8", config.DefaultSingBoxVersion)
 	}
 
 	sbBin := filepath.Join("..", "..", "bin", "sing-box.exe")
@@ -240,12 +240,12 @@ func TestSingboxV1146_TwelveScenarioCheckAndBackCompat(t *testing.T) {
 			out, err := exec.Command(sbBin, "check", "-c", cfgPath, "-D", etcDir).CombinedOutput()
 			outStr := string(out)
 			if err != nil {
-				t.Fatalf("sing-box v1.14.7 check failed: %v\noutput: %s", err, outStr)
+				t.Fatalf("sing-box v1.14.8 check failed: %v\noutput: %s", err, outStr)
 			}
 			low := strings.ToLower(outStr)
 			for _, bad := range []string{"warn", "error", "deprecated"} {
 				if strings.Contains(low, bad) {
-					t.Errorf("sing-box v1.14.7 check emitted %q in output:\n%s", bad, outStr)
+					t.Errorf("sing-box v1.14.8 check emitted %q in output:\n%s", bad, outStr)
 				}
 			}
 		})
