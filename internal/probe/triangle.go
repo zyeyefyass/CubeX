@@ -1,6 +1,7 @@
 package probe
 
 import (
+	"math"
 	"sort"
 	"sync"
 	"time"
@@ -31,6 +32,8 @@ type NodeTriangleMetrics struct {
 	LatencyScore   float64 `json:"latency_score"`
 	JitterScore    float64 `json:"jitter_score"`
 	BandwidthScore float64 `json:"bandwidth_score"`
+	LastBurstMbps  float64 `json:"last_burst_mbps,omitempty"`
+	LastBurstAt    int64   `json:"last_burst_at,omitempty"`
 	TotalScore     float64 `json:"total_score"` // 0.0 ~ 100.0
 	Grade          string  `json:"grade"`       // "S", "A+", "A", "B", "C"
 	LastEvalAt     int64   `json:"last_eval_at"`
@@ -177,9 +180,10 @@ func (te *TriangleEngine) RecordPassiveTraffic(nodeName string, transferredBytes
 	te.evaluateNodeLocked(m)
 }
 
-// SetBurstSpeed explicitly sets the peak bandwidth from a manual micro burst test (e.g. 2MB burst).
-func (te *TriangleEngine) SetBurstSpeed(nodeName string, speedMbps float64) {
-	if nodeName == "" {
+// RecordActiveBandwidthSample updates node bandwidth telemetry from an active micro-chunk test
+// (allowing downward correction when an active test reveals throttling compared to older high-water marks).
+func (te *TriangleEngine) RecordActiveBandwidthSample(nodeName string, speedMbps float64, sampledBytes uint64) {
+	if nodeName == "" || speedMbps <= 0 {
 		return
 	}
 	te.mu.Lock()
@@ -191,13 +195,26 @@ func (te *TriangleEngine) SetBurstSpeed(nodeName string, speedMbps float64) {
 		te.nodes[nodeName] = m
 	}
 
+	nowSec := time.Now().Unix()
 	kbps := uint32(speedMbps * 1024)
-	if kbps > m.PeakBandwidthKbps {
-		m.PeakBandwidthKbps = kbps
-		m.LastPeakUpdate = time.Now().Unix()
+	if kbps < 1 {
+		kbps = 1
 	}
-	m.SampledBytes += 2 * 1024 * 1024
+	m.PeakBandwidthKbps = kbps
+	m.LastPeakUpdate = nowSec
+	m.LastBurstMbps = math.Round(speedMbps*100) / 100
+	m.LastBurstAt = nowSec
+	if sampledBytes > 0 {
+		m.SampledBytes += sampledBytes
+	} else {
+		m.SampledBytes += 1024 * 1024
+	}
 	te.evaluateNodeLocked(m)
+}
+
+// SetBurstSpeed explicitly sets the peak bandwidth from a manual micro burst test (e.g. 2MB burst).
+func (te *TriangleEngine) SetBurstSpeed(nodeName string, speedMbps float64) {
+	te.RecordActiveBandwidthSample(nodeName, speedMbps, 2*1024*1024)
 }
 
 func (te *TriangleEngine) evaluateNodeLocked(m *NodeTriangleMetrics) {

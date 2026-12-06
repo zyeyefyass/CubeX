@@ -11,6 +11,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -18,17 +19,25 @@ import (
 	"github.com/zyeyefyass/CubeX/internal/schema"
 )
 
-const maxSubResponseBytes = 15 * 1024 * 1024
+const (
+	maxSubResponseBytes  = 15 * 1024 * 1024
+	defaultUABackoff     = 650 * time.Millisecond
+	proxyReadyDialWindow = 80 * time.Millisecond
+)
+
+var urlSanitizeRegexp = regexp.MustCompile(`https?://[^\s"'<>()]+`)
 
 // FetchError 为订阅拉取提供结构化失败归因，严格只保留域名（脱敏隐藏路径与 token）。
 type FetchError struct {
-	Category   string `json:"category"`              // dns_failed | connect_timeout | tls_failed | http_status | empty_body | html_challenge | body_too_large | parse_failed | invalid_url | network_error
-	Domain     string `json:"domain"`                // desensitized host only
-	UsedProxy  bool   `json:"used_proxy"`            // whether local mixed-port fallback was attempted
-	HTTPStatus int    `json:"http_status,omitempty"` // non-200 HTTP status code when available
-	Hint       string `json:"hint,omitempty"`        // plain-Chinese troubleshooting suggestion
-	Message    string `json:"message"`
-	Err        error  `json:"-"`
+	Category        string `json:"category"`                // dns_failed | connect_timeout | tls_failed | http_status | empty_body | html_challenge | body_too_large | parse_failed | invalid_url | network_error
+	Domain          string `json:"domain"`                  // desensitized host only
+	UsedProxy       bool   `json:"used_proxy"`              // whether local mixed-port fallback was attempted
+	HTTPStatus      int    `json:"http_status,omitempty"`   // non-200 HTTP status code when available
+	AttemptedUAs    int    `json:"attempted_uas,omitempty"` // number of client UAs attempted in this channel
+	Hint            string `json:"hint,omitempty"`          // plain-Chinese troubleshooting suggestion
+	Message         string `json:"message"`
+	Err             error  `json:"-"`
+	ExplicitRefusal bool   `json:"-"` // true on 401/403(auth)/404/410/429 to stop UA polling & proxy retries immediately
 }
 
 func (e *FetchError) Error() string {
@@ -84,11 +93,13 @@ func SuggestFetchHint(category string, httpStatus int, msg string) string {
 	case "http_status":
 		switch httpStatus {
 		case 401, 403:
-			return fmt.Sprintf("订阅源拒绝访问 (HTTP %d)，可能拦截了拉取请求或需经代理访问，请检查订阅有效期并重试", httpStatus)
+			return fmt.Sprintf("订阅源拒绝访问或鉴权失效 (HTTP %d)，请核对订阅链接/Token 是否过期、受限或被服务商禁用", httpStatus)
 		case 404, 410:
 			return fmt.Sprintf("订阅链接不存在或已失效 (HTTP %d)，请在服务商后台重置并重新复制新订阅地址", httpStatus)
+		case 406, 415:
+			return fmt.Sprintf("订阅格式与客户端请求头不匹配 (HTTP %d)，已克制轮询标准客户端标识仍未放行，请检查链接类型", httpStatus)
 		case 429:
-			return "拉取请求过于频繁被限流 (HTTP 429)，请等待几分钟后再更新"
+			return "拉取请求过于频繁被限流 (HTTP 429)，已立即停止重试，请等待数分钟后再更新"
 		default:
 			if httpStatus >= 500 {
 				return fmt.Sprintf("订阅源服务器内部故障 (HTTP %d)，属于上游服务商临时异常，请稍后再试", httpStatus)
@@ -119,12 +130,20 @@ func sanitizeNetworkErrDetail(err error, rawURL, domain string) string {
 	if errors.As(err, &ue) && ue.Err != nil {
 		msg = ue.Err.Error()
 	}
-	if rawURL != "" && strings.Contains(msg, rawURL) {
-		if domain == "" {
-			domain = "<redacted>"
-		}
-		msg = strings.ReplaceAll(msg, rawURL, domain)
+	safeHost := domain
+	if safeHost == "" {
+		safeHost = "<redacted>"
 	}
+	if rawURL != "" && strings.Contains(msg, rawURL) {
+		msg = strings.ReplaceAll(msg, rawURL, safeHost)
+	}
+	// Strip any residual URL paths/query tokens inside nested HTTP/TLS/dialer errors
+	msg = urlSanitizeRegexp.ReplaceAllStringFunc(msg, func(matched string) string {
+		if h := extractDesensitizedDomain(matched); h != "" {
+			return h
+		}
+		return safeHost
+	})
 	return msg
 }
 
@@ -212,19 +231,73 @@ func CreateFastDualStackDialer() func(ctx context.Context, network, addr string)
 	}
 }
 
+// FetchOptions 控制订阅拉取器的本地代理先验校验与退避策略。
+type FetchOptions struct {
+	// ProxyReadyCheck 在直连失败后先验核查当前活跃内核与本地混合代理端口是否真实就绪。
+	// 若返回 ready=false，Fetch 将直接返回直连错误归因，避免无效阻塞超时。
+	ProxyReadyCheck func(ctx context.Context) (proxyURL string, ready bool)
+	// UABackoff 定义克制式多 UA 切换间的退避等待时长（默认 650ms）。
+	UABackoff time.Duration
+}
+
 // Fetcher downloads and synchronizes subscription nodes.
 type Fetcher struct {
-	client *http.Client
+	client          *http.Client
+	proxyReadyCheck func(ctx context.Context) (string, bool)
+	uaBackoff       time.Duration
 }
 
 // NewFetcher creates a subscription fetcher with high-speed timeout, IPv4-first dialing and TLS configuration.
 func NewFetcher() *Fetcher {
+	return NewFetcherWithOptions(FetchOptions{})
+}
+
+// NewFetcherWithOptions creates a subscription fetcher configured with custom proxy readiness probe and backoff.
+func NewFetcherWithOptions(opts FetchOptions) *Fetcher {
 	tr := &http.Transport{
 		DialContext:     CreateFastDualStackDialer(),
 		TLSClientConfig: &tls.Config{InsecureSkipVerify: true},
 	}
+	backoff := opts.UABackoff
+	if backoff <= 0 {
+		backoff = defaultUABackoff
+	}
+	readyCheck := opts.ProxyReadyCheck
+	if readyCheck == nil {
+		readyCheck = defaultLocalMixedProxyReadyCheck
+	}
 	return &Fetcher{
-		client: &http.Client{Transport: tr, Timeout: 30 * time.Second},
+		client:          &http.Client{Transport: tr, Timeout: 30 * time.Second},
+		proxyReadyCheck: readyCheck,
+		uaBackoff:       backoff,
+	}
+}
+
+func defaultLocalMixedProxyReadyCheck(ctx context.Context) (string, bool) {
+	addr := config.ResolveMixedProxyAddr(0)
+	if addr == "" {
+		return "", false
+	}
+	d := net.Dialer{Timeout: proxyReadyDialWindow}
+	conn, err := d.DialContext(ctx, "tcp", addr)
+	if err != nil {
+		return "", false
+	}
+	_ = conn.Close()
+	return config.ResolveMixedProxyURL(0), true
+}
+
+func subscriptionUserAgents() []string {
+	singboxVer, _ := config.MetaCoreVersions()
+	cleanSB := strings.TrimPrefix(strings.TrimSpace(singboxVer), "v")
+	if cleanSB == "" {
+		cleanSB = "1.14.8"
+	}
+	// 克制 3 档生态标准 UA：首选高兼容通用标识，最多回退 2 个备选通用客户端 UA（严禁浏览器 UA 防登录页干扰）
+	return []string{
+		"clash-verge/v2.2.3",
+		fmt.Sprintf("sing-box/%s", cleanSB),
+		"ClashMetaForAndroid/2.11.5",
 	}
 }
 
@@ -241,27 +314,51 @@ type FetchResult struct {
 
 // Fetch downloads subscription content from a URL and extracts standard ProxyNodes.
 func (f *Fetcher) Fetch(urlStr string) (*FetchResult, error) {
+	return f.FetchWithContext(context.Background(), urlStr)
+}
+
+// FetchWithContext downloads subscription content with context cancellation, restrained multi-UA fallback,
+// explicit auth/rate refusal circuit-breaking, and prior local proxy readiness checks.
+func (f *Fetcher) FetchWithContext(ctx context.Context, urlStr string) (*FetchResult, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	domain := extractDesensitizedDomain(urlStr)
-	res, err := f.doFetch(urlStr, f.client)
+	res, err := f.doFetchWithFallback(ctx, urlStr, f.client)
 	if err == nil {
 		return res, nil
 	}
 
-	// Parse/empty/size/404/429 errors should surface directly without futile proxy retries
 	var directFE *FetchError
 	if errors.As(err, &directFE) {
-		switch directFE.Category {
-		case "parse_failed", "empty_body", "body_too_large", "invalid_url":
+		// 明确拒收、体积/语法/参数/客户端鉴权限流等场景严禁盲目走代理重拉，立即透传归因
+		if directFE.ExplicitRefusal {
 			return nil, directFE
+		}
+		switch directFE.Category {
+		case "empty_body", "body_too_large", "invalid_url":
+			return nil, directFE
+		case "parse_failed":
+			// 仅当直连遭遇 HTML 防护挑战（而非纯模板解析失败）且本地代理就绪时，才允许走代理兜底
+			if !strings.Contains(strings.ToLower(directFE.Message), "html page") {
+				return nil, directFE
+			}
 		case "http_status":
-			if directFE.HTTPStatus == 404 || directFE.HTTPStatus == 410 || directFE.HTTPStatus == 429 {
+			if directFE.HTTPStatus == 401 || directFE.HTTPStatus == 404 || directFE.HTTPStatus == 410 || directFE.HTTPStatus == 429 {
 				return nil, directFE
 			}
 		}
 	}
 
-	// Automatic fallback to local core mixed-port if direct fetching times out or is blocked
-	mixedAddr := config.ResolveMixedProxyURL(0)
+	// 先验确认活跃核心与本地 mixed-port 真实监听就绪后再借道，彻底杜绝核心未就绪/冷启动时的无效超时阻塞
+	if f.proxyReadyCheck == nil {
+		return nil, err
+	}
+	mixedAddr, ready := f.proxyReadyCheck(ctx)
+	if !ready || mixedAddr == "" {
+		return nil, err
+	}
+
 	proxyURL, pErr := url.Parse(mixedAddr)
 	if pErr == nil {
 		proxyTr := &http.Transport{
@@ -274,7 +371,7 @@ func (f *Fetcher) Fetch(urlStr string) (*FetchResult, error) {
 			Transport: proxyTr,
 			Timeout:   20 * time.Second,
 		}
-		resProxy, errProxy := f.doFetch(urlStr, proxyClient)
+		resProxy, errProxy := f.doFetchWithFallback(ctx, urlStr, proxyClient)
 		if errProxy == nil {
 			return resProxy, nil
 		}
@@ -288,7 +385,7 @@ func (f *Fetcher) Fetch(urlStr string) (*FetchResult, error) {
 			proxyUnavailable := strings.Contains(lowProxyMsg, "connection refused") ||
 				strings.Contains(lowProxyMsg, "actively refused") ||
 				strings.Contains(lowProxyMsg, "proxyconnect")
-			// Keep direct error category if local mixed proxy itself isn't listening
+			// Keep direct error category if local mixed proxy itself dropped mid-flight
 			if directFE != nil && (proxyUnavailable || (directFE.Category == "http_status" && proxyFE.Category == "network_error")) {
 				directFE.UsedProxy = true
 				return nil, directFE
@@ -304,26 +401,117 @@ func (f *Fetcher) Fetch(urlStr string) (*FetchResult, error) {
 }
 
 func (f *Fetcher) doFetch(urlStr string, client *http.Client) (*FetchResult, error) {
+	uas := subscriptionUserAgents()
+	res, _, err := f.doFetchSingleUA(context.Background(), urlStr, client, uas[0])
+	return res, err
+}
+
+func (f *Fetcher) doFetchWithFallback(ctx context.Context, urlStr string, client *http.Client) (*FetchResult, error) {
+	uas := subscriptionUserAgents()
+	var lastErr error
+	attempts := 0
+
+	for idx, ua := range uas {
+		if ctx.Err() != nil {
+			if lastErr != nil {
+				return nil, lastErr
+			}
+			return nil, ctx.Err()
+		}
+		if idx > 0 {
+			backoff := f.uaBackoff
+			if backoff <= 0 {
+				backoff = defaultUABackoff
+			}
+			timer := time.NewTimer(backoff)
+			select {
+			case <-ctx.Done():
+				timer.Stop()
+				if lastErr != nil {
+					return nil, lastErr
+				}
+				return nil, ctx.Err()
+			case <-timer.C:
+			}
+		}
+
+		attempts++
+		res, allowFallback, err := f.doFetchSingleUA(ctx, urlStr, client, ua)
+		if err == nil {
+			return res, nil
+		}
+		lastErr = err
+		var fe *FetchError
+		if errors.As(err, &fe) {
+			fe.AttemptedUAs = attempts
+			if fe.ExplicitRefusal {
+				return nil, fe
+			}
+		}
+		if !allowFallback {
+			return nil, err
+		}
+	}
+	return nil, lastErr
+}
+
+func classifyHTTP403Snippet(contentType, retryAfter, snippet string) (explicitAuthRefusal bool, allowUAFallback bool) {
+	lowBody := strings.ToLower(strings.TrimSpace(snippet))
+	lowCT := strings.ToLower(contentType)
+
+	// 明确限流或含鉴权/Token 拒绝特征一律立即熔断
+	if strings.TrimSpace(retryAfter) != "" || strings.Contains(lowCT, "application/json") {
+		return true, false
+	}
+	authDenyKeywords := []string{
+		"invalid token", "token expired", "expired", "unauthorized",
+		"access denied", "invalid auth", "banned", "disabled", "quota",
+	}
+	for _, kw := range authDenyKeywords {
+		if strings.Contains(lowBody, kw) {
+			return true, false
+		}
+	}
+	// 仅在明确提示 UA/客户端不兼容且无鉴权拒绝时允许至多 1 次备选 UA 尝试
+	uaHintKeywords := []string{
+		"unsupported client", "user-agent", "client not supported",
+		"please use clash", "use clash", "unsupported ua",
+	}
+	for _, kw := range uaHintKeywords {
+		if strings.Contains(lowBody, kw) {
+			return false, true
+		}
+	}
+	// Cloudflare / WAF HTML 挑战页面非账号鉴权失效，允许停止同通道多余 UA 后转由可用代理回退
+	if (strings.Contains(lowBody, "<!doctype") || strings.Contains(lowBody, "<html")) &&
+		(strings.Contains(lowBody, "cloudflare") || strings.Contains(lowBody, "cf-browser") || strings.Contains(lowBody, "attention required")) {
+		return false, false
+	}
+	// 其余 403（如空响应体或普通 Forbidden）按明确鉴权拒绝立即熔断
+	return true, false
+}
+
+func (f *Fetcher) doFetchSingleUA(ctx context.Context, urlStr string, client *http.Client, userAgent string) (*FetchResult, bool, error) {
 	startTime := time.Now()
 	domain := extractDesensitizedDomain(urlStr)
-	req, err := http.NewRequest(http.MethodGet, urlStr, nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, urlStr, nil)
 	if err != nil {
-		return nil, &FetchError{
-			Category: "invalid_url",
-			Domain:   domain,
-			Message:  fmt.Sprintf("invalid subscription url: %v", err),
-			Err:      err,
+		return nil, false, &FetchError{
+			Category:        "invalid_url",
+			Domain:          domain,
+			ExplicitRefusal: true,
+			Message:         fmt.Sprintf("invalid subscription url: %s", sanitizeNetworkErrDetail(err, urlStr, domain)),
+			Err:             err,
 		}
 	}
 
-	singboxVer, _ := config.MetaCoreVersions()
-	req.Header.Set("User-Agent", fmt.Sprintf("Clash.Meta; sing-box/%s; CubeX-Universal/1.0", strings.TrimPrefix(singboxVer, "v")))
+	req.Header.Set("User-Agent", userAgent)
 
 	resp, err := client.Do(req)
 	if err != nil {
 		cat := classifyRawErrorString(err)
 		msg := fmt.Sprintf("network request failed (%s) for host %s: %s", cat, domain, sanitizeNetworkErrDetail(err, urlStr, domain))
-		return nil, &FetchError{
+		return nil, false, &FetchError{
 			Category: cat,
 			Domain:   domain,
 			Hint:     SuggestFetchHint(cat, 0, msg),
@@ -334,19 +522,38 @@ func (f *Fetcher) doFetch(urlStr string, client *http.Client) (*FetchResult, err
 	defer netutil.DrainAndCloseBody(resp)
 
 	if resp.StatusCode != http.StatusOK {
-		return nil, &FetchError{
-			Category:   "http_status",
-			Domain:     domain,
-			HTTPStatus: resp.StatusCode,
-			Hint:       SuggestFetchHint("http_status", resp.StatusCode, ""),
-			Message:    fmt.Sprintf("subscription server returned HTTP status %d", resp.StatusCode),
+		explicitRefusal := false
+		allowFallback := false
+
+		switch resp.StatusCode {
+		case http.StatusUnauthorized, http.StatusNotFound, http.StatusGone, http.StatusTooManyRequests:
+			explicitRefusal = true
+			allowFallback = false
+		case http.StatusForbidden:
+			peekBuf, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
+			explicitRefusal, allowFallback = classifyHTTP403Snippet(
+				resp.Header.Get("Content-Type"),
+				resp.Header.Get("Retry-After"),
+				string(peekBuf),
+			)
+		case http.StatusNotAcceptable, http.StatusUnsupportedMediaType:
+			allowFallback = true
+		}
+
+		return nil, allowFallback, &FetchError{
+			Category:        "http_status",
+			Domain:          domain,
+			HTTPStatus:      resp.StatusCode,
+			ExplicitRefusal: explicitRefusal,
+			Hint:            SuggestFetchHint("http_status", resp.StatusCode, ""),
+			Message:         fmt.Sprintf("subscription server returned HTTP status %d", resp.StatusCode),
 		}
 	}
 
 	// Guard against memory explosion with 15MB limit reader (+1 byte overflow sentinel)
 	body, err := io.ReadAll(io.LimitReader(resp.Body, maxSubResponseBytes+1))
 	if err != nil {
-		return nil, &FetchError{
+		return nil, false, &FetchError{
 			Category: classifyRawErrorString(err),
 			Domain:   domain,
 			Message:  fmt.Sprintf("failed to read response body for host %s: %s", domain, sanitizeNetworkErrDetail(err, urlStr, domain)),
@@ -354,10 +561,11 @@ func (f *Fetcher) doFetch(urlStr string, client *http.Client) (*FetchResult, err
 		}
 	}
 	if len(body) > maxSubResponseBytes {
-		return nil, &FetchError{
-			Category: "body_too_large",
-			Domain:   domain,
-			Message:  "subscription response exceeds 15MB limit (body_too_large)",
+		return nil, false, &FetchError{
+			Category:        "body_too_large",
+			Domain:          domain,
+			ExplicitRefusal: true,
+			Message:         "subscription response exceeds 15MB limit (body_too_large)",
 		}
 	}
 
@@ -390,7 +598,7 @@ func (f *Fetcher) doFetch(urlStr string, client *http.Client) (*FetchResult, err
 
 	trimmedBody := strings.TrimSpace(string(body))
 	if trimmedBody == "" {
-		return nil, &FetchError{
+		return nil, true, &FetchError{
 			Category: "empty_body",
 			Domain:   domain,
 			Hint:     SuggestFetchHint("empty_body", 0, ""),
@@ -400,7 +608,7 @@ func (f *Fetcher) doFetch(urlStr string, client *http.Client) (*FetchResult, err
 	lowTrimmed := strings.ToLower(trimmedBody)
 	if strings.HasPrefix(lowTrimmed, "<!doctype") || strings.HasPrefix(lowTrimmed, "<html") ||
 		(strings.Contains(lowTrimmed, "<html") && strings.Contains(lowTrimmed, "</body>")) {
-		return nil, &FetchError{
+		return nil, true, &FetchError{
 			Category: "parse_failed",
 			Domain:   domain,
 			Hint:     SuggestFetchHint("html_challenge", 0, ""),
@@ -410,7 +618,7 @@ func (f *Fetcher) doFetch(urlStr string, client *http.Client) (*FetchResult, err
 
 	nodes, err := ParseSubscription(body)
 	if err != nil {
-		return nil, &FetchError{
+		return nil, true, &FetchError{
 			Category: "parse_failed",
 			Domain:   domain,
 			Hint:     SuggestFetchHint("parse_failed", 0, err.Error()),
@@ -421,5 +629,5 @@ func (f *Fetcher) doFetch(urlStr string, client *http.Client) (*FetchResult, err
 
 	res.Nodes = nodes
 	res.NodeCount = len(nodes)
-	return res, nil
+	return res, false, nil
 }

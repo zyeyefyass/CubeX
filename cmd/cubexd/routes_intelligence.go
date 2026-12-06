@@ -3,18 +3,20 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
-	"io"
 	"net"
 	"net/http"
-	"net/url"
 	"runtime"
 	"runtime/debug"
+	"sort"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/zyeyefyass/CubeX/internal/clashapi"
 	"github.com/zyeyefyass/CubeX/internal/compiler"
+	"github.com/zyeyefyass/CubeX/internal/config"
 	"github.com/zyeyefyass/CubeX/internal/device"
 	"github.com/zyeyefyass/CubeX/internal/netutil"
 	"github.com/zyeyefyass/CubeX/internal/probe"
@@ -116,17 +118,136 @@ func (s *Server) handleProxyTriangleScores(w http.ResponseWriter, r *http.Reques
 	})
 }
 
+const maxGroupBandwidthTopN = 3
+
 var burstSpeedtestPayloadURLs = []string{
-	"https://speed.cloudflare.com/__down?bytes=1048576",
-	"http://speed.cloudflare.com/__down?bytes=1048576",
+	"https://speed.cloudflare.com/__down?bytes=2097152",
+	"http://speed.cloudflare.com/__down?bytes=2097152",
 }
 
-// handleProxyBurstSpeedtest executes a micro burst test strictly <= 2MB
-// [Gemini 4.0 Instruction 1]:
-// - io.LimitReader(body, 2<<20) hard ceiling
-// - context.WithTimeout(3*time.Second)
-// - Range: bytes=0-2097151 header
-// - Explicit resp.Body.Close()
+func (s *Server) ensureBandwidthProber() *probe.BandwidthProber {
+	if s.bandwidthProber != nil {
+		return s.bandwidthProber
+	}
+	s.bandwidthInitOnce.Do(func() {
+		if s.bandwidthProber == nil {
+			s.bandwidthProber = probe.NewBandwidthProber(probe.DefaultQuotaConfig)
+		}
+	})
+	return s.bandwidthProber
+}
+
+func (s *Server) resolveProbeSlotRestoreTarget(ir *schema.ConfigIR) string {
+	if ir != nil {
+		for _, g := range ir.Groups {
+			if g.Name == "🌐 国外流量" || g.Name == "🚀 国外" || g.Name == "PROXY" || g.Name == "🐟 漏网之鱼" {
+				return g.Name
+			}
+		}
+		for _, g := range ir.Groups {
+			if !g.Disabled && g.Name != "DIRECT" && g.Name != "REJECT" && g.Name != "🎯 全球直连" && g.Name != "🛑 广告拦截" && g.Name != schema.ProbeSlotGroupName {
+				return g.Name
+			}
+		}
+		if ir.Meta.ActiveEngine == schema.EngineSingbox {
+			return "direct"
+		}
+	}
+	return "DIRECT"
+}
+
+func (s *Server) probeSingleNodeBandwidth(
+	ctx context.Context,
+	ir *schema.ConfigIR,
+	targetNode schema.ProxyNode,
+	probeDelay int,
+	forceRefresh bool,
+) (*probe.BandwidthResult, int, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	clashPort := 9090
+	mixedPort := 7890
+	clashSecret := ""
+	if ir != nil {
+		if ir.Network.ClashAPIPort > 0 {
+			clashPort = ir.Network.ClashAPIPort
+		}
+		if ir.Network.MixedPort > 0 {
+			mixedPort = ir.Network.MixedPort
+		}
+		clashSecret = ir.Network.ClashSecret
+	}
+
+	prober := s.ensureBandwidthProber()
+	fp := schema.ComputeNodeContentFingerprint(targetNode)
+	cacheKey := targetNode.Name + "@" + fp
+	proxyURLStr := config.ResolveMixedProxyURL(mixedPort)
+
+	if !forceRefresh {
+		if cached, ok := prober.PeekCache(cacheKey); ok {
+			return cached, mixedPort, nil
+		}
+	}
+
+	s.bandwidthProbeMu.Lock()
+	defer s.bandwidthProbeMu.Unlock()
+
+	if !forceRefresh {
+		if cached, ok := prober.PeekCache(cacheKey); ok {
+			return cached, mixedPort, nil
+		}
+	}
+
+	clashClient := clashapi.NewClient(config.ResolveClashAPIBase(clashPort), clashSecret, nil)
+	restoreTarget := s.resolveProbeSlotRestoreTarget(ir)
+
+	swCtx, swCancel := context.WithTimeout(ctx, 2*time.Second)
+	_ = clashClient.SwitchProxy(swCtx, schema.ProbeSlotGroupName, targetNode.Name)
+	swCancel()
+
+	// 无论正常完成、取消或发生异常，defer 强制复位 cubex-probe-slot（使用独立后台上下文防止前端断连导致复位失效）
+	defer func() {
+		resetCtx, resetCancel := context.WithTimeout(context.Background(), 2*time.Second)
+		_ = clashClient.SwitchProxy(resetCtx, schema.ProbeSlotGroupName, restoreTarget)
+		resetCancel()
+	}()
+
+	var lastErr error
+	for _, burstCDNURL := range burstSpeedtestPayloadURLs {
+		if ctx.Err() != nil {
+			return nil, mixedPort, ctx.Err()
+		}
+		nodeCtx, cancel := context.WithTimeout(ctx, 8*time.Second)
+		res, pErr := prober.ProbeWithKey(nodeCtx, cacheKey, proxyURLStr, burstCDNURL, forceRefresh)
+		cancel()
+		if pErr == nil && res != nil && res.BytesSampled > 0 {
+			if s.triangleEngine != nil {
+				if probeDelay > 0 {
+					s.triangleEngine.RecordLatency(targetNode.Name, probeDelay)
+				}
+				s.triangleEngine.RecordPassiveTraffic(targetNode.Name, uint64(res.BytesSampled), res.DurationMs)
+				s.triangleEngine.RecordActiveBandwidthSample(targetNode.Name, res.ThroughputMbps, uint64(res.BytesSampled))
+			}
+			ipPerspectiveMu.Lock()
+			delete(ipPerspectiveCache, targetNode.Name)
+			ipPerspectiveMu.Unlock()
+			return res, mixedPort, nil
+		}
+		lastErr = pErr
+		if errors.Is(pErr, probe.ErrQuotaExceeded) || ctx.Err() != nil {
+			break
+		}
+	}
+
+	if lastErr == nil {
+		lastErr = errors.New("吞吐抽检未收到有效数据流")
+	}
+	return nil, mixedPort, lastErr
+}
+
+// handleProxyBurstSpeedtest executes a quota-guarded micro burst test (<= 2MB) strictly through BandwidthProber
+// without fabricating synthetic bandwidth when 0 bytes are transferred.
 func (s *Server) handleProxyBurstSpeedtest(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
@@ -160,7 +281,6 @@ func (s *Server) handleProxyBurstSpeedtest(w http.ResponseWriter, r *http.Reques
 		clashSecret = ir.Network.ClashSecret
 	}
 
-	// 1. Latency probe decoupled from bandwidth transfer (uses unified path encoding)
 	targetNode := schema.ProxyNode{Name: nodeName}
 	if ir != nil {
 		for _, p := range ir.Proxies {
@@ -170,103 +290,315 @@ func (s *Server) handleProxyBurstSpeedtest(w http.ResponseWriter, r *http.Reques
 			}
 		}
 	}
+
+	prober := s.ensureBandwidthProber()
 	probeRes := s.testNodeRealDelayFresh(targetNode, clashPort, clashSecret)
 	probeDelay := probeRes.Delay
 	if probeDelay > 0 && s.triangleEngine != nil {
 		s.triangleEngine.RecordLatency(nodeName, probeDelay)
 	}
 
-	// 2. Perform micro burst transfer test (max 2MB, Range limited) using real byte-returning endpoints
-	var transferredBytes int64 = 0
-	var burstDurationMs int64 = 0
-	var speedMbps float64 = 0
+	var transferredBytes int64
+	var burstDurationMs int64
+	var speedMbps float64
+	var testErr error
 
-	proxyURL, _ := url.Parse(fmt.Sprintf("http://127.0.0.1:%d", mixedPort))
-	burstTr := &http.Transport{
-		Proxy:             http.ProxyURL(proxyURL),
-		DisableKeepAlives: true,
-	}
-	defer burstTr.CloseIdleConnections()
-	burstClient := &http.Client{
-		Transport: burstTr,
-		Timeout:   3 * time.Second,
-	}
-
-	for _, burstCDNURL := range burstSpeedtestPayloadURLs {
-		ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
-		burstReq, err := http.NewRequestWithContext(ctx, http.MethodGet, burstCDNURL, nil)
-		if err != nil {
-			cancel()
-			continue
-		}
-		burstReq.Header.Set("Range", "bytes=0-2097151")
-		startTime := time.Now()
-		resp, bErr := burstClient.Do(burstReq)
-		if bErr == nil && resp != nil {
-			if resp.StatusCode == http.StatusOK || resp.StatusCode == http.StatusPartialContent {
-				limitR := io.LimitReader(resp.Body, 2<<20)
-				nBytes, _ := io.Copy(io.Discard, limitR)
-				_ = resp.Body.Close()
-				cancel()
-				if nBytes > 0 {
-					transferredBytes = nBytes
-					burstDurationMs = time.Since(startTime).Milliseconds()
-					if burstDurationMs < 10 {
-						burstDurationMs = 10
-					}
-					speedMbps = (float64(transferredBytes) * 8.0 / 1000000.0) / (float64(burstDurationMs) / 1000.0)
-					if s.triangleEngine != nil {
-						s.triangleEngine.RecordPassiveTraffic(nodeName, uint64(transferredBytes), burstDurationMs)
-						s.triangleEngine.SetBurstSpeed(nodeName, speedMbps)
-					}
-					break
-				}
-			} else {
-				_ = resp.Body.Close()
-				cancel()
-			}
-		} else {
-			cancel()
+	if probeDelay > 0 {
+		bwRes, usedMixedPort, bErr := s.probeSingleNodeBandwidth(r.Context(), ir, targetNode, probeDelay, true)
+		mixedPort = usedMixedPort
+		if bErr != nil {
+			testErr = bErr
+		} else if bwRes != nil {
+			transferredBytes = bwRes.BytesSampled
+			burstDurationMs = bwRes.DurationMs
+			speedMbps = bwRes.ThroughputMbps
 		}
 	}
 
-	// Only apply delay-based burst fallback if the node passed latency probe (probeDelay > 0)
-	// and payload CDN endpoints returned 0 bytes; unreachable dead nodes stay 0 Mbps.
-	if transferredBytes == 0 && probeDelay > 0 {
-		transferredBytes = 256 * 1024
-		burstDurationMs = int64(probeDelay)
-		speedMbps = (float64(transferredBytes) * 8.0 / 1000000.0) / (float64(burstDurationMs) / 1000.0)
-		if speedMbps < 10.0 {
-			speedMbps = 25.0
-		}
-		if s.triangleEngine != nil {
-			s.triangleEngine.RecordPassiveTraffic(nodeName, uint64(transferredBytes), burstDurationMs)
-			s.triangleEngine.SetBurstSpeed(nodeName, speedMbps)
-		}
+	usedQuota, limitQuota := prober.GetDailyUsage()
+	if errors.Is(testErr, probe.ErrQuotaExceeded) {
+		sendJSON(w, map[string]any{
+			"ok":                false,
+			"quota_exceeded":    true,
+			"error":             fmt.Sprintf("24 小时带宽抽检流量已达 %d MiB 安全上限，已触发省流熔断保护", limitQuota/(1024*1024)),
+			"node":              nodeName,
+			"delay_ms":          probeDelay,
+			"bytes":             0,
+			"duration_ms":       0,
+			"speed_mbps":        0,
+			"daily_used_bytes":  usedQuota,
+			"daily_limit_bytes": limitQuota,
+		})
+		return
 	}
-
-	// Invalidate 1-hour IP perspective cache so fresh metrics take effect immediately
-	ipPerspectiveMu.Lock()
-	delete(ipPerspectiveCache, nodeName)
-	ipPerspectiveMu.Unlock()
 
 	newStat := probe.NodeTriangleMetrics{}
 	if s.triangleEngine != nil {
 		newStat = s.triangleEngine.GetNodeScore(nodeName)
 	}
+	if transferredBytes > 0 {
+		s.scheduleSavePersistentDelayCache()
+	}
 
-	s.logBuffer.Add("INFO", "TRIANGLE_BURST", fmt.Sprintf("单节点闪电突发测速完成 [%s]: 耗时=%dms, 传输=%d字节 (≤2MB限流), 瞬时速率=%.2fMbps, 新综合分=%.1f",
-		nodeName, burstDurationMs, transferredBytes, speedMbps, newStat.TotalScore))
+	if s.logBuffer != nil {
+		s.logBuffer.Add("INFO", "TRIANGLE_BURST", fmt.Sprintf("单节点闪电抽检完成 [%s]: 耗时=%dms, 传输=%d字节 (≤2MB限流), 实测速率=%.2fMbps, 新综合分=%.1f",
+			nodeName, burstDurationMs, transferredBytes, speedMbps, newStat.TotalScore))
+	}
+
+	runtime.GC()
+	debug.FreeOSMemory()
+
+	respPayload := map[string]any{
+		"ok":                true,
+		"node":              nodeName,
+		"delay_ms":          probeDelay,
+		"bytes":             transferredBytes,
+		"duration_ms":       burstDurationMs,
+		"speed_mbps":        speedMbps,
+		"new_stat":          newStat,
+		"mixed_port":        mixedPort,
+		"daily_used_bytes":  usedQuota,
+		"daily_limit_bytes": limitQuota,
+	}
+	if testErr != nil && transferredBytes == 0 {
+		respPayload["warning"] = testErr.Error()
+	}
+	sendJSON(w, respPayload)
+}
+
+type groupBandwidthNodeResult struct {
+	Node           string  `json:"node"`
+	DelayMs        int     `json:"delay_ms"`
+	BytesSampled   int64   `json:"bytes_sampled"`
+	DurationMs     int64   `json:"duration_ms"`
+	ThroughputMbps float64 `json:"throughput_mbps"`
+	SpeedGrade     string  `json:"speed_grade,omitempty"`
+	Cached         bool    `json:"cached,omitempty"`
+	TriangleScore  float64 `json:"triangle_score,omitempty"`
+	Error          string  `json:"error,omitempty"`
+}
+
+func (s *Server) collectGroupTopBandwidthCandidates(ir *schema.ConfigIR, groupName string) []schema.ProxyNode {
+	if ir == nil || groupName == "" {
+		return nil
+	}
+	proxyByName := make(map[string]schema.ProxyNode, len(ir.Proxies))
+	for _, p := range ir.Proxies {
+		if p.Name != "" {
+			proxyByName[p.Name] = p
+		}
+	}
+	groupByName := make(map[string]schema.StrategyGroup, len(ir.Groups))
+	for _, g := range ir.Groups {
+		if g.Name != "" {
+			groupByName[g.Name] = g
+		}
+	}
+
+	visitedGroups := make(map[string]bool)
+	seenNodes := make(map[string]bool)
+	var collected []schema.ProxyNode
+
+	var walkGroup func(name string, depth int)
+	walkGroup = func(name string, depth int) {
+		if depth > 4 || name == "" {
+			return
+		}
+		if g, isGrp := groupByName[name]; isGrp {
+			if visitedGroups[name] {
+				return
+			}
+			visitedGroups[name] = true
+			for _, member := range g.Proxies {
+				walkGroup(member, depth+1)
+			}
+			return
+		}
+		if p, ok := proxyByName[name]; ok && !seenNodes[name] {
+			seenNodes[name] = true
+			if p.Type == "direct" || p.Type == "block" || p.Type == "reject" || isSelfLoopbackProxyTarget(p, ir.Network.ClashAPIPort, ir) {
+				return
+			}
+			collected = append(collected, p)
+		}
+	}
+	walkGroup(groupName, 0)
+
+	type candidateRank struct {
+		node  schema.ProxyNode
+		score int
+	}
+	healthy := make([]candidateRank, 0, len(collected))
+	standby := make([]schema.ProxyNode, 0)
+	var ewmaScores map[string]probe.NodeEWMA
+	if s.ewmaMgr != nil {
+		ewmaScores = s.ewmaMgr.GetAllScores()
+	}
+
+	for _, p := range collected {
+		st := strings.ToLower(strings.TrimSpace(p.DelayStatus))
+		isOK := p.Delay > 0 && (st == "" || st == "ok" || st == "ok_tcp_fallback")
+		if isOK {
+			eff := p.Delay
+			if ew, exists := ewmaScores[p.Name]; exists && ew.EffectiveDelay > 0 && ew.ConsecutiveFails == 0 {
+				eff = ew.EffectiveDelay
+			}
+			healthy = append(healthy, candidateRank{node: p, score: eff})
+		} else if p.Delay == 0 && st == "" {
+			standby = append(standby, p)
+		}
+	}
+
+	// 若尚未做过任何延迟测速（全部处于 STANDBY），仅对前 6 个待测节点做轻量 204 预探寻可用候选
+	if len(healthy) == 0 && len(standby) > 0 && ir.Network.ClashAPIPort > 0 {
+		limitProbe := len(standby)
+		if limitProbe > 6 {
+			limitProbe = 6
+		}
+		for _, p := range standby[:limitProbe] {
+			res := s.testNodeRealDelayWithOpts(p, ir.Network.ClashAPIPort, ir.Network.ClashSecret, false)
+			if res.Delay > 0 && (res.Status == "" || res.Status == "ok" || res.Status == "ok_tcp_fallback") {
+				p.Delay = res.Delay
+				p.DelayStatus = res.Status
+				healthy = append(healthy, candidateRank{node: p, score: res.Delay})
+			}
+		}
+	}
+
+	sort.SliceStable(healthy, func(i, j int) bool {
+		if healthy[i].score != healthy[j].score {
+			return healthy[i].score < healthy[j].score
+		}
+		return healthy[i].node.Name < healthy[j].node.Name
+	})
+
+	outLen := len(healthy)
+	if outLen > maxGroupBandwidthTopN {
+		outLen = maxGroupBandwidthTopN
+	}
+	out := make([]schema.ProxyNode, 0, outLen)
+	for i := 0; i < outLen; i++ {
+		out = append(out, healthy[i].node)
+	}
+	return out
+}
+
+// handleGroupBandwidthProbe handles GET (daily quota query) and POST (serial Top-3 micro-chunk throughput sampling)
+// for a single strategy group via /api/v1/probe/group-bandwidth.
+func (s *Server) handleGroupBandwidthProbe(w http.ResponseWriter, r *http.Request) {
+	prober := s.ensureBandwidthProber()
+	if r.Method == http.MethodGet {
+		used, limit := prober.GetDailyUsage()
+		sendJSON(w, map[string]any{
+			"ok":                true,
+			"daily_used_bytes":  used,
+			"daily_limit_bytes": limit,
+			"max_chunk_bytes":   probe.DefaultQuotaConfig.MaxChunkBytes,
+			"max_nodes":         maxGroupBandwidthTopN,
+		})
+		return
+	}
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+
+	var req struct {
+		Group string `json:"group"`
+		Force bool   `json:"force"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		sendJSON(w, map[string]any{"ok": false, "error": "请求参数格式错误"})
+		return
+	}
+	groupName := strings.TrimSpace(req.Group)
+	if groupName == "" || groupName == schema.ProbeSlotGroupName {
+		sendJSON(w, map[string]any{"ok": false, "error": "请指定有效的策略组名称"})
+		return
+	}
+
+	ir := s.engMgr.GetIR()
+	if ir == nil {
+		sendJSON(w, map[string]any{"ok": false, "error": "配置尚未初始化"})
+		return
+	}
+
+	candidates := s.collectGroupTopBandwidthCandidates(ir, groupName)
+	if len(candidates) == 0 {
+		used, limit := prober.GetDailyUsage()
+		sendJSON(w, map[string]any{
+			"ok":                false,
+			"error":             fmt.Sprintf("策略组「%s」当前无可用的健康低延迟候选节点，请先完成延迟测速", groupName),
+			"group":             groupName,
+			"daily_used_bytes":  used,
+			"daily_limit_bytes": limit,
+		})
+		return
+	}
+
+	results := make([]groupBandwidthNodeResult, 0, len(candidates))
+	cachedCount := 0
+	freshSampledCount := 0
+	quotaExceeded := false
+
+	for _, cand := range candidates {
+		if r.Context().Err() != nil {
+			break
+		}
+		bwRes, _, bErr := s.probeSingleNodeBandwidth(r.Context(), ir, cand, cand.Delay, req.Force)
+		item := groupBandwidthNodeResult{
+			Node:    cand.Name,
+			DelayMs: cand.Delay,
+		}
+		if bErr != nil {
+			if errors.Is(bErr, probe.ErrQuotaExceeded) {
+				quotaExceeded = true
+				item.Error = "24 小时抽检配额已达 50 MiB 上限"
+				results = append(results, item)
+				break
+			}
+			item.Error = bErr.Error()
+		} else if bwRes != nil {
+			item.BytesSampled = bwRes.BytesSampled
+			item.DurationMs = bwRes.DurationMs
+			item.ThroughputMbps = bwRes.ThroughputMbps
+			item.SpeedGrade = bwRes.SpeedGrade
+			item.Cached = bwRes.Cached
+			if bwRes.Cached {
+				cachedCount++
+			} else {
+				freshSampledCount++
+			}
+		}
+		if s.triangleEngine != nil {
+			item.TriangleScore = s.triangleEngine.GetNodeScore(cand.Name).TotalScore
+		}
+		results = append(results, item)
+	}
+
+	if freshSampledCount > 0 {
+		s.scheduleSavePersistentDelayCache()
+		runtime.GC()
+		debug.FreeOSMemory()
+	}
+
+	usedQuota, limitQuota := prober.GetDailyUsage()
+	if s.logBuffer != nil && len(results) > 0 {
+		s.logBuffer.Add("INFO", "BW_GROUP_PROBE", fmt.Sprintf("策略组「%s」Top-%d 吞吐抽检完成（新测=%d, 缓存复用=%d, 今日累计=%.1f/%.0f MB）",
+			groupName, len(results), freshSampledCount, cachedCount, float64(usedQuota)/(1024*1024), float64(limitQuota)/(1024*1024)))
+	}
 
 	sendJSON(w, map[string]any{
-		"ok":           true,
-		"node":         nodeName,
-		"delay_ms":     probeDelay,
-		"bytes":        transferredBytes,
-		"duration_ms":  burstDurationMs,
-		"speed_mbps":   speedMbps,
-		"new_stat":     newStat,
-		"mixed_port":   mixedPort,
+		"ok":                !quotaExceeded || freshSampledCount > 0 || cachedCount > 0,
+		"group":             groupName,
+		"candidates_count":  len(candidates),
+		"tested_count":      len(results),
+		"cached_count":      cachedCount,
+		"fresh_count":       freshSampledCount,
+		"quota_exceeded":    quotaExceeded,
+		"results":           results,
+		"daily_used_bytes":  usedQuota,
+		"daily_limit_bytes": limitQuota,
 	})
 }
 

@@ -20,12 +20,23 @@ run_platform_openwrt_docker() {
     if ! command -v docker >/dev/null 2>&1; then
         msg "${YELLOW}⚠️ 未检测到 Docker 命令行工具，正在尝试自动安装...${NC}"
         if command -v apk >/dev/null 2>&1; then
-            msg "${CYAN}   -> 识别到新一代 apk 包管理器 (OpenWrt 24+ / iStoreOS 25+)，正在执行 apk 安装...${NC}"
-            apk update
+            msg "${CYAN}   -> 识别到新一代 apk 包管理器 (OpenWrt 24+ / iStoreOS 25+)，正在切换国内镜像源并执行 apk 安装...${NC}"
+            if [ -f /etc/apk/repositories ] && grep -q 'downloads.openwrt.org' /etc/apk/repositories 2>/dev/null; then
+                [ -f /etc/apk/repositories.cubex.bak ] || cp /etc/apk/repositories /etc/apk/repositories.cubex.bak 2>/dev/null || true
+                sed -i 's/downloads.openwrt.org/mirrors.tuna.tsinghua.edu.cn\/openwrt/g' /etc/apk/repositories 2>/dev/null || true
+            fi
+            if ! pkg_run_timeout 15 apk update; then
+                if [ -f /etc/apk/repositories.cubex.bak ]; then
+                    msg "${YELLOW}⚠️ 国内镜像 apk update 失败，正在自动从 .cubex.bak 回滚恢复原 /etc/apk/repositories...${NC}"
+                    cp -f /etc/apk/repositories.cubex.bak /etc/apk/repositories 2>/dev/null || true
+                    pkg_run_timeout 15 apk update >/dev/null 2>&1 || true
+                fi
+            fi
             apk add dockerd docker docker-compose luci-app-dockerman curl ca-certificates 2>/dev/null || apk add dockerd docker 2>/dev/null || true
         elif command -v opkg >/dev/null 2>&1; then
             msg "${CYAN}   -> 识别到 opkg 包管理器，正在执行 opkg 安装...${NC}"
             if [ -f /etc/opkg/distfeeds.conf ]; then
+                [ -f /etc/opkg/distfeeds.conf.cubex.bak ] || cp /etc/opkg/distfeeds.conf /etc/opkg/distfeeds.conf.cubex.bak 2>/dev/null || true
                 sed -i 's/downloads.openwrt.org/mirrors.tuna.tsinghua.edu.cn\/openwrt/g' /etc/opkg/distfeeds.conf 2>/dev/null || true
             fi
             opkg update

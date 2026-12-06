@@ -531,6 +531,7 @@ func (s *Server) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/v1/ha/drain", s.handleHADrain)
 	mux.HandleFunc("/api/v1/probe/ewma/matrix", s.handleEWMAMatrix)
 	mux.HandleFunc("/api/v1/probe/switch-history", s.handleSwitchHistory)
+	mux.HandleFunc("/api/v1/probe/group-bandwidth", s.handleGroupBandwidthProbe)
 	mux.HandleFunc("/api/v1/upstream/matrix", s.handleUpstreamMatrix)
 	mux.HandleFunc("/api/v1/upstream/upgrade", s.handleUpstreamUpgrade)
 

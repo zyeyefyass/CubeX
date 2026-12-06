@@ -40,6 +40,9 @@ const (
 	ModeRule   ProxyMode = "rule"
 	ModeGlobal ProxyMode = "global"
 	ModeDirect ProxyMode = "direct"
+
+	// ProbeSlotGroupName 为控制面低开销吞吐抽检专用隔离选择器（仅通过双栈环回源路由命中，对前端策略组列表隐藏）。
+	ProbeSlotGroupName = "cubex-probe-slot"
 )
 
 // ConfigIR is the Universal Intermediate Representation for CubeX.

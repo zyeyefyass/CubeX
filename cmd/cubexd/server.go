@@ -293,6 +293,7 @@ func NewServer(dir string, listenAddr string) (*Server, error) {
 		authMgr:            NewConsoleAuthManager(dir),
 		ewmaMgr:            probe.NewEWMAManager(),
 		triangleEngine:     probe.NewTriangleEngine(0.40, 0.30, 0.30),
+		bandwidthProber:    probe.NewBandwidthProber(probe.DefaultQuotaConfig),
 		switchHistory:      probe.NewSwitchHistoryRing(64),
 
 		logBuffer:    logBuffer,
@@ -1077,6 +1078,9 @@ type Server struct {
 	userOverrideMgr    *compiler.UserOverrideManager
 	stallDetector      *probe.PassiveStallDetector
 	triangleEngine     *probe.TriangleEngine
+	bandwidthProber    *probe.BandwidthProber
+	bandwidthProbeMu   sync.Mutex
+	bandwidthInitOnce  sync.Once
 	staleFlowKiller    *dataplane.StaleFlowKiller
 	circuitBreaker     *probe.PassiveCircuitBreaker
 	failOpenCtrl       *dataplane.FailOpenController

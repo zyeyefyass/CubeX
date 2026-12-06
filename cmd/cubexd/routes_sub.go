@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"github.com/zyeyefyass/CubeX/internal/adblock"
 	"github.com/zyeyefyass/CubeX/internal/compiler"
+	"github.com/zyeyefyass/CubeX/internal/config"
 	"github.com/zyeyefyass/CubeX/internal/dnsrewrite"
 	"github.com/zyeyefyass/CubeX/internal/netutil"
 	"github.com/zyeyefyass/CubeX/internal/schema"
@@ -97,6 +98,47 @@ type subSyncFailureItem struct {
 	UsedProxy  bool   `json:"used_proxy,omitempty"`
 	Error      string `json:"error"`
 	Hint       string `json:"hint,omitempty"`
+}
+
+// resolveReadyLocalMixedProxy 在订阅直连失败前轻量化先验自检本地核心存活、存在真实出站节点与 MixedPort TCP 监听就绪。
+func (s *Server) resolveReadyLocalMixedProxy(ctx context.Context) (string, bool) {
+	if s == nil || s.engMgr == nil {
+		return "", false
+	}
+	if !s.engMgr.IsCoreReady() || s.engMgr.GetCurrentProcPID() <= 0 {
+		return "", false
+	}
+	ir := s.engMgr.GetIR()
+	if ir == nil || ir.Meta.ProxyPaused || ir.Meta.ProxyMode == schema.ModeDirect {
+		return "", false
+	}
+	hasRealProxy := false
+	for _, p := range ir.Proxies {
+		if p.Type != "" && p.Type != "direct" && p.Type != "block" && p.Type != "reject" {
+			hasRealProxy = true
+			break
+		}
+	}
+	if !hasRealProxy {
+		return "", false
+	}
+	mixedHostPort := config.ResolveMixedProxyAddr(ir.Network.MixedPort)
+	if mixedHostPort == "" {
+		return "", false
+	}
+	d := net.Dialer{Timeout: 80 * time.Millisecond}
+	conn, err := d.DialContext(ctx, "tcp", mixedHostPort)
+	if err != nil {
+		return "", false
+	}
+	_ = conn.Close()
+	return config.ResolveMixedProxyURL(ir.Network.MixedPort), true
+}
+
+func (s *Server) newSubFetcher() *sub.Fetcher {
+	return sub.NewFetcherWithOptions(sub.FetchOptions{
+		ProxyReadyCheck: s.resolveReadyLocalMixedProxy,
+	})
 }
 
 func clearSubErrorRecord(subRec *schema.Subscription) {
@@ -294,19 +336,21 @@ func (s *Server) handleSubAdd(w http.ResponseWriter, r *http.Request) {
 
 	} else if strings.HasPrefix(req.URL, "http://") || strings.HasPrefix(req.URL, "https://") {
 
-		fetcher := sub.NewFetcher()
+		fetcher := s.newSubFetcher()
 
 		var err error
 
-		res, err = fetcher.Fetch(req.URL)
+		res, err = fetcher.FetchWithContext(r.Context(), req.URL)
 
 		if err != nil {
-			cat, dom, usedProxy := sub.ClassifyFetchError(err)
+			cat, dom, usedProxy, httpStatus, hint := sub.ClassifyFetchErrorDetails(err)
 			sendJSON(w, map[string]any{
 				"status":         "error",
 				"error":          err.Error(),
 				"error_category": cat,
 				"error_domain":   dom,
+				"http_status":    httpStatus,
+				"error_hint":     hint,
 				"used_proxy":     usedProxy,
 			})
 
@@ -481,7 +525,7 @@ func (s *Server) handleSubBatchAdd(w http.ResponseWriter, r *http.Request) {
 	}
 	var fetchedItems []fetchedSubItem
 	var failedItems []map[string]string
-	fetcher := sub.NewFetcher()
+	fetcher := s.newSubFetcher()
 
 	for _, item := range req.Items {
 		rawURL := strings.TrimSpace(item.URL)
@@ -489,7 +533,7 @@ func (s *Server) handleSubBatchAdd(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		name := strings.TrimSpace(item.Name)
-		res, err := fetcher.Fetch(rawURL)
+		res, err := fetcher.FetchWithContext(r.Context(), rawURL)
 		if err != nil || res == nil || res.NodeCount == 0 || len(res.Nodes) == 0 {
 			cat, dom, _, httpCode, hint := sub.ClassifyFetchErrorDetails(err)
 			if cat == "" {
@@ -1494,9 +1538,9 @@ func (s *Server) handleSubEdit(w http.ResponseWriter, r *http.Request) {
 
 	// 2. 若 URL 发生变化，则向新地址拉取节点并校验解析
 
-	fetcher := sub.NewFetcher()
+	fetcher := s.newSubFetcher()
 
-	res, err := fetcher.Fetch(req.URL)
+	res, err := fetcher.FetchWithContext(r.Context(), req.URL)
 
 	if err != nil || res == nil || res.NodeCount == 0 {
 
@@ -1697,7 +1741,7 @@ func (s *Server) handleSubUpdate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	fetcher := sub.NewFetcher()
+	fetcher := s.newSubFetcher()
 	totalNodes := 0
 	var updatedProxies []schema.ProxyNode
 	nextSubs := make([]schema.Subscription, len(ir.Subscriptions))
@@ -1737,7 +1781,7 @@ func (s *Server) handleSubUpdate(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 
-		res, err := fetcher.Fetch(nextSubs[i].URL)
+		res, err := fetcher.FetchWithContext(r.Context(), nextSubs[i].URL)
 		if err == nil && res != nil && res.NodeCount > 0 && len(res.Nodes) > 0 {
 			if !req.Force && oldSubCount >= 10 && len(res.Nodes) < int(float64(oldSubCount)*0.30) {
 				singleDropMsg = fmt.Sprintf("订阅「%s」节点异常暴跌 (%d -> %d)，已触发单订阅熔断并保留现有节点", nextSubs[i].Name, oldSubCount, len(res.Nodes))
@@ -1914,7 +1958,7 @@ func (s *Server) updateAllSubscriptionsWithFailures() (int, int, []subSyncFailur
 		return 0, 0, nil, fmt.Errorf("IR not initialized")
 	}
 
-	fetcher := sub.NewFetcher()
+	fetcher := s.newSubFetcher()
 	totalNodes := 0
 	subsUpdated := 0
 	var failedItems []subSyncFailureItem
@@ -1948,7 +1992,7 @@ func (s *Server) updateAllSubscriptionsWithFailures() (int, int, []subSyncFailur
 			continue
 		}
 
-		res, err := fetcher.Fetch(nextSubs[i].URL)
+		res, err := fetcher.FetchWithContext(context.Background(), nextSubs[i].URL)
 		oldNodes := oldBySub[nextSubs[i].ID]
 		prevCount := len(oldNodes)
 		if err == nil && res != nil && res.NodeCount > 0 && len(res.Nodes) > 0 {

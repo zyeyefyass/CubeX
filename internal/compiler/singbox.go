@@ -1732,11 +1732,15 @@ func BuildSingBoxWithResolvConfAndSlot(ir *schema.ConfigIR, resolvConfPath strin
 
 	validOutbounds["REJECT"] = true
 
+	compiledProxyTags := make([]string, 0, len(outbounds))
 	for _, ob := range outbounds {
 
 		if tag, ok := ob["tag"].(string); ok && tag != "" {
 
 			validOutbounds[tag] = true
+			if obType, _ := ob["type"].(string); obType != "direct" && obType != "block" && obType != "dns" && tag != "direct" && tag != "block" && tag != "dns-out" {
+				compiledProxyTags = append(compiledProxyTags, tag)
+			}
 
 		}
 
@@ -1944,6 +1948,31 @@ func BuildSingBoxWithResolvConfAndSlot(ir *schema.ConfigIR, resolvConfPath strin
 
 	}
 
+	defaultSlot := "direct"
+	if foreignDetour != "" && foreignDetour != "direct" && foreignDetour != "DIRECT" && foreignDetour != "block" && foreignDetour != "REJECT" && validOutbounds[foreignDetour] {
+		defaultSlot = foreignDetour
+	}
+	probeSlotMembers := make([]string, 0, len(compiledProxyTags)+1)
+	if defaultSlot != "" {
+		probeSlotMembers = append(probeSlotMembers, defaultSlot)
+	}
+	for _, tag := range compiledProxyTags {
+		if tag != "" && tag != defaultSlot {
+			probeSlotMembers = append(probeSlotMembers, tag)
+		}
+	}
+	if len(probeSlotMembers) == 0 {
+		probeSlotMembers = append(probeSlotMembers, "direct")
+		defaultSlot = "direct"
+	}
+	outbounds = append(outbounds, map[string]any{
+		"tag":       schema.ProbeSlotGroupName,
+		"type":      "selector",
+		"outbounds": probeSlotMembers,
+		"default":   defaultSlot,
+	})
+	validOutbounds[schema.ProbeSlotGroupName] = true
+
 	cfg["outbounds"] = outbounds
 
 	// 4. Route Section with Adaptive sing-box Rule-Sets (.srs)
@@ -2066,6 +2095,15 @@ func BuildSingBoxWithResolvConfAndSlot(ir *schema.ConfigIR, resolvConfPath strin
 		routeRules = append(routeRules, map[string]any{
 			"domain":   ddnsDirectList,
 			"outbound": "direct",
+		})
+	}
+
+	if hasProxyPath && validOutbounds[schema.ProbeSlotGroupName] {
+		// 控制面双栈环回隔离规则：仅 127.0.0.0/8 与 ::1/128 访问 speed.cloudflare.com 走隔离抽检槽位，零影响局域网终端
+		routeRules = append(routeRules, map[string]any{
+			"source_ip_cidr": []string{"127.0.0.0/8", "::1/128"},
+			"domain":         []string{"speed.cloudflare.com"},
+			"outbound":       schema.ProbeSlotGroupName,
 		})
 	}
 

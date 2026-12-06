@@ -71,36 +71,47 @@ func NewBandwidthProber(cfg QuotaConfig) *BandwidthProber {
 	}
 }
 
-// Probe evaluates downstream throughput through proxyURL using a range request.
+// Probe evaluates downstream throughput through proxyURL using a range request (legacy key=proxyURL wrapper).
 func (p *BandwidthProber) Probe(ctx context.Context, proxyURL, testTargetURL string, forceRefresh bool) (*BandwidthResult, error) {
+	return p.ProbeWithKey(ctx, proxyURL, proxyURL, testTargetURL, forceRefresh)
+}
+
+// ProbeWithKey evaluates downstream throughput through local mixed-port proxyURL while caching by isolated node/fingerprint cacheKey.
+// Standard HTTP proxy transport connects directly to proxyURL and passes host via CONNECT so DNS is never pre-resolved locally.
+func (p *BandwidthProber) ProbeWithKey(ctx context.Context, cacheKey, proxyURL, testTargetURL string, forceRefresh bool) (*BandwidthResult, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	if testTargetURL == "" {
 		testTargetURL = "https://speed.cloudflare.com/__down?bytes=2097152"
 	}
-
-	p.mu.Lock()
-	// Reset daily quota at 24h boundary
-	if time.Since(p.lastReset) > 24*time.Hour {
-		p.dailyUsage = 0
-		p.lastReset = time.Now()
+	if cacheKey == "" {
+		cacheKey = proxyURL
 	}
 
-	// Check cache
+	p.mu.Lock()
+	p.resetDailyWindowLocked()
+
+	// Check 6h cache keyed by isolated node/fingerprint key
 	if !forceRefresh {
-		if cached, ok := p.cache[proxyURL]; ok && time.Since(cached.TestedAt) < p.cfg.CacheTTL {
+		if cached, ok := p.cache[cacheKey]; ok && time.Since(cached.TestedAt) < p.cfg.CacheTTL {
 			p.mu.Unlock()
 			cached.Cached = true
 			return &cached, nil
 		}
 	}
 
-	// Check daily quota
+	// Enforce 24h global daily quota ceiling before opening any network transfer
 	if p.dailyUsage+p.cfg.MaxChunkBytes > p.cfg.DailyQuotaBytes {
 		p.mu.Unlock()
 		return nil, ErrQuotaExceeded
 	}
 	p.mu.Unlock()
 
-	// Configure HTTP client with proxy
+	// Configure HTTP client using explicit proxy URL (no local DialContext DNS resolution for target host)
 	transport := &http.Transport{
 		TLSClientConfig:   &tls.Config{InsecureSkipVerify: true},
 		DisableKeepAlives: true,
@@ -123,13 +134,16 @@ func (p *BandwidthProber) Probe(ctx context.Context, proxyURL, testTargetURL str
 	if err != nil {
 		return nil, err
 	}
-	// Range request: 0 to MaxChunkBytes-1
+	// Range request: 0 to MaxChunkBytes-1 (<= 2 MiB hard guard)
 	req.Header.Set("Range", fmt.Sprintf("bytes=0-%d", p.cfg.MaxChunkBytes-1))
-	req.Header.Set("User-Agent", "CubeX-Probe/5.5")
+	req.Header.Set("User-Agent", "CubeX-Probe/10.2")
 
 	t0 := time.Now()
 	resp, err := client.Do(req)
 	if err != nil {
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
 		return nil, fmt.Errorf("probe request failed: %w", err)
 	}
 	defer netutil.DrainAndCloseBody(resp)
@@ -138,12 +152,14 @@ func (p *BandwidthProber) Probe(ctx context.Context, proxyURL, testTargetURL str
 		return nil, fmt.Errorf("server returned unexpected status %d", resp.StatusCode)
 	}
 
-	// Read up to MaxChunkBytes
 	limitReader := io.LimitReader(resp.Body, p.cfg.MaxChunkBytes)
 	buf := make([]byte, 32*1024)
 	var totalRead int64
 
 	for {
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
 		n, rErr := limitReader.Read(buf)
 		if n > 0 {
 			totalRead += int64(n)
@@ -152,17 +168,25 @@ func (p *BandwidthProber) Probe(ctx context.Context, proxyURL, testTargetURL str
 			if rErr == io.EOF {
 				break
 			}
+			if ctx.Err() != nil {
+				return nil, ctx.Err()
+			}
 			return nil, fmt.Errorf("probe read failed: %w", rErr)
 		}
 	}
 
+	if totalRead <= 0 {
+		return nil, errors.New("bandwidth probe returned 0 bytes")
+	}
+
 	duration := time.Since(t0)
-	if duration <= 0 {
-		duration = time.Millisecond
+	if duration < 10*time.Millisecond {
+		duration = 10 * time.Millisecond
 	}
 
 	// Record daily quota
 	p.mu.Lock()
+	p.resetDailyWindowLocked()
 	p.dailyUsage += totalRead
 	p.mu.Unlock()
 
@@ -171,17 +195,7 @@ func (p *BandwidthProber) Probe(ctx context.Context, proxyURL, testTargetURL str
 	seconds := duration.Seconds()
 	mbps := (bits / seconds) / 1_000_000.0
 
-	grade := "Basic"
-	switch {
-	case mbps >= 100.0:
-		grade = "Ultra (4K/8K)"
-	case mbps >= 50.0:
-		grade = "Fast (4K)"
-	case mbps >= 20.0:
-		grade = "Medium (1080P)"
-	default:
-		grade = "Basic"
-	}
+	grade := classifySpeedGrade(mbps)
 
 	res := BandwidthResult{
 		BytesSampled:   totalRead,
@@ -193,15 +207,51 @@ func (p *BandwidthProber) Probe(ctx context.Context, proxyURL, testTargetURL str
 	}
 
 	p.mu.Lock()
-	p.cache[proxyURL] = res
+	p.cache[cacheKey] = res
 	p.mu.Unlock()
 
 	return &res, nil
 }
 
-// GetDailyUsage returns current usage and remaining quota in bytes.
-func (p *BandwidthProber) GetDailyUsage() (used int64, limit int64) {
+func classifySpeedGrade(mbps float64) string {
+	switch {
+	case mbps >= 100.0:
+		return "Ultra (4K/8K)"
+	case mbps >= 50.0:
+		return "Fast (4K)"
+	case mbps >= 20.0:
+		return "Medium (1080P)"
+	default:
+		return "Basic"
+	}
+}
+
+func (p *BandwidthProber) resetDailyWindowLocked() {
+	if time.Since(p.lastReset) > 24*time.Hour {
+		p.dailyUsage = 0
+		p.lastReset = time.Now()
+	}
+}
+
+// PeekCache returns a fresh cached bandwidth measurement for cacheKey without consuming network or quota.
+func (p *BandwidthProber) PeekCache(cacheKey string) (*BandwidthResult, bool) {
+	if p == nil || cacheKey == "" {
+		return nil, false
+	}
 	p.mu.RLock()
 	defer p.mu.RUnlock()
+	if cached, ok := p.cache[cacheKey]; ok && time.Since(cached.TestedAt) < p.cfg.CacheTTL {
+		cp := cached
+		cp.Cached = true
+		return &cp, true
+	}
+	return nil, false
+}
+
+// GetDailyUsage returns current usage and remaining quota in bytes.
+func (p *BandwidthProber) GetDailyUsage() (used int64, limit int64) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.resetDailyWindowLocked()
 	return p.dailyUsage, p.cfg.DailyQuotaBytes
 }

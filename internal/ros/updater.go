@@ -1553,7 +1553,7 @@ func (m *Manager) TriggerROSFirmwareUpgrade() error {
 // ──────────────────────────────────────────────
 
 func (m *Manager) getLocalPanelVersion() string {
-	return "v10.2.2"
+	return "v10.2.3"
 
 }
 
@@ -1870,18 +1870,9 @@ func fetchGitHubLatestTagWithProxy(repo, proxyURLStr string) (string, error) {
 
 	}
 
-	// Tier 1: Web 302 Redirect via verified fast GitHub mirrors
+	// Tier 1: Web 302 Redirect via verified fast GitHub mirrors (aligned with install.sh gh-proxy.com first)
 
-	redirectCandidates := []string{
-
-		"https://ghproxy.net/https://github.com/" + repo + "/releases/latest",
-
-		"https://gh-proxy.com/https://github.com/" + repo + "/releases/latest",
-
-		"https://ghfast.top/https://github.com/" + repo + "/releases/latest",
-
-		"https://github.com/" + repo + "/releases/latest",
-	}
+	redirectCandidates := domesticGitHubDownloadCandidates("https://github.com/" + repo + "/releases/latest")
 
 	client := &http.Client{
 
@@ -2023,7 +2014,11 @@ func fetchGitHubLatestTagWithProxy(repo, proxyURLStr string) (string, error) {
 
 		metaURLs := []string{
 
+			"https://gh-proxy.com/https://raw.githubusercontent.com/" + repo + "/main/meta.json",
+
 			"https://ghfast.top/https://raw.githubusercontent.com/" + repo + "/main/meta.json",
+
+			"https://ghproxy.net/https://raw.githubusercontent.com/" + repo + "/main/meta.json",
 
 			"https://raw.githubusercontent.com/" + repo + "/main/meta.json",
 		}
@@ -2691,16 +2686,7 @@ func (m *Manager) downloadFileContext(ctx context.Context, rawURL, destPath stri
 
 	} else if isGitHubHost {
 
-		candidates = []string{
-
-			"https://ghfast.top/" + cleanGitHubURL,
-
-			"https://ghproxy.net/" + cleanGitHubURL,
-
-			"https://mirror.ghproxy.com/" + cleanGitHubURL,
-
-			cleanGitHubURL,
-		}
+		candidates = domesticGitHubDownloadCandidates(cleanGitHubURL)
 
 	} else {
 
@@ -2732,6 +2718,16 @@ func (m *Manager) downloadFileContext(ctx context.Context, rawURL, destPath stri
 
 	return fmt.Errorf("download failed: %w", lastErr)
 
+}
+
+func domesticGitHubDownloadCandidates(cleanGitHubURL string) []string {
+	return []string{
+		"https://gh-proxy.com/" + cleanGitHubURL,
+		"https://ghfast.top/" + cleanGitHubURL,
+		"https://ghproxy.net/" + cleanGitHubURL,
+		"https://gh.ddlc.top/" + cleanGitHubURL,
+		cleanGitHubURL,
+	}
 }
 
 func classifyArchiveDownloadTarget(rawURL string) (cleanGitHubURL string, isGitHubHost, isLoopbackOrPrivate bool) {
@@ -2863,14 +2859,7 @@ func (m *Manager) downloadAndDecompress(rawURL, destPath string) error {
 
 	var candidates []string
 	if isGitHubHost {
-		candidates = []string{
-			"https://ghproxy.net/" + cleanGitHubURL,
-			"https://gh-proxy.com/" + cleanGitHubURL,
-			"https://gh.ddlc.top/" + cleanGitHubURL,
-			"https://ghfast.top/" + cleanGitHubURL,
-			"https://mirror.ghproxy.com/" + cleanGitHubURL,
-			cleanGitHubURL,
-		}
+		candidates = domesticGitHubDownloadCandidates(cleanGitHubURL)
 	} else {
 		candidates = []string{rawURL}
 	}
@@ -3091,14 +3080,7 @@ func (m *Manager) downloadAndExtractTarGz(rawURL, targetBinaryName, destPath str
 
 	var candidates []string
 	if isGitHubHost {
-		candidates = []string{
-			"https://ghproxy.net/" + cleanGitHubURL,
-			"https://gh-proxy.com/" + cleanGitHubURL,
-			"https://gh.ddlc.top/" + cleanGitHubURL,
-			"https://ghfast.top/" + cleanGitHubURL,
-			"https://mirror.ghproxy.com/" + cleanGitHubURL,
-			cleanGitHubURL,
-		}
+		candidates = domesticGitHubDownloadCandidates(cleanGitHubURL)
 	} else {
 		candidates = []string{rawURL}
 	}

@@ -1302,6 +1302,14 @@
 
                   </button>
 
+                  <span
+                    class="min-h-[36px] px-2.5 py-1 rounded-2xl text-[11px] font-mono font-bold cbx-btn-ghost border inline-flex items-center gap-1 whitespace-nowrap font-tabular"
+                    style="border-color: var(--cbx-border-soft);"
+                    title="24小时按需吞吐抽检流量配额护栏（上限 50MB）">
+                    <span>抽检配额</span>
+                    <span>{{ (Number(bandwidthQuota.usedBytes || 0) / 1048576).toFixed(1) }}/{{ Math.round(Number(bandwidthQuota.limitBytes || 52428800) / 1048576) }}M</span>
+                  </span>
+
                 </div>
 
                 <button v-else-if="routingSubTab === 'sub'" @click="openImportModal('sub')"
@@ -2065,6 +2073,14 @@
 
                       </select>
 
+                      <button type="button" @click.stop="triggerRegionBandwidthProbe(reg)"
+                        class="px-2.5 py-1.5 rounded-xl text-[11px] font-medium transition flex items-center gap-1 shadow-sm active:scale-95 cursor-pointer whitespace-nowrap"
+                        :class="groupBandwidthTesting[reg.id] ? 'cbx-badge-warn border animate-pulse' : 'cbx-btn-ghost'"
+                        :title="groupBandwidthTesting[reg.id] ? '点击立即取消本组抽检并释放网络流' : '仅对本组健康低延迟 Top3 代表节点串行微块抽检（单次≤2MB，复用6小时缓存）'">
+                        <CbxIcon :name="groupBandwidthTesting[reg.id] ? 'refresh' : 'bolt'" :size="11" :class="groupBandwidthTesting[reg.id] ? 'animate-spin' : ''" />
+                        <span>{{ groupBandwidthTesting[reg.id] ? '取消抽检' : '抽检Top3' }}</span>
+                      </button>
+
                       <button @click.stop="toggleRegionExpand(reg.id)"
 
                         class="px-2.5 py-1.5 rounded-xl cbx-btn-ghost text-xs transition flex items-center gap-1 shadow-sm active:scale-95 cursor-pointer"
@@ -2187,9 +2203,9 @@
 
                           </div>
 
-                          <div class="flex items-center justify-between text-[11px] font-mono">
+                          <div class="flex items-center justify-between gap-1 text-[11px] font-mono">
 
-                            <div class="flex items-center gap-1 truncate">
+                            <div class="flex items-center gap-1 flex-wrap min-w-0">
 
                               <span :class="reg.winner === node.name ? 'text-emerald-100' : 'cbx-text-muted'">{{ node.type || 'vless' }}</span>
 
@@ -2202,6 +2218,13 @@
                                 :class="reg.winner === node.name ? 'bg-white/15 text-white border-white/30' : nodeHealthBadgeMap[node.name].cls"
                                 :title="nodeHealthBadgeMap[node.name].tip">
                                 {{ nodeHealthBadgeMap[node.name].label }}
+                              </span>
+
+                              <span v-if="nodeBandwidthBadgeMap[node.name]"
+                                class="px-1.5 py-0.2 rounded text-[9px] font-mono font-bold font-tabular border whitespace-nowrap shrink-0"
+                                :class="reg.winner === node.name ? 'bg-white/15 text-white border-white/30' : nodeBandwidthBadgeMap[node.name].cls"
+                                :title="nodeBandwidthBadgeMap[node.name].tip">
+                                {{ nodeBandwidthBadgeMap[node.name].label }}
                               </span>
 
                             </div>
@@ -2619,15 +2642,22 @@
 
                     </div>
 
-                    <div class="flex items-center justify-between text-[10px] font-mono cbx-text-muted">
+                    <div class="flex items-center justify-between gap-1 text-[10px] font-mono cbx-text-muted">
 
-                      <div class="flex items-center gap-1 truncate">
+                      <div class="flex items-center gap-1 flex-wrap min-w-0">
 
                         <span>{{ node.type || 'vless' }}</span>
 
                         <span v-if="node.ports || node.mport || (node.server_ports && node.server_ports.length)" class="px-1 py-0.2 rounded text-[9px] cbx-badge-info border font-mono inline-flex items-center gap-0.5" :title="'端口跳跃: ' + (node.ports || node.mport || node.server_ports)"><CbxIcon name="bolt" :size="10" /><span>跳跃</span></span>
 
                         <span v-else>/ udp</span>
+
+                        <span v-if="nodeBandwidthBadgeMap[node.name]"
+                          class="px-1.5 py-0.2 rounded text-[9px] font-mono font-bold font-tabular border whitespace-nowrap shrink-0"
+                          :class="nodeBandwidthBadgeMap[node.name].cls"
+                          :title="nodeBandwidthBadgeMap[node.name].tip">
+                          {{ nodeBandwidthBadgeMap[node.name].label }}
+                        </span>
 
                       </div>
 
@@ -4961,6 +4991,34 @@ const showFullHealthModal = ref(false)
 const nodeScores = ref({})
 const triangleScores = ref({})
 const triangleWeights = ref({ latency: 40, jitter: 30, bandwidth: 30 })
+const bandwidthQuota = ref({ usedBytes: 0, limitBytes: 50 * 1024 * 1024 })
+const groupBandwidthTesting = ref({})
+let groupBandwidthAbortCtrl = null
+
+const nodeBandwidthBadgeMap = computed(() => {
+  const map = Object.create(null)
+  const triMap = triangleScores.value || {}
+  const keys = Object.keys(triMap)
+  for (let i = 0; i < keys.length; i++) {
+    const name = keys[i]
+    const tri = triMap[name]
+    if (!tri) continue
+    let mbps = Number(tri.last_burst_mbps || 0)
+    if (mbps <= 0 && Number(tri.peak_bandwidth_kbps || 0) > 0 && Number(tri.sampled_bytes || 0) > 0) {
+      mbps = Number(tri.peak_bandwidth_kbps) / 1024
+    }
+    if (mbps <= 0) continue
+    const label = mbps >= 50 ? `${Math.round(mbps)}M` : `${mbps.toFixed(1).replace(/\.0$/, '')}M`
+    const cls = mbps >= 50 ? 'cbx-badge-ok' : (mbps >= 10 ? 'cbx-badge-info' : 'cbx-badge-warn')
+    map[name] = {
+      label,
+      cls,
+      tip: `实测吞吐约 ${mbps.toFixed(1)} Mbps`
+    }
+  }
+  return map
+})
+
 const showIPPerspectiveModal = ref(false)
 const currentPerspectiveNode = ref('')
 const ipPerspectiveModalRef = ref(null)
@@ -4971,6 +5029,89 @@ async function openIPPerspective(nodeName) {
   showIPPerspectiveModal.value = true
   if (ipPerspectiveModalRef.value) {
     ipPerspectiveModalRef.value.fetchPerspective(nodeName)
+  }
+}
+
+async function fetchBandwidthQuota() {
+  try {
+    const res = await apiFetch('/api/v1/probe/group-bandwidth', { skipWhenHidden: true })
+    if (res.ok) {
+      const data = await res.json()
+      if (data?.ok) {
+        bandwidthQuota.value = {
+          usedBytes: Number(data.daily_used_bytes || 0),
+          limitBytes: Number(data.daily_limit_bytes || 50 * 1024 * 1024)
+        }
+      }
+    }
+  } catch (e) {}
+}
+
+async function triggerRegionBandwidthProbe(reg) {
+  if (!reg) return
+  const keyId = reg.id
+  if (groupBandwidthTesting.value[keyId]) {
+    if (groupBandwidthAbortCtrl) {
+      try { groupBandwidthAbortCtrl.abort() } catch (_) {}
+    }
+    groupBandwidthTesting.value = { ...groupBandwidthTesting.value, [keyId]: false }
+    showToast(`已取消「${reg.name}」吞吐抽检`, 'info')
+    return
+  }
+
+  const policyMode = regionActivePolicy.value?.[keyId] || 'auto'
+  const targetGroup = policyMode === 'fall'
+    ? (reg.fall || reg.auto)
+    : (policyMode === 'disaster' ? (reg.disaster || reg.auto) : (reg.auto || reg.fall))
+  if (!targetGroup) {
+    showToast('当前地区分组暂无可抽检策略组', 'warn')
+    return
+  }
+
+  if (groupBandwidthAbortCtrl) {
+    try { groupBandwidthAbortCtrl.abort() } catch (_) {}
+  }
+  const ctrl = new AbortController()
+  groupBandwidthAbortCtrl = ctrl
+  const autoCancelTimer = setTimeout(() => {
+    try { ctrl.abort() } catch (_) {}
+  }, 45000)
+
+  groupBandwidthTesting.value = { ...groupBandwidthTesting.value, [keyId]: true }
+  showToast(`正在对「${reg.name}」Top3 健康低延迟节点进行轻量吞吐抽检（≤2MB/节点）...`, 'info')
+  try {
+    const res = await apiFetch('/api/v1/probe/group-bandwidth', {
+      method: 'POST',
+      json: { group: targetGroup, force: false },
+      signal: ctrl.signal
+    })
+    const data = await res.json().catch(() => null)
+    if (data && typeof data.daily_used_bytes === 'number') {
+      bandwidthQuota.value = {
+        usedBytes: Number(data.daily_used_bytes || 0),
+        limitBytes: Number(data.daily_limit_bytes || 50 * 1024 * 1024)
+      }
+    }
+    if (data?.ok) {
+      await fetchTriangleScores()
+      const best = (data.results || []).find(item => Number(item.throughput_mbps || 0) > 0)
+      const bestHint = best ? `，优选峰值 ${Number(best.throughput_mbps).toFixed(1)} Mbps (${best.node})` : ''
+      showToast(`「${reg.name}」Top${data.tested_count || 0} 抽检完成（新测 ${data.fresh_count || 0} / 缓存复用 ${data.cached_count || 0}）${bestHint}`, 'success')
+    } else if (data?.quota_exceeded) {
+      showToast('今日带宽抽检已达 50MB 省流上限，已暂停新增抽检', 'warn')
+    } else {
+      showToast(data?.error || '策略组吞吐抽检未发现可用样本', 'warn')
+    }
+  } catch (e) {
+    if (e?.name !== 'AbortError' && !e?.isAborted) {
+      showToast(`吞吐抽检异常: ${e?.message || '网络异常'}`, 'error')
+    }
+  } finally {
+    clearTimeout(autoCancelTimer)
+    if (groupBandwidthAbortCtrl === ctrl) {
+      groupBandwidthAbortCtrl = null
+    }
+    groupBandwidthTesting.value = { ...groupBandwidthTesting.value, [keyId]: false }
   }
 }
 
@@ -4985,6 +5126,12 @@ async function triggerBurstSpeedtest(nodeName) {
       body: JSON.stringify({ node: nodeName })
     })
     const data = await res.json()
+    if (typeof data?.daily_used_bytes === 'number') {
+      bandwidthQuota.value = {
+        usedBytes: Number(data.daily_used_bytes || 0),
+        limitBytes: Number(data.daily_limit_bytes || 50 * 1024 * 1024)
+      }
+    }
     if (data.ok) {
       showToast(`[${nodeName}] 闪电测速完成: 速率 ${Number(data.speed_mbps || 0).toFixed(1)} Mbps，耗时 ${data.duration_ms ?? '--'}ms`, 'success')
       await fetchTriangleScores()
@@ -17241,6 +17388,8 @@ function isRegionalOrInfrastructureGroup(grp) {
 
   if (!grp || !grp.name) return false
 
+  if (grp.name === 'cubex-probe-slot') return true
+
   if (grp.category === 'region' || grp.region) return true
 
   if (grp.type === 'urltest' || grp.type === 'fallback') return true
@@ -22039,6 +22188,8 @@ async function runAuthorizedMountLoad() {
   if (dashboardInitialLoaded) return
   dashboardInitialLoaded = true
   const initialIRPromise = fetchIR()
+  fetchTriangleScores()
+  fetchBandwidthQuota()
   fetchLanClients(true)
 
   try {
@@ -22118,6 +22269,7 @@ async function runAuthorizedMountLoad() {
 
   refreshHealthRadar()
   fetchTriangleScores()
+  fetchBandwidthQuota()
   appIntervalIds.push(setInterval(() => { if (isPageVisible() && !needsAuthUnlock.value) fetchTriangleScores() }, 15000))
 
   appIntervalIds.push(setInterval(() => { if (isPageVisible() && !needsAuthUnlock.value) refreshHealthRadar() }, 60000))

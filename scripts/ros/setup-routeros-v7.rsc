@@ -24,7 +24,7 @@
 :local arch [/system resource get architecture-name];
 :local pkgArch "";
 :local tarArch "";
-:local cubexDefaultTarPrefix "CubeX-v10.2.2-ros-";
+:local cubexDefaultTarPrefix "CubeX-v10.2.3-ros-";
 
 :if ($arch = "x86_64" or $arch = "x86") do={
     :set pkgArch "x86";
@@ -438,7 +438,7 @@ $printMsg ("✅ [3/5 网段与IP分配] 主路由IP: " . $bridgeIP . " | 局域�
 }
 
 /container config
-# 无代理/国内网络如拉取 registry-1.docker.io 受阻，可将 CubeX-*-ros-<arch>.tar 上传至磁盘后离线部署，或调整 registry-url 为国内镜像源
+# 纯国内无代理环境如拉取 registry-1.docker.io 受阻，强烈推荐先从 Releases 下载 CubeX-*-ros-<arch>.tar 上传至 ROS Files 后重导入（0 秒离线装载），或在上方按需调整 registry-url 为国内镜像源
 :do { set ram-high=256M registry-url="https://registry-1.docker.io"; :if ($pullDir != "") do={ set tmpdir=$pullDir }; } on-error={ :do { set registry-url="https://registry-1.docker.io" } on-error={} };
 
 # 创建隔离策略路由表 cubex (防死锁，并平滑清理存量 table-cubex-8228)
@@ -542,7 +542,8 @@ $printMsg ("✅ [3/5 网段与IP分配] 主路由IP: " . $bridgeIP . " | 局域�
             add file=$foundTar interface=veth-cubex root-dir=$storeDir start-on-boot=yes comment="CubeX-Gateway"
         }
     } else={
-        $printMsg ("🌐 [CubeX] 未检测到离线 .tar 包，正在从 Docker 镜像源直接拉取: " . $imageTag);
+        $printWarn ("⚠️ [CubeX] 未检测到本地离线 .tar 包，正在尝试在线拉取: " . $imageTag);
+        $printMsg "💡 若纯国内无代理网络拉取超时，请上传 CubeX-*-ros-<arch>.tar 至路由器 Files 目录后重新执行 /import setup-routeros-v7.rsc";
         :if ($hasStoreMount = true) do={
             add remote-image=$imageTag interface=veth-cubex root-dir=$storeDir mounts=cubex-store start-on-boot=yes comment="CubeX-Gateway"
         } else={

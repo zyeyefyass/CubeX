@@ -270,17 +270,39 @@ EOF
                 msg "${YELLOW}💡 请先将 alpine-*-default_*_${PVE_ARCH}.tar.xz 放入 /var/lib/vz/template/cache/ 后重试。${NC}"
                 exit 1
             fi
-            msg "${BLUE}正在更新并检索官方 Alpine 模板清单 (${PVE_ARCH})...${NC}"
-            pveam update >/dev/null 2>&1 || true
+            msg "${BLUE}正在更新并检索 Alpine LXC 模板清单 (${PVE_ARCH})...${NC}"
+            pkg_run_timeout 15 pveam update >/dev/null 2>&1 || true
             TEMPLATE=$(pveam available -section system 2>/dev/null | grep -i 'alpine' | grep "${PVE_ARCH}" | tail -n1 | awk '{print $2}' || true)
             if [ -z "$TEMPLATE" ]; then
                 TEMPLATE="alpine-3.20-default_20240606_${PVE_ARCH}.tar.xz"
             fi
             if ! pveam list "$TPL_STORAGE" 2>/dev/null | grep -q "$TEMPLATE"; then
                 msg "${BLUE}正在下载 Alpine 模板到 ${TPL_STORAGE}: ${TEMPLATE}...${NC}"
-                if ! pveam download "$TPL_STORAGE" "$TEMPLATE"; then
-                    msg "${RED}❌ [模板下载失败] pveam download ${TPL_STORAGE} ${TEMPLATE} 失败！${NC}"
-                    msg "${YELLOW}💡 离线/无代理排查建议:${NC}"
+                if ! pkg_run_timeout 45 pveam download "$TPL_STORAGE" "$TEMPLATE"; then
+                    if [ -d /var/lib/vz/template/cache ] && command -v curl >/dev/null 2>&1; then
+                        msg "${YELLOW}⚠️ 官方 pveam 源连接缓慢或超时，正在切换国内高校镜像站直下 Alpine 模板...${NC}"
+                        _pve_tpl_dest="/var/lib/vz/template/cache/${TEMPLATE}"
+                        _pve_tpl_tmp="${_pve_tpl_dest}.dl.$$"
+                        for _pve_mirror in \
+                            "https://mirrors.tuna.tsinghua.edu.cn/proxmox/images/system/${TEMPLATE}" \
+                            "https://mirrors.ustc.edu.cn/proxmox/images/system/${TEMPLATE}"
+                        do
+                            rm -f "$_pve_tpl_tmp" 2>/dev/null || true
+                            if curl -4 --http1.1 -fsSL --connect-timeout 6 -m 60 -o "$_pve_tpl_tmp" "$_pve_mirror" 2>/dev/null && [ -s "$_pve_tpl_tmp" ]; then
+                                if tar -tf "$_pve_tpl_tmp" >/dev/null 2>&1; then
+                                    mv -f "$_pve_tpl_tmp" "$_pve_tpl_dest"
+                                    TPL_STORAGE="local"
+                                    msg "${GREEN}✓ 国内镜像下载并校验 Alpine 模板成功: ${_pve_mirror}${NC}"
+                                    break
+                                fi
+                            fi
+                        done
+                        rm -f "$_pve_tpl_tmp" 2>/dev/null || true
+                    fi
+                fi
+                if ! pveam list "$TPL_STORAGE" 2>/dev/null | grep -q "$TEMPLATE"; then
+                    msg "${RED}❌ [模板下载失败] pveam 及国内镜像均未能获取 ${TEMPLATE}！${NC}"
+                    msg "${YELLOW}💡 纯国内无代理/离线排查建议:${NC}"
                     msg "   1. 检查宿主机 DNS、时间同步 (chronyc/date) 或执行 'pveam update && pveam available | grep alpine'；"
                     msg "   2. 离线导入: 将 alpine-3.20-default_*_${PVE_ARCH}.tar.xz 上传至 /var/lib/vz/template/cache/ 后重跑本脚本。"
                     exit 1

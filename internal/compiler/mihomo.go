@@ -1529,6 +1529,25 @@ func BuildMihomoWithSlot(ir *schema.ConfigIR, slot *SlotCompileOptions) ([]byte,
 
 	}
 
+	probeSlotMembers := make([]string, 0, len(proxiesList)+1)
+	if foreignGroup != "" && foreignGroup != "DIRECT" && foreignGroup != "REJECT" && validTargets[foreignGroup] {
+		probeSlotMembers = append(probeSlotMembers, foreignGroup)
+	}
+	for _, p := range proxiesList {
+		if name, ok := p["name"].(string); ok && name != "" && name != foreignGroup {
+			probeSlotMembers = append(probeSlotMembers, name)
+		}
+	}
+	if len(probeSlotMembers) == 0 {
+		probeSlotMembers = append(probeSlotMembers, "DIRECT")
+	}
+	groupsList = append(groupsList, map[string]any{
+		"name":    schema.ProbeSlotGroupName,
+		"type":    "select",
+		"proxies": probeSlotMembers,
+	})
+	validTargets[schema.ProbeSlotGroupName] = true
+
 	cfg["proxy-groups"] = groupsList
 
 	// 217heidai MRS Adaptive Rule Providers for Mihomo (Full Dual-Engine Coverage)
@@ -1624,6 +1643,14 @@ func BuildMihomoWithSlot(ir *schema.ConfigIR, slot *SlotCompileOptions) ([]byte,
 		if !isCoveredByDomainSet(ddns, proxyOverrideSet) {
 			rulesList = append(rulesList, fmt.Sprintf("DOMAIN,%s,DIRECT", ddns))
 		}
+	}
+
+	if hasProxyPath && validTargets[schema.ProbeSlotGroupName] {
+		// 控制面双栈环回隔离规则：仅命中本机 127.0.0.0/8 与 ::1/128 访问 speed.cloudflare.com 的 CONNECT 抽检流，零影响局域网客户端
+		rulesList = append(rulesList,
+			fmt.Sprintf("AND,((SRC-IP-CIDR,127.0.0.0/8,no-resolve),(DOMAIN,speed.cloudflare.com)),%s", schema.ProbeSlotGroupName),
+			fmt.Sprintf("AND,((SRC-IP-CIDR,::1/128,no-resolve),(DOMAIN,speed.cloudflare.com)),%s", schema.ProbeSlotGroupName),
+		)
 	}
 
 	if hasProxyPath && validTargets[foreignGroup] {
