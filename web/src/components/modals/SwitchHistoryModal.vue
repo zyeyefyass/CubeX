@@ -60,7 +60,7 @@
           <div class="flex items-center justify-between gap-2 flex-wrap">
             <div class="flex items-center gap-2 min-w-0 flex-wrap">
               <span
-                class="text-[10px] px-2 py-0.5 rounded-full border font-bold shrink-0"
+                class="text-[11px] px-2 py-0.5 rounded-full border font-bold shrink-0"
                 :class="item.emergency ? 'cbx-badge-warn' : 'cbx-badge-ok'"
               >
                 {{ item.emergency ? '故障避让' : '优选切线' }}

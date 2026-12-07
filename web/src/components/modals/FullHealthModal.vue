@@ -55,7 +55,7 @@
           <div class="min-w-0 flex-1">
             <div class="text-xs font-bold cbx-text-main flex items-center justify-between gap-2">
               <span class="truncate">{{ chk.name }}</span>
-              <span class="text-[10px] font-mono cbx-badge-ok px-1.5 py-0.5 rounded font-bold shrink-0">
+              <span class="text-[11px] font-mono cbx-badge-ok px-1.5 py-0.5 rounded font-bold shrink-0">
                 {{ chk.status }}
               </span>
             </div>

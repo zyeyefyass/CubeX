@@ -13,14 +13,14 @@
                   activeModalTab === 'logs' ? 'cbx-btn-primary shadow-sm' : 'cbx-term-muted hover:text-white']">
                 <CbxIcon name="logs" :size="13" class="shrink-0" />
                 <span>系统日志</span>
-                <span class="text-[10px] px-1.5 py-0.2 rounded-full bg-black/40 font-mono tabular-nums">{{ app.displayedLogs.length }}</span>
+                <span class="text-[11px] px-1.5 py-0.2 rounded-full bg-black/40 font-mono tabular-nums">{{ app.displayedLogs.length }}</span>
               </button>
               <button type="button" @click="switchToConnections"
                 :class="['px-2.5 sm:px-3 py-1 rounded-lg text-xs font-bold transition flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0',
                   activeModalTab === 'connections' ? 'cbx-btn-primary shadow-sm' : 'cbx-term-muted hover:text-white']">
                 <CbxIcon name="tree" :size="13" class="shrink-0" />
                 <span>活跃连接树</span>
-                <span class="text-[10px] px-1.5 py-0.2 rounded-full bg-black/40 font-mono cbx-term-info font-bold tabular-nums">{{ connections.length }}</span>
+                <span class="text-[11px] px-1.5 py-0.2 rounded-full bg-black/40 font-mono cbx-term-info font-bold tabular-nums">{{ connections.length }}</span>
                 <span v-if="connections.length > 0" class="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-ping shrink-0"></span>
               </button>
             </div>
@@ -32,7 +32,7 @@
               <div class="flex items-center bg-white/5 border border-white/10 p-0.5 rounded-xl shrink-0">
                 <button type="button" v-for="lvl in ['ALL', 'INFO', 'WARN', 'ERROR']" :key="lvl"
                   @click="app.logFilterLevel = lvl"
-                  :class="['px-2 py-1 rounded-lg text-[10px] font-bold transition-all cursor-pointer whitespace-nowrap shrink-0',
+                  :class="['px-2 py-1 rounded-lg text-[11px] font-bold transition-all cursor-pointer whitespace-nowrap shrink-0',
                     app.logFilterLevel === lvl ? 'cbx-btn-primary font-extrabold shadow-sm' : 'cbx-term-text hover:text-white hover:bg-white/10']">
                   {{ lvl }}
                 </button>
@@ -58,19 +58,19 @@
             <template v-else>
               <div class="flex items-center bg-white/5 p-0.5 rounded-xl border border-white/10 shrink-0">
                 <button type="button" @click="connViewMode = 'device'"
-                  :class="['px-2 py-1 rounded-lg text-[10px] font-bold transition cursor-pointer inline-flex items-center gap-1 whitespace-nowrap shrink-0',
+                  :class="['px-2 py-1 rounded-lg text-[11px] font-bold transition cursor-pointer inline-flex items-center gap-1 whitespace-nowrap shrink-0',
                     connViewMode === 'device' ? 'bg-sky-500/20 cbx-term-info border border-sky-400/40 shadow-sm' : 'cbx-term-muted hover:text-white']">
                   <CbxIcon name="device" :size="12" class="shrink-0" />
                   <span>终端设备</span>
                 </button>
                 <button type="button" @click="connViewMode = 'domain'"
-                  :class="['px-2 py-1 rounded-lg text-[10px] font-bold transition cursor-pointer inline-flex items-center gap-1 whitespace-nowrap shrink-0',
+                  :class="['px-2 py-1 rounded-lg text-[11px] font-bold transition cursor-pointer inline-flex items-center gap-1 whitespace-nowrap shrink-0',
                     connViewMode === 'domain' ? 'bg-sky-500/20 cbx-term-info border border-sky-400/40 shadow-sm' : 'cbx-term-muted hover:text-white']">
                   <CbxIcon name="globe" :size="12" class="shrink-0" />
                   <span>目标域名</span>
                 </button>
                 <button type="button" @click="connViewMode = 'flat'"
-                  :class="['px-2 py-1 rounded-lg text-[10px] font-bold transition cursor-pointer inline-flex items-center gap-1 whitespace-nowrap shrink-0',
+                  :class="['px-2 py-1 rounded-lg text-[11px] font-bold transition cursor-pointer inline-flex items-center gap-1 whitespace-nowrap shrink-0',
                     connViewMode === 'flat' ? 'bg-sky-500/20 cbx-term-info border border-sky-400/40 shadow-sm' : 'cbx-term-muted hover:text-white']">
                   <CbxIcon name="clipboard" :size="12" class="shrink-0" />
                   <span>平铺明细</span>
@@ -122,14 +122,14 @@
 
             <div v-for="entry in renderedLogs" :key="entry.id" class="flex items-start gap-2.5 leading-normal hover:bg-white/[0.08] px-2 py-1 rounded transition font-mono group modern-cv-auto">
               <span class="cbx-term-warn text-[11px] shrink-0 select-none tabular-nums font-semibold">{{ entry.displayTime }}</span>
-              <span :class="['px-1.5 py-0.2 rounded text-[10px] font-bold shrink-0 select-none uppercase tracking-wider',
+              <span :class="['px-1.5 py-0.2 rounded text-[11px] font-bold shrink-0 select-none uppercase tracking-wider',
                 entry.level === 'ERROR' ? 'bg-rose-950 text-rose-300 border border-rose-500/60 animate-pulse' :
                 entry.level === 'WARN' ? 'bg-amber-950 text-amber-300 border border-amber-500/60' :
                 entry.level === 'DEBUG' ? 'bg-purple-950 text-purple-300 border border-purple-500/50' :
                 'bg-sky-950 cbx-term-info border border-sky-500/50']">
                 {{ entry.level }}
               </span>
-              <span class="px-1.5 py-0.2 rounded bg-white/10 cbx-term-info border border-white/15 text-[10px] font-bold shrink-0 select-none">
+              <span class="px-1.5 py-0.2 rounded bg-white/10 cbx-term-info border border-white/15 text-[11px] font-bold shrink-0 select-none">
                 {{ entry.module }}
               </span>
               <span :class="['flex-1 min-w-0 break-words text-xs font-mono font-medium',
@@ -185,10 +185,10 @@
                     <CbxIcon :name="devGroup.icon || 'device'" :size="15" />
                     <span>{{ devGroup.device_name }}</span>
                   </span>
-                  <span class="text-[10px] font-mono px-2 py-0.2 rounded-full bg-white/10 cbx-term-text border border-white/15 tabular-nums">
+                  <span class="text-[11px] font-mono px-2 py-0.2 rounded-full bg-white/10 cbx-term-text border border-white/15 tabular-nums">
                     {{ devGroup.ip }}
                   </span>
-                  <span v-if="devGroup.mac" class="text-[10px] font-mono px-1.5 py-0.2 rounded bg-sky-950/70 cbx-term-info border border-sky-500/30 tabular-nums">
+                  <span v-if="devGroup.mac" class="text-[11px] font-mono px-1.5 py-0.2 rounded bg-sky-950/70 cbx-term-info border border-sky-500/30 tabular-nums">
                     MAC: {{ devGroup.mac }}
                   </span>
                 </div>
@@ -207,16 +207,16 @@
                   <div class="flex items-center justify-between gap-2 flex-wrap sm:flex-nowrap">
                     <div @click="toggleExpand(devGroup.key + ':' + domGroup.domain)"
                       class="flex items-center gap-2 cursor-pointer select-none truncate">
-                      <span class="text-[10px] cbx-term-muted font-bold"
+                      <span class="text-[11px] cbx-term-muted font-bold"
                         :class="{'rotate-90': isExpanded(devGroup.key + ':' + domGroup.domain)}">▶</span>
                       <span class="font-bold text-white text-xs truncate max-w-[280px]">
                         {{ domGroup.domain }}
                       </span>
-                      <span class="text-[10px] font-mono px-1.5 py-0.2 rounded bg-white/10 cbx-term-muted tabular-nums">
+                      <span class="text-[11px] font-mono px-1.5 py-0.2 rounded bg-white/10 cbx-term-muted tabular-nums">
                         {{ domGroup.conns.length }} 流
                       </span>
                       <span v-if="domGroup.isOverridden"
-                        class="text-[9px] px-1.5 py-0.2 rounded font-bold"
+                        class="text-[11px] px-1.5 py-0.2 rounded font-bold"
                         :class="domGroup.overridePolicy === 'DIRECT' ? 'bg-emerald-500/20 cbx-term-ok border border-emerald-400/40' : (domGroup.overridePolicy === 'PROXIES' ? 'bg-sky-500/20 cbx-term-info border border-sky-400/40' : 'bg-rose-500/20 cbx-term-danger border border-rose-400/40')">
                         {{ domGroup.overridePolicy === 'DIRECT' ? '已覆写直连' : (domGroup.overridePolicy === 'PROXIES' ? '已覆写代理' : '已拦截') }}
                       </span>
@@ -225,25 +225,25 @@
                     <!-- One-Click Override Control -->
                     <div class="flex items-center gap-1.5 shrink-0">
                       <button @click.stop="quickOverride(domGroup.domain, 'DIRECT')"
-                        class="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-500/20 hover:bg-emerald-500/30 cbx-term-ok border border-emerald-400/30 active:scale-95 transition cursor-pointer inline-flex items-center gap-1"
+                        class="px-2 py-0.5 rounded text-[11px] font-bold bg-emerald-500/20 hover:bg-emerald-500/30 cbx-term-ok border border-emerald-400/30 active:scale-95 transition cursor-pointer inline-flex items-center gap-1"
                         title="一键改分流为直连 (仅对新连接生效)">
                         <CbxIcon name="bolt" :size="11" />
                         <span>改直连</span>
                       </button>
                       <button @click.stop="quickOverride(domGroup.domain, 'PROXIES')"
-                        class="px-2 py-0.5 rounded text-[10px] font-bold bg-sky-500/20 hover:bg-sky-500/30 cbx-term-info border border-sky-400/30 active:scale-95 transition cursor-pointer inline-flex items-center gap-1"
+                        class="px-2 py-0.5 rounded text-[11px] font-bold bg-sky-500/20 hover:bg-sky-500/30 cbx-term-info border border-sky-400/30 active:scale-95 transition cursor-pointer inline-flex items-center gap-1"
                         title="一键改分流为代理 (仅对新连接生效)">
                         <CbxIcon name="rocket" :size="11" />
                         <span>改代理</span>
                       </button>
                       <button @click.stop="quickOverride(domGroup.domain, 'REJECT')"
-                        class="px-2 py-0.5 rounded text-[10px] font-bold bg-rose-500/20 hover:bg-rose-500/30 cbx-term-danger border border-rose-400/30 active:scale-95 transition cursor-pointer inline-flex items-center gap-1"
+                        class="px-2 py-0.5 rounded text-[11px] font-bold bg-rose-500/20 hover:bg-rose-500/30 cbx-term-danger border border-rose-400/30 active:scale-95 transition cursor-pointer inline-flex items-center gap-1"
                         title="一键拦截屏蔽">
                         <CbxIcon name="block" :size="11" />
                         <span>屏蔽</span>
                       </button>
                       <button v-if="domGroup.isOverridden" @click.stop="quickOverride(domGroup.domain, 'CLEAR')"
-                        class="px-1.5 py-0.5 rounded text-[10px] cbx-term-muted hover:text-white cursor-pointer" title="清除覆写">
+                        class="px-1.5 py-0.5 rounded text-[11px] cbx-term-muted hover:text-white cursor-pointer" title="清除覆写">
                         ✕
                       </button>
                     </div>
@@ -254,11 +254,11 @@
                     <div v-for="conn in domGroup.conns" :key="conn.id"
                       class="flex items-center justify-between text-[11px] font-mono cbx-term-text hover:bg-white/[0.04] px-2 py-1 rounded modern-cv-auto">
                       <div class="flex items-center gap-2 truncate">
-                        <span class="text-[10px] px-1 py-0.2 rounded bg-white/10 cbx-term-muted tabular-nums">{{ conn.network }}/{{ conn.type }}</span>
+                        <span class="text-[11px] px-1 py-0.2 rounded bg-white/10 cbx-term-muted tabular-nums">{{ conn.network }}/{{ conn.type }}</span>
                         <span class="text-white tabular-nums">{{ conn.destination_ip }}:{{ conn.destination_port }}</span>
                         <span class="cbx-term-muted">➔</span>
                         <span class="cbx-term-info font-bold truncate max-w-[140px]">{{ conn.chains && conn.chains.length ? conn.chains[conn.chains.length - 1] : 'DIRECT' }}</span>
-                        <span class="text-[10px] cbx-term-muted">({{ conn.rule }})</span>
+                        <span class="text-[11px] cbx-term-muted">({{ conn.rule }})</span>
                       </div>
                       <div class="flex items-center gap-3 shrink-0 cbx-term-muted tabular-nums">
                         <span>↓ {{ formatBytes(conn.download_bytes) }}</span>
@@ -286,33 +286,33 @@
                     <CbxIcon name="globe" :size="14" class="shrink-0" />
                     <span class="truncate">{{ domGroup.domain }}</span>
                   </span>
-                  <span class="text-[10px] font-mono px-2 py-0.2 rounded-full bg-white/10 cbx-term-text tabular-nums">
+                  <span class="text-[11px] font-mono px-2 py-0.2 rounded-full bg-white/10 cbx-term-text tabular-nums">
                     {{ domGroup.conns.length }} 连接
                   </span>
                   <span v-if="domGroup.isOverridden"
-                    class="text-[9px] px-1.5 py-0.2 rounded font-bold"
+                    class="text-[11px] px-1.5 py-0.2 rounded font-bold"
                     :class="domGroup.overridePolicy === 'DIRECT' ? 'bg-emerald-500/20 cbx-term-ok border border-emerald-400/40' : (domGroup.overridePolicy === 'PROXIES' ? 'bg-sky-500/20 cbx-term-info border border-sky-400/40' : 'bg-rose-500/20 cbx-term-danger border border-rose-400/40')">
                     {{ domGroup.overridePolicy === 'DIRECT' ? '已覆写直连' : (domGroup.overridePolicy === 'PROXIES' ? '已覆写代理' : '已拦截') }}
                   </span>
                 </div>
                 <div class="flex items-center gap-2 shrink-0">
                   <button @click.stop="quickOverride(domGroup.domain, 'DIRECT')"
-                    class="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-500/20 hover:bg-emerald-500/30 cbx-term-ok border border-emerald-400/30 active:scale-95 transition cursor-pointer inline-flex items-center gap-1">
+                    class="px-2 py-0.5 rounded text-[11px] font-bold bg-emerald-500/20 hover:bg-emerald-500/30 cbx-term-ok border border-emerald-400/30 active:scale-95 transition cursor-pointer inline-flex items-center gap-1">
                     <CbxIcon name="bolt" :size="11" />
                     <span>改直连</span>
                   </button>
                   <button @click.stop="quickOverride(domGroup.domain, 'PROXIES')"
-                    class="px-2 py-0.5 rounded text-[10px] font-bold bg-sky-500/20 hover:bg-sky-500/30 cbx-term-info border border-sky-400/30 active:scale-95 transition cursor-pointer inline-flex items-center gap-1">
+                    class="px-2 py-0.5 rounded text-[11px] font-bold bg-sky-500/20 hover:bg-sky-500/30 cbx-term-info border border-sky-400/30 active:scale-95 transition cursor-pointer inline-flex items-center gap-1">
                     <CbxIcon name="rocket" :size="11" />
                     <span>改代理</span>
                   </button>
                   <button @click.stop="quickOverride(domGroup.domain, 'REJECT')"
-                    class="px-2 py-0.5 rounded text-[10px] font-bold bg-rose-500/20 hover:bg-rose-500/30 cbx-term-danger border border-rose-400/30 active:scale-95 transition cursor-pointer inline-flex items-center gap-1">
+                    class="px-2 py-0.5 rounded text-[11px] font-bold bg-rose-500/20 hover:bg-rose-500/30 cbx-term-danger border border-rose-400/30 active:scale-95 transition cursor-pointer inline-flex items-center gap-1">
                     <CbxIcon name="block" :size="11" />
                     <span>屏蔽</span>
                   </button>
                   <button v-if="domGroup.isOverridden" @click.stop="quickOverride(domGroup.domain, 'CLEAR')"
-                    class="px-1.5 py-0.5 rounded text-[10px] cbx-term-muted hover:text-white cursor-pointer" title="清除覆写">
+                    class="px-1.5 py-0.5 rounded text-[11px] cbx-term-muted hover:text-white cursor-pointer" title="清除覆写">
                     ✕
                   </button>
                 </div>
@@ -343,7 +343,7 @@
             <div v-for="conn in filteredConnections" :key="conn.id"
               class="flex items-center justify-between p-2 rounded-xl bg-white/[0.02] hover:bg-white/[0.05] border border-white/5 text-[11px] font-mono cbx-term-text modern-cv-auto">
               <div class="flex items-center gap-2 truncate">
-                <span class="text-[10px] px-1.5 py-0.2 rounded bg-white/10 cbx-term-muted tabular-nums">{{ conn.network }}</span>
+                <span class="text-[11px] px-1.5 py-0.2 rounded bg-white/10 cbx-term-muted tabular-nums">{{ conn.network }}</span>
                 <span class="text-white font-bold truncate max-w-[120px]">{{ conn.client_device }}</span>
                 <span class="cbx-term-muted">➔</span>
                 <span class="cbx-term-info truncate max-w-[200px]">{{ conn.host || conn.destination_ip }}</span>
@@ -353,11 +353,11 @@
               <div class="flex items-center gap-2 shrink-0">
                 <span class="cbx-term-muted tabular-nums">↓ {{ formatBytes(conn.download_bytes) }}</span>
                 <button @click="quickOverride(conn.host || conn.destination_ip, 'DIRECT')"
-                  class="px-1.5 py-0.5 rounded text-[9px] font-bold bg-emerald-500/20 cbx-term-ok border border-emerald-400/30 hover:bg-emerald-500/30 cursor-pointer">
+                  class="px-1.5 py-0.5 rounded text-[11px] font-bold bg-emerald-500/20 cbx-term-ok border border-emerald-400/30 hover:bg-emerald-500/30 cursor-pointer">
                   改直连
                 </button>
                 <button @click="quickOverride(conn.host || conn.destination_ip, 'PROXIES')"
-                  class="px-1.5 py-0.5 rounded text-[9px] font-bold bg-sky-500/20 cbx-term-info border border-sky-400/30 hover:bg-sky-500/30 cursor-pointer">
+                  class="px-1.5 py-0.5 rounded text-[11px] font-bold bg-sky-500/20 cbx-term-info border border-sky-400/30 hover:bg-sky-500/30 cursor-pointer">
                   改代理
                 </button>
               </div>
@@ -373,9 +373,9 @@
               <span>当月代理出站:</span>
             </span>
             <span class="text-white font-bold">{{ monthlyTraffic.total_human || '0 B' }}</span>
-            <span class="text-[10px]">(↑ {{ monthlyTraffic.uplink_human || '0 B' }} / ↓ {{ monthlyTraffic.downlink_human || '0 B' }})</span>
+            <span class="text-[11px]">(↑ {{ monthlyTraffic.uplink_human || '0 B' }} / ↓ {{ monthlyTraffic.downlink_human || '0 B' }})</span>
           </div>
-          <span class="text-[10px]">支持按 Esc 键、点击遮罩外部或右上角「✕ 关闭」退出</span>
+          <span class="text-[11px]">支持按 Esc 键、点击遮罩外部或右上角「✕ 关闭」退出</span>
         </div>
 
       </div>

@@ -10,7 +10,7 @@
           <div class="min-w-0">
             <h3 class="text-base font-black cbx-text-main flex items-center gap-2 flex-wrap">
               <span>订阅源与自建节点批量导入中枢</span>
-              <span class="text-[10px] px-2 py-0.5 rounded-full cbx-badge-info font-mono font-bold">
+              <span class="text-[11px] px-2 py-0.5 rounded-full cbx-badge-info font-mono font-bold">
                 Batch Multi-Import
               </span>
             </h3>
@@ -25,7 +25,7 @@
         <button @click="app.subModalTab = 'sub'" :class="['flex-1 min-w-[120px] py-2 px-2 rounded-lg font-bold transition flex items-center justify-center gap-1.5 cursor-pointer', app.subModalTab === 'sub' ? 'cbx-btn-primary' : 'cbx-text-sub hover:cbx-text-main']">
           <CbxIcon name="globe" :size="14" />
           <span>批量导入订阅</span>
-          <span v-if="app.parsedBatchSubs.length > 0" class="px-1.5 py-0.5 rounded-full text-[10px] cbx-badge-ok font-mono tabular-nums">
+          <span v-if="app.parsedBatchSubs.length > 0" class="px-1.5 py-0.5 rounded-full text-[11px] cbx-badge-ok font-mono tabular-nums">
             {{ app.parsedBatchSubs.length }}
           </span>
         </button>
@@ -33,7 +33,7 @@
         <button @click="app.subModalTab = 'node'" :class="['flex-1 min-w-[120px] py-2 px-2 rounded-lg font-bold transition flex items-center justify-center gap-1.5 cursor-pointer', app.subModalTab === 'node' ? 'cbx-btn-primary' : 'cbx-text-sub hover:cbx-text-main']">
           <CbxIcon name="link" :size="14" />
           <span>批量导入自建节点</span>
-          <span v-if="app.parsedBatchNodes.length > 0" class="px-1.5 py-0.5 rounded-full text-[10px] cbx-badge-purple font-mono tabular-nums">
+          <span v-if="app.parsedBatchNodes.length > 0" class="px-1.5 py-0.5 rounded-full text-[11px] cbx-badge-purple font-mono tabular-nums">
             {{ app.parsedBatchNodes.length }}
           </span>
         </button>
@@ -82,12 +82,12 @@
         <div v-if="app.parsedBatchSubs.length > 0" class="space-y-1.5 cbx-sub-card p-3">
           <div class="text-[11px] font-bold cbx-text-main flex items-center justify-between font-mono">
             <span class="tabular-nums inline-flex items-center gap-1"><CbxIcon name="bolt" :size="12" /><span>实时解析预览 (共 {{ app.parsedBatchSubs.length }} 条订阅将一次性合并导入)：</span></span>
-            <span class="cbx-text-muted text-[10px]">单次原子热重载 · 零频闪</span>
+            <span class="cbx-text-muted text-[11px]">单次原子热重载 · 零频闪</span>
           </div>
           <div class="max-h-36 overflow-y-auto space-y-1.5 pr-1 font-mono text-[11px]">
             <div v-for="(item, idx) in app.parsedBatchSubs" :key="idx" class="flex items-center justify-between gap-2 p-2 cbx-sub-card">
               <div class="flex items-center gap-2 truncate">
-                <span class="cbx-text-muted text-[10px] w-5 text-right shrink-0 tabular-nums">{{ idx + 1 }}.</span>
+                <span class="cbx-text-muted text-[11px] w-5 text-right shrink-0 tabular-nums">{{ idx + 1 }}.</span>
                 <span class="px-2 py-0.5 rounded border cbx-badge-info text-xs font-bold shrink-0 inline-flex items-center gap-1">
                   <CbxIcon name="plane" :size="11" /><span>{{ item.name }}</span>
                 </span>
@@ -126,7 +126,7 @@
             <div>• <span class="cbx-text-main font-bold">自定义标签, 节点链接</span> (如: <code>节点A, 协议://...</code>)</div>
             <div>• <span class="cbx-text-main font-bold">自定义标签 | 节点链接</span> (如: <code>节点C | 协议://...</code>)</div>
             <div>• <span class="cbx-text-main font-bold">节点链接#自定义标签</span> (如: <code>协议://...#节点D</code>)</div>
-            <div>• <span class="cbx-text-main font-bold">直接粘贴单节点链接</span> (支持常见通用代理协议链接)</div>
+            <div>• <span class="cbx-text-main font-bold">直接粘贴单节点链接</span> (支持 ss / vmess / vless / trojan / hy2 / tuic / socks5 / http(s))</div>
           </div>
         </div>
 
@@ -144,7 +144,7 @@
           </div>
 
           <textarea v-model="app.batchNodeText" rows="6"
-            placeholder="每行一条自建节点链接，支持指定自定义名称。例如：&#10;节点A, 协议://凭据@域名:端口#别名&#10;节点B | 协议://凭据@域名:端口&#10;协议://凭据@域名:端口#节点C"
+            placeholder="每行一条自建节点链接，支持指定自定义名称与本地前置。例如：&#10;节点A, 协议://凭据@域名:端口#别名&#10;本地前置 | socks5://127.0.0.1:35230#SOCKS5&#10;HTTP代理, http://账号:密码@域名:8080#HTTP"
             class="w-full p-3 text-xs font-mono outline-none shadow-inner resize-y leading-relaxed" />
         </div>
 
@@ -152,13 +152,13 @@
         <div v-if="app.parsedBatchNodes.length > 0" class="space-y-1.5 cbx-sub-card p-3">
           <div class="text-[11px] font-bold cbx-text-main flex items-center justify-between font-mono">
             <span class="tabular-nums inline-flex items-center gap-1"><CbxIcon name="bolt" :size="12" /><span>实时解析预览 (共 {{ app.parsedBatchNodes.length }} 个节点将合并导入并归入「自建」集群)：</span></span>
-            <span class="cbx-text-muted text-[10px]">单次原子热重载 · 自动去重</span>
+            <span class="cbx-text-muted text-[11px]">单次原子热重载 · 自动去重</span>
           </div>
           <div class="max-h-36 overflow-y-auto space-y-1.5 pr-1 font-mono text-[11px]">
             <div v-for="(item, idx) in app.parsedBatchNodes" :key="idx" class="flex items-center justify-between gap-2 p-2 cbx-sub-card">
               <div class="flex items-center gap-2 truncate">
-                <span class="cbx-text-muted text-[10px] w-5 text-right shrink-0 tabular-nums">{{ idx + 1 }}.</span>
-                <span class="px-1.5 py-0.5 rounded border cbx-badge-purple text-[10px] font-bold shrink-0 uppercase">
+                <span class="cbx-text-muted text-[11px] w-5 text-right shrink-0 tabular-nums">{{ idx + 1 }}.</span>
+                <span class="px-1.5 py-0.5 rounded border cbx-badge-purple text-[11px] font-bold shrink-0 uppercase">
                   {{ item.protocol }}
                 </span>
                 <span class="px-2 py-0.5 rounded cbx-badge-info border text-xs font-bold shrink-0 truncate max-w-[140px] inline-flex items-center gap-1">
@@ -231,19 +231,19 @@
                     <CbxIcon name="plane" :size="13" class="shrink-0" style="color: var(--cbx-accent-fg);" />
                     <span class="truncate">{{ sub.name }}</span>
                   </span>
-                  <span class="text-[10px] px-2 py-0.5 rounded-full font-mono cbx-badge-info border font-bold shrink-0 tabular-nums">
+                  <span class="text-[11px] px-2 py-0.5 rounded-full font-mono cbx-badge-info border font-bold shrink-0 tabular-nums">
                     {{ sub.node_count || 0 }} 节点
                   </span>
-                  <span :class="['text-[10px] px-1.5 py-0.5 rounded-full font-mono border shrink-0', sub.enabled ? 'cbx-badge-ok' : 'cbx-btn-ghost']">
+                  <span :class="['text-[11px] px-1.5 py-0.5 rounded-full font-mono border shrink-0', sub.enabled ? 'cbx-badge-ok' : 'cbx-btn-ghost']">
                     {{ sub.enabled ? '● 启用' : '○ 停用' }}
                   </span>
-                  <span v-if="app.subHealthMap[sub.id || sub.name]?.text" :class="['text-[10px] px-1.5 py-0.5 rounded-full font-mono font-bold border shrink-0 inline-flex items-center gap-1', app.subHealthMap[sub.id || sub.name]?.class]">
+                  <span v-if="app.subHealthMap[sub.id || sub.name]?.text" :class="['text-[11px] px-1.5 py-0.5 rounded-full font-mono font-bold border shrink-0 inline-flex items-center gap-1', app.subHealthMap[sub.id || sub.name]?.class]">
                     <span class="w-1.5 h-1.5 rounded-full shrink-0" :class="app.subHealthMap[sub.id || sub.name]?.dotClass || 'bg-slate-400'"></span>
                     <span>{{ app.subHealthMap[sub.id || sub.name]?.text }}</span>
                   </span>
                   <span
                     v-if="sub.last_status === 'error' || sub.last_status === 'circuit_broken'"
-                    :class="['text-[10px] px-1.5 py-0.5 rounded-full font-mono font-bold border shrink-0', sub.last_status === 'circuit_broken' ? 'cbx-badge-warn' : 'cbx-badge-danger']"
+                    :class="['text-[11px] px-1.5 py-0.5 rounded-full font-mono font-bold border shrink-0', sub.last_status === 'circuit_broken' ? 'cbx-badge-warn' : 'cbx-badge-danger']"
                   >
                     {{ sub.last_status === 'circuit_broken' ? '防暴跌保底' : '拉取失败' }}
                   </span>
@@ -262,8 +262,12 @@
                     type="button"
                     @click="app.openSubRollbackDialog(sub)"
                     title="从历史快照一键回退"
-                    class="px-2 py-1 rounded-lg cbx-badge-warn border text-[10px] font-bold cursor-pointer inline-flex items-center justify-center tabular-nums whitespace-nowrap shrink-0"
+                    class="px-2 py-1 rounded-lg cbx-badge-warn border text-[11px] font-bold cursor-pointer inline-flex items-center justify-center tabular-nums whitespace-nowrap shrink-0"
                   >回退({{ app.subSnapshotCounts[sub.id] }})</button>
+                  <button @click="app.toggleSubAutoUpdate(sub)" :title="sub.auto_update === false ? '当前仅手动更新，点击开启每 12 小时自动更新' : '每 12 小时自动更新中，点击切换为仅手动更新'" :class="['px-2 py-1 rounded-lg border text-[11px] font-bold cursor-pointer inline-flex items-center gap-1 whitespace-nowrap shrink-0', sub.auto_update === false ? 'cbx-btn-ghost' : 'cbx-badge-ok']">
+                    <CbxIcon name="clock" :size="12" />
+                    <span>{{ sub.auto_update === false ? '手动' : '12h自动' }}</span>
+                  </button>
                   <button @click="app.toggleSubscription(sub.id, !sub.enabled)" :title="sub.enabled ? '停用此订阅' : '启用此订阅'" class="px-2 py-1 rounded-lg cbx-btn-ghost text-xs cursor-pointer inline-flex items-center justify-center">
                     <CbxIcon :name="sub.enabled ? 'eye' : 'eye-off'" :size="13" />
                   </button>
@@ -275,7 +279,7 @@
 
               <div
                 v-if="sub.last_status === 'error' || sub.last_status === 'circuit_broken'"
-                class="px-2.5 py-1.5 rounded-lg border text-[10px] leading-relaxed break-words"
+                class="px-2.5 py-1.5 rounded-lg border text-[11px] leading-relaxed break-words"
                 :class="sub.last_status === 'circuit_broken' ? 'cbx-badge-warn' : 'cbx-badge-danger'"
               >
                 <span class="font-bold">{{ app.SUB_ERR_LABELS[sub.last_error_category] || '拉取异常' }}：</span>
@@ -284,7 +288,7 @@
 
               <!-- Telemetry Progress Bar & Data -->
               <div class="cbx-sub-card p-2.5 space-y-1.5">
-                <div class="flex items-center justify-between text-[10px] font-mono flex-wrap gap-1">
+                <div class="flex items-center justify-between text-[11px] font-mono flex-wrap gap-1">
                   <span class="cbx-text-sub">
                     剩余流量: <strong class="cbx-text-main tabular-nums">{{ app.subQuotaMap[sub.id || sub.name]?.remStr }}</strong>
                     <span class="cbx-text-muted tabular-nums" v-if="app.subQuotaMap[sub.id || sub.name]?.hasQuota"> / {{ app.subQuotaMap[sub.id || sub.name]?.totalStr }}</span>
@@ -299,14 +303,14 @@
                        :style="{ width: (app.subQuotaMap[sub.id || sub.name]?.percent || 0) + '%' }"></div>
                 </div>
 
-                <div class="flex items-center justify-between text-[10px] cbx-text-muted font-mono flex-wrap gap-1 tabular-nums">
+                <div class="flex items-center justify-between text-[11px] cbx-text-muted font-mono flex-wrap gap-1 tabular-nums">
                   <span class="inline-flex items-center gap-1"><CbxIcon name="calendar" :size="11" /><span>重置: {{ app.subMetaMap[sub.id]?.resetInfo }}</span></span>
                   <span class="inline-flex items-center gap-1"><CbxIcon name="clock" :size="11" /><span>更新于: {{ app.subMetaMap[sub.id]?.timeAgo }}</span></span>
                 </div>
               </div>
 
               <!-- Regional distribution & Drawer toggle -->
-              <div class="flex items-center justify-between text-[10px] font-mono pt-0.5 flex-wrap gap-2">
+              <div class="flex items-center justify-between text-[11px] font-mono pt-0.5 flex-wrap gap-2">
                 <div class="flex items-center gap-1 flex-wrap">
                   <span class="cbx-text-muted">地区:</span>
                   <span v-for="reg in app.getSubRegions(sub).slice(0, 4)" :key="reg.name" class="px-1.5 py-0.5 rounded cbx-btn-ghost tabular-nums">
@@ -323,9 +327,9 @@
                 <div v-for="(node, nIdx) in (app.subNodesMap[sub.id] || [])" :key="node.name"
                   class="p-2 cbx-sub-card flex items-center justify-between gap-1.5 flex-wrap sm:flex-nowrap">
                   <div class="flex items-center gap-1.5 min-w-0 truncate">
-                    <span class="cbx-text-muted text-[10px] shrink-0 tabular-nums">{{ nIdx + 1 }}.</span>
-                    <span class="text-[10px] px-1.5 py-0.2 rounded uppercase cbx-badge-info border font-bold shrink-0">{{ node.type }}</span>
-                    <span v-if="node.ports || node.mport" class="text-[9px] px-1 py-0.2 rounded font-mono cbx-badge-warn border shrink-0 inline-flex items-center gap-0.5" :title="'端口跳跃: ' + (node.ports || node.mport)"><CbxIcon name="bolt" :size="10" /><span>跳跃</span></span>
+                    <span class="cbx-text-muted text-[11px] shrink-0 tabular-nums">{{ nIdx + 1 }}.</span>
+                    <span class="text-[11px] px-1.5 py-0.2 rounded uppercase cbx-badge-info border font-bold shrink-0">{{ node.type }}</span>
+                    <span v-if="node.ports || node.mport" class="text-[11px] px-1 py-0.2 rounded font-mono cbx-badge-warn border shrink-0 inline-flex items-center gap-0.5" :title="'端口跳跃: ' + (node.ports || node.mport)"><CbxIcon name="bolt" :size="10" /><span>跳跃</span></span>
                     <span class="cbx-text-main text-[11px] truncate">{{ node.name }}</span>
                   </div>
                   <div class="flex items-center gap-1.5 shrink-0">
@@ -363,7 +367,7 @@
             <div v-for="node in app.customNodes" :key="node.name" class="p-2.5 cbx-sub-card flex items-center justify-between gap-2">
               <div class="min-w-0 truncate">
                 <div class="text-xs font-bold cbx-text-main flex items-center gap-2">
-                  <span class="text-[10px] px-1.5 py-0.5 rounded uppercase font-mono cbx-badge-purple border">
+                  <span class="text-[11px] px-1.5 py-0.5 rounded uppercase font-mono cbx-badge-purple border">
                     {{ node.type }}
                   </span>
                   <span v-if="node.ports || node.mport" class="text-[11px] px-1.5 py-0.5 rounded font-mono cbx-badge-info border inline-flex items-center gap-1">
@@ -372,7 +376,7 @@
                   </span>
                   <span class="truncate">{{ node.name }}</span>
                 </div>
-                <div class="text-[10px] cbx-text-muted font-mono truncate mt-0.5 tabular-nums">{{ node.server }}:{{ node.port }}</div>
+                <div class="text-[11px] cbx-text-muted font-mono truncate mt-0.5 tabular-nums">{{ node.server }}:{{ node.port }}</div>
               </div>
               <button @click="app.deleteNode(node.name)" title="删除此节点" class="p-1.5 rounded-lg cbx-badge-danger border text-xs shrink-0 cursor-pointer inline-flex items-center justify-center">
                 <CbxIcon name="trash" :size="13" />

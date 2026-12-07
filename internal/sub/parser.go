@@ -726,9 +726,146 @@ func ParseURILink(link string) (schema.ProxyNode, error) {
 			raw["obfs-opts"] = obfsOpts
 		}
 		node.RawConfig = raw
+	case "socks", "socks5", "socks5h":
+		if node.Port <= 0 || node.Port > 65535 || strings.TrimSpace(node.Server) == "" {
+			return node, fmt.Errorf("missing or invalid server/port for %s proxy", scheme)
+		}
+		node.Type = "socks5"
+		username := ""
+		password := ""
+		if u.User != nil {
+			username = u.User.Username()
+			if p, hasPass := u.User.Password(); hasPass {
+				password = p
+			} else if username != "" && !strings.Contains(u.User.String(), ":") {
+				// Compatibility for base64-encoded user:pass@host:port exported by v2rayN/Shadowrocket
+				if dec, dErr := decodeBase64Flexible(username); dErr == nil {
+					if parts := strings.SplitN(dec, ":", 2); len(parts) == 2 {
+						username = parts[0]
+						password = parts[1]
+					}
+				}
+			}
+		}
+		node.Password = password
+		raw := map[string]any{
+			"name":   node.Name,
+			"type":   "socks5",
+			"server": node.Server,
+			"port":   node.Port,
+			"udp":    true,
+		}
+		if username != "" {
+			raw["username"] = username
+		}
+		if password != "" {
+			raw["password"] = password
+		}
+		node.RawConfig = raw
+	case "http", "https":
+		if !LooksLikeHTTPProxyNodeURI(u) {
+			return node, fmt.Errorf("url looks like web/subscription URL rather than an HTTP proxy node")
+		}
+		node.Type = "http"
+		q := u.Query()
+		username := ""
+		password := ""
+		if u.User != nil {
+			username = u.User.Username()
+			if p, hasPass := u.User.Password(); hasPass {
+				password = p
+			} else if username != "" && !strings.Contains(u.User.String(), ":") {
+				if dec, dErr := decodeBase64Flexible(username); dErr == nil {
+					if parts := strings.SplitN(dec, ":", 2); len(parts) == 2 {
+						username = parts[0]
+						password = parts[1]
+					}
+				}
+			}
+		}
+		node.Password = password
+		useTLS := scheme == "https" || strings.EqualFold(q.Get("tls"), "1") || strings.EqualFold(q.Get("tls"), "true")
+		node.TLS = useTLS
+		node.SNI = q.Get("sni")
+		if node.SNI == "" {
+			node.SNI = q.Get("servername")
+		}
+		node.SkipCertVerify = q.Get("insecure") == "1" || strings.EqualFold(q.Get("insecure"), "true") ||
+			q.Get("skip-cert-verify") == "1" || strings.EqualFold(q.Get("skip-cert-verify"), "true") ||
+			q.Get("allowInsecure") == "1"
+		raw := map[string]any{
+			"name":   node.Name,
+			"type":   "http",
+			"server": node.Server,
+			"port":   node.Port,
+		}
+		if username != "" {
+			raw["username"] = username
+		}
+		if password != "" {
+			raw["password"] = password
+		}
+		if useTLS {
+			raw["tls"] = true
+			if node.SNI != "" {
+				raw["sni"] = node.SNI
+			}
+			if node.SkipCertVerify {
+				raw["skip-cert-verify"] = true
+			}
+		}
+		node.RawConfig = raw
 	}
 
 	return node, nil
+}
+
+// LooksLikeHTTPProxyNodeURI enforces a strict boundary between HTTP/HTTPS proxy node URIs
+// (e.g. http://127.0.0.1:35230 or http://user:pass@proxy.host:8080#Tag) and subscription/web URLs
+// (e.g. https://example.com/api/v1/client/subscribe?token=...).
+func LooksLikeHTTPProxyNodeURI(u *url.URL) bool {
+	if u == nil {
+		return false
+	}
+	scheme := strings.ToLower(strings.TrimSpace(u.Scheme))
+	if scheme != "http" && scheme != "https" {
+		return false
+	}
+	if strings.TrimSpace(u.Hostname()) == "" {
+		return false
+	}
+	portNum, err := strconv.Atoi(u.Port())
+	if err != nil || portNum < 1 || portNum > 65535 {
+		return false
+	}
+	pathTrim := strings.TrimSpace(u.Path)
+	if pathTrim != "" && pathTrim != "/" {
+		return false
+	}
+	if strings.TrimSpace(u.RawQuery) != "" {
+		allowedKeys := map[string]bool{
+			"tls": true, "sni": true, "servername": true,
+			"insecure": true, "skip-cert-verify": true, "allowinsecure": true,
+		}
+		for k := range u.Query() {
+			if !allowedKeys[strings.ToLower(strings.TrimSpace(k))] {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+func decodeBase64Flexible(s string) (string, error) {
+	if s == "" {
+		return "", fmt.Errorf("empty")
+	}
+	for _, enc := range []*base64.Encoding{base64.StdEncoding, base64.RawStdEncoding, base64.URLEncoding, base64.RawURLEncoding} {
+		if b, err := enc.DecodeString(s); err == nil {
+			return string(b), nil
+		}
+	}
+	return "", fmt.Errorf("invalid base64")
 }
 
 // applyURITransport normalizes ws, grpc, httpupgrade, and xhttp transports into IR + Mihomo RawConfig.

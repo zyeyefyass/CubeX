@@ -39,7 +39,7 @@
 
               <label class="block font-bold cbx-text-sub">选择大模型提供商 (点击一键载入推荐配置)</label>
 
-              <span class="text-[10px] font-mono font-bold" style="color: var(--cbx-ok-fg);">● 即选即填</span>
+              <span class="text-[11px] font-mono font-bold" style="color: var(--cbx-ok-fg);">● 即选即填</span>
 
             </div>
 
@@ -65,11 +65,11 @@
 
                     <span>{{ prov.name }}</span>
 
-                    <span v-if="app.aiConfig.provider === prov.id" class="text-[10px]" style="color: var(--cbx-ok-fg);">✓</span>
+                    <span v-if="app.aiConfig.provider === prov.id" class="text-[11px]" style="color: var(--cbx-ok-fg);">✓</span>
 
                   </div>
 
-                  <div class="text-[10px] cbx-text-muted truncate font-sans font-normal mt-0.5">{{ prov.desc }}</div>
+                  <div class="text-[11px] cbx-text-muted truncate font-sans font-normal mt-0.5">{{ prov.desc }}</div>
 
                 </div>
 
@@ -87,7 +87,7 @@
 
               <label class="block font-bold cbx-text-sub">模型名称 (Model)</label>
 
-              <span class="text-[10px] cbx-text-muted">已自动为您预设推荐模型，支持手动修改</span>
+              <span class="text-[11px] cbx-text-muted">已自动为您预设推荐模型，支持手动修改</span>
 
             </div>
 
@@ -105,7 +105,7 @@
 
               <label class="block font-bold cbx-text-sub">API Key 凭证</label>
 
-              <span class="text-[10px] font-semibold" style="color: var(--cbx-ok-fg);">本地 Ollama 可不填 · 留空启用内置启发式体检</span>
+              <span class="text-[11px] font-semibold" style="color: var(--cbx-ok-fg);">本地 Ollama 可不填 · 留空启用内置启发式体检</span>
 
             </div>
 
@@ -123,7 +123,7 @@
 
               <label class="block font-bold cbx-text-sub">API 端点 (Base URL)</label>
 
-              <span class="text-[10px] cbx-text-muted">可使用官方端点或您的私有中转/局域网端点</span>
+              <span class="text-[11px] cbx-text-muted">可使用官方端点或您的私有中转/局域网端点</span>
 
             </div>
 

@@ -20,7 +20,7 @@
     <!-- Compact Inline Pill Badge (Zero Country Flags) -->
     <span
       v-else
-      :class="[sizeClass, 'inline-flex items-center justify-center gap-0.5 rounded px-1 font-mono font-black tracking-tight border text-[9px] leading-none shrink-0 uppercase tabular-nums']"
+      :class="[sizeClass, 'inline-flex items-center justify-center gap-0.5 rounded px-1 font-mono font-black tracking-tight border text-[11px] leading-none shrink-0 uppercase tabular-nums']"
       :style="{ background: palette.pillBg, borderColor: palette.pillBorder, color: palette.pillText }"
     >
       <CbxIcon v-if="showInlineIconOnly" :name="badgeIcon" :size="11" />

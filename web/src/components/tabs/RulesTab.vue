@@ -109,7 +109,7 @@
         <div class="flex flex-wrap gap-2 max-h-40 overflow-y-auto custom-scrollbar pr-1">
           <span v-for="d in userOverrides.force_proxy_domains" :key="'p-' + d"
             class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl cbx-badge-info border text-xs font-mono shadow-sm">
-            <span class="text-[10px] font-bold inline-flex items-center gap-1"><CbxIcon name="bolt" :size="11" /><span>加速</span></span>
+            <span class="text-[11px] font-bold inline-flex items-center gap-1"><CbxIcon name="bolt" :size="11" /><span>加速</span></span>
             <span class="font-bold">{{ d }}</span>
             <button @click="handleQuickClear(d)" title="删除此加速规则"
               class="ml-1 hover:opacity-75 rounded px-1 transition cursor-pointer font-bold">✕</button>
@@ -117,7 +117,7 @@
 
           <span v-for="d in userOverrides.force_direct_domains" :key="'d-' + d"
             class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl cbx-badge-ok border text-xs font-mono shadow-sm">
-            <span class="text-[10px] font-bold inline-flex items-center gap-1"><CbxIcon name="home" :size="11" /><span>直连</span></span>
+            <span class="text-[11px] font-bold inline-flex items-center gap-1"><CbxIcon name="home" :size="11" /><span>直连</span></span>
             <span class="font-bold">{{ d }}</span>
             <button @click="handleQuickClear(d)" title="删除此直连规则"
               class="ml-1 hover:opacity-75 rounded px-1 transition cursor-pointer font-bold">✕</button>
@@ -125,7 +125,7 @@
 
           <span v-for="d in userOverrides.force_reject_domains" :key="'r-' + d"
             class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl cbx-badge-danger border text-xs font-mono shadow-sm">
-            <span class="text-[10px] font-bold inline-flex items-center gap-1"><CbxIcon name="block" :size="11" /><span>屏蔽</span></span>
+            <span class="text-[11px] font-bold inline-flex items-center gap-1"><CbxIcon name="block" :size="11" /><span>屏蔽</span></span>
             <span class="font-bold">{{ d }}</span>
             <button @click="handleQuickClear(d)" title="删除此拦截规则"
               class="ml-1 hover:opacity-75 rounded px-1 transition cursor-pointer font-bold">✕</button>
@@ -146,7 +146,7 @@
                 :style="{ color: (typeof app.securityAudit.report?.total_score === 'number' && !Number.isNaN(app.securityAudit.report.total_score)) ? (app.securityAudit.report.total_score >= 80 ? 'var(--cbx-ok-fg)' : 'var(--cbx-warn-fg)') : 'var(--cbx-text-secondary)' }">
                 {{ (typeof app.securityAudit.report?.total_score === 'number' && !Number.isNaN(app.securityAudit.report.total_score)) ? app.securityAudit.report.total_score : '--' }}
               </span>
-              <span class="text-[10px] font-mono cbx-text-muted uppercase tracking-widest font-bold">/ 100 分</span>
+              <span class="text-[11px] font-mono cbx-text-muted uppercase tracking-widest font-bold">/ 100 分</span>
             </div>
           </div>
 
@@ -164,7 +164,7 @@
             <p class="text-xs cbx-text-sub max-w-xl leading-relaxed font-medium">
               {{ app.securityAudit.report?.summary || (!app.isBackendOnline ? '后端守护进程离线，暂无法获取实时防泄露体检结果。' : '点击右上角“重新体检”获取最新防泄露评估结果。') }}
             </p>
-            <div class="text-[10px] cbx-text-muted font-mono font-medium tabular-nums">
+            <div class="text-[11px] cbx-text-muted font-mono font-medium tabular-nums">
               最新渗透测试时间: {{ app.securityAudit.report?.tested_at ? new Date(app.securityAudit.report.tested_at).toLocaleTimeString() : '未检测' }}
             </div>
           </div>
@@ -205,7 +205,7 @@
         class="px-3 py-1.5 rounded-lg cbx-btn-ghost font-semibold cursor-pointer whitespace-nowrap shrink-0 self-start sm:self-auto inline-flex items-center gap-1.5"
       >
         <span>{{ rulesAdvancedOpen ? '收起高级明细' : '展开高级选项' }}</span>
-        <span class="text-[10px] transition-transform duration-150" :class="rulesAdvancedOpen ? 'rotate-180' : ''">▼</span>
+        <span class="text-[11px] transition-transform duration-150" :class="rulesAdvancedOpen ? 'rotate-180' : ''">▼</span>
       </button>
     </div>
 
@@ -218,7 +218,7 @@
         <div class="space-y-2">
           <div class="flex items-start justify-between gap-2">
             <div>
-              <span class="text-[10px] font-mono px-2 py-0.5 rounded-md font-bold uppercase tracking-wider border"
+              <span class="text-[11px] font-mono px-2 py-0.5 rounded-md font-bold uppercase tracking-wider border"
                 :class="item.risk_level === 'CRITICAL' ? 'cbx-badge-danger' : (item.risk_level === 'HIGH' ? 'cbx-badge-warn' : 'cbx-badge-ok')">
                 {{ item.category }} · {{ item.risk_level }}
               </span>
@@ -254,7 +254,7 @@
               :class="item.score >= 90 ? 'bg-emerald-600' : (item.score >= 70 ? 'bg-amber-500' : 'bg-rose-600')"
               :style="{ width: item.score + '%' }"></div>
           </div>
-          <div class="text-[10px] cbx-text-muted font-mono font-medium flex items-center justify-between gap-2 flex-wrap">
+          <div class="text-[11px] cbx-text-muted font-mono font-medium flex items-center justify-between gap-2 flex-wrap">
             <span>{{ item.recommendation }}</span>
             <button
               v-if="item.status !== 'PASS' && app.securityAudit.report?.can_auto_remediate"
@@ -466,7 +466,7 @@
                 <span class="font-mono text-xs font-bold cbx-btn-ghost px-2 py-0.5 rounded">{{ rule.domain }}</span>
                 <span class="text-xs" style="color: var(--cbx-accent-fg);">➔</span>
                 <span class="font-mono text-xs font-bold cbx-badge-info px-2 py-0.5 rounded border">{{ rule.target }}</span>
-                <span :class="['text-[10px] font-bold px-2 py-0.5 rounded uppercase tracking-wider border', rule.type === 'CNAME' ? 'cbx-badge-info' : 'cbx-badge-purple']">
+                <span :class="['text-[11px] font-bold px-2 py-0.5 rounded uppercase tracking-wider border', rule.type === 'CNAME' ? 'cbx-badge-info' : 'cbx-badge-purple']">
                   {{ rule.type === 'CNAME' ? 'CNAME 别名' : 'A 静态记录' }}
                 </span>
               </div>
@@ -502,7 +502,7 @@
         <div class="p-4 cbx-card shadow-lg space-y-2 relative overflow-hidden">
           <div class="flex items-center justify-between text-xs cbx-text-sub font-medium gap-2">
             <span>平均解析耗时 (24h 统计)</span>
-            <span class="text-[10px] cbx-badge-ok px-2 py-0.5 rounded-full border font-mono font-bold flex items-center gap-1 shadow-sm">
+            <span class="text-[11px] cbx-badge-ok px-2 py-0.5 rounded-full border font-mono font-bold flex items-center gap-1 shadow-sm">
               <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
               0 泄露极速响应
             </span>
@@ -531,7 +531,7 @@
         <div class="p-4 cbx-card shadow-lg space-y-2 relative overflow-hidden">
           <div class="flex items-center justify-between text-xs cbx-text-sub font-medium gap-2">
             <span>DNS 查询量 (24h 吞吐)</span>
-            <span class="text-[10px] cbx-badge-info px-2 py-0.5 rounded-full border font-mono font-bold flex items-center gap-1 shadow-sm">
+            <span class="text-[11px] cbx-badge-info px-2 py-0.5 rounded-full border font-mono font-bold flex items-center gap-1 shadow-sm">
               <span class="w-1.5 h-1.5 rounded-full bg-sky-500 animate-pulse"></span>
               国内直连 + Fake-IP
             </span>
@@ -593,15 +593,15 @@
 
           <div class="grid grid-cols-3 gap-1.5 pt-1 text-[11px] font-mono select-none">
             <div class="flex flex-col items-center justify-center p-1.5 rounded-xl cbx-badge-warn border" title="广告弹窗规则拦截">
-              <span class="text-[10px] cbx-text-sub font-sans font-medium">广告弹窗</span>
+              <span class="text-[11px] cbx-text-sub font-sans font-medium">广告弹窗</span>
               <span class="font-bold tabular-nums">{{ app.dnsFilterStats.categoryStats ? app.dnsFilterStats.categoryStats.ads.toLocaleString() : '—' }}</span>
             </div>
             <div class="flex flex-col items-center justify-center p-1.5 rounded-xl cbx-badge-purple border" title="隐私与遥测追踪拦截">
-              <span class="text-[10px] cbx-text-sub font-sans font-medium">隐私追踪</span>
+              <span class="text-[11px] cbx-text-sub font-sans font-medium">隐私追踪</span>
               <span class="font-bold tabular-nums">{{ app.dnsFilterStats.categoryStats ? app.dnsFilterStats.categoryStats.privacy.toLocaleString() : '—' }}</span>
             </div>
             <div class="flex flex-col items-center justify-center p-1.5 rounded-xl cbx-badge-danger border" title="恶意域名与劫持阻断">
-              <span class="text-[10px] cbx-text-sub font-sans font-medium">恶意劫持</span>
+              <span class="text-[11px] cbx-text-sub font-sans font-medium">恶意劫持</span>
               <span class="font-bold tabular-nums">{{ app.dnsFilterStats.categoryStats ? app.dnsFilterStats.categoryStats.malicious.toLocaleString() : '—' }}</span>
             </div>
           </div>
@@ -612,7 +612,7 @@
           <div>
             <div class="flex items-center justify-between text-xs cbx-text-sub font-medium gap-2">
               <span>被拦截广告与恶意域名排行</span>
-              <span class="text-[10px] cbx-badge-warn px-2 py-0.5 rounded-full border font-mono font-bold">217heidai 高危特征</span>
+              <span class="text-[11px] cbx-badge-warn px-2 py-0.5 rounded-full border font-mono font-bold">217heidai 高危特征</span>
             </div>
 
             <div v-if="app.dnsFilterStats.topBlocked && app.dnsFilterStats.topBlocked.length > 0" class="space-y-2 pt-2">
@@ -631,7 +631,7 @@
             <div v-else class="h-28 flex flex-col items-center justify-center text-center cbx-text-muted space-y-1">
               <CbxIcon name="shield" :size="20" style="color: var(--cbx-ok-fg);" />
               <span class="text-xs font-semibold cbx-text-sub">暂无高危拦截记录</span>
-              <span class="text-[10px]">217heidai DNS 规则防线实时守卫中</span>
+              <span class="text-[11px]">217heidai DNS 规则防线实时守卫中</span>
             </div>
           </div>
         </div>
@@ -647,7 +647,7 @@
             <h3 class="text-sm sm:text-base font-black cbx-text-main tracking-wide">
               Fake-IP 过滤白名单 (真实 IP 直连解析中枢)
             </h3>
-            <span class="text-[10px] px-2 py-0.5 rounded-full cbx-badge-ok border font-bold shadow-sm">
+            <span class="text-[11px] px-2 py-0.5 rounded-full cbx-badge-ok border font-bold shadow-sm">
               双核秒级热重载 · 掉电持久化
             </span>
           </div>

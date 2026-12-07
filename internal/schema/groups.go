@@ -300,6 +300,104 @@ func SyncAllStrategyGroups(ir *ConfigIR) {
 	}
 
 	newGroups := make([]StrategyGroup, 0)
+
+	// Minimal core groups mode: keep only core domestic/overseas/fallback groups + user custom groups.
+	// Built-in & custom rules pointing to pruned groups safely resolve to 🌐 国外流量 / 🐟 漏网之鱼 at compile time.
+	if ir.Meta.MinimalGroups {
+		concreteNodes := make([]string, 0)
+		for _, p := range ir.Proxies {
+			if p.Type != "direct" && p.Type != "block" && p.Type != "reject" && !isProxyDisabled(&p) {
+				if IsInformationalOrInvalidNode(p.Name) {
+					continue
+				}
+				concreteNodes = append(concreteNodes, p.Name)
+			}
+		}
+		SortNodeNamesByHealthAndQuality(concreteNodes, ir.Proxies)
+
+		overseasMembers := append([]string(nil), concreteNodes...)
+		overseasMembers = append(overseasMembers, "DIRECT")
+
+		domesticGrp := StrategyGroup{
+			Name:     "🎯 国内流量",
+			Type:     "select",
+			Proxies:  []string{"DIRECT"},
+			Now:      "DIRECT",
+			Category: "business",
+			Icon:     "direct",
+		}
+		if eg, ok := existingMap["🎯 国内流量"]; ok && eg.Now != "" && containsString(domesticGrp.Proxies, eg.Now) {
+			domesticGrp.Now = eg.Now
+		}
+
+		overseasNow := "DIRECT"
+		for _, m := range overseasMembers {
+			if m != "DIRECT" {
+				overseasNow = m
+				break
+			}
+		}
+		if eg, ok := existingMap["🌐 国外流量"]; ok && eg.Now != "" && containsString(overseasMembers, eg.Now) && !(eg.Now == "DIRECT" && len(concreteNodes) > 0) {
+			overseasNow = eg.Now
+		}
+		overseasGrp := StrategyGroup{
+			Name:     "🌐 国外流量",
+			Type:     "select",
+			Proxies:  overseasMembers,
+			Now:      overseasNow,
+			Category: "business",
+			Icon:     "globe",
+		}
+
+		catchAllMembers := make([]string, 0, len(concreteNodes)+2)
+		catchAllMembers = append(catchAllMembers, "🌐 国外流量")
+		catchAllMembers = append(catchAllMembers, concreteNodes...)
+		catchAllMembers = append(catchAllMembers, "DIRECT")
+		catchAllNow := "🌐 国外流量"
+		if eg, ok := existingMap["🐟 漏网之鱼"]; ok && eg.Now != "" && containsString(catchAllMembers, eg.Now) && !(eg.Now == "DIRECT" && len(concreteNodes) > 0) {
+			catchAllNow = eg.Now
+		}
+		catchAllGrp := StrategyGroup{
+			Name:     "🐟 漏网之鱼",
+			Type:     "select",
+			Proxies:  catchAllMembers,
+			Now:      catchAllNow,
+			Category: "business",
+			Icon:     "fish",
+		}
+
+		newGroups = append(newGroups, domesticGrp, overseasGrp, catchAllGrp)
+		for _, g := range ir.Groups {
+			if !g.IsCustom || strings.Contains(g.Name, "??") || strings.Contains(g.Name, "\ufffd") || strings.TrimSpace(g.Name) == "" {
+				continue
+			}
+			if len(g.FilterKeywords) > 0 || len(g.ExcludeKeywords) > 0 || g.FilterRegex != "" {
+				matchedNodes := FilterNodesByKeywordsWithExclude(ir.Proxies, g.FilterKeywords, g.ExcludeKeywords, g.FilterLogic, g.FilterRegex)
+				if len(matchedNodes) > 0 {
+					SortNodeNamesByHealthAndQuality(matchedNodes, ir.Proxies)
+					g.Proxies = matchedNodes
+				} else {
+					g.Proxies = []string{"DIRECT"}
+				}
+				if g.Now == "" || !containsString(g.Proxies, g.Now) {
+					g.Now = g.Proxies[0]
+				}
+			}
+			found := false
+			for _, ng := range newGroups {
+				if ng.Name == g.Name {
+					found = true
+					break
+				}
+			}
+			if !found {
+				newGroups = append(newGroups, g)
+			}
+		}
+		ir.Groups = newGroups
+		return
+	}
+
 	regionGroupMembers := make(map[string][]string, len(StandardRegions)*3)
 
 	// 3. Ensure all Regional Strategy Groups exist (Sorted: 地区自动 -> 地区故转 -> 地区容灾)

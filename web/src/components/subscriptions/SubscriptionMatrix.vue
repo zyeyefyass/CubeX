@@ -36,7 +36,7 @@
           class="px-3 py-1.5 text-xs rounded-lg cbx-btn-ghost transition flex items-center gap-1 cursor-pointer font-mono font-semibold"
         >
           <span>{{ isExpanded ? '收起矩阵' : '展开详情' }}</span>
-          <span class="text-[10px] transform transition-transform" :class="{ 'rotate-180': isExpanded }">▼</span>
+          <span class="text-[11px] transform transition-transform" :class="{ 'rotate-180': isExpanded }">▼</span>
         </button>
       </div>
     </div>
@@ -86,19 +86,19 @@
             <!-- Stats Grid -->
             <div class="grid grid-cols-3 gap-2 text-center cbx-sub-card p-2">
               <div>
-                <div class="text-[10px] cbx-text-muted">健康节点</div>
+                <div class="text-[11px] cbx-text-muted">健康节点</div>
                 <div class="text-xs font-mono font-bold mt-0.5 tabular-nums" :style="{ color: sub.displayState.healthyColor }">
                   {{ sub.displayState.healthyText }}
                 </div>
               </div>
               <div>
-                <div class="text-[10px] cbx-text-muted">中位延迟</div>
+                <div class="text-[11px] cbx-text-muted">中位延迟</div>
                 <div class="text-xs font-mono font-bold mt-0.5 tabular-nums" :style="{ color: sub.displayState.latencyColor }">
                   {{ sub.displayState.latencyText }}
                 </div>
               </div>
               <div>
-                <div class="text-[10px] cbx-text-muted">失联节点</div>
+                <div class="text-[11px] cbx-text-muted">失联节点</div>
                 <div class="text-xs font-mono font-bold mt-0.5 tabular-nums" :style="{ color: sub.displayState.offlineColor }">
                   {{ sub.displayState.offlineText }}
                 </div>
@@ -108,7 +108,7 @@
 
           <div class="mt-3 pt-2 border-t text-[11px] flex items-center justify-between gap-2" style="border-color: var(--cbx-border-soft);" :style="{ color: sub.displayState.footerColor }">
             <span>{{ sub.displayState.footerText }}</span>
-            <span v-if="sub.displayState.footerSubText" class="text-[10px] cbx-text-muted font-mono">{{ sub.displayState.footerSubText }}</span>
+            <span v-if="sub.displayState.footerSubText" class="text-[11px] cbx-text-muted font-mono">{{ sub.displayState.footerSubText }}</span>
           </div>
         </div>
       </div>

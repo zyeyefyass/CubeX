@@ -19,7 +19,7 @@
 
                       <span :class="[
 
-                        'text-[10px] px-2 py-0.5 rounded-full font-mono font-bold',
+                        'text-[11px] px-2 py-0.5 rounded-full font-mono font-bold',
 
                         app.executionModal.status === 'success' ? 'cbx-badge-ok' : 'cbx-badge-warn'
 
@@ -55,7 +55,7 @@
 
                   class="flex items-center gap-2 p-2 rounded-xl cbx-sub-card text-[11px] font-mono">
 
-                  <span class="w-4 h-4 rounded-full cbx-badge-ok flex items-center justify-center text-[10px] shrink-0 font-bold">✓</span>
+                  <span class="w-4 h-4 rounded-full cbx-badge-ok flex items-center justify-center text-[11px] shrink-0 font-bold">✓</span>
 
                   <span class="truncate cbx-text-sub" :title="step">{{ step }}</span>
 
@@ -143,7 +143,7 @@
 
                       <span>全链路混沌容灾演练实测报告</span>
 
-                      <span class="text-[10px] px-2 py-0.5 rounded-full font-mono font-bold cbx-badge-ok tabular-nums">
+                      <span class="text-[11px] px-2 py-0.5 rounded-full font-mono font-bold cbx-badge-ok tabular-nums">
 
                         评分 100/100
 
@@ -233,7 +233,7 @@
 
                       <span>全链路网络极速体检自省</span>
 
-                      <span v-if="app.diagnosticModal.running" class="text-[10px] px-2.5 py-0.5 rounded-full font-mono font-bold cbx-badge-info animate-pulse">
+                      <span v-if="app.diagnosticModal.running" class="text-[11px] px-2.5 py-0.5 rounded-full font-mono font-bold cbx-badge-info animate-pulse">
 
                         正在毫秒穿透探测...
 
@@ -241,7 +241,7 @@
 
                       <span v-else-if="app.diagnosticModal.report" :class="[
 
-                        'text-[10px] px-2.5 py-0.5 rounded-full font-mono font-bold tabular-nums',
+                        'text-[11px] px-2.5 py-0.5 rounded-full font-mono font-bold tabular-nums',
 
                         app.diagnosticModal.report.score >= 90 ? 'cbx-badge-ok' : 'cbx-badge-warn'
 
@@ -277,7 +277,7 @@
 
                   </span>
 
-                  <span class="text-[10px] font-mono font-bold tabular-nums" style="color: var(--cbx-accent-fg);">体检耗时 {{ app.diagnosticModal.report.elapsed_ms }}ms</span>
+                  <span class="text-[11px] font-mono font-bold tabular-nums" style="color: var(--cbx-accent-fg);">体检耗时 {{ app.diagnosticModal.report.elapsed_ms }}ms</span>
 
                 </div>
 
@@ -308,7 +308,7 @@
 
                       <span class="font-bold text-xs cbx-text-main">{{ chk.name }}</span>
 
-                      <span class="text-[10px] px-1.5 py-0.5 rounded cbx-btn-ghost cbx-text-muted font-mono">{{ chk.category }}</span>
+                      <span class="text-[11px] px-1.5 py-0.5 rounded cbx-btn-ghost cbx-text-muted font-mono">{{ chk.category }}</span>
 
                     </div>
 

@@ -93,6 +93,7 @@ type MetaConfig struct {
 	PrePauseMode  ProxyMode  `json:"pre_pause_mode,omitempty" yaml:"pre_pause_mode,omitempty"`
 	ActiveProfile string     `json:"active_profile" yaml:"active_profile"`
 	Edition       string     `json:"edition" yaml:"edition"` // "geek" or "novice"
+	MinimalGroups bool       `json:"minimal_groups,omitempty" yaml:"minimal_groups,omitempty"`
 	LogLevel      string     `json:"log_level" yaml:"log_level"`
 }
 
@@ -385,6 +386,7 @@ type Subscription struct {
 	URL               string    `json:"url" yaml:"url"`
 	Type              string    `json:"type" yaml:"type"` // clash / singbox / v2ray
 	Enabled           bool      `json:"enabled" yaml:"enabled"`
+	AutoUpdate        *bool     `json:"auto_update,omitempty" yaml:"auto_update,omitempty"`
 	NodeCount         int       `json:"node_count" yaml:"node_count"`
 	UsedBytes         int64     `json:"used_bytes" yaml:"used_bytes"`
 	TotalBytes        int64     `json:"total_bytes" yaml:"total_bytes"`
@@ -396,6 +398,12 @@ type Subscription struct {
 	LastErrorMessage  string    `json:"last_error_message,omitempty" yaml:"last_error_message,omitempty"`
 	LastErrorHint     string    `json:"last_error_hint,omitempty" yaml:"last_error_hint,omitempty"`
 	LastErrorAt       int64     `json:"last_error_at,omitempty" yaml:"last_error_at,omitempty"`
+}
+
+// IsAutoUpdateEnabled reports whether scheduled background auto-sync is enabled for this subscription.
+// Nil preserves backward-compatible true for legacy config.ir.json entries.
+func (s Subscription) IsAutoUpdateEnabled() bool {
+	return s.AutoUpdate == nil || *s.AutoUpdate
 }
 
 // ProxyNode represents an outbound node in standard representation.
@@ -786,7 +794,17 @@ func (ir *ConfigIR) Clone() *ConfigIR {
 		}
 	}
 
-	cp.Subscriptions = append([]Subscription(nil), ir.Subscriptions...)
+	if ir.Subscriptions != nil {
+		cp.Subscriptions = make([]Subscription, len(ir.Subscriptions))
+		for i, sub := range ir.Subscriptions {
+			sCopy := sub
+			if sub.AutoUpdate != nil {
+				v := *sub.AutoUpdate
+				sCopy.AutoUpdate = &v
+			}
+			cp.Subscriptions[i] = sCopy
+		}
+	}
 
 	if ir.Proxies != nil {
 		cp.Proxies = make([]ProxyNode, len(ir.Proxies))

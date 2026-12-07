@@ -1,7 +1,13 @@
 <template>
-          <div v-if="app.showGeodataDetailModal" class="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/60 animate-in fade-in" @click.self="app.showGeodataDetailModal = false">
-
-            <div class="cbx-modal-shell p-5 sm:p-6 max-w-4xl w-full max-h-[88dvh] flex flex-col relative space-y-4">
+  <dialog
+    ref="dialogRef"
+    closedby="any"
+    aria-label="Geo 数据库与 217heidai 规则包全景清单"
+    class="modern-dialog w-[95vw] sm:w-[92vw] max-w-4xl p-0 bg-transparent border-0"
+    @click="handleBackdropClick"
+    @cancel.prevent="closeModal"
+  >
+    <div class="cbx-modal-shell p-5 sm:p-6 w-full max-h-[88dvh] flex flex-col relative space-y-4">
 
               <!-- Modal Header -->
 
@@ -47,7 +53,7 @@
 
                 <div class="p-2.5 rounded-xl cbx-sub-card">
 
-                  <div class="text-[10px] cbx-text-muted">拦截规则总规模</div>
+                  <div class="text-[11px] cbx-text-muted">拦截规则总规模</div>
 
                   <div class="font-bold text-sm mt-0.5 font-tabular" style="color: var(--cbx-ok-fg);">{{ app.geodataStatus.total_rules ? app.geodataStatus.total_rules.toLocaleString() : '--' }} 条</div>
 
@@ -55,7 +61,7 @@
 
                 <div class="p-2.5 rounded-xl cbx-sub-card">
 
-                  <div class="text-[10px] cbx-text-muted">规则库版本</div>
+                  <div class="text-[11px] cbx-text-muted">规则库版本</div>
 
                   <div class="font-bold text-sm mt-0.5" style="color: var(--cbx-ok-fg);">{{ (app.geodataStatus.version && app.geodataStatus.version !== '--') ? app.geodataStatus.version : '--' }}</div>
 
@@ -63,7 +69,7 @@
 
                 <div class="p-2.5 rounded-xl cbx-sub-card">
 
-                  <div class="text-[10px] cbx-text-muted">装载规则文件</div>
+                  <div class="text-[11px] cbx-text-muted">装载规则文件</div>
 
                   <div class="font-bold text-sm mt-0.5 font-tabular" style="color: var(--cbx-purple-fg);">{{ app.geodataStatus.files_count || app.geodataStatus.rules_count || 105 }} 个</div>
 
@@ -71,7 +77,7 @@
 
                 <div class="p-2.5 cbx-sub-card">
 
-                  <div class="text-[10px] cbx-text-muted">最近校验/同步</div>
+                  <div class="text-[11px] cbx-text-muted">最近校验/同步</div>
 
                   <div class="cbx-text-main font-bold text-xs mt-1 truncate tabular-nums">{{ app.geodataStatus.last_updated || '已装载' }}</div>
 
@@ -205,7 +211,7 @@
 
                       <td class="py-2.5 px-2.5 text-center">
 
-                        <span class="text-[10px] font-mono px-2 py-0.5 rounded font-bold" :class="{
+                        <span class="text-[11px] font-mono px-2 py-0.5 rounded font-bold" :class="{
 
                           'cbx-badge-info': f.engine === 'Mihomo',
 
@@ -223,7 +229,7 @@
 
                       <td class="py-2.5 px-2.5">
 
-                        <span class="text-[10px] px-2 py-0.5 rounded cbx-btn-ghost font-mono">
+                        <span class="text-[11px] px-2 py-0.5 rounded cbx-btn-ghost font-mono">
 
                           {{ f.group || '通用分流' }}
 
@@ -241,7 +247,7 @@
 
                       <td class="py-2.5 px-3 text-center">
 
-                        <span class="text-[10px] px-2 py-0.5 rounded-full cbx-badge-ok font-mono font-bold">
+                        <span class="text-[11px] px-2 py-0.5 rounded-full cbx-badge-ok font-mono font-bold">
 
                           ✓ 活跃生效
 
@@ -295,20 +301,47 @@
 
             </div>
 
-          </div>
+  </dialog>
 </template>
 
 <script setup>
-import { inject, onMounted, onUnmounted } from 'vue'
+import { inject, ref, watch, onMounted, onUnmounted, nextTick } from 'vue'
 import CbxIcon from '../CbxIcon.vue'
 const app = inject('cubexApp')
+const dialogRef = ref(null)
 
-function onKeyDown(e) {
-  if (e.key === 'Escape' && app?.showGeodataDetailModal) {
-    app.showGeodataDetailModal = false
+function closeModal() {
+  if (app) app.showGeodataDetailModal = false
+}
+
+function handleBackdropClick(e) {
+  if (e.target === dialogRef.value) {
+    closeModal()
   }
 }
 
-onMounted(() => window.addEventListener('keydown', onKeyDown))
-onUnmounted(() => window.removeEventListener('keydown', onKeyDown))
+watch(
+  () => app?.showGeodataDetailModal,
+  async (visible) => {
+    await nextTick()
+    const el = dialogRef.value
+    if (!el) return
+    if (visible && !el.open) el.showModal()
+    else if (!visible && el.open) el.close()
+  },
+  { immediate: true }
+)
+
+onMounted(async () => {
+  await nextTick()
+  const el = dialogRef.value
+  if (el && app?.showGeodataDetailModal && !el.open) {
+    el.showModal()
+  }
+})
+
+onUnmounted(() => {
+  const el = dialogRef.value
+  if (el?.open) el.close()
+})
 </script>

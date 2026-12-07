@@ -9,6 +9,10 @@
   border-bottom: 1.5px solid var(--cbx-topbar-border);
   box-shadow: var(--cbx-shadow-topbar);
   color: var(--cbx-text-primary);
+  min-height: var(--cbx-header-h);
+  padding-inline: var(--cbx-header-px);
+  padding-block: 8px;
+  padding-top: max(8px, env(safe-area-inset-top, 0px));
 }
 
 .deployer-capsule {

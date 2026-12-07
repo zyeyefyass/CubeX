@@ -186,7 +186,7 @@
                   <span
                     v-for="tag in q4.risk_flags"
                     :key="tag"
-                    class="text-[10px] px-2 py-0.5 rounded-md cbx-badge-ok font-semibold"
+                    class="text-[11px] px-2 py-0.5 rounded-md cbx-badge-ok font-semibold"
                   >
                     {{ tag }}
                   </span>

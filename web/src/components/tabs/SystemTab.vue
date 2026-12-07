@@ -62,7 +62,7 @@
             <div class="text-sm sm:text-base font-black cbx-text-main truncate tabular-nums">
               {{ app.routerHW.wan_ip || app.hostInfo.wan_ip || '待探测' }}
             </div>
-            <div class="text-[10px] cbx-text-muted flex items-center justify-between font-medium">
+            <div class="text-[11px] cbx-text-muted flex items-center justify-between font-medium">
               <span>{{ app.routerHW.wan_interface || 'WAN 上行接口' }}</span>
               <span class="font-bold" style="color: var(--cbx-accent-fg);">动态物理出口</span>
             </div>
@@ -76,7 +76,7 @@
             <div class="text-sm sm:text-base font-black cbx-text-main truncate tabular-nums">
               {{ app.routerHW.lan_ip || app.hostConfig.host || '自动探测中' }}
             </div>
-            <div class="text-[10px] cbx-text-muted flex items-center justify-between font-medium">
+            <div class="text-[11px] cbx-text-muted flex items-center justify-between font-medium">
               <span>{{ app.routerHW.lan_interface || 'bridge1' }}</span>
               <span class="font-bold" style="color: var(--cbx-ok-fg);">旁路规则已接管</span>
             </div>
@@ -90,7 +90,7 @@
             <div class="text-sm sm:text-base font-black cbx-text-main truncate tabular-nums">
               {{ app.routerHWMemoryDisplay.uptime }}
             </div>
-            <div class="text-[10px] cbx-text-muted flex items-center justify-between font-medium tabular-nums">
+            <div class="text-[11px] cbx-text-muted flex items-center justify-between font-medium tabular-nums">
               <span>固件 {{ app.routerHWMemoryDisplay.version }}</span>
               <span class="font-bold" style="color: var(--cbx-accent-fg);">{{ app.routerHWMemoryDisplay.arch }}</span>
             </div>
@@ -106,7 +106,7 @@
             <div class="text-sm sm:text-base font-black cbx-text-main truncate tabular-nums">
               {{ app.routerHWMemoryDisplay.freeStr }}
             </div>
-            <div class="text-[10px] cbx-text-muted flex items-center justify-between font-medium">
+            <div class="text-[11px] cbx-text-muted flex items-center justify-between font-medium">
               <span class="tabular-nums">总内存 {{ app.routerHWMemoryDisplay.totalStr }}</span>
               <span class="font-bold" style="color: var(--cbx-ok-fg);">物理线速直出</span>
             </div>
@@ -119,7 +119,7 @@
             <div class="flex items-center gap-2 flex-wrap">
               <CbxIcon name="key" :size="16" style="color: var(--cbx-accent-fg);" />
               <span class="font-bold cbx-text-main tracking-wide">主路由共生凭据与鉴权</span>
-              <span class="text-[10px] font-mono px-2.5 py-0.5 rounded-full cbx-badge-ok font-bold">
+              <span class="text-[11px] font-mono px-2.5 py-0.5 rounded-full cbx-badge-ok font-bold">
                 {{ app.isRouterOS ? 'RouterOS REST API' : (app.isOpenWrt ? 'OpenWrt UCI / SSH' : (app.isIKuai ? '爱快 Web-RPC' : '可选主路由联动')) }}
               </span>
             </div>
@@ -146,7 +146,7 @@
             <div>
               <label class="block text-[11px] cbx-text-main font-bold mb-1">
                 管理端口
-                <span class="text-[10px] font-normal cbx-text-muted">({{ (app.hostConfig.platform_type === 'openwrt' || app.hostConfig.platform_type === 'generic_router') ? 'SSH:22' : 'Web:80/443' }})</span>
+                <span class="text-[11px] font-normal cbx-text-muted">({{ (app.hostConfig.platform_type === 'openwrt' || app.hostConfig.platform_type === 'generic_router') ? 'SSH:22' : 'Web:80/443' }})</span>
               </label>
               <input v-model.number="app.hostConfig.port" type="number" min="1" max="65535" placeholder="80 / 443 / 22"
                 class="w-full px-3 py-2 rounded-xl text-xs font-mono focus:outline-none transition-all font-medium tabular-nums" />
@@ -175,11 +175,18 @@
               <strong class="cbx-text-main">未填写主路由凭据时，CubeX 仅以纯旁路由独立运行，绝不触碰或修改主路由任何配置。</strong>如需全自动写入 198.18.0.0/15 回指与逃生，可在此填写 RouterOS / 爱快 / OpenWrt / SSH 硬路由凭据；也可选择手工 2 步配置。
               <a href="/deploy?platform=generic" class="underline font-semibold ml-1 whitespace-nowrap" style="color: var(--cbx-accent-fg);">查看硬路由 2 步引导 ↗</a>
             </p>
-            <button @click="app.saveCredentialsAndLinkHost" :disabled="app.savingAndLinkingHost"
-              class="px-4 py-2 rounded-xl cbx-btn-primary font-extrabold text-xs font-mono flex items-center gap-1.5 cursor-pointer active:scale-95 disabled:opacity-50">
-              <CbxIcon v-if="app.savingAndLinkingHost" name="refresh" :size="14" class="animate-spin" />
-              <span>{{ app.savingAndLinkingHost ? (app.savingAndLinkingStage || '正在验证连接...') : '保存凭据并立即联动' }}</span>
-            </button>
+            <div class="flex items-center gap-2 flex-wrap shrink-0">
+              <button type="button" @click="app.openHostPreviewModal" :disabled="app.hostPreviewModal.loading"
+                class="px-3.5 py-2 rounded-xl cbx-btn-ghost font-bold text-xs font-mono flex items-center gap-1.5 cursor-pointer active:scale-95 disabled:opacity-50 whitespace-nowrap">
+                <CbxIcon :name="app.hostPreviewModal.loading ? 'refresh' : 'eye'" :size="14" :class="app.hostPreviewModal.loading ? 'animate-spin' : ''" />
+                <span>更改预览</span>
+              </button>
+              <button @click="app.saveCredentialsAndLinkHost" :disabled="app.savingAndLinkingHost"
+                class="px-4 py-2 rounded-xl cbx-btn-primary font-extrabold text-xs font-mono flex items-center gap-1.5 cursor-pointer active:scale-95 disabled:opacity-50 whitespace-nowrap">
+                <CbxIcon v-if="app.savingAndLinkingHost" name="refresh" :size="14" class="animate-spin" />
+                <span>{{ app.savingAndLinkingHost ? (app.savingAndLinkingStage || '正在验证连接...') : '保存凭据并立即联动' }}</span>
+              </button>
+            </div>
           </div>
         </div>
 
@@ -189,7 +196,7 @@
             <div class="flex items-center gap-2 flex-wrap">
               <CbxIcon name="shield" :size="16" style="color: var(--cbx-ok-fg);" />
               <span class="text-xs sm:text-sm font-bold cbx-text-main tracking-wide">主路由规则自愈与加固</span>
-              <span class="text-[10px] font-mono px-2 py-0.5 rounded-full cbx-badge-ok font-bold">
+              <span class="text-[11px] font-mono px-2 py-0.5 rounded-full cbx-badge-ok font-bold">
                 Netwatch 断网保护就绪（毫秒级恢复宽带直连）
               </span>
             </div>
@@ -207,7 +214,7 @@
                 <div class="text-left min-w-0">
                   <div class="font-black text-sm sm:text-base cbx-text-main flex items-center gap-2 flex-wrap">
                     <span>主路由规则校准与防泄露加固</span>
-                    <span class="text-[10px] font-mono px-2.5 py-0.5 rounded-full cbx-badge-ok font-bold">
+                    <span class="text-[11px] font-mono px-2.5 py-0.5 rounded-full cbx-badge-ok font-bold">
                       当前适配底座: {{ app.hostBadge.name || '自适应底座' }}
                     </span>
                   </div>
@@ -281,7 +288,7 @@
             class="px-3 py-1.5 rounded-lg cbx-btn-ghost font-semibold cursor-pointer whitespace-nowrap inline-flex items-center gap-1.5"
           >
             <span>{{ systemAdvancedOpen ? '收起进阶矩阵' : '展开高级选项' }}</span>
-            <span class="text-[10px] transition-transform duration-150" :class="systemAdvancedOpen ? 'rotate-180' : ''">▼</span>
+            <span class="text-[11px] transition-transform duration-150" :class="systemAdvancedOpen ? 'rotate-180' : ''">▼</span>
           </button>
         </div>
       </div>

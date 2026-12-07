@@ -270,13 +270,16 @@ func newSingboxLocalSRS(tag, path string) map[string]any {
 	return map[string]any{"tag": tag, "type": "local", "format": "binary", "path": path}
 }
 
-func populateSingboxBizRuleSets(ruleSets []map[string]any, activeSRSByGroup map[string][]string, aiTargetGroup string) []map[string]any {
+func populateSingboxBizRuleSets(ruleSets []map[string]any, activeSRSByGroup map[string][]string, aiTargetGroup string, validOutbounds map[string]bool) []map[string]any {
 	for _, spec := range builtinBizRules {
+		grp := resolveBizRuleTarget(spec, "🌐 国外流量", "🎯 国内流量", aiTargetGroup)
+		if validOutbounds != nil && !validOutbounds[grp] {
+			continue
+		}
 		fn := "rules/" + spec.slug + ".srs"
 		if isSRSAvailable(fn) {
 			tag := spec.slug + "-srs"
 			ruleSets = append(ruleSets, newSingboxLocalSRS(tag, fn))
-			grp := resolveBizRuleTarget(spec, "🌐 国外流量", "🎯 国内流量", aiTargetGroup)
 			activeSRSByGroup[grp] = append(activeSRSByGroup[grp], tag)
 		}
 	}

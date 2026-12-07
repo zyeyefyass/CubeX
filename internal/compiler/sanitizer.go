@@ -85,7 +85,7 @@ func SanitizeIR(ir *schema.ConfigIR) {
 	ir.Rules = cleanRules
 
 	// 2. Sanitize Proxies
-	ir.Proxies = SanitizeAndDeduplicateNodes(ir.Proxies)
+	ir.Proxies = sanitizeAndDeduplicateNodesWithIR(ir.Proxies, ir)
 	if !ir.Network.IPv6 {
 		ir.Proxies = FilterIPv6LiteralNodes(ir.Proxies)
 	}
@@ -207,6 +207,30 @@ func FilterIPv6LiteralNodes(nodes []schema.ProxyNode) []schema.ProxyNode {
 // SanitizeAndDeduplicateNodes filters out airport pseudo-nodes (remaining traffic, expiration, website URLs),
 // drops invalid servers, and deduplicates node names.
 func SanitizeAndDeduplicateNodes(nodes []schema.ProxyNode) []schema.ProxyNode {
+	return sanitizeAndDeduplicateNodesWithIR(nodes, nil)
+}
+
+func isAllowedLocalCustomUpstream(p schema.ProxyNode, ir *schema.ConfigIR) bool {
+	if p.SubID != "custom" {
+		return false
+	}
+	ptype := strings.ToLower(strings.TrimSpace(p.Type))
+	switch ptype {
+	case "socks", "socks5", "socks5h", "http", "https":
+	default:
+		return false
+	}
+	if ir != nil {
+		if p.Port == ir.Network.MixedPort || p.Port == ir.Network.TProxyPort ||
+			p.Port == ir.Network.RedirPort || p.Port == ir.Network.DNSPort ||
+			p.Port == ir.Network.ClashAPIPort {
+			return false
+		}
+	}
+	return true
+}
+
+func sanitizeAndDeduplicateNodesWithIR(nodes []schema.ProxyNode, ir *schema.ConfigIR) []schema.ProxyNode {
 	cleanProxies := make([]schema.ProxyNode, 0, len(nodes))
 	nameSet := make(map[string]bool)
 
@@ -250,8 +274,8 @@ func SanitizeAndDeduplicateNodes(nodes []schema.ProxyNode) []schema.ProxyNode {
 			continue
 		}
 
-		// Loopback or dummy servers disguised as proxies
-		if p.Server == "127.0.0.1" || p.Server == "0.0.0.0" || strings.ToLower(p.Server) == "localhost" {
+		// Loopback or dummy servers disguised as proxies (exempt explicit custom local SOCKS5/HTTP upstream on non-self ports)
+		if p.Server == "0.0.0.0" || ((p.Server == "127.0.0.1" || strings.ToLower(p.Server) == "localhost") && !isAllowedLocalCustomUpstream(p, ir)) {
 			log.Printf("[ProxySanitizer] Dropped loopback dummy server: %q (%s)", p.Name, p.Server)
 			continue
 		}

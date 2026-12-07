@@ -11,7 +11,7 @@
         <span class="text-xs font-semibold cbx-text-main truncate">{{ currentItem.name }}</span>
       </div>
       <div class="flex items-center gap-1.5 cbx-text-muted shrink-0">
-        <span class="text-[10px] uppercase font-mono font-bold" style="color: var(--cbx-accent-fg);">官方LOGO</span>
+        <span class="text-[11px] uppercase font-mono font-bold" style="color: var(--cbx-accent-fg);">官方LOGO</span>
         <svg class="w-3.5 h-3.5 transition-transform duration-200" :class="{ 'rotate-180': isOpen }" viewBox="0 0 20 20" fill="currentColor">
           <path fill-rule="evenodd" d="M5.293 7.293a1 1 0 011.414 0L10 10.586l3.293-3.293a1 1 0 111.414 1.414l-4 4a1 1 0 01-1.414 0l-4-4a1 1 0 010-1.414z" clip-rule="evenodd"/>
         </svg>

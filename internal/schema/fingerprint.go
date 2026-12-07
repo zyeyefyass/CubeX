@@ -74,6 +74,7 @@ func ComputeNodeContentFingerprint(p ProxyNode) string {
 			"client-fingerprint", "fingerprint",
 			"obfs", "obfs-password", "psk", "version",
 			"alterId", "packet-encoding", "packet_encoding",
+			"username", "tls", "skip-cert-verify",
 		} {
 			extractRaw(k)
 		}

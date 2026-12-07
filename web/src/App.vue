@@ -29,7 +29,7 @@
 
       :class="[
 
-        'hidden md:flex md:flex-shrink-0 flex-col md:w-64 border-r transition-all duration-300 z-30 select-none h-full overflow-hidden',
+        'hidden md:flex md:flex-shrink-0 flex-col md:w-[var(--cbx-sidebar-w)] border-r transition-all duration-300 z-30 select-none h-full overflow-hidden',
 
         sidebarBgClass
 
@@ -41,7 +41,7 @@
 
         <!-- Brand Hero -->
 
-        <div class="text-center border-b p-5 transition-colors duration-200 relative" style="border-color: var(--cbx-border-soft);">
+        <div class="text-center border-b px-4 py-4 transition-colors duration-200 relative" style="border-color: var(--cbx-border-soft);">
 
           <!-- Brand Logo -->
 
@@ -59,7 +59,7 @@
 
             <div class="flex items-center justify-center gap-1.5">
 
-              <h1 class="text-base sm:text-[17px] font-semibold tracking-wider cbx-text-main">
+              <h1 class="text-[19px] xl:text-[20px] font-extrabold tracking-tight leading-tight cbx-text-main font-mono">
 
                 CubeX
 
@@ -88,8 +88,8 @@
         <nav class="p-3 space-y-1.5">
 
           <div class="px-3 pt-1 pb-2 mb-1 border-b flex items-center justify-between" style="border-color: var(--cbx-border-soft);">
-            <span class="text-[11px] font-semibold uppercase tracking-wider cbx-text-muted">主控视图导航</span>
-            <span class="text-[10px] font-mono font-medium cbx-text-muted">4 HUBS</span>
+            <span class="text-xs font-semibold uppercase tracking-wider cbx-text-muted">主控视图导航</span>
+            <span class="text-[11px] font-mono font-semibold cbx-text-muted">4 HUBS</span>
           </div>
 
           <button v-for="item in navItems" :key="item.id"
@@ -98,7 +98,7 @@
 
             :class="[
 
-              'w-full flex items-center rounded-lg transition-colors duration-150 select-none group relative gap-3 px-3 py-2.5 border text-left cursor-pointer',
+              'w-full flex items-center rounded-lg transition-colors duration-150 select-none group relative gap-3 px-3 py-3 min-h-[48px] border text-left cursor-pointer',
 
               activeMasterTab === item.id
 
@@ -108,13 +108,13 @@
 
             ]">
 
-            <CbxIcon :name="item.id" :active="activeMasterTab === item.id" :size="20" class="shrink-0" :style="activeMasterTab === item.id ? { color: 'var(--cbx-active-indicator)' } : {}" />
+            <CbxIcon :name="item.id" :active="activeMasterTab === item.id" :size="21" class="shrink-0" :style="activeMasterTab === item.id ? { color: 'var(--cbx-active-indicator)' } : {}" />
 
             <div class="min-w-0 flex-1 leading-tight">
-              <div :class="['text-[14px] tracking-wide truncate cbx-text-main', activeMasterTab === item.id ? 'font-semibold' : 'font-medium']">
+              <div :class="['text-[14px] xl:text-[15px] tracking-wide truncate cbx-text-main', activeMasterTab === item.id ? 'font-semibold' : 'font-medium']">
                 {{ item.label }}
               </div>
-              <div class="text-[11px] mt-0.5 truncate cbx-text-sub font-normal">
+              <div class="text-xs mt-0.5 truncate cbx-text-sub font-normal">
                 {{ item.subtitle }}
               </div>
             </div>
@@ -146,9 +146,9 @@
 
             <div class="flex flex-col text-left leading-none min-w-0">
 
-              <span class="text-xs font-semibold tracking-tight cbx-text-main">GitHub 仓库</span>
+              <span class="text-[13px] font-semibold tracking-tight cbx-text-main">GitHub 仓库</span>
 
-              <span class="text-[10px] cbx-text-muted font-mono tracking-tight mt-1 truncate">zyeyefyass/CubeX</span>
+              <span class="text-[11px] cbx-text-muted font-mono tracking-tight mt-1 truncate">zyeyefyass/CubeX</span>
 
             </div>
 
@@ -387,7 +387,7 @@
 
       <!-- Main Body Content Views -->
 
-      <main :class="['flex-1 pb-28 md:pb-8 w-full max-w-[1440px] mx-auto transition-all duration-300', densityMode === 'compact' ? 'density-compact p-2 sm:p-3 lg:p-3.5 space-y-2.5' : 'p-3 sm:p-4 lg:p-5 space-y-4']">
+      <main :class="['flex-1 pb-[calc(var(--cbx-dock-h)+env(safe-area-inset-bottom,0px)+28px)] md:pb-8 w-full max-w-[var(--cbx-content-max-w)] mx-auto transition-all duration-300', densityMode === 'compact' ? 'density-compact p-2 sm:p-3 lg:p-3.5 space-y-2.5' : 'p-3.5 sm:p-4 lg:p-5 space-y-4']">
 
         <!-- ════════════════════════════════════════════════════════════════ -->
 
@@ -482,8 +482,8 @@
               <div class="space-y-1 min-w-0">
                 <div class="text-xs sm:text-sm font-semibold cbx-text-main flex items-center gap-2 flex-wrap">
                   <span>尚未导入订阅或节点 · 两步启用智能分流</span>
-                  <span class="text-[10px] font-mono px-2 py-0.5 rounded-full cbx-badge-info border">1 导入节点</span>
-                  <span class="text-[10px] font-mono px-2 py-0.5 rounded-full cbx-btn-ghost">2 确认主路由 198.18.0.0/15 回指</span>
+                  <span class="text-[11px] font-mono px-2 py-0.5 rounded-full cbx-badge-info border">1 导入节点</span>
+                  <span class="text-[11px] font-mono px-2 py-0.5 rounded-full cbx-btn-ghost">2 确认主路由 198.18.0.0/15 回指</span>
                 </div>
                 <p class="text-xs cbx-text-sub leading-relaxed">
                   当前仅开启国内直连兜底；<strong class="cbx-text-main">未填写主路由凭据时，CubeX 仅以纯旁路由独立运行，绝不触碰或修改主路由任何配置</strong>。导入订阅链接或添加自建单节点后即可启用分流与测速。
@@ -660,7 +660,7 @@
                       class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border text-xs font-semibold transition-colors cursor-pointer select-none whitespace-nowrap"
                       :class="activeProbeDropdown === bi ? 'cbx-badge-info' : 'cbx-btn-ghost'">
                       <span>{{ item.name }}</span>
-                      <span class="text-[10px] cbx-text-muted shrink-0 transition-transform duration-150" :class="activeProbeDropdown === bi ? 'rotate-180' : ''">▾</span>
+                      <span class="text-[11px] cbx-text-muted shrink-0 transition-transform duration-150" :class="activeProbeDropdown === bi ? 'rotate-180' : ''">▾</span>
                     </button>
 
                     <!-- Custom Dropdown Popover Menu -->
@@ -704,7 +704,7 @@
                         :style="{ color: item.latency > 150 ? 'var(--cbx-warn-fg)' : (item.latency > 60 ? 'var(--cbx-accent-fg)' : 'var(--cbx-ok-fg)') }">
                         {{ item.latency }}
                       </span>
-                      <span class="text-[10px] font-mono cbx-text-muted ml-0.5">ms</span>
+                      <span class="text-[11px] font-mono cbx-text-muted ml-0.5">ms</span>
                     </template>
                   </div>
                 </div>
@@ -797,7 +797,7 @@
                 <div>
                   <div class="cbx-text-main font-semibold text-xs flex items-center gap-1.5 font-sans">
                     <span>CubeX 中枢</span>
-                    <span class="px-1.5 py-0.5 rounded border text-[10px] font-mono tabular-nums cbx-text-sub" style="border-color: var(--cbx-border); background: var(--cbx-surface-sub);">{{ systemStatus?.host_ip || 'CubeX' }}</span>
+                    <span class="px-1.5 py-0.5 rounded border text-[11px] font-mono tabular-nums cbx-text-sub" style="border-color: var(--cbx-border); background: var(--cbx-surface-sub);">{{ systemStatus?.host_ip || 'CubeX' }}</span>
                   </div>
                   <div class="text-[11px] font-mono font-tabular mt-0.5 cbx-text-sub">
                     ↓ {{ formatSpeed(liveDownSpeed) }} · ↑ {{ formatSpeed(liveUpSpeed) }}
@@ -818,7 +818,7 @@
                     <span class="cbx-dot" style="background: var(--cbx-ok-fg);" aria-hidden="true"></span>
                     <span>国内物理直连</span>
                   </div>
-                  <div class="text-[10px] cbx-text-muted font-sans mt-0.5">原生出口 0 延迟</div>
+                  <div class="text-[11px] cbx-text-muted font-sans mt-0.5">原生出口 0 延迟</div>
                 </div>
 
                 <div class="px-3 py-2 rounded-lg border text-right leading-tight" style="background: var(--cbx-surface-card); border-color: var(--cbx-border);">
@@ -826,7 +826,7 @@
                     <span class="cbx-dot" style="background: var(--cbx-accent-fg);" aria-hidden="true"></span>
                     <span>海外规则加速</span>
                   </div>
-                  <div class="text-[10px] cbx-text-muted font-sans mt-0.5">双核智能分流</div>
+                  <div class="text-[11px] cbx-text-muted font-sans mt-0.5">双核智能分流</div>
                 </div>
               </div>
             </div>
@@ -928,7 +928,7 @@
                       ></span>
                       <span class="truncate">{{ (dev.mode === 'media' || dev.is_media) ? '影音/NAS专属' : (dev.mode === 'node' && dev.bound_node && !deviceTargetGroupMap[dev.bound_node]) ? `锁区失效 · ${cleanGroupNameMap[dev.bound_node] || dev.bound_node}` : (dev.mode === 'node' && dev.bound_node) ? `锁定 · ${cleanGroupNameMap[dev.bound_node] || dev.bound_node}` : (dev.is_proxied && dev.mode !== 'direct' && dev.mode !== 'bypass') ? '旁路加速' : (hostInfo.platform_type === 'routeros' ? '主路由直连' : '网关内核直连') }}</span>
                     </div>
-                    <div class="text-[10px] cbx-text-muted mt-0.5 truncate">
+                    <div class="text-[11px] cbx-text-muted mt-0.5 truncate">
                       {{ (dev.mode === 'media' || dev.is_media) ? '刮削与镜像加速 · PT与下载全直通' : (dev.mode === 'node' && dev.bound_node && !deviceTargetGroupMap[dev.bound_node]) ? '原指定地区/策略组已不存在，已自动回退海外分流' : (dev.mode === 'node' && dev.bound_node) ? `全部流量固定走【${cleanGroupNameMap[dev.bound_node] || dev.bound_node}】出口` : (dev.is_proxied && dev.mode !== 'direct' && dev.mode !== 'bypass') ? '智能分流与防泄露' : (hostInfo.platform_type === 'routeros' ? '走主路由默认物理网关' : '经网关内核规则强制直出') }}
                     </div>
                   </div>
@@ -1228,6 +1228,20 @@
 
                 </button>
 
+                <button v-if="routingSubTab === 'policy'" @click="toggleMinimalGroups" :disabled="minimalGroupsBusy"
+
+                  :title="ir?.meta?.minimal_groups ? '当前为极简核心策略组（仅国内/国外/漏网之鱼 + 自定义组），点击切回标准完整策略组' : '切换为极简核心策略组（仅保留国内流量、国外流量、漏网之鱼及自定义组，规则自动安全回退）'"
+
+                  :class="['min-h-[40px] px-3.5 rounded-2xl text-xs font-bold transition flex items-center gap-1.5 active:scale-95 whitespace-nowrap shadow-sm cursor-pointer border',
+
+                    ir?.meta?.minimal_groups ? 'cbx-badge-ok' : 'cbx-btn-ghost']">
+
+                  <CbxIcon :name="minimalGroupsBusy ? 'refresh' : 'sliders'" :size="14" :class="minimalGroupsBusy ? 'animate-spin' : ''" />
+
+                  <span>{{ ir?.meta?.minimal_groups ? '极简分组 · 已开启' : '极简核心分组' }}</span>
+
+                </button>
+
                 <button v-if="routingSubTab === 'policy'" @click="restoreDefaultPolicies" title="一键恢复官方默认 14 个业务分流策略与 8 大地区"
 
                   class="min-h-[40px] px-3.5 rounded-2xl text-xs font-bold cbx-btn-ghost transition flex items-center gap-1.5 active:scale-95 whitespace-nowrap shadow-sm cursor-pointer"
@@ -1238,7 +1252,7 @@
 
                   <span>恢复默认策略 (14个)</span>
 
-                  <span v-if="deletedPolicyGroupNames.length > 0" class="text-[10px] px-1.5 py-0.2 rounded-full cbx-badge-warn font-mono">
+                  <span v-if="deletedPolicyGroupNames.length > 0" class="text-[11px] px-1.5 py-0.2 rounded-full cbx-badge-warn font-mono">
 
                     {{ deletedPolicyGroupNames.length }}
 
@@ -1267,7 +1281,7 @@
 
                     <span>恢复默认地区 (8个)</span>
 
-                    <span v-if="deletedRegionIds.length > 0" class="text-[10px] px-1.5 py-0.2 rounded-full cbx-badge-warn font-mono">
+                    <span v-if="deletedRegionIds.length > 0" class="text-[11px] px-1.5 py-0.2 rounded-full cbx-badge-warn font-mono">
 
                       {{ deletedRegionIds.length }}
 
@@ -1356,7 +1370,7 @@
                       class="px-2.5 py-1 rounded-lg cbx-btn-ghost text-[11px] font-semibold cursor-pointer whitespace-nowrap inline-flex items-center gap-1"
                     >
                       <span>{{ routingShowAll ? '收起次要策略' : `展开全部策略 (${filteredPolicies.length})` }}</span>
-                      <span class="text-[10px] transition-transform duration-150" :class="routingShowAll ? 'rotate-180' : ''">▼</span>
+                      <span class="text-[11px] transition-transform duration-150" :class="routingShowAll ? 'rotate-180' : ''">▼</span>
                     </button>
                   </div>
                 </div>
@@ -1464,7 +1478,7 @@
 
                         </span>
 
-                        <span v-if="grp.is_custom" class="text-[10px] px-1.5 py-0.2 rounded font-mono cbx-badge-purple border">
+                        <span v-if="grp.is_custom" class="text-[11px] px-1.5 py-0.2 rounded font-mono cbx-badge-purple border">
 
                           自定义
 
@@ -1624,7 +1638,7 @@
 
                         <button @click.stop="removeCandidateFromGroup(grp, 'DIRECT')" title="从该策略中移除直连"
 
-                          class="opacity-0 group-hover:opacity-100 hover:text-rose-400 text-slate-400 text-[10px] w-5 h-5 flex items-center justify-center rounded-lg bg-black/40 hover:bg-rose-950/90 border border-white/20 hover:border-rose-500/50 text-white transition">
+                          class="opacity-0 group-hover:opacity-100 hover:text-rose-400 text-slate-400 text-[11px] w-5 h-5 flex items-center justify-center rounded-lg bg-black/40 hover:bg-rose-950/90 border border-white/20 hover:border-rose-500/50 text-white transition">
 
                           ✕
 
@@ -1738,7 +1752,7 @@
 
                             <button @click.stop="removeCandidateFromGroup(grp, reg.id)" title="从该策略中移除此地区"
 
-                              class="opacity-0 group-hover:opacity-100 hover:text-rose-400 text-slate-400 text-[10px] w-5 h-5 flex items-center justify-center rounded-lg bg-black/40 hover:bg-rose-950/90 border border-white/20 hover:border-rose-500/50 text-white transition">
+                              class="opacity-0 group-hover:opacity-100 hover:text-rose-400 text-slate-400 text-[11px] w-5 h-5 flex items-center justify-center rounded-lg bg-black/40 hover:bg-rose-950/90 border border-white/20 hover:border-rose-500/50 text-white transition">
 
                               ✕
 
@@ -1850,7 +1864,7 @@
 
                           <button @click.stop="removeCandidateFromGroup(grp, 'REJECT')" title="从该策略中移除拒绝"
 
-                            class="opacity-0 group-hover:opacity-100 hover:text-rose-400 text-slate-400 text-[10px] w-5 h-5 flex items-center justify-center rounded-lg bg-black/40 hover:bg-rose-950/90 border border-white/20 hover:border-rose-500/50 text-white transition">
+                            class="opacity-0 group-hover:opacity-100 hover:text-rose-400 text-slate-400 text-[11px] w-5 h-5 flex items-center justify-center rounded-lg bg-black/40 hover:bg-rose-950/90 border border-white/20 hover:border-rose-500/50 text-white transition">
 
                             ✕
 
@@ -1972,25 +1986,25 @@
 
                         <span class="text-sm sm:text-base font-bold cbx-text-main tracking-wide truncate max-w-[130px] sm:max-w-[180px]">{{ reg.name }}</span>
 
-                        <span v-if="reg.type === 'sub'" class="text-[10px] px-2 py-0.5 rounded-full font-mono font-bold cbx-badge-purple border whitespace-nowrap shrink-0 inline-flex items-center gap-1">
+                        <span v-if="reg.type === 'sub'" class="text-[11px] px-2 py-0.5 rounded-full font-mono font-bold cbx-badge-purple border whitespace-nowrap shrink-0 inline-flex items-center gap-1">
 
                           <CbxIcon name="plane" :size="11" /><span>订阅源</span>
 
                         </span>
 
-                        <span v-else-if="reg.id === 'CUSTOM'" class="text-[10px] px-2 py-0.5 rounded-full font-mono font-bold cbx-badge-info border whitespace-nowrap shrink-0 inline-flex items-center gap-1">
+                        <span v-else-if="reg.id === 'CUSTOM'" class="text-[11px] px-2 py-0.5 rounded-full font-mono font-bold cbx-badge-info border whitespace-nowrap shrink-0 inline-flex items-center gap-1">
 
                           <CbxIcon name="home" :size="11" /><span>自建</span>
 
                         </span>
 
-                        <span v-else class="text-[10px] px-2 py-0.5 rounded-full font-mono font-bold cbx-badge-ok border whitespace-nowrap shrink-0 inline-flex items-center gap-1">
+                        <span v-else class="text-[11px] px-2 py-0.5 rounded-full font-mono font-bold cbx-badge-ok border whitespace-nowrap shrink-0 inline-flex items-center gap-1">
 
                           <CbxIcon name="globe" :size="11" /><span>地区</span>
 
                         </span>
 
-                        <span class="text-[10px] px-2 py-0.5 rounded-full font-mono font-bold cbx-btn-ghost whitespace-nowrap shrink-0 font-tabular">
+                        <span class="text-[11px] px-2 py-0.5 rounded-full font-mono font-bold cbx-btn-ghost whitespace-nowrap shrink-0 font-tabular">
 
                           {{ reg.totalCount }} 节点
 
@@ -2089,9 +2103,9 @@
 
                         <span class="text-[11px] font-medium">{{ expandedRegion[reg.id] ? '收起' : '节点' }}</span>
 
-                        <span class="text-[10px] text-sky-700 dark:text-cyan-300 font-mono font-bold font-tabular">({{ reg.totalCount }})</span>
+                        <span class="text-[11px] text-sky-700 dark:text-cyan-300 font-mono font-bold font-tabular">({{ reg.totalCount }})</span>
 
-                        <span class="text-[10px] cbx-text-muted transition-transform duration-200" :class="{ 'rotate-180': expandedRegion[reg.id] }">▾</span>
+                        <span class="text-[11px] cbx-text-muted transition-transform duration-200" :class="{ 'rotate-180': expandedRegion[reg.id] }">▾</span>
 
                       </button>
 
@@ -2125,7 +2139,7 @@
 
                         </div>
 
-                        <button @click="hideSlowNodes = !hideSlowNodes" class="text-[10px] text-sky-600 dark:text-cyan-300 font-bold hover:underline select-none cursor-pointer">
+                        <button @click="hideSlowNodes = !hideSlowNodes" class="text-[11px] text-sky-600 dark:text-cyan-300 font-bold hover:underline select-none cursor-pointer">
 
                           {{ hideSlowNodes ? '展开全量' : '折叠慢速' }}
 
@@ -2133,7 +2147,7 @@
 
                       </div>
 
-                      <div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2">
+                      <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-2.5">
 
                         <div v-for="node in (provider.displayNodes || provider.nodes)" :key="node.name"
 
@@ -2164,7 +2178,7 @@
                             <div class="flex items-center gap-1 shrink-0">
                               <span v-if="triangleScores[node.name]"
                                 @click.stop="openIPPerspective(node.name)"
-                                class="text-[9px] px-1.5 py-0.2 rounded font-mono font-black border cursor-pointer hover:scale-105 active:scale-95 transition font-tabular"
+                                class="text-[11px] px-1.5 py-0.2 rounded font-mono font-black border cursor-pointer hover:scale-105 active:scale-95 transition font-tabular"
                                 :class="triangleScores[node.name].total_score < 60
                                   ? 'cbx-badge-danger animate-pulse'
                                   : (triangleScores[node.name].total_score >= 90
@@ -2175,27 +2189,27 @@
                                 :title="'稳定三角综合评分: ' + Math.round(triangleScores[node.name].total_score) + '分 | 点击透视四宫格'">
                                 {{ Math.round(triangleScores[node.name].total_score) }}分
                               </span>
-                              <span v-else-if="nodeScores[node.name]" class="text-[10px] px-1 py-0.2 rounded border font-mono font-bold shrink-0" :class="nodeScores[node.name].grade.startsWith('S') ? 'cbx-badge-warn' : (nodeScores[node.name].grade.startsWith('A') ? 'cbx-badge-info' : 'cbx-btn-ghost')">
+                              <span v-else-if="nodeScores[node.name]" class="text-[11px] px-1 py-0.2 rounded border font-mono font-bold shrink-0" :class="nodeScores[node.name].grade.startsWith('S') ? 'cbx-badge-warn' : (nodeScores[node.name].grade.startsWith('A') ? 'cbx-badge-info' : 'cbx-btn-ghost')">
                                 {{ nodeScores[node.name].grade.split(' ')[0] }}
                               </span>
                               <button type="button" @click.stop="openIPPerspective(node.name)"
-                                class="cbx-touch-extend text-[10px] px-1.5 py-0.5 rounded cbx-btn-ghost font-semibold transition active:scale-95 cursor-pointer inline-flex items-center justify-center"
+                                class="cbx-touch-extend text-[11px] px-1.5 py-0.5 rounded cbx-btn-ghost font-semibold transition active:scale-95 cursor-pointer inline-flex items-center justify-center"
                                 title="点击打开 IP 透视四宫格详情"
                                 aria-label="查看节点透视详情">
                                 <CbxIcon name="search" :size="12" />
                               </button>
                               <button type="button" @click.stop="triggerBurstSpeedtest(node.name)"
-                                class="cbx-touch-extend text-[10px] px-1.5 py-0.5 rounded cbx-badge-warn border font-bold transition active:scale-95 cursor-pointer inline-flex items-center justify-center"
+                                class="cbx-touch-extend text-[11px] px-1.5 py-0.5 rounded cbx-badge-warn border font-bold transition active:scale-95 cursor-pointer inline-flex items-center justify-center"
                                 title="触发单节点 ≤2MB 闪电测速">
                                 <CbxIcon name="bolt" :size="12" />
                               </button>
                               <button type="button" @click.stop="setNodeAsPrimaryOutbound(node.name)"
-                                class="cbx-touch-extend text-[10px] px-1.5 py-0.5 rounded cbx-badge-info border font-semibold transition active:scale-95 cursor-pointer whitespace-nowrap"
+                                class="cbx-touch-extend text-[11px] px-1.5 py-0.5 rounded cbx-badge-info border font-semibold transition active:scale-95 cursor-pointer whitespace-nowrap"
                                 title="立即设为当前分流主力节点">
                                 主力
                               </button>
                               <button type="button" @click.stop="deleteNode(node.name)"
-                                class="cbx-touch-extend text-[10px] px-1.5 py-0.5 rounded cbx-badge-danger border font-semibold transition active:scale-95 cursor-pointer"
+                                class="cbx-touch-extend text-[11px] px-1.5 py-0.5 rounded cbx-badge-danger border font-semibold transition active:scale-95 cursor-pointer"
                                 title="移除此节点">
                                 ✕
                               </button>
@@ -2209,19 +2223,19 @@
 
                               <span :class="reg.winner === node.name ? 'text-emerald-100' : 'cbx-text-muted'">{{ node.type || 'vless' }}</span>
 
-                              <span v-if="node.name.includes('原生') || (nodeScores[node.name] && nodeScores[node.name].ip_quality_score >= 90)" class="px-1 rounded text-[9px] cbx-badge-ok border">原生</span>
+                              <span v-if="node.name.includes('原生') || (nodeScores[node.name] && nodeScores[node.name].ip_quality_score >= 90)" class="px-1 rounded text-[11px] cbx-badge-ok border">原生</span>
 
-                              <span v-if="node.ports || node.mport" class="px-1 rounded text-[9px] cbx-badge-info border font-mono inline-flex items-center gap-0.5" :title="'端口跳跃: ' + (node.ports || node.mport)"><CbxIcon name="bolt" :size="10" /><span>跳</span></span>
+                              <span v-if="node.ports || node.mport" class="px-1 rounded text-[11px] cbx-badge-info border font-mono inline-flex items-center gap-0.5" :title="'端口跳跃: ' + (node.ports || node.mport)"><CbxIcon name="bolt" :size="10" /><span>跳</span></span>
 
                               <span v-if="nodeHealthBadgeMap[node.name]"
-                                class="px-1.5 py-0.2 rounded text-[9px] font-sans font-semibold border whitespace-nowrap shrink-0"
+                                class="px-1.5 py-0.2 rounded text-[11px] font-sans font-semibold border whitespace-nowrap shrink-0"
                                 :class="reg.winner === node.name ? 'bg-white/15 text-white border-white/30' : nodeHealthBadgeMap[node.name].cls"
                                 :title="nodeHealthBadgeMap[node.name].tip">
                                 {{ nodeHealthBadgeMap[node.name].label }}
                               </span>
 
                               <span v-if="nodeBandwidthBadgeMap[node.name]"
-                                class="px-1.5 py-0.2 rounded text-[9px] font-mono font-bold font-tabular border whitespace-nowrap shrink-0"
+                                class="px-1.5 py-0.2 rounded text-[11px] font-mono font-bold font-tabular border whitespace-nowrap shrink-0"
                                 :class="reg.winner === node.name ? 'bg-white/15 text-white border-white/30' : nodeBandwidthBadgeMap[node.name].cls"
                                 :title="nodeBandwidthBadgeMap[node.name].tip">
                                 {{ nodeBandwidthBadgeMap[node.name].label }}
@@ -2273,7 +2287,7 @@
                 <div class="space-y-1 text-[11px] leading-relaxed">
                   <div v-for="(fail, fIdx) in subBatchFailures" :key="fail.id || fIdx" class="flex flex-wrap items-baseline gap-1.5">
                     <span class="font-semibold">[{{ fail.name || fail.domain || '未知订阅' }}]</span>
-                    <span class="font-mono px-1 rounded border text-[10px]">{{ SUB_ERR_LABELS[fail.category] || fail.category }}<template v-if="fail.http_status"> · HTTP {{ fail.http_status }}</template></span>
+                    <span class="font-mono px-1 rounded border text-[11px]">{{ SUB_ERR_LABELS[fail.category] || fail.category }}<template v-if="fail.http_status"> · HTTP {{ fail.http_status }}</template></span>
                     <span class="opacity-90">{{ fail.hint || fail.error }}</span>
                   </div>
                 </div>
@@ -2332,7 +2346,7 @@
 
                         </span>
 
-                        <span :class="['text-[10px] px-2 py-0.5 rounded-full font-mono font-bold border',
+                        <span :class="['text-[11px] px-2 py-0.5 rounded-full font-mono font-bold border',
 
                           sub.enabled ? 'cbx-badge-ok' : 'cbx-btn-ghost']">
 
@@ -2342,7 +2356,7 @@
 
                         <span
                           v-if="sub.last_status === 'error' || sub.last_status === 'circuit_broken'"
-                          :class="['text-[10px] px-2 py-0.5 rounded-full font-mono font-bold border', sub.last_status === 'circuit_broken' ? 'cbx-badge-warn' : 'cbx-badge-danger']"
+                          :class="['text-[11px] px-2 py-0.5 rounded-full font-mono font-bold border', sub.last_status === 'circuit_broken' ? 'cbx-badge-warn' : 'cbx-badge-danger']"
                         >
                           {{ sub.last_status === 'circuit_broken' ? '防暴跌保底' : '拉取失败' }}<template v-if="sub.last_error_http"> · HTTP {{ sub.last_error_http }}</template>
                         </span>
@@ -2377,7 +2391,7 @@
                           <CbxIcon v-if="subSpeedTesting[sub.id]" name="refresh" :size="13" class="animate-spin" />
                           <CbxIcon v-else name="bolt" :size="13" />
 
-                          <span class="text-[10px] font-bold">测速</span>
+                          <span class="text-[11px] font-bold">测速</span>
 
                         </button>
 
@@ -2387,7 +2401,7 @@
 
                           <CbxIcon name="edit" :size="13" />
 
-                          <span class="text-[10px] font-bold">修改</span>
+                          <span class="text-[11px] font-bold">修改</span>
 
                         </button>
 
@@ -2397,7 +2411,7 @@
 
                           <CbxIcon name="refresh" :size="13" />
 
-                          <span class="text-[10px] font-bold">更新</span>
+                          <span class="text-[11px] font-bold">更新</span>
 
                         </button>
 
@@ -2408,7 +2422,19 @@
                           title="查看历史可用快照并一键回退"
                           class="p-1.5 px-2.5 rounded-xl cbx-badge-warn border text-xs transition flex items-center gap-1 cursor-pointer tabular-nums"
                         >
-                          <span class="text-[10px] font-bold">回退 ({{ subSnapshotCounts[sub.id] }})</span>
+                          <span class="text-[11px] font-bold">回退 ({{ subSnapshotCounts[sub.id] }})</span>
+                        </button>
+
+                        <button @click="toggleSubAutoUpdate(sub)" :title="sub.auto_update === false ? '当前已关闭后台自动更新（点击恢复每 12 小时自动更新）' : '每 12 小时自动更新中（点击关闭后台自动更新）'"
+
+                          :class="['p-1.5 px-2.5 rounded-xl text-xs transition flex items-center gap-1 cursor-pointer border whitespace-nowrap',
+
+                            sub.auto_update === false ? 'cbx-btn-ghost' : 'cbx-badge-ok']">
+
+                          <CbxIcon name="clock" :size="13" />
+
+                          <span class="text-[11px] font-bold">{{ sub.auto_update === false ? '手动更新' : '12h自动' }}</span>
+
                         </button>
 
                         <button @click="toggleSubscription(sub.id, !sub.enabled)" :title="sub.enabled ? '停用此订阅' : '启用此订阅'"
@@ -2461,7 +2487,7 @@
 
                         <span class="text-xs font-bold text-sky-600 dark:text-cyan-300">修改订阅配置</span>
 
-                        <span class="text-[10px] cbx-text-muted font-mono">({{ sub.id }})</span>
+                        <span class="text-[11px] cbx-text-muted font-mono">({{ sub.id }})</span>
 
                       </div>
 
@@ -2511,7 +2537,7 @@
 
                     <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pt-1.5 border-t" style="border-color: var(--cbx-border-soft);">
 
-                      <div class="text-[10px] cbx-text-sub">
+                      <div class="text-[11px] cbx-text-sub">
 
                         <span v-if="editingSubSaving" class="text-sky-600 dark:text-cyan-300 flex items-center gap-1 font-mono">
 
@@ -2616,7 +2642,7 @@
                       <div class="flex items-center gap-1 shrink-0">
                         <span v-if="triangleScores[node.name]"
                           @click.stop="openIPPerspective(node.name)"
-                          class="text-[9px] px-1.5 py-0.2 rounded font-mono font-black border cursor-pointer hover:scale-105 active:scale-95 transition font-tabular"
+                          class="text-[11px] px-1.5 py-0.2 rounded font-mono font-black border cursor-pointer hover:scale-105 active:scale-95 transition font-tabular"
                           :class="triangleScores[node.name].total_score < 60
                             ? 'cbx-badge-danger animate-pulse'
                             : (triangleScores[node.name].total_score >= 90
@@ -2628,13 +2654,13 @@
                           {{ Math.round(triangleScores[node.name].total_score) }}分
                         </span>
                         <button type="button" @click.stop="openIPPerspective(node.name)"
-                          class="cbx-touch-extend text-[10px] px-1.5 py-0.5 rounded cbx-btn-ghost font-semibold transition active:scale-95 cursor-pointer inline-flex items-center justify-center"
+                          class="cbx-touch-extend text-[11px] px-1.5 py-0.5 rounded cbx-btn-ghost font-semibold transition active:scale-95 cursor-pointer inline-flex items-center justify-center"
                           title="点击打开 IP 透视四宫格详情"
                           aria-label="查看节点透视详情">
                           <CbxIcon name="search" :size="12" />
                         </button>
                         <button type="button" @click.stop="triggerBurstSpeedtest(node.name)"
-                          class="cbx-touch-extend text-[10px] px-1.5 py-0.5 rounded cbx-badge-warn border font-bold transition active:scale-95 cursor-pointer inline-flex items-center justify-center"
+                          class="cbx-touch-extend text-[11px] px-1.5 py-0.5 rounded cbx-badge-warn border font-bold transition active:scale-95 cursor-pointer inline-flex items-center justify-center"
                           title="触发单节点 ≤2MB 闪电测速">
                           <CbxIcon name="bolt" :size="12" />
                         </button>
@@ -2642,18 +2668,18 @@
 
                     </div>
 
-                    <div class="flex items-center justify-between gap-1 text-[10px] font-mono cbx-text-muted">
+                    <div class="flex items-center justify-between gap-1 text-[11px] font-mono cbx-text-muted">
 
                       <div class="flex items-center gap-1 flex-wrap min-w-0">
 
                         <span>{{ node.type || 'vless' }}</span>
 
-                        <span v-if="node.ports || node.mport || (node.server_ports && node.server_ports.length)" class="px-1 py-0.2 rounded text-[9px] cbx-badge-info border font-mono inline-flex items-center gap-0.5" :title="'端口跳跃: ' + (node.ports || node.mport || node.server_ports)"><CbxIcon name="bolt" :size="10" /><span>跳跃</span></span>
+                        <span v-if="node.ports || node.mport || (node.server_ports && node.server_ports.length)" class="px-1 py-0.2 rounded text-[11px] cbx-badge-info border font-mono inline-flex items-center gap-0.5" :title="'端口跳跃: ' + (node.ports || node.mport || node.server_ports)"><CbxIcon name="bolt" :size="10" /><span>跳跃</span></span>
 
                         <span v-else>/ udp</span>
 
                         <span v-if="nodeBandwidthBadgeMap[node.name]"
-                          class="px-1.5 py-0.2 rounded text-[9px] font-mono font-bold font-tabular border whitespace-nowrap shrink-0"
+                          class="px-1.5 py-0.2 rounded text-[11px] font-mono font-bold font-tabular border whitespace-nowrap shrink-0"
                           :class="nodeBandwidthBadgeMap[node.name].cls"
                           :title="nodeBandwidthBadgeMap[node.name].tip">
                           {{ nodeBandwidthBadgeMap[node.name].label }}
@@ -2725,7 +2751,7 @@
                     <CbxIcon name="flame" :size="13" />
                     <span>快捷常用应用</span>
 
-                    <span class="text-[10px] px-1.5 py-0.2 rounded-full cbx-btn-ghost font-mono font-tabular">{{ availablePresetServices.length }}</span>
+                    <span class="text-[11px] px-1.5 py-0.2 rounded-full cbx-btn-ghost font-mono font-tabular">{{ availablePresetServices.length }}</span>
 
                   </button>
 
@@ -2738,13 +2764,13 @@
                     <CbxIcon name="book" :size="13" />
                     <span>官方应用规则库</span>
 
-                    <span class="text-[10px] px-1.5 py-0.2 rounded-full cbx-badge-ok border font-mono font-bold font-tabular">{{ allUniqueGeoRules.length }} 套</span>
+                    <span class="text-[11px] px-1.5 py-0.2 rounded-full cbx-badge-ok border font-mono font-bold font-tabular">{{ allUniqueGeoRules.length }} 套</span>
 
                   </button>
 
                 </div>
 
-                <div class="text-[10px] font-mono cbx-text-muted hidden sm:block">
+                <div class="text-[11px] font-mono cbx-text-muted hidden sm:block">
 
                   {{ addGroupActiveTab === 'presets' ? '自动过滤已添加项' : '点击任一规则智能填入表单' }}
 
@@ -2763,7 +2789,7 @@
                     <CbxIcon name="bulb" :size="13" style="color: var(--cbx-accent-fg);" />
                     <span>快捷选自日常高频应用</span>
 
-                    <span class="text-[10px] text-emerald-600 dark:text-emerald-300">(自动过滤已存在)</span>
+                    <span class="text-[11px] text-emerald-600 dark:text-emerald-300">(自动过滤已存在)</span>
 
                   </span>
 
@@ -2771,7 +2797,7 @@
 
                     <button type="button" @click="showAddCustomPresetForm = !showAddCustomPresetForm"
 
-                      class="text-[10px] text-emerald-600 dark:text-emerald-400 font-bold flex items-center gap-0.5 hover:underline cursor-pointer">
+                      class="text-[11px] text-emerald-600 dark:text-emerald-400 font-bold flex items-center gap-0.5 hover:underline cursor-pointer">
 
                       <CbxIcon name="plus" :size="11" />
                       <span>增加常用</span>
@@ -2780,7 +2806,7 @@
 
                     <button type="button" @click="resetPresetsToDefault"
 
-                      class="text-[10px] cbx-text-muted hover:cbx-text-main font-mono hover:underline cursor-pointer inline-flex items-center gap-0.5">
+                      class="text-[11px] cbx-text-muted hover:cbx-text-main font-mono hover:underline cursor-pointer inline-flex items-center gap-0.5">
 
                       <CbxIcon name="refresh" :size="11" />
                       <span>恢复默认</span>
@@ -2845,7 +2871,7 @@
 
                     <button type="button" @click.stop="quickAddPreset(preset)" :disabled="quickAddingId === preset.id"
 
-                      class="px-1.5 py-0.5 rounded text-[10px] font-bold cbx-badge-info border transition active:scale-95 shadow-sm cursor-pointer inline-flex items-center gap-1"
+                      class="px-1.5 py-0.5 rounded text-[11px] font-bold cbx-badge-info border transition active:scale-95 shadow-sm cursor-pointer inline-flex items-center gap-1"
 
                       title="一键立即添加并自动生效">
 
@@ -2874,7 +2900,7 @@
 
                 </div>
 
-                <div class="text-[10px] cbx-text-sub flex items-center justify-between p-2 cbx-sub-card rounded-lg">
+                <div class="text-[11px] cbx-text-sub flex items-center justify-between p-2 cbx-sub-card rounded-lg">
 
                   <span class="truncate inline-flex items-center gap-1"><CbxIcon name="bulb" :size="12" class="shrink-0" style="color: var(--cbx-accent-fg);" /><span class="truncate">看板已自动运行主流应用组。更多海量分流，请切换上方全量库：</span></span>
 
@@ -2898,7 +2924,7 @@
 
                     @click="geoRulePickerCategory = cat.id"
 
-                    class="px-2 sm:px-2.5 py-1 rounded-xl text-[10px] sm:text-xs font-bold transition flex items-center gap-1 shrink-0 cursor-pointer select-none border"
+                    class="px-2 sm:px-2.5 py-1 rounded-xl text-[11px] sm:text-xs font-bold transition flex items-center gap-1 shrink-0 cursor-pointer select-none border"
 
                     :class="geoRulePickerCategory === cat.id ? 'cbx-badge-info shadow-sm' : 'cbx-btn-ghost'">
 
@@ -2925,7 +2951,7 @@
 
                   </div>
 
-                  <span class="text-[10px] font-mono cbx-text-muted shrink-0 font-tabular">显示 {{ filteredGeoRules.length }} / {{ allUniqueGeoRules.length }} 套</span>
+                  <span class="text-[11px] font-mono cbx-text-muted shrink-0 font-tabular">显示 {{ filteredGeoRules.length }} / {{ allUniqueGeoRules.length }} 套</span>
 
                 </div>
 
@@ -2943,7 +2969,7 @@
 
                         <div class="text-xs font-bold cbx-text-main group-hover:text-sky-600 dark:group-hover:text-cyan-300 truncate">{{ rule.name }}</div>
 
-                        <div class="text-[10px] cbx-text-muted font-mono truncate">{{ rule.category }} · {{ rule.base }}.mrs / .srs</div>
+                        <div class="text-[11px] cbx-text-muted font-mono truncate">{{ rule.category }} · {{ rule.base }}.mrs / .srs</div>
 
                       </div>
 
@@ -2951,7 +2977,7 @@
 
                     <div class="flex items-center gap-1 shrink-0">
 
-                      <button type="button" @click="selectGeoRule(rule)" class="px-2 py-1 rounded-lg text-[10px] font-bold cbx-btn-ghost transition cursor-pointer">
+                      <button type="button" @click="selectGeoRule(rule)" class="px-2 py-1 rounded-lg text-[11px] font-bold cbx-btn-ghost transition cursor-pointer">
 
                         填入
 
@@ -2959,7 +2985,7 @@
 
                       <button type="button" @click="quickAddGeoRule(rule)" :disabled="quickAddingId === rule.id"
 
-                        class="px-2 py-1 rounded-lg text-[10px] font-bold cbx-btn-primary text-white transition active:scale-95 cursor-pointer inline-flex items-center gap-1">
+                        class="px-2 py-1 rounded-lg text-[11px] font-bold cbx-btn-primary text-white transition active:scale-95 cursor-pointer inline-flex items-center gap-1">
 
                         <CbxIcon v-if="quickAddingId !== rule.id" name="bolt" :size="10" />
                         <span>{{ quickAddingId === rule.id ? '添加中...' : '添加' }}</span>
@@ -3183,7 +3209,7 @@
 
                       <span>关键词智能筛选 (逗号分隔多个词)</span>
 
-                      <span class="text-[10px] text-sky-600 dark:text-cyan-300 font-mono">大小写不敏感</span>
+                      <span class="text-[11px] text-sky-600 dark:text-cyan-300 font-mono">大小写不敏感</span>
 
                     </label>
 
@@ -3201,7 +3227,7 @@
 
                       <span>排除关键词 (可选，逗号/空格分隔)</span>
 
-                      <span class="text-[10px] cbx-text-muted font-mono shrink-0">大小写不敏感</span>
+                      <span class="text-[11px] cbx-text-muted font-mono shrink-0">大小写不敏感</span>
 
                     </label>
 
@@ -3263,11 +3289,11 @@
                       <span class="cbx-text-sub flex items-center gap-1.5 flex-wrap">
 
                         实时匹配：<strong :class="matchedKeywordNodes.length > 0 ? 'text-emerald-600 dark:text-emerald-400' : 'cbx-text-sub'" class="font-tabular">{{ matchedKeywordNodes.length }}</strong> 个节点
-                        <span v-if="keywordExcludeFallback" class="px-1.5 py-0.5 rounded cbx-badge-warn border text-[10px]">已触发全空保底豁免</span>
+                        <span v-if="keywordExcludeFallback" class="px-1.5 py-0.5 rounded cbx-badge-warn border text-[11px]">已触发全空保底豁免</span>
 
                       </span>
 
-                      <span v-if="matchedKeywordNodes.length > 0" class="text-[10px] cbx-text-muted">
+                      <span v-if="matchedKeywordNodes.length > 0" class="text-[11px] cbx-text-muted">
 
                         自动过滤公告节点
 
@@ -3279,13 +3305,13 @@
 
                       <span v-for="node in matchedKeywordNodes.slice(0, 30)" :key="node"
 
-                        class="px-2 py-0.5 rounded-md cbx-badge-info border text-[10px] font-mono truncate max-w-[180px]">
+                        class="px-2 py-0.5 rounded-md cbx-badge-info border text-[11px] font-mono truncate max-w-[180px]">
 
                         {{ node }}
 
                       </span>
 
-                      <span v-if="matchedKeywordNodes.length > 30" class="text-[10px] cbx-text-muted self-center px-1">
+                      <span v-if="matchedKeywordNodes.length > 30" class="text-[11px] cbx-text-muted self-center px-1">
 
                         +还有 {{ matchedKeywordNodes.length - 30 }} 个...
 
@@ -3313,7 +3339,7 @@
 
                       <span>点击选择国家 / 地区 (支持一次多选)</span>
 
-                      <span class="text-[10px] text-sky-600 dark:text-cyan-300 font-normal">多选可一键批量建组</span>
+                      <span class="text-[11px] text-sky-600 dark:text-cyan-300 font-normal">多选可一键批量建组</span>
 
                     </label>
 
@@ -3363,7 +3389,7 @@
 
                       <div class="flex items-center gap-1.5 min-w-0">
 
-                        <span class="text-[10px] font-mono font-bold cbx-badge-info px-1 rounded shrink-0">{{ preset.code || 'GLB' }}</span>
+                        <span class="text-[11px] font-mono font-bold cbx-badge-info px-1 rounded shrink-0">{{ preset.code || 'GLB' }}</span>
 
                         <span class="truncate text-[11px] font-medium">{{ preset.name }}</span>
 
@@ -3389,7 +3415,7 @@
 
                       </span>
 
-                      <button type="button" @click="clearAllCountryPresets" class="cbx-text-sub hover:text-rose-500 text-[10px] cursor-pointer">
+                      <button type="button" @click="clearAllCountryPresets" class="cbx-text-sub hover:text-rose-500 text-[11px] cursor-pointer">
 
                         全部清除
 
@@ -3627,7 +3653,7 @@
             <div class="min-w-0">
               <div class="text-xs font-bold cbx-text-main flex items-center gap-1.5 flex-wrap">
                 <span>{{ sIdx === 0 ? '最近可用快照' : `历史快照 #${sIdx + 1}` }}</span>
-                <span class="px-1.5 py-0.2 rounded cbx-badge-info border font-mono text-[10px] tabular-nums">{{ snap.node_count }} 节点</span>
+                <span class="px-1.5 py-0.2 rounded cbx-badge-info border font-mono text-[11px] tabular-nums">{{ snap.node_count }} 节点</span>
               </div>
               <div class="text-[11px] font-mono cbx-text-muted mt-0.5 tabular-nums break-all">{{ snap.saved_at }} · {{ snap.reason }}</div>
             </div>
@@ -3674,7 +3700,7 @@
                     <div class="min-w-0">
                       <h3 class="text-base sm:text-lg font-bold cbx-text-main tracking-wide flex items-center gap-2 flex-wrap">
                         <span>CubeX 新版核心升级中枢</span>
-                        <span class="text-[10px] px-2 py-0.5 rounded-full cbx-badge-info border font-mono font-bold">
+                        <span class="text-[11px] px-2 py-0.5 rounded-full cbx-badge-info border font-mono font-bold">
                           {{ systemOverview.panel_latest_version || '--' }}
                         </span>
                       </h3>
@@ -3744,9 +3770,9 @@
                       <div v-for="(st, idx) in upgradeProcessSteps" :key="idx"
                         class="flex items-center justify-between p-2 rounded-xl cbx-sub-card text-[11px]">
                         <div class="flex items-center gap-2">
-                          <span v-if="upgradeStep > idx" class="w-4 h-4 rounded-full cbx-badge-ok border flex items-center justify-center text-[10px] font-bold">✓</span>
-                          <span v-else-if="upgradeStep === idx" class="w-4 h-4 rounded-full cbx-badge-info border flex items-center justify-center text-[10px] animate-spin font-bold">↻</span>
-                          <span v-else class="w-4 h-4 rounded-full cbx-btn-ghost flex items-center justify-center text-[10px] font-bold">{{ idx + 1 }}</span>
+                          <span v-if="upgradeStep > idx" class="w-4 h-4 rounded-full cbx-badge-ok border flex items-center justify-center text-[11px] font-bold">✓</span>
+                          <span v-else-if="upgradeStep === idx" class="w-4 h-4 rounded-full cbx-badge-info border flex items-center justify-center text-[11px] animate-spin font-bold">↻</span>
+                          <span v-else class="w-4 h-4 rounded-full cbx-btn-ghost flex items-center justify-center text-[11px] font-bold">{{ idx + 1 }}</span>
                           <span :class="upgradeStep >= idx ? 'cbx-text-main font-semibold' : 'cbx-text-muted'">{{ st.title }}</span>
                         </div>
                         <span :class="upgradeStep > idx ? 'text-emerald-600 dark:text-emerald-400 font-bold' : (upgradeStep === idx ? 'text-sky-600 dark:text-cyan-300 animate-pulse font-bold' : 'cbx-text-muted')">
@@ -3863,6 +3889,7 @@
 
           <ProbeModal v-if="showProbeModal" />
           <GeodataDetailModal v-if="showGeodataDetailModal" />
+          <HostPreviewModal v-if="hostPreviewModal.visible" />
           <DiagnosticOpsModals v-if="executionModal.visible || chaosReportModal || diagnosticModal.visible || showDnsRewriteModal || showRuleSourceModal || (showSourcePreviewModal && previewingSource)" />
 
   </div>
@@ -3891,9 +3918,9 @@
 
         ]">
 
-        <CbxIcon :name="item.id" :active="activeMasterTab === item.id" :size="20" class="shrink-0" />
+        <CbxIcon :name="item.id" :active="activeMasterTab === item.id" :size="22" class="shrink-0" />
 
-        <span class="text-[10px] tracking-tight leading-none whitespace-nowrap font-bold block truncate w-full text-center mt-1">{{ item.label }}</span>
+        <span class="text-xs tracking-tight leading-none whitespace-nowrap font-semibold block truncate w-full text-center mt-1">{{ item.label }}</span>
 
       </button>
 
@@ -3915,7 +3942,7 @@
           placeholder="输入指令关键词或按上下键选择 (ESC 退出)..."
           class="flex-1 bg-transparent border-0 text-sm cbx-text-main focus:outline-none font-mono"
         />
-        <span class="text-[10px] font-mono px-2 py-0.5 rounded cbx-btn-ghost">ESC 退出</span>
+        <span class="text-[11px] font-mono px-2 py-0.5 rounded cbx-btn-ghost">ESC 退出</span>
       </div>
       <div class="max-h-[360px] overflow-y-auto p-2 space-y-1">
         <div
@@ -3930,7 +3957,7 @@
             <CbxIcon :name="cmd.icon" :size="16" class="shrink-0" style="color: var(--cbx-accent-fg);" />
             <span class="text-xs font-semibold cbx-text-main tracking-wide">{{ cmd.title }}</span>
           </div>
-          <span class="text-[10px] font-mono font-bold cbx-badge-info border px-1.5 py-0.5 rounded">
+          <span class="text-[11px] font-mono font-bold cbx-badge-info border px-1.5 py-0.5 rounded">
             {{ cmd.shortcut }}
           </span>
         </div>
@@ -3968,6 +3995,7 @@ const AISettingsModal = defineAsyncComponent(() => import('./components/modals/A
 const ImportModal = defineAsyncComponent(() => import('./components/modals/ImportModal.vue'))
 const ProbeModal = defineAsyncComponent(() => import('./components/modals/ProbeModal.vue'))
 const GeodataDetailModal = defineAsyncComponent(() => import('./components/modals/GeodataDetailModal.vue'))
+const HostPreviewModal = defineAsyncComponent(() => import('./components/modals/HostPreviewModal.vue'))
 const DiagnosticOpsModals = defineAsyncComponent(() => import('./components/modals/DiagnosticOpsModals.vue'))
 const IPPerspectiveModal = defineAsyncComponent(() => import('./components/modals/IPPerspectiveModal.vue'))
 const ConsoleAuthModal = defineAsyncComponent(() => import('./components/modals/ConsoleAuthModal.vue'))
@@ -6318,6 +6346,87 @@ const hostLastExecution = ref({
   actions: []
 
 })
+
+const hostPreviewModal = ref({
+  visible: false,
+  loading: false,
+  error: '',
+  platform: '',
+  local_ip: '',
+  router_host: '',
+  title: '',
+  items: [],
+  rollback_note: ''
+})
+
+function closeHostPreviewModal() {
+  hostPreviewModal.value.visible = false
+}
+
+async function openHostPreviewModal() {
+  hostPreviewModal.value = {
+    visible: true,
+    loading: true,
+    error: '',
+    platform: hostConfig.value?.platform_type || '',
+    local_ip: '',
+    router_host: hostConfig.value?.host || '',
+    title: '主路由联动只读更改预览',
+    items: [],
+    rollback_note: ''
+  }
+  try {
+    const plat = encodeURIComponent(hostConfig.value?.platform_type || '')
+    const res = await apiFetch(`/api/v1/host/preview${plat ? '?platform=' + plat : ''}`, { timeoutMs: 10000 })
+    const data = await res.json().catch(() => ({}))
+    if (res.ok && data?.ok) {
+      hostPreviewModal.value = {
+        visible: true,
+        loading: false,
+        error: '',
+        platform: data.platform || hostConfig.value?.platform_type || '',
+        local_ip: data.local_ip || '',
+        router_host: data.router_host || hostConfig.value?.host || '',
+        title: data.title || '主路由联动只读更改预览',
+        items: Array.isArray(data.items) ? data.items : [],
+        rollback_note: data.rollback_note || ''
+      }
+    } else {
+      hostPreviewModal.value.loading = false
+      hostPreviewModal.value.error = data?.error || '读取主路由变更预览失败'
+    }
+  } catch (e) {
+    hostPreviewModal.value.loading = false
+    hostPreviewModal.value.error = '读取主路由变更预览异常: ' + (e?.message || '网络异常')
+  }
+}
+
+const minimalGroupsBusy = ref(false)
+async function toggleMinimalGroups() {
+  if (minimalGroupsBusy.value) return
+  const next = !Boolean(ir.value?.meta?.minimal_groups)
+  minimalGroupsBusy.value = true
+  try {
+    const res = await apiFetch('/api/v1/config/routing/minimal-toggle', {
+      method: 'POST',
+      json: { minimal_groups: next },
+      timeoutMs: 25000
+    })
+    const data = await res.json().catch(() => ({}))
+    if (data?.ok) {
+      showToast(next
+        ? `已切换为「极简核心策略组」（保留 ${data.group_count || 3} 个核心/自定义分组）`
+        : `已恢复为「标准业务策略组」（共 ${data.group_count || 14} 个分组）`)
+      await fetchIR()
+    } else {
+      showToast('切换策略视图失败: ' + (data?.error || '未知错误'), true)
+    }
+  } catch (e) {
+    showToast('切换策略视图异常: ' + (e?.message || '网络异常'), true)
+  } finally {
+    minimalGroupsBusy.value = false
+  }
+}
 
 function openExecutionModalFromLast() {
 
@@ -18277,7 +18386,7 @@ const subMetaMap = computed(() => {
     const s = subs[i]
     map[s.id || s.name || i] = {
       testedText: `(${subTestedCountMap.value?.[s.id] || 0}/${subNodesMap.value?.[s.id]?.length || 0})`,
-      updatedAtText: `更新于 ${formatSubUpdatedAt(s.updated_at)} · 每天 00:00 自动更新`,
+      updatedAtText: `更新于 ${formatSubUpdatedAt(s.updated_at)} · ${s.auto_update === false ? '已关闭自动更新（仅手动）' : '每 12 小时自动更新'}`,
       expireText: formatSubExpire(s.expire_at),
       nodeCountText: `${subNodesMap.value?.[s.id]?.length || 0} 个节点`,
       resetInfo: getSubResetInfo(s),
@@ -20725,7 +20834,27 @@ function parseNodeLine(rawLine, index = 0) {
 
   let link = ''
 
-  const schemes = ['ss://', 'vmess://', 'vless://', 'trojan://', 'hysteria2://', 'hy2://', 'tuic://', 'ssr://', 'snell://']
+  const schemes = ['ss://', 'vmess://', 'vless://', 'trojan://', 'hysteria2://', 'hy2://', 'tuic://', 'ssr://', 'snell://', 'socks5h://', 'socks5://', 'socks://', 'https://', 'http://']
+
+  const looksLikeHTTPProxyNodeURI = (raw) => {
+    try {
+      const u = new URL(raw)
+      const scheme = (u.protocol || '').replace(':', '').toLowerCase()
+      if (scheme !== 'http' && scheme !== 'https') return false
+      if (!u.hostname) return false
+      const portNum = Number(u.port)
+      if (!Number.isInteger(portNum) || portNum < 1 || portNum > 65535) return false
+      const pathTrim = (u.pathname || '').trim()
+      if (pathTrim !== '' && pathTrim !== '/') return false
+      const allowed = new Set(['tls', 'sni', 'servername', 'insecure', 'skip-cert-verify', 'allowinsecure'])
+      for (const [k] of u.searchParams.entries()) {
+        if (!allowed.has(k.trim().toLowerCase())) return false
+      }
+      return true
+    } catch (e) {
+      return false
+    }
+  }
 
   const findSchemeIdx = (str) => {
 
@@ -20769,6 +20898,11 @@ function parseNodeLine(rawLine, index = 0) {
 
     link = line
 
+  }
+
+  const lowerLink = link.toLowerCase()
+  if ((lowerLink.startsWith('http://') || lowerLink.startsWith('https://')) && !looksLikeHTTPProxyNodeURI(link)) {
+    return null
   }
 
   if (!name && link.includes('#')) {
@@ -21317,6 +21451,27 @@ async function toggleSubscription(subId, enabled) {
 
   } catch (e) {}
 
+}
+
+async function toggleSubAutoUpdate(sub) {
+  if (!sub || !sub.id) return
+  const nextAuto = sub.auto_update === false
+  try {
+    const res = await apiFetch('/api/v1/config/subscriptions/edit', {
+      method: 'POST',
+      json: { id: sub.id, name: sub.name || '', url: sub.url || '', auto_update: nextAuto },
+      timeoutMs: 15000
+    })
+    const data = await res.json().catch(() => ({}))
+    if (data?.ok) {
+      showToast(nextAuto ? '已开启该订阅每 12 小时自动更新' : '已关闭该订阅后台自动更新（仅手动拉取）')
+      await fetchIR()
+    } else {
+      showToast(`切换失败: ${data?.error || '请求失败'}`, true)
+    }
+  } catch (e) {
+    showToast('网络请求异常: ' + (e?.message || '未知错误'), true)
+  }
 }
 
 const subSnapshotCounts = ref({})
@@ -22317,7 +22472,7 @@ let handleHashChange = null
 let unbindGeekCommandPalette = null
 
 provide('cubexApp', reactive({
-  needsAuthUnlock, colorMode, toggleColorMode, showToast, isBackendOnline, checkBackendHeartbeat, activeEngine, adblockStats, addFakeIpFilter, addWhitelistItem, aiActionResult, aiActions, aiConfig, aiLoading, aiPresetQuestions, aiPrompt, aiProviders, aiReply, authState, batchAddingNodes, batchImportingSubs, batchNodeText, batchSubText, chaosDrillReport, chaosReportModal, checkHostUpgrade, checkingGeoUpgrade, checkingHostUpgrade, cleanActionLabelMap, cleaningRosFirewall, clearSystemLogs, confirmSystemReboot, copyDiagnosticMarkdown, copyText, coreUpgradeFrozen, coreUpgradeLog, creatingGithubIssue, customNodes, deleteDnsRewriteRule, deleteNode, deleteSourceItem, deleteSubscription, diagnosticModal, displayedLogs, dnsBlockedLastY, dnsBlockedPath, dnsFilterStats, dnsLatencyLastY, dnsLatencyPath, dnsQueryLastY, dnsQueryPath, dnsRewriteConfig, editingDnsRewriteRule, editingRuleSource, executeAIAction, executeHostUpgrade, executingAIActionId, executingHostUpgrade, executionModal, exportBackup, exportingBackup, fakeIpBuiltinCount, fakeIpBuiltinEnabled, fakeIpFilters, fakeIpLoading, fetchDnsFilterStats, fetchRouterHardware, fetchSystemLogs, filterConfig, filteredGeodataFiles, formatExpire, geoAutoUpdateEnabled, geoUpdateLog, geodataFilterCategory, geodataFilterEngine, geodataLastUpdateText, geodataSearchQuery, geodataStatus, formatNodeDelayLabel, getNodeDelayClass, getNodeDelayTooltip, getSubRegions, hasAnyUpdate, healingSteps, hostBadge, hostConfig, hostInfo, hostLastExecution, hostUpgradeDetails, hostUpgradeResult, localRuntimeDisplay, importBackup, importingBackup, inspectAndCleanReapplyRos, ir, isHotRestarting, isIKuai, isOpenWrt, isProbingAll, isRouterOS, isSubDrawerExpanded, isUpdatingSource, lockConsoleNow, logContainerRef, logFilterLevel, logFilterModule, logSearchQuery, newFakeIpInput, newWhitelistDomain, openAddDnsRewriteModal, openAddSourceModal, openEditDnsRewriteModal, openEditSourceModal, openGitHubIssuePrompt, openProbeModal, openSourcePreview, openSubRollbackDialog, openUpgradeModal, onHostPlatformChange, panelUpgradeLog, parsedBatchNodes, parsedBatchSubs, previewingSource, probeAllFourDimensions, probeChecked, probeLastTime, refreshSourceItem, removeFakeIpFilter, removeWhitelistItem, resetDnsRewriteDefaults, routerHW, routerHWMemoryDisplay, runSecurityAudit, runSubSpeedTest, saveAIConfig, saveDnsRewriteRule, saveFilterAutoUpdate, saveRuleSource, savingAndLinkingHost, savingAndLinkingStage, securityAudit, selectAIProvider, sendAIChat, setNodeAsPrimaryOutbound, showAISettingsModal, showAuthManageModal, showDnsRewriteModal, showImportModal, showLogsModal, showGuideModal, lastSpeedTestErrorSummary, showProbeModal, showGeodataDetailModal, showRuleSourceModal, showSourcePreviewModal, saveCredentialsAndLinkHost, SUB_ERR_LABELS, subBatchFailures, subHealthMap, subMetaMap, subModalTab, subNodesMap, subQuotaMap, subSnapshotCounts, subSpeedTesting, submitBatchNodes, submitBatchSubs, systemOverview, systemStatus, toggleCoreUpgradeFreeze, toggleDnsRewriteMaster, toggleDnsRewriteRule, toggleFakeIpBuiltin, toggleFilterMaster, toggleGeoAutoUpdate, toggleSourceItem, toggleSubDrawer, toggleSubscription, triggerFastSelfHeal, triggerHotRestart, triggerWANHeal, triggerQuickAIPrompt, updateAllSubscriptions, updateDetailText, updateGeoData, updateSubscription, updateSummaryText, updatingGeo, upgradeCore, upgradePanel, upgradingCoreMihomo, upgradingCoreSingbox, upgradingPanel, uploadToGithubIssue, withdrawHostBypass, withdrawingHostBypass
+  needsAuthUnlock, colorMode, toggleColorMode, showToast, isBackendOnline, checkBackendHeartbeat, activeEngine, adblockStats, addFakeIpFilter, addWhitelistItem, aiActionResult, aiActions, aiConfig, aiLoading, aiPresetQuestions, aiPrompt, aiProviders, aiReply, authState, batchAddingNodes, batchImportingSubs, batchNodeText, batchSubText, chaosDrillReport, chaosReportModal, checkHostUpgrade, checkingGeoUpgrade, checkingHostUpgrade, cleanActionLabelMap, cleaningRosFirewall, clearSystemLogs, closeHostPreviewModal, confirmSystemReboot, copyDiagnosticMarkdown, copyText, coreUpgradeFrozen, coreUpgradeLog, creatingGithubIssue, customNodes, deleteDnsRewriteRule, deleteNode, deleteSourceItem, deleteSubscription, diagnosticModal, displayedLogs, dnsBlockedLastY, dnsBlockedPath, dnsFilterStats, dnsLatencyLastY, dnsLatencyPath, dnsQueryLastY, dnsQueryPath, dnsRewriteConfig, editingDnsRewriteRule, editingRuleSource, executeAIAction, executeHostUpgrade, executingAIActionId, executingHostUpgrade, executionModal, exportBackup, exportingBackup, fakeIpBuiltinCount, fakeIpBuiltinEnabled, fakeIpFilters, fakeIpLoading, fetchDnsFilterStats, fetchRouterHardware, fetchSystemLogs, filterConfig, filteredGeodataFiles, formatExpire, geoAutoUpdateEnabled, geoUpdateLog, geodataFilterCategory, geodataFilterEngine, geodataLastUpdateText, geodataSearchQuery, geodataStatus, formatNodeDelayLabel, getNodeDelayClass, getNodeDelayTooltip, getSubRegions, hasAnyUpdate, healingSteps, hostBadge, hostConfig, hostInfo, hostLastExecution, hostPreviewModal, hostUpgradeDetails, hostUpgradeResult, localRuntimeDisplay, importBackup, importingBackup, inspectAndCleanReapplyRos, ir, isHotRestarting, isIKuai, isOpenWrt, isProbingAll, isRouterOS, isSubDrawerExpanded, isUpdatingSource, lockConsoleNow, logContainerRef, logFilterLevel, logFilterModule, logSearchQuery, minimalGroupsBusy, newFakeIpInput, newWhitelistDomain, openAddDnsRewriteModal, openAddSourceModal, openEditDnsRewriteModal, openEditSourceModal, openGitHubIssuePrompt, openHostPreviewModal, openProbeModal, openSourcePreview, openSubRollbackDialog, openUpgradeModal, onHostPlatformChange, panelUpgradeLog, parsedBatchNodes, parsedBatchSubs, previewingSource, probeAllFourDimensions, probeChecked, probeLastTime, refreshSourceItem, removeFakeIpFilter, removeWhitelistItem, resetDnsRewriteDefaults, routerHW, routerHWMemoryDisplay, runSecurityAudit, runSubSpeedTest, saveAIConfig, saveDnsRewriteRule, saveFilterAutoUpdate, saveRuleSource, savingAndLinkingHost, savingAndLinkingStage, securityAudit, selectAIProvider, sendAIChat, setNodeAsPrimaryOutbound, showAISettingsModal, showAuthManageModal, showDnsRewriteModal, showImportModal, showLogsModal, showGuideModal, lastSpeedTestErrorSummary, showProbeModal, showGeodataDetailModal, showRuleSourceModal, showSourcePreviewModal, saveCredentialsAndLinkHost, SUB_ERR_LABELS, subBatchFailures, subHealthMap, subMetaMap, subModalTab, subNodesMap, subQuotaMap, subSnapshotCounts, subSpeedTesting, submitBatchNodes, submitBatchSubs, systemOverview, systemStatus, toggleCoreUpgradeFreeze, toggleDnsRewriteMaster, toggleDnsRewriteRule, toggleFakeIpBuiltin, toggleFilterMaster, toggleGeoAutoUpdate, toggleMinimalGroups, toggleSourceItem, toggleSubAutoUpdate, toggleSubDrawer, toggleSubscription, triggerFastSelfHeal, triggerHotRestart, triggerWANHeal, triggerQuickAIPrompt, updateAllSubscriptions, updateDetailText, updateGeoData, updateSubscription, updateSummaryText, updatingGeo, upgradeCore, upgradePanel, upgradingCoreMihomo, upgradingCoreSingbox, upgradingPanel, uploadToGithubIssue, withdrawHostBypass, withdrawingHostBypass
 }))
 
 const commitConfirmBanner = ref(null)
@@ -22632,11 +22787,13 @@ onUnmounted(() => {
 
 .density-compact :deep(.grid) { gap: 0.625rem !important; }
 @media (min-width: 1536px) {
-  .density-compact :deep(.grid-cols-1.sm\:grid-cols-2.lg\:grid-cols-3) { grid-template-columns: repeat(4, minmax(0, 1fr)) !important; }
+  .density-compact :deep(.grid-cols-1.sm\:grid-cols-2.lg\:grid-cols-3),
+  .density-compact :deep(.grid-cols-1.sm\:grid-cols-2.xl\:grid-cols-3) { grid-template-columns: repeat(4, minmax(0, 1fr)) !important; }
   .density-compact :deep(.grid-cols-1.sm\:grid-cols-2.lg\:grid-cols-4) { grid-template-columns: repeat(5, minmax(0, 1fr)) !important; }
 }
 @media (min-width: 1920px) {
-  .density-compact :deep(.grid-cols-1.sm\:grid-cols-2.lg\:grid-cols-3) { grid-template-columns: repeat(5, minmax(0, 1fr)) !important; }
+  .density-compact :deep(.grid-cols-1.sm\:grid-cols-2.lg\:grid-cols-3),
+  .density-compact :deep(.grid-cols-1.sm\:grid-cols-2.xl\:grid-cols-3) { grid-template-columns: repeat(5, minmax(0, 1fr)) !important; }
   .density-compact :deep(.grid-cols-1.sm\:grid-cols-2.lg\:grid-cols-4) { grid-template-columns: repeat(6, minmax(0, 1fr)) !important; }
 }
 </style>

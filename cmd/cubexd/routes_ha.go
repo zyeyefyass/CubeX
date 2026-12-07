@@ -929,6 +929,78 @@ func (s *Server) handleRosConntrackClean(w http.ResponseWriter, r *http.Request)
 }
 
 
+func (s *Server) handleHostPreview(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	cfg := s.hostMgr.GetConfig()
+	cached := s.hostMgr.GetCachedHostInfo()
+	plat := strings.ToLower(strings.TrimSpace(cfg.PlatformType))
+	if plat == "" || plat == "auto" {
+		if cached != nil && cached.Connected && strings.TrimSpace(cached.PlatformID) != "" {
+			plat = strings.ToLower(strings.TrimSpace(cached.PlatformID))
+		} else if s.rosMgr != nil && s.rosMgr.IsConfigured() {
+			plat = "routeros"
+		}
+	}
+	localIP := detectOutboundIP()
+	if localIP == "" {
+		localIP = "<本机探测IP>"
+	}
+	hasCreds := strings.TrimSpace(cfg.Host) != "" && strings.TrimSpace(cfg.User) != ""
+	var items []string
+	var title, rollbackNote string
+	switch plat {
+	case "routeros":
+		title = "RouterOS v7 主路由联动变更预览"
+		items = []string{
+			fmt.Sprintf("新增/校准静态回指路由：198.18.0.0/15 -> %s（仅分流虚拟地址池走旁路，国内大流量直出）", localIP),
+			fmt.Sprintf("创建/校验独立路由表 table cubex 与 Mangle 标记，不修改原默认网关 (%s)", cfg.Host),
+			fmt.Sprintf("配置 DHCP / DNS 指向 %s 并注册 Netwatch 探针，容器离线毫秒级无缝切回直连", localIP),
+		}
+		rollbackNote = "随时可点击「撤回主路由规则」一键零残留清除全部回指与 Netwatch 联动。"
+	case "ikuai":
+		title = "爱快 iKuai 主路由 Web-RPC 联动预览"
+		items = []string{
+			fmt.Sprintf("通过 Web-RPC 新增静态路由：198.18.0.0/15 -> %s（不改动现有多 WAN 拨号规则）", localIP),
+			fmt.Sprintf("校准 LAN DHCP 首选 DNS 指向 %s，保留默认网关为爱快主路由本身", localIP),
+		}
+		rollbackNote = "随时可点击「撤回主路由规则」自动删除爱快静态路由并恢复原 DHCP DNS。"
+	case "openwrt", "istoreos":
+		title = "OpenWrt / iStoreOS 协同自愈预览"
+		items = []string{
+			fmt.Sprintf("通过 UCI 写入 198.18.0.0/15 静态回指 -> %s", localIP),
+			fmt.Sprintf("配置 dnsmasq 上游转发至 %s（跳过 127.0.0.1 环路），并豁免 nftables Flow Offloading 防断流", localIP),
+		}
+		rollbackNote = "随时可点击「撤回主路由规则」自动恢复原始 dnsmasq 与防火墙配置。"
+	case "generic_router":
+		title = "通用硬路由 SSH 静态回指预览"
+		items = []string{
+			fmt.Sprintf("仅通过 SSH 写入 198.18.0.0/15 -> %s 静态路由表项（不触碰 dnsmasq、防火墙与无线设置）", localIP),
+			fmt.Sprintf("DHCP 首选 DNS 需按 2 步引导在路由器 Web 页手动填入 %s", localIP),
+		}
+		rollbackNote = "支持随时一键「撤回主路由规则」清理该静态路由表项。"
+	default:
+		title = "当前为纯单臂旁路由模式（零改动主路由）"
+		items = []string{
+			"未检测到已填写的主路由管理凭据，CubeX 不会主动访问或修改主路由任何配置。",
+			fmt.Sprintf("若需旁路分流，可按设备把网关/DNS 设为 %s，或在填好主路由凭据后再执行一键联动。", localIP),
+		}
+		rollbackNote = "纯旁路由停用服务即恢复直连，零残留。"
+	}
+	sendJSON(w, map[string]any{
+		"ok":             true,
+		"platform":       plat,
+		"configured":     hasCreds,
+		"local_ip":       localIP,
+		"router_host":    cfg.Host,
+		"title":          title,
+		"items":          items,
+		"rollback_note":  rollbackNote,
+	})
+}
+
 func (s *Server) handleHostInfo(w http.ResponseWriter, r *http.Request) {
 
 	info, err := s.hostMgr.ProbeHost()

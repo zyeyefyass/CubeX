@@ -49,6 +49,41 @@
   border-bottom: 1.5px solid var(--cbx-topbar-border);
   box-shadow: var(--cbx-shadow-topbar);
   color: var(--cbx-text-primary);
+  min-height: var(--cbx-header-h);
+  padding-inline: var(--cbx-header-px);
+  padding-block: 8px;
+  padding-top: max(8px, env(safe-area-inset-top, 0px));
+  container-type: inline-size;
+  container-name: cbx-topbar;
+}
+
+@container cbx-topbar (max-width: 920px) {
+  .cbx-topbar-label-secondary {
+    display: none;
+  }
+  .cbx-engine-ver-pill {
+    display: none;
+  }
+}
+
+.cbx-mobile-tools-popover {
+  position: fixed;
+  inset: auto;
+  inset-block-start: calc(var(--cbx-header-h) + env(safe-area-inset-top, 0px) + 6px);
+  inset-inline-end: 12px;
+  inline-size: min(84dvw, 280px);
+  max-inline-size: calc(100dvw - 24px);
+  max-block-size: calc(100dvh - var(--cbx-header-h) - 24px);
+  margin: 0;
+  z-index: 60;
+}
+
+@supports (position-area: block-end span-inline-start) {
+  .cbx-mobile-tools-popover {
+    inset-block-start: anchor(bottom);
+    inset-inline-end: anchor(right);
+    margin-block-start: 8px;
+  }
 }
 
 .macos-capsule {

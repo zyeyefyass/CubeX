@@ -1,17 +1,21 @@
 <template>
   <header
-    class="macos-topbar shrink-0 h-14 sm:h-16 md:h-[68px] px-2.5 sm:px-4 2xl:px-7 flex items-center justify-between gap-2 2xl:gap-4 select-none z-30 transition-colors duration-200"
-    style="contain: layout style paint;"
+    class="macos-topbar shrink-0 flex items-center justify-between gap-2 sm:gap-3 2xl:gap-4 select-none z-30 transition-colors duration-200"
+    style="contain: layout style;"
   >
     <!-- 左侧：CubeX 醒目品牌与常驻版本徽标 -->
     <div class="flex items-center gap-2 sm:gap-3 shrink-0 min-w-0">
       <img
         src="/logo-cubex.svg"
-        class="w-8 h-8 sm:w-9 sm:h-9 md:w-10 md:h-10 shrink-0 object-contain transition-transform duration-200"
+        class="shrink-0 object-contain transition-transform duration-200"
+        style="width: var(--cbx-brand-icon-size); height: var(--cbx-brand-icon-size);"
         alt="CubeX Logo"
       />
       <div class="flex items-center gap-2 sm:gap-2.5 min-w-0">
-        <span class="text-lg sm:text-xl md:text-[21px] font-extrabold tracking-tight cbx-text-main font-mono leading-none whitespace-nowrap hidden min-[350px]:inline">
+        <span
+          class="cbx-text-main font-mono whitespace-nowrap inline-block"
+          style="font-size: var(--cbx-wordmark-fs); font-weight: var(--cbx-wordmark-fw); letter-spacing: var(--cbx-wordmark-ls); line-height: var(--cbx-wordmark-lh);"
+        >
           CubeX
         </span>
         <span
@@ -31,7 +35,7 @@
         id="cubex-topbar-engine-switch"
         role="group"
         aria-label="双核引擎切换"
-        class="cbx-engine-track flex items-center gap-1 h-10 sm:h-11 md:h-[46px] px-1.5 rounded-full shrink-0 max-w-full"
+        class="cbx-engine-track flex items-center gap-1 h-10 sm:h-11 md:h-[48px] px-1.5 rounded-full shrink-0 max-w-full"
       >
         <button
           type="button"
@@ -41,8 +45,8 @@
           :class="[
             'rounded-full font-mono transition-all duration-150 flex items-center cursor-pointer select-none whitespace-nowrap shrink-0',
             activeEngine === 'singbox'
-              ? 'active-engine h-8 sm:h-9 md:h-[38px] px-2.5 sm:px-3 2xl:px-4 gap-1.5 text-xs sm:text-sm 2xl:text-[15px] font-extrabold'
-              : 'standby-engine h-7 sm:h-8 md:h-[32px] px-2 sm:px-2.5 2xl:px-3.5 gap-1 text-[11px] sm:text-xs 2xl:text-[13px] font-medium'
+              ? 'active-engine h-8 sm:h-9 md:h-[40px] px-2.5 sm:px-3.5 2xl:px-4 gap-1.5 text-xs sm:text-sm md:text-[15px] font-extrabold'
+              : 'standby-engine h-7 sm:h-8 md:h-[34px] px-2 sm:px-3 2xl:px-3.5 gap-1 text-[11px] sm:text-xs md:text-[13px] font-medium'
           ]"
           :title="singboxVer ? (activeEngine === 'singbox' ? `当前运行内核：sing-box ${singboxVer}` : `切换至 sing-box ${singboxVer} 极速内核`) : '切换至 sing-box 极速内核'"
         >
@@ -81,8 +85,8 @@
           :class="[
             'rounded-full font-mono transition-all duration-150 flex items-center cursor-pointer select-none whitespace-nowrap shrink-0',
             activeEngine === 'mihomo'
-              ? 'active-engine h-8 sm:h-9 md:h-[38px] px-2.5 sm:px-3 2xl:px-4 gap-1.5 text-xs sm:text-sm 2xl:text-[15px] font-extrabold'
-              : 'standby-engine h-7 sm:h-8 md:h-[32px] px-2 sm:px-2.5 2xl:px-3.5 gap-1 text-[11px] sm:text-xs 2xl:text-[13px] font-medium'
+              ? 'active-engine h-8 sm:h-9 md:h-[40px] px-2.5 sm:px-3.5 2xl:px-4 gap-1.5 text-xs sm:text-sm md:text-[15px] font-extrabold'
+              : 'standby-engine h-7 sm:h-8 md:h-[34px] px-2 sm:px-3 2xl:px-3.5 gap-1 text-[11px] sm:text-xs md:text-[13px] font-medium'
           ]"
           :title="mihomoVer ? (activeEngine === 'mihomo' ? `当前运行内核：Mihomo ${mihomoVer}` : `切换至 Mihomo ${mihomoVer} 规则完备内核`) : '切换至 Mihomo 规则完备内核'"
         >
@@ -125,56 +129,105 @@
       </span>
     </div>
 
-    <!-- 右侧：使用说明 + 部署向导 + 日志 + 主路由胶囊 + 主题切换 -->
-    <div id="cubex-topbar-actions" class="flex items-center gap-1 2xl:gap-1.5 shrink-0">
+    <!-- 右侧：<640px 精简为「日志 + 更多工具 + 主题」3 钮；>=640px 展开完整实用胶囊 -->
+    <div id="cubex-topbar-actions" class="flex items-center gap-1.5 sm:gap-2 shrink-0 relative">
       <button
         type="button"
         data-testid="topbar-guide-btn"
         @click="$emit('open-guide')"
-        class="h-8 w-8 sm:h-10 lg:w-auto lg:px-2 2xl:px-3 rounded-full macos-capsule text-xs 2xl:text-[13px] font-semibold cbx-text-main inline-flex items-center justify-center gap-1 transition-colors cursor-pointer whitespace-nowrap shrink-0 cbx-touch-extend"
+        class="hidden sm:inline-flex h-10 w-10 lg:w-auto lg:px-2.5 2xl:px-3.5 rounded-full macos-capsule text-[13px] font-semibold cbx-text-main items-center justify-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0 cbx-touch-extend"
         title="查看内置使用说明与 30 秒外网不通自查"
         aria-label="使用说明"
       >
-        <CbxIcon name="book" :size="15" style="color: var(--cbx-accent-fg);" class="shrink-0" />
-        <span class="hidden lg:inline">使用说明</span>
+        <CbxIcon name="book" :size="16" style="color: var(--cbx-accent-fg);" class="shrink-0" />
+        <span class="hidden lg:inline cbx-topbar-label-secondary">使用说明</span>
       </button>
 
       <a
         href="/deploy"
-        class="h-8 w-8 sm:w-auto sm:h-10 sm:px-2 2xl:px-3.5 rounded-full macos-capsule text-xs 2xl:text-[13px] font-semibold cbx-text-main inline-flex items-center justify-center gap-1 transition-colors cursor-pointer whitespace-nowrap shrink-0 cbx-touch-extend"
+        class="hidden sm:inline-flex sm:w-auto sm:h-10 sm:px-2.5 2xl:px-3.5 rounded-full macos-capsule text-[13px] font-semibold cbx-text-main items-center justify-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0 cbx-touch-extend"
         title="打开 CubeX 独立部署与主路由联动向导"
       >
         <CbxIcon name="rocket" :size="16" style="color: var(--cbx-accent-fg);" class="shrink-0" />
-        <span class="hidden sm:inline">部署向导</span>
+        <span class="hidden sm:inline cbx-topbar-label-secondary">部署向导</span>
       </a>
 
       <button
         type="button"
         data-testid="topbar-logs-btn"
         @click="$emit('open-logs')"
-        class="h-8 w-8 sm:w-auto sm:h-10 sm:px-2 2xl:px-3 rounded-full macos-capsule text-xs 2xl:text-[13px] font-semibold cbx-text-main inline-flex items-center justify-center gap-1 transition-colors cursor-pointer whitespace-nowrap shrink-0 cbx-touch-extend"
+        class="h-10 w-10 sm:w-auto sm:px-2.5 2xl:px-3.5 rounded-full macos-capsule text-[13px] font-semibold cbx-text-main inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0"
         title="查看实时系统日志、活跃连接树与复制脱敏诊断报告"
         aria-label="查看系统日志"
       >
-        <CbxIcon name="logs" :size="15" style="color: var(--cbx-accent-fg);" class="shrink-0" />
+        <CbxIcon name="logs" :size="16" style="color: var(--cbx-accent-fg);" class="shrink-0" />
         <span class="hidden sm:inline">日志</span>
       </button>
 
       <div
-        class="h-8 sm:h-10 flex items-center justify-center gap-1.5 px-2 2xl:px-3 rounded-full macos-capsule text-xs 2xl:text-[13px] select-none transition-colors cursor-default whitespace-nowrap shrink-0"
+        class="hidden sm:flex h-10 items-center justify-center gap-1.5 px-2.5 2xl:px-3.5 rounded-full macos-capsule text-[13px] select-none transition-colors cursor-default whitespace-nowrap shrink-0"
         :title="`主路由: ${routerName} ${routerVersion}`"
       >
-        <img :src="routerLogo" class="w-[18px] h-[18px] sm:w-[20px] sm:h-[20px] object-contain shrink-0" alt="" aria-hidden="true" />
-        <span class="font-semibold cbx-text-main hidden lg:inline truncate max-w-[84px] 2xl:max-w-[100px]">{{ routerName }}</span>
-        <span v-if="routerVersion && routerVersion !== '--'" class="cbx-text-muted font-mono text-xs hidden lg:inline" aria-hidden="true">·</span>
-        <span v-if="routerVersion && routerVersion !== '--'" class="font-mono text-xs 2xl:text-[13px] font-semibold truncate max-w-[76px] sm:max-w-none tabular-nums hidden min-[440px]:inline" style="color: var(--cbx-accent-fg);">{{ routerVersion }}</span>
+        <img :src="routerLogo" class="w-5 h-5 object-contain shrink-0" alt="" aria-hidden="true" />
+        <span class="font-semibold cbx-text-main hidden lg:inline cbx-topbar-label-secondary truncate max-w-[88px] 2xl:max-w-[104px]">{{ routerName }}</span>
+        <span v-if="routerVersion && routerVersion !== '--'" class="cbx-text-muted font-mono text-xs hidden lg:inline cbx-topbar-label-secondary" aria-hidden="true">·</span>
+        <span v-if="routerVersion && routerVersion !== '--'" class="font-mono text-xs 2xl:text-[13px] font-semibold truncate max-w-[76px] sm:max-w-none tabular-nums" style="color: var(--cbx-accent-fg);">{{ routerVersion }}</span>
+      </div>
+
+      <!-- 手机竖屏 (<640px) 收纳「使用说明 + 部署向导 + 主路由状态」原生 Popover 菜单 -->
+      <button
+        type="button"
+        popovertarget="cbx-mobile-tools-popover"
+        popovertargetaction="toggle"
+        @click="!supportsPopover && (mobileToolsFallbackOpen = !mobileToolsFallbackOpen)"
+        class="sm:hidden w-10 h-10 rounded-full macos-capsule cbx-text-main flex items-center justify-center cursor-pointer shrink-0"
+        style="anchor-name: --cbx-more-tools;"
+        aria-label="更多工具与主路由状态"
+        aria-controls="cbx-mobile-tools-popover"
+        title="使用说明、部署向导与主路由信息"
+      >
+        <CbxIcon name="sliders" :size="17" style="color: var(--cbx-accent-fg);" />
+      </button>
+
+      <div
+        id="cbx-mobile-tools-popover"
+        ref="mobileToolsPopoverRef"
+        :popover="supportsPopover ? 'auto' : undefined"
+        v-show="supportsPopover || mobileToolsFallbackOpen"
+        class="cbx-mobile-tools-popover cbx-modal-shell rounded-2xl border p-3 shadow-2xl space-y-2 text-[13px]"
+        style="border-color: var(--cbx-border-strong); position-anchor: --cbx-more-tools;"
+      >
+        <div class="flex items-center justify-between gap-2 px-2 py-1.5 rounded-lg" style="background: var(--cbx-surface-sub);">
+          <div class="flex items-center gap-2 min-w-0">
+            <img :src="routerLogo" class="w-5 h-5 object-contain shrink-0" alt="" aria-hidden="true" />
+            <span class="font-semibold cbx-text-main truncate">{{ routerName }}</span>
+          </div>
+          <span v-if="routerVersion && routerVersion !== '--'" class="font-mono text-xs font-semibold tabular-nums shrink-0" style="color: var(--cbx-accent-fg);">{{ routerVersion }}</span>
+        </div>
+
+        <button
+          type="button"
+          @click="closeMobileTools(); $emit('open-guide')"
+          class="w-full min-h-[44px] px-3 rounded-xl cbx-btn-ghost font-semibold flex items-center gap-2.5 text-left cursor-pointer"
+        >
+          <CbxIcon name="book" :size="17" style="color: var(--cbx-accent-fg);" class="shrink-0" />
+          <span>内置使用说明与自查</span>
+        </button>
+
+        <a
+          href="/deploy"
+          class="w-full min-h-[44px] px-3 rounded-xl cbx-btn-ghost font-semibold flex items-center gap-2.5 text-left cursor-pointer"
+        >
+          <CbxIcon name="rocket" :size="17" style="color: var(--cbx-accent-fg);" class="shrink-0" />
+          <span>打开独立部署向导</span>
+        </a>
       </div>
 
       <!-- 深色哑光 / 浅色陶瓷 一键切换 -->
       <button
         type="button"
         @click.stop="$emit('toggle-color-mode')"
-        class="w-8 h-8 sm:w-10 sm:h-10 rounded-full macos-capsule cbx-text-main flex items-center justify-center transition-colors duration-150 cursor-pointer select-none shrink-0 cbx-touch-extend"
+        class="w-10 h-10 rounded-full macos-capsule cbx-text-main flex items-center justify-center transition-colors duration-150 cursor-pointer select-none shrink-0"
         :aria-label="colorMode === 'dark' ? '切换为温润浅色模式' : '切换为哑光深色模式'"
         :title="colorMode === 'dark' ? '当前：哑光深色 · 点击切换为温润浅色' : '当前：温润浅色 · 点击切换为哑光深色'"
       >
@@ -185,7 +238,7 @@
 </template>
 
 <script setup>
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import CbxIcon from './CbxIcon.vue'
 
 const props = defineProps({
@@ -224,6 +277,19 @@ const props = defineProps({
 })
 
 defineEmits(['switch-engine', 'toggle-color-mode', 'open-logs', 'open-guide'])
+
+const supportsPopover = typeof HTMLElement !== 'undefined' && Object.hasOwn(HTMLElement.prototype, 'popover')
+const mobileToolsPopoverRef = ref(null)
+const mobileToolsFallbackOpen = ref(false)
+
+function closeMobileTools() {
+  mobileToolsFallbackOpen.value = false
+  try {
+    if (supportsPopover && mobileToolsPopoverRef.value?.hidePopover) {
+      mobileToolsPopoverRef.value.hidePopover()
+    }
+  } catch (_) {}
+}
 
 function normalizeCoreVersion(raw) {
   if (!raw || typeof raw !== 'string') return ''

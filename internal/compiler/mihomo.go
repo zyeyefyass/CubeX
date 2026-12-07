@@ -1038,6 +1038,16 @@ func BuildMihomoWithSlot(ir *schema.ConfigIR, slot *SlotCompileOptions) ([]byte,
 
 			ptype = "ssr"
 
+		} else if ptype == "socks" || ptype == "socks5h" {
+
+			ptype = "socks5"
+
+		} else if ptype == "https" {
+
+			ptype = "http"
+
+			pMap["tls"] = true
+
 		}
 
 		pMap["type"] = ptype
@@ -1262,6 +1272,38 @@ func BuildMihomoWithSlot(ir *schema.ConfigIR, slot *SlotCompileOptions) ([]byte,
 
 				pMap["version"] = 6
 
+			}
+
+		} else if ptype == "socks5" || ptype == "http" {
+
+			delete(pMap, "version")
+
+			if u, ok := pMap["username"].(string); !ok || strings.TrimSpace(u) == "" {
+				if p.RawConfig != nil {
+					if ru, ok := p.RawConfig["username"].(string); ok && strings.TrimSpace(ru) != "" {
+						pMap["username"] = strings.TrimSpace(ru)
+					}
+				}
+			}
+
+			if pwd, ok := pMap["password"].(string); !ok || pwd == "" {
+				if p.Password != "" {
+					pMap["password"] = p.Password
+				}
+			}
+
+			if ptype == "socks5" {
+				if _, ok := pMap["udp"]; !ok {
+					pMap["udp"] = true
+				}
+			} else if p.TLS {
+				pMap["tls"] = true
+				if p.SNI != "" {
+					pMap["sni"] = p.SNI
+				}
+				if p.SkipCertVerify {
+					pMap["skip-cert-verify"] = true
+				}
 			}
 
 		}
@@ -1896,6 +1938,8 @@ func BuildMihomoWithSlot(ir *schema.ConfigIR, slot *SlotCompileOptions) ([]byte,
 
 		if validTargets[m.outbound] {
 			rulesList = append(rulesList, fmt.Sprintf("RULE-SET,%s,%s", m.tag, m.outbound))
+		} else if hasProxyPath && validTargets[foreignGroup] && !(hasCNNotDomainMRS && hasGFWMRS) {
+			rulesList = append(rulesList, fmt.Sprintf("RULE-SET,%s,%s", m.tag, foreignGroup))
 		}
 
 	}
@@ -2168,6 +2212,10 @@ func BuildMihomoWithSlot(ir *schema.ConfigIR, slot *SlotCompileOptions) ([]byte,
 			} else if strings.Contains(target, "直连") || strings.Contains(target, "DIRECT") {
 
 				target = "DIRECT"
+
+			} else if validTargets["🌐 国外流量"] {
+
+				target = "🌐 国外流量"
 
 			} else if validTargets["🐟 漏网之鱼"] {
 

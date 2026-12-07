@@ -132,9 +132,14 @@
                   <div class="min-w-0 flex-1">
                     <div class="text-xs sm:text-sm font-semibold cbx-text-main">{{ plat.name }}</div>
                     <div class="text-[11px] cbx-text-sub mt-0.5">{{ plat.subtitle }}</div>
-                    <div class="text-[10px] font-mono cbx-text-muted mt-1">{{ plat.storageHint }}</div>
+                    <div class="text-[11px] font-mono cbx-text-muted mt-1">{{ plat.storageHint }}</div>
                   </div>
                 </label>
+              </div>
+              <div class="p-3 rounded-lg cbx-badge-info border text-xs leading-relaxed space-y-1">
+                <div><strong>FTTR / 光猫组网与 OpenWrt Docker 提示：</strong></div>
+                <div>• 若主路由为运营商光猫 / FTTR（无静态路由入口），可按下方「手工 2 步」仅将 DHCP 首选 DNS 与网关协调好，或改由二级软路由统一接管。</div>
+                <div>• OpenWrt / iStoreOS（含 Docker v29 overlayfs2 新版内核）若遇镜像拉取或权限受限，建议直接选用主机原生 <code>.run</code> 一键包，零内核兼容包袱。</div>
               </div>
             </fieldset>
 
@@ -837,7 +842,7 @@
               >
                 <div class="font-semibold cbx-text-main flex items-center justify-between gap-2">
                   <span>{{ brand.name }}</span>
-                  <span v-if="bootstrap.router_fingerprint?.manual_guide_key === brand.id" class="cbx-dot-badge text-[10px]">当前主路由</span>
+                  <span v-if="bootstrap.router_fingerprint?.manual_guide_key === brand.id" class="cbx-dot-badge text-[11px]">当前主路由</span>
                 </div>
                 <div class="cbx-text-sub leading-relaxed">
                   <span class="font-medium cbx-text-main">静态路由：</span>{{ brand.routePath }}

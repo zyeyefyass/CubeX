@@ -59,9 +59,9 @@
 
               </span>
 
-              <span v-if="app.systemOverview.panel_update_avail" class="text-[10px] font-mono px-2 py-0.5 rounded cbx-badge-warn shrink-0 font-bold tabular-nums">发现新版 {{ app.systemOverview.panel_latest_version }}</span>
+              <span v-if="app.systemOverview.panel_update_avail" class="text-[11px] font-mono px-2 py-0.5 rounded cbx-badge-warn shrink-0 font-bold tabular-nums">发现新版 {{ app.systemOverview.panel_latest_version }}</span>
 
-              <span v-else class="text-[10px] font-mono px-2 py-0.5 rounded cbx-badge-ok shrink-0 font-bold">✓ 已是最新</span>
+              <span v-else class="text-[11px] font-mono px-2 py-0.5 rounded cbx-badge-ok shrink-0 font-bold">✓ 已是最新</span>
 
             </div>
 
@@ -115,7 +115,7 @@
 
               </span>
 
-              <span class="text-[10px] font-mono px-2 py-0.5 rounded cbx-badge-ok shrink-0 font-bold">✓ 双核就绪</span>
+              <span class="text-[11px] font-mono px-2 py-0.5 rounded cbx-badge-ok shrink-0 font-bold">✓ 双核就绪</span>
 
             </div>
 
@@ -157,7 +157,7 @@
 
               </span>
 
-              <span class="text-[10px] font-mono px-2 py-0.5 rounded cbx-badge-ok shrink-0 font-bold tabular-nums">✓ {{ (app.geodataStatus.total_rules || 0).toLocaleString() }} 条规则</span>
+              <span class="text-[11px] font-mono px-2 py-0.5 rounded cbx-badge-ok shrink-0 font-bold tabular-nums">✓ {{ (app.geodataStatus.total_rules || 0).toLocaleString() }} 条规则</span>
 
             </div>
 
@@ -203,11 +203,11 @@
 
               </span>
 
-              <span v-if="app.hostUpgradeDetails.checkFailed" class="text-[10px] font-mono px-2 py-0.5 rounded cbx-badge-danger shrink-0 font-bold whitespace-nowrap">检查失败</span>
+              <span v-if="app.hostUpgradeDetails.checkFailed" class="text-[11px] font-mono px-2 py-0.5 rounded cbx-badge-danger shrink-0 font-bold whitespace-nowrap">检查失败</span>
 
-              <span v-else-if="app.hostUpgradeDetails.hasUpdate" class="text-[10px] font-mono px-2 py-0.5 rounded cbx-badge-purple shrink-0 font-bold tabular-nums whitespace-nowrap">可升级 {{ app.hostUpgradeDetails.latestVersion }}</span>
+              <span v-else-if="app.hostUpgradeDetails.hasUpdate" class="text-[11px] font-mono px-2 py-0.5 rounded cbx-badge-purple shrink-0 font-bold tabular-nums whitespace-nowrap">可升级 {{ app.hostUpgradeDetails.latestVersion }}</span>
 
-              <span v-else class="text-[10px] font-mono px-2 py-0.5 rounded cbx-badge-ok shrink-0 font-bold whitespace-nowrap">✓ 系统健康</span>
+              <span v-else class="text-[11px] font-mono px-2 py-0.5 rounded cbx-badge-ok shrink-0 font-bold whitespace-nowrap">✓ 系统健康</span>
 
             </div>
 

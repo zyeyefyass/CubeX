@@ -393,6 +393,7 @@ func (s *Server) RegisterRoutes(mux *http.ServeMux) {
 
 
 	mux.HandleFunc("/api/v1/config/routing/group/add", s.handleCustomGroupAdd)
+	mux.HandleFunc("/api/v1/config/routing/minimal-toggle", s.handleMinimalGroupsToggle)
 
 
 	mux.HandleFunc("/api/v1/config/routing/group/delete", s.handleCustomGroupDelete)
@@ -407,6 +408,7 @@ func (s *Server) RegisterRoutes(mux *http.ServeMux) {
 	// 5. Host Base Probing & Firewall Linkage
 
 	mux.HandleFunc("/api/v1/host/info", s.handleHostInfo)
+	mux.HandleFunc("/api/v1/host/preview", s.handleHostPreview)
 
 	mux.HandleFunc("/api/v1/host/config", s.handleHostConfig)
 

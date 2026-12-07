@@ -1069,7 +1069,7 @@ func BuildSingBoxWithResolvConfAndSlot(ir *schema.ConfigIR, resolvConfPath strin
 
 		switch pType {
 
-		case "vless", "vmess", "trojan", "shadowsocks", "ss", "socks", "http":
+		case "vless", "vmess", "trojan", "shadowsocks", "ss", "socks", "socks5", "socks5h", "http", "https":
 
 			// Avoid forcing tcp_multi_path (MPTCP) / TFO unconditionally: residential ISP ONTs and
 			// legacy routers frequently blackhole SYN packets carrying MPTCP/TFO TCP options.
@@ -1423,6 +1423,48 @@ func BuildSingBoxWithResolvConfAndSlot(ir *schema.ConfigIR, resolvConfPath strin
 				nodeMap["version"] = ver
 			}
 
+		case "socks", "socks5", "socks5h":
+
+			nodeMap["type"] = "socks"
+
+			nodeMap["version"] = "5"
+
+			if p.RawConfig != nil {
+				if u, ok := p.RawConfig["username"].(string); ok && strings.TrimSpace(u) != "" {
+					nodeMap["username"] = strings.TrimSpace(u)
+				}
+			}
+
+			pwd := p.Password
+			if pwd == "" && p.RawConfig != nil {
+				if pw, ok := p.RawConfig["password"].(string); ok {
+					pwd = pw
+				}
+			}
+			if pwd != "" {
+				nodeMap["password"] = pwd
+			}
+
+		case "http", "https":
+
+			nodeMap["type"] = "http"
+
+			if p.RawConfig != nil {
+				if u, ok := p.RawConfig["username"].(string); ok && strings.TrimSpace(u) != "" {
+					nodeMap["username"] = strings.TrimSpace(u)
+				}
+			}
+
+			pwd := p.Password
+			if pwd == "" && p.RawConfig != nil {
+				if pw, ok := p.RawConfig["password"].(string); ok {
+					pwd = pw
+				}
+			}
+			if pwd != "" {
+				nodeMap["password"] = pwd
+			}
+
 		default:
 
 			valid = false
@@ -1449,7 +1491,9 @@ func BuildSingBoxWithResolvConfAndSlot(ir *schema.ConfigIR, resolvConfPath strin
 
 		}
 
-		if p.TLS || isTLSRequired {
+		isHTTPSProxy := pType == "https"
+		allowTLSBlock := pType != "socks" && pType != "socks5" && pType != "socks5h"
+		if allowTLSBlock && (p.TLS || isTLSRequired || isHTTPSProxy) {
 
 			tlsMap := map[string]any{
 
@@ -1993,7 +2037,7 @@ func BuildSingBoxWithResolvConfAndSlot(ir *schema.ConfigIR, resolvConfPath strin
 	}
 
 	activeSRSByGroup := make(map[string][]string)
-	ruleSets = populateSingboxBizRuleSets(ruleSets, activeSRSByGroup, aiTargetGroup)
+	ruleSets = populateSingboxBizRuleSets(ruleSets, activeSRSByGroup, aiTargetGroup, validOutbounds)
 
 	routeRules := make([]map[string]any, 0)
 

@@ -847,7 +847,17 @@ func (s *Server) handleNodeAdd(w http.ResponseWriter, r *http.Request) {
 
 	if err != nil || node.Server == "" {
 
-		sendJSON(w, map[string]any{"ok": false, "error": "节点格式无法识别，请检查 ss://, vmess://, vless://, trojan://, hysteria2:// 链接"})
+		sendJSON(w, map[string]any{"ok": false, "error": "节点格式无法识别，请检查 ss://, vmess://, vless://, trojan://, hysteria2://, tuic://, socks5://, http:// 链接"})
+
+		return
+
+	}
+
+	ir := s.engMgr.GetIR()
+
+	if isSelfLoopbackProxyTarget(node, ir.Network.ClashAPIPort, ir) {
+
+		sendJSON(w, map[string]any{"ok": false, "error": fmt.Sprintf("禁止将 CubeX 自身监听端口 (%s:%d) 添加为出站节点，请填写其它客户端或远端代理端口", node.Server, node.Port)})
 
 		return
 
@@ -872,8 +882,6 @@ func (s *Server) handleNodeAdd(w http.ResponseWriter, r *http.Request) {
 	}
 
 	node.SubID = "custom"
-
-	ir := s.engMgr.GetIR()
 
 	// Ensure unique node name
 
@@ -950,6 +958,7 @@ func (s *Server) handleNodeBatchAdd(w http.ResponseWriter, r *http.Request) {
 	ir := s.engMgr.GetIR()
 
 	addedCount := 0
+	skippedLoopback := 0
 
 	for i, item := range req.Items {
 
@@ -988,6 +997,14 @@ func (s *Server) handleNodeBatchAdd(w http.ResponseWriter, r *http.Request) {
 		}
 
 		if err != nil || node.Server == "" {
+
+			continue
+
+		}
+
+		if isSelfLoopbackProxyTarget(node, ir.Network.ClashAPIPort, ir) {
+
+			skippedLoopback++
 
 			continue
 
@@ -1041,12 +1058,15 @@ func (s *Server) handleNodeBatchAdd(w http.ResponseWriter, r *http.Request) {
 
 	}
 
-	sendJSON(w, map[string]any{
-
-		"ok": true,
-
-		"added_nodes": addedCount,
-	})
+	resp := map[string]any{
+		"ok":               true,
+		"added_nodes":      addedCount,
+		"skipped_loopback": skippedLoopback,
+	}
+	if addedCount > 0 {
+		s.reloadActiveEngineWithNotice("批量自建节点已保存", resp)
+	}
+	sendJSON(w, resp)
 
 }
 
@@ -1245,6 +1265,36 @@ func (s *Server) handleGroupSelect(w http.ResponseWriter, r *http.Request) {
 }
 
 
+func (s *Server) handleMinimalGroupsToggle(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	var req struct {
+		MinimalGroups bool `json:"minimal_groups"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	ir := s.engMgr.GetIR()
+	ir.Meta.MinimalGroups = req.MinimalGroups
+	schema.SyncAllStrategyGroups(ir)
+	s.engMgr.UpdateIR(ir)
+
+	notice := "已恢复标准全量地区与业务策略分组"
+	if req.MinimalGroups {
+		notice = "已切换为极简核心策略组视图，冗余规则目标已自动安全回退"
+	}
+	resp := map[string]any{
+		"ok":             true,
+		"minimal_groups": ir.Meta.MinimalGroups,
+		"group_count":    len(ir.Groups),
+	}
+	s.reloadActiveEngineWithNotice(notice, resp)
+	sendJSON(w, resp)
+}
+
 func (s *Server) handleCustomGroupAdd(w http.ResponseWriter, r *http.Request) {
 
 	if r.Method != http.MethodPost {
@@ -1423,11 +1473,10 @@ func (s *Server) handleSubEdit(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var req struct {
-		ID string `json:"id"`
-
-		Name string `json:"name"`
-
-		URL string `json:"url"`
+		ID         string `json:"id"`
+		Name       string `json:"name"`
+		URL        string `json:"url"`
+		AutoUpdate *bool  `json:"auto_update"`
 	}
 
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
@@ -1485,17 +1534,19 @@ func (s *Server) handleSubEdit(w http.ResponseWriter, r *http.Request) {
 
 	}
 
-	// 1. 若 URL 未发生变化（仅修改名称），秒级重命名并更新节点前缀，无需发起耗时网络重拉
+	// 1. 若 URL 未发生变化（仅修改名称或自动更新开关），秒级更新并落盘，无需发起耗时网络重拉
 
 	if req.URL == ir.Subscriptions[subIdx].URL {
 
 		resp := map[string]any{
-			"ok":         true,
-			"node_count": ir.Subscriptions[subIdx].NodeCount,
-			"name":       ir.Subscriptions[subIdx].Name,
-			"url":        ir.Subscriptions[subIdx].URL,
+			"ok":          true,
+			"node_count":  ir.Subscriptions[subIdx].NodeCount,
+			"name":        ir.Subscriptions[subIdx].Name,
+			"url":         ir.Subscriptions[subIdx].URL,
+			"auto_update": ir.Subscriptions[subIdx].IsAutoUpdateEnabled(),
 		}
 
+		changedName := false
 		if req.Name != "" && req.Name != ir.Subscriptions[subIdx].Name {
 
 			oldName := ir.Subscriptions[subIdx].Name
@@ -1520,14 +1571,26 @@ func (s *Server) handleSubEdit(w http.ResponseWriter, r *http.Request) {
 
 			}
 
+			changedName = true
+		}
+
+		changedAuto := false
+		if req.AutoUpdate != nil {
+			val := *req.AutoUpdate
+			if ir.Subscriptions[subIdx].IsAutoUpdateEnabled() != val {
+				ir.Subscriptions[subIdx].AutoUpdate = &val
+				resp["auto_update"] = val
+				changedAuto = true
+			}
+		}
+
+		if changedName {
 			schema.SyncAllStrategyGroups(ir)
-
 			s.engMgr.UpdateIR(ir)
-
 			s.reloadActiveEngineWithNotice("订阅信息已保存", resp)
-
 			resp["name"] = ir.Subscriptions[subIdx].Name
-
+		} else if changedAuto {
+			s.engMgr.UpdateIR(ir)
 		}
 
 		sendJSON(w, resp)
@@ -1945,11 +2008,15 @@ func (s *Server) handleSubUpdate(w http.ResponseWriter, r *http.Request) {
 // UpdateAllSubscriptions fetches all active enabled subscriptions, updates node counts and metadata,
 // re-syncs strategy groups, saves the IR to disk, and reloads the active proxy engine with AutoSyncGuard.
 func (s *Server) UpdateAllSubscriptions() (int, int, error) {
-	subsUpdated, totalNodes, _, err := s.updateAllSubscriptionsWithFailures()
+	subsUpdated, totalNodes, _, err := s.updateAllSubscriptionsWithOptions(false)
 	return subsUpdated, totalNodes, err
 }
 
 func (s *Server) updateAllSubscriptionsWithFailures() (int, int, []subSyncFailureItem, error) {
+	return s.updateAllSubscriptionsWithOptions(false)
+}
+
+func (s *Server) updateAllSubscriptionsWithOptions(isAutoCron bool) (int, int, []subSyncFailureItem, error) {
 	s.subSyncMu.Lock()
 	defer s.subSyncMu.Unlock()
 
@@ -1989,6 +2056,13 @@ func (s *Server) updateAllSubscriptionsWithFailures() (int, int, []subSyncFailur
 
 	for i := range nextSubs {
 		if !nextSubs[i].Enabled || nextSubs[i].URL == "" {
+			continue
+		}
+		if isAutoCron && !nextSubs[i].IsAutoUpdateEnabled() {
+			for _, p := range oldBySub[nextSubs[i].ID] {
+				updatedProxies = append(updatedProxies, p)
+				totalNodes++
+			}
 			continue
 		}
 
@@ -2328,17 +2402,17 @@ func (s *Server) startDailySubscriptionAutoUpdate() {
 
 				log.Println("⏰ [Sub-Cron] 订阅同步周期已到达：正在全自动拉取更新所有订阅...")
 
-				subsCount, nodesCount, err := s.UpdateAllSubscriptions()
+				subsCount, nodesCount, _, err := s.updateAllSubscriptionsWithOptions(true)
 
 				if err != nil {
 
-					log.Printf("⚠️ [Sub-Cron] 每日 00:00 自动同步异常: %v", err)
+					log.Printf("⚠️ [Sub-Cron] 每 12 小时 (00:00 / 12:00) 自动同步异常: %v", err)
 
-					s.logBuffer.Add("WARN", "SUB", fmt.Sprintf("每日 00:00 订阅自动同步异常: %v", err))
+					s.logBuffer.Add("WARN", "SUB", fmt.Sprintf("每 12 小时订阅自动同步异常: %v", err))
 
 				} else {
 
-					msg := fmt.Sprintf("每日 00:00 定时同步完成: 成功同步 %d 个订阅，装载 %d 个节点，引擎热重载完毕", subsCount, nodesCount)
+					msg := fmt.Sprintf("每 12 小时 (00:00 / 12:00) 定时同步完成: 成功同步 %d 个订阅，装载 %d 个节点，引擎热重载完毕", subsCount, nodesCount)
 
 					log.Println("✅ [Sub-Cron]", msg)
 

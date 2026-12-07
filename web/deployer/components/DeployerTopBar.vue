@@ -1,16 +1,24 @@
 <template>
   <header
-    class="deployer-topbar shrink-0 h-14 sm:h-16 md:h-[68px] px-3 sm:px-5 lg:px-7 flex items-center justify-between gap-2 sm:gap-3 lg:gap-4 select-none z-30 transition-colors duration-200"
-    style="contain: layout style paint;"
+    class="deployer-topbar shrink-0 flex items-center justify-between gap-2 sm:gap-3 lg:gap-4 select-none z-30 transition-colors duration-200"
+    style="contain: layout style;"
   >
     <!-- 左侧：品牌标识与常驻状态版本 -->
     <div class="flex items-center gap-2 sm:gap-3 shrink-0 min-w-0">
-      <img src="/logo-cubex.svg" class="w-8 h-8 sm:w-9 sm:h-9 md:w-10 md:h-10 shrink-0 object-contain" alt="CubeX Logo" />
+      <img
+        src="/logo-cubex.svg"
+        class="shrink-0 object-contain"
+        style="width: var(--cbx-brand-icon-size); height: var(--cbx-brand-icon-size);"
+        alt="CubeX Logo"
+      />
       <div class="flex items-center gap-2 sm:gap-2.5 min-w-0">
-        <span class="text-lg sm:text-xl md:text-[21px] font-extrabold tracking-tight cbx-text-main font-mono leading-none whitespace-nowrap">
+        <span
+          class="cbx-text-main font-mono whitespace-nowrap"
+          style="font-size: var(--cbx-wordmark-fs); font-weight: var(--cbx-wordmark-fw); letter-spacing: var(--cbx-wordmark-ls); line-height: var(--cbx-wordmark-lh);"
+        >
           CubeX
         </span>
-        <span class="text-sm sm:text-[15px] md:text-base font-semibold cbx-text-sub leading-none whitespace-nowrap hidden min-[400px]:inline">
+        <span class="text-sm sm:text-[15px] md:text-base font-semibold cbx-text-sub leading-none whitespace-nowrap hidden min-[380px]:inline">
           部署向导
         </span>
         <span
@@ -46,7 +54,7 @@
       <button
         type="button"
         @click="$emit('open-doctor')"
-        class="h-9 sm:h-10 px-2.5 sm:px-3.5 rounded-full deployer-capsule text-xs sm:text-[13px] md:text-sm font-semibold inline-flex items-center gap-1.5 sm:gap-2 cursor-pointer whitespace-nowrap shrink-0 cbx-touch-extend"
+        class="h-10 px-3 sm:px-4 rounded-full deployer-capsule text-[13px] md:text-sm font-semibold inline-flex items-center gap-1.5 sm:gap-2 cursor-pointer whitespace-nowrap shrink-0"
         title="运行一键网络与环境体检"
       >
         <CbxIcon name="radar" :size="18" style="color: var(--cbx-accent-fg);" class="shrink-0" />
@@ -56,7 +64,7 @@
       <a
         v-if="mode === 'integrated'"
         href="/"
-        class="h-9 w-9 sm:w-auto sm:h-10 sm:px-3.5 rounded-full deployer-capsule text-[13px] md:text-sm font-semibold inline-flex items-center justify-center gap-2 cursor-pointer whitespace-nowrap shrink-0 cbx-touch-extend"
+        class="h-10 w-10 sm:w-auto sm:px-4 rounded-full deployer-capsule text-[13px] md:text-sm font-semibold inline-flex items-center justify-center gap-2 cursor-pointer whitespace-nowrap shrink-0"
         title="返回 CubeX 主后台"
       >
         <CbxIcon name="overview" :size="18" class="shrink-0" />
@@ -66,7 +74,7 @@
       <button
         type="button"
         @click="$emit('toggle-theme')"
-        class="w-9 h-9 sm:w-10 sm:h-10 rounded-full deployer-capsule flex items-center justify-center cursor-pointer shrink-0 cbx-touch-extend"
+        class="w-10 h-10 rounded-full deployer-capsule flex items-center justify-center cursor-pointer shrink-0"
         :aria-label="colorMode === 'dark' ? '切换为温润浅色模式' : '切换为哑光深色模式'"
         :title="colorMode === 'dark' ? '切换为浅色主题' : '切换为深色主题'"
       >
