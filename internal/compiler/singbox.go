@@ -248,6 +248,11 @@ func BuildSingBoxWithResolvConfAndSlot(ir *schema.ConfigIR, resolvConfPath strin
 
 	SanitizeIR(ir)
 
+	portableActive := slot != nil && slot.PortableMode
+	if portableActive {
+		prepareIRForPortable(ir)
+	}
+
 	net := ir.Network
 	if strings.TrimSpace(net.TunInterface) == "" {
 		net.TunInterface = "cubex-tun"
@@ -261,7 +266,7 @@ func BuildSingBoxWithResolvConfAndSlot(ir *schema.ConfigIR, resolvConfPath strin
 	if net.ClashAPIPort <= 0 {
 		net.ClashAPIPort = 9090
 	}
-	slotActive := slot != nil && slot.Enabled
+	slotActive := slot != nil && slot.Enabled && !portableActive
 	if slotActive {
 		if slot.TunInterface != "" {
 			net.TunInterface = slot.TunInterface
@@ -403,7 +408,18 @@ func BuildSingBoxWithResolvConfAndSlot(ir *schema.ConfigIR, resolvConfPath strin
 
 	}
 
-	localDNSServer, _ := resolveSafeLocalDNSServer(resolvConfPath, localIPs, gatewayIP)
+	var localDNSServer map[string]any
+	if portableActive {
+		localDNSServer = map[string]any{
+			"tag":         "dns-local",
+			"type":        "udp",
+			"server":      "223.5.5.5",
+			"server_port": 53,
+			"detour":      "direct",
+		}
+	} else {
+		localDNSServer, _ = resolveSafeLocalDNSServer(resolvConfPath, localIPs, gatewayIP)
+	}
 
 	dnsServers := []map[string]any{
 
@@ -417,8 +433,6 @@ func BuildSingBoxWithResolvConfAndSlot(ir *schema.ConfigIR, resolvConfPath strin
 
 			"predefined": func() map[string]any {
 				pre := map[string]any{
-					"probe.test":         []string{"127.0.0.1"},
-					"probe.internal":     []string{"127.0.0.1"},
 					"dns.alidns.com":     []string{"223.5.5.5", "223.6.6.6"},
 					"doh.pub":            []string{"1.12.12.12", "120.53.53.53"},
 					"dns.google":         []string{"8.8.8.8", "8.8.4.4"},
@@ -426,9 +440,13 @@ func BuildSingBoxWithResolvConfAndSlot(ir *schema.ConfigIR, resolvConfPath strin
 					"1.1.1.1":            []string{"1.1.1.1"},
 					"8.8.8.8":            []string{"8.8.8.8"},
 				}
-				pre[CubexHealthSentinelHost] = []string{CubexHealthSentinelIPv4}
-				if lanIP := ResolveCubexLocalIPv4(ir.Network.LocalLANIP); lanIP != "" {
-					pre[CubexLocalHostname] = []string{lanIP}
+				if !portableActive {
+					pre["probe.test"] = []string{"127.0.0.1"}
+					pre["probe.internal"] = []string{"127.0.0.1"}
+					pre[CubexHealthSentinelHost] = []string{CubexHealthSentinelIPv4}
+					if lanIP := ResolveCubexLocalIPv4(ir.Network.LocalLANIP); lanIP != "" {
+						pre[CubexLocalHostname] = []string{lanIP}
+					}
 				}
 				return pre
 			}(),
@@ -858,7 +876,7 @@ func BuildSingBoxWithResolvConfAndSlot(ir *schema.ConfigIR, resolvConfPath strin
 		tunDisabledByEnv = true
 	}
 
-	if !tunDisabledByEnv && (runtime.GOOS != "windows" || strings.TrimSpace(os.Getenv("CUBEX_KERNEL_RELEASE")) != "") {
+	if !tunDisabledByEnv && (portableActive || runtime.GOOS != "windows" || strings.TrimSpace(os.Getenv("CUBEX_KERNEL_RELEASE")) != "") {
 		tunAutoRoute := true
 		if slotActive && slot.DisableAutoRoute {
 			tunAutoRoute = false
@@ -866,7 +884,6 @@ func BuildSingBoxWithResolvConfAndSlot(ir *schema.ConfigIR, resolvConfPath strin
 		tunInbound := map[string]any{
 			"type":                     "tun",
 			"tag":                      "tun-in",
-			"interface_name":           net.TunInterface,
 			"address":                  []string{net.TunIPv4},
 			"mtu":                      tunMTU,
 			"auto_route":               tunAutoRoute,
@@ -876,30 +893,31 @@ func BuildSingBoxWithResolvConfAndSlot(ir *schema.ConfigIR, resolvConfPath strin
 			"udp_timeout":              "30s",
 			"endpoint_independent_nat": !legacyKernel,
 		}
+		if !portableActive && net.TunInterface != "" {
+			tunInbound["interface_name"] = net.TunInterface
+		}
 
 		// 飞牛 / NAS 宿主机共生零冲突架构：
 		// 默认收敛 TUN 路由至 Fake-IP 网段 (198.18.0.0/15 与 fc00::/18)，不再强占宿主机 0.0.0.0/0。
-		// 彻底解决 All-in-One 宿主下 Lucky STUN / PT / 宿主本地出站服务被吸入 TUN 导致非对称路由丢包与对称型 NAT 降级！
-		if !net.RouteAllTraffic {
+		// 随身便携模式下剥离网关 198.18.0.0/15 绑定并排除局域网网段，杜绝返回家庭 Wi-Fi 环路。
+		if portableActive {
+			excl := portableLANBypassCIDRs()
+			if net.IPv6 && (!legacyKernel || HasKernelIPv6Stack()) {
+				excl = append(excl, "fc00::/7", "fe80::/10", "::1/128")
+			}
+			tunInbound["route_exclude_address"] = excl
+		} else if !net.RouteAllTraffic {
 			routeAddrs := []string{"198.18.0.0/15"}
 			if net.IPv6 && (!legacyKernel || HasKernelIPv6Stack()) {
 				routeAddrs = append(routeAddrs, "fc00::/18")
 			}
 			tunInbound["route_address"] = routeAddrs
 		} else {
-			tunInbound["route_exclude_address"] = []string{
-				"10.0.0.0/8",
-				"100.64.0.0/10",
-				"127.0.0.0/8",
-				"169.254.0.0/16",
-				"172.16.0.0/12",
-				"192.168.0.0/16",
-				"224.0.0.0/4",
-			}
+			tunInbound["route_exclude_address"] = portableLANBypassCIDRs()
 		}
 
 		inbounds = append(inbounds, tunInbound)
-		if !slotActive || !slot.DisableTProxy {
+		if !portableActive && (!slotActive || !slot.DisableTProxy) {
 			inbounds = append(inbounds,
 				map[string]any{
 					"type":        "tproxy",
@@ -919,7 +937,7 @@ func BuildSingBoxWithResolvConfAndSlot(ir *schema.ConfigIR, resolvConfPath strin
 	}
 
 	listenBind := "0.0.0.0"
-	if slotActive {
+	if slotActive || portableActive {
 		listenBind = "127.0.0.1"
 	}
 	inbounds = append(inbounds,
@@ -934,8 +952,9 @@ func BuildSingBoxWithResolvConfAndSlot(ir *schema.ConfigIR, resolvConfPath strin
 
 			"listen_port": net.MixedPort,
 		},
-
-		map[string]any{
+	)
+	if !portableActive {
+		inbounds = append(inbounds, map[string]any{
 
 			"type": "direct",
 
@@ -946,8 +965,8 @@ func BuildSingBoxWithResolvConfAndSlot(ir *schema.ConfigIR, resolvConfPath strin
 			"listen_port": dnsPort,
 
 			"network": []string{"tcp", "udp"},
-		},
-	)
+		})
+	}
 
 	cfg["inbounds"] = inbounds
 
@@ -1992,30 +2011,32 @@ func BuildSingBoxWithResolvConfAndSlot(ir *schema.ConfigIR, resolvConfPath strin
 
 	}
 
-	defaultSlot := "direct"
-	if foreignDetour != "" && foreignDetour != "direct" && foreignDetour != "DIRECT" && foreignDetour != "block" && foreignDetour != "REJECT" && validOutbounds[foreignDetour] {
-		defaultSlot = foreignDetour
-	}
-	probeSlotMembers := make([]string, 0, len(compiledProxyTags)+1)
-	if defaultSlot != "" {
-		probeSlotMembers = append(probeSlotMembers, defaultSlot)
-	}
-	for _, tag := range compiledProxyTags {
-		if tag != "" && tag != defaultSlot {
-			probeSlotMembers = append(probeSlotMembers, tag)
+	if !portableActive {
+		defaultSlot := "direct"
+		if foreignDetour != "" && foreignDetour != "direct" && foreignDetour != "DIRECT" && foreignDetour != "block" && foreignDetour != "REJECT" && validOutbounds[foreignDetour] {
+			defaultSlot = foreignDetour
 		}
+		probeSlotMembers := make([]string, 0, len(compiledProxyTags)+1)
+		if defaultSlot != "" {
+			probeSlotMembers = append(probeSlotMembers, defaultSlot)
+		}
+		for _, tag := range compiledProxyTags {
+			if tag != "" && tag != defaultSlot {
+				probeSlotMembers = append(probeSlotMembers, tag)
+			}
+		}
+		if len(probeSlotMembers) == 0 {
+			probeSlotMembers = append(probeSlotMembers, "direct")
+			defaultSlot = "direct"
+		}
+		outbounds = append(outbounds, map[string]any{
+			"tag":       schema.ProbeSlotGroupName,
+			"type":      "selector",
+			"outbounds": probeSlotMembers,
+			"default":   defaultSlot,
+		})
+		validOutbounds[schema.ProbeSlotGroupName] = true
 	}
-	if len(probeSlotMembers) == 0 {
-		probeSlotMembers = append(probeSlotMembers, "direct")
-		defaultSlot = "direct"
-	}
-	outbounds = append(outbounds, map[string]any{
-		"tag":       schema.ProbeSlotGroupName,
-		"type":      "selector",
-		"outbounds": probeSlotMembers,
-		"default":   defaultSlot,
-	})
-	validOutbounds[schema.ProbeSlotGroupName] = true
 
 	cfg["outbounds"] = outbounds
 
@@ -2039,6 +2060,24 @@ func BuildSingBoxWithResolvConfAndSlot(ir *schema.ConfigIR, resolvConfPath strin
 	activeSRSByGroup := make(map[string][]string)
 	ruleSets = populateSingboxBizRuleSets(ruleSets, activeSRSByGroup, aiTargetGroup, validOutbounds)
 
+	if portableActive {
+		if strings.TrimSpace(slot.RuleBaseURL) == "" {
+			ruleSets = nil
+		} else {
+			portableSets := make([]map[string]any, 0, len(ruleSets))
+			for _, rs := range ruleSets {
+				tag, _ := rs["tag"].(string)
+				localPath, _ := rs["path"].(string)
+				if tag != "" && localPath != "" && isSRSAvailable(localPath) {
+					if rem, ok := newPortableSingboxRemoteSRS(tag, localPath, slot.RuleBaseURL, slot.ExportToken); ok {
+						portableSets = append(portableSets, rem)
+					}
+				}
+			}
+			ruleSets = portableSets
+		}
+	}
+
 	routeRules := make([]map[string]any, 0)
 
 	// A. Inbound Sniff & DNS Hijack (sing-box 1.14+ action format)
@@ -2058,19 +2097,18 @@ func BuildSingBoxWithResolvConfAndSlot(ir *schema.ConfigIR, resolvConfPath strin
 		})
 	}
 
-	routeRules = append(routeRules, map[string]any{
-
-		"inbound": []string{"dns-in"},
-
-		"action": "hijack-dns",
-	})
-
-	routeRules = append(routeRules, map[string]any{
-
-		"port": []int{53, dnsPort},
-
-		"action": "hijack-dns",
-	})
+	if !portableActive {
+		routeRules = append(routeRules,
+			map[string]any{
+				"inbound": []string{"dns-in"},
+				"action":  "hijack-dns",
+			},
+			map[string]any{
+				"port":   []int{53, dnsPort},
+				"action": "hijack-dns",
+			},
+		)
+	}
 
 	routeRules = append(routeRules, map[string]any{
 
@@ -2142,7 +2180,7 @@ func BuildSingBoxWithResolvConfAndSlot(ir *schema.ConfigIR, resolvConfPath strin
 		})
 	}
 
-	if hasProxyPath && validOutbounds[schema.ProbeSlotGroupName] {
+	if !portableActive && hasProxyPath && validOutbounds[schema.ProbeSlotGroupName] {
 		// 控制面双栈环回隔离规则：仅 127.0.0.0/8 与 ::1/128 访问 speed.cloudflare.com 走隔离抽检槽位，零影响局域网终端
 		routeRules = append(routeRules, map[string]any{
 			"source_ip_cidr": []string{"127.0.0.0/8", "::1/128"},
@@ -3119,24 +3157,44 @@ func BuildSingBoxWithResolvConfAndSlot(ir *schema.ConfigIR, resolvConfPath strin
 				"timeout": "150ms",
 			})
 		}
-		passthroughRules = append(passthroughRules,
-			map[string]any{"inbound": []string{"dns-in"}, "action": "hijack-dns"},
-			map[string]any{"port": []int{53, dnsPort}, "action": "hijack-dns"},
-			map[string]any{"protocol": "dns", "action": "hijack-dns"},
-		)
+		if !portableActive {
+			passthroughRules = append(passthroughRules,
+				map[string]any{"inbound": []string{"dns-in"}, "action": "hijack-dns"},
+				map[string]any{"port": []int{53, dnsPort}, "action": "hijack-dns"},
+			)
+		}
+		passthroughRules = append(passthroughRules, map[string]any{"protocol": "dns", "action": "hijack-dns"})
 		var dnsCfgMap map[string]any
 		if dMap, ok := cfg["dns"].(map[string]any); ok {
 			dnsCfgMap = dMap
 		}
+		if portableActive {
+			availSet := make(map[string]struct{}, len(ruleSets))
+			for _, rs := range ruleSets {
+				if tag, _ := rs["tag"].(string); tag != "" {
+					availSet[tag] = struct{}{}
+				}
+			}
+			if dnsCfgMap != nil {
+				if dr, ok := dnsCfgMap["rules"].([]map[string]any); ok {
+					dnsCfgMap["rules"] = filterSingboxRulesForActiveSets(dr, availSet)
+				}
+			}
+		}
 		activeRuleSets := pruneUnusedSingboxRuleSets(ruleSets, dnsCfgMap, passthroughRules)
-		cfg["route"] = map[string]any{
-			"auto_detect_interface":   false,
-			"default_interface":       detectDefaultInterface(),
+		routeObj := map[string]any{
+			"auto_detect_interface":   portableActive,
 			"default_domain_resolver": "dns-direct",
-			"rule_set":                activeRuleSets,
 			"rules":                   passthroughRules,
 			"final":                   "direct",
 		}
+		if !portableActive {
+			routeObj["default_interface"] = detectDefaultInterface()
+		}
+		if len(activeRuleSets) > 0 {
+			routeObj["rule_set"] = activeRuleSets
+		}
+		cfg["route"] = routeObj
 		clashDefaultMode := string(schema.ModeDirect)
 		memProf := ResolveMemoryTierProfile()
 		clashCtrlHost := "0.0.0.0"
@@ -3144,20 +3202,25 @@ func BuildSingBoxWithResolvConfAndSlot(ir *schema.ConfigIR, resolvConfPath strin
 		if slotActive {
 			clashCtrlHost = "127.0.0.1"
 			cacheDBPath = slotIsolatedCacheDBPath(cacheDBPath, slot)
+		} else if portableActive {
+			cacheDBPath = "cache.db"
 		}
-		cfg["experimental"] = map[string]any{
+		expObj := map[string]any{
 			"cache_file": map[string]any{
 				"enabled":      true,
 				"path":         cacheDBPath,
 				"store_fakeip": false,
 				"store_dns":    true,
 			},
-			"clash_api": map[string]any{
+		}
+		if !portableActive {
+			expObj["clash_api"] = map[string]any{
 				"external_controller": fmt.Sprintf("%s:%d", clashCtrlHost, net.ClashAPIPort),
 				"secret":              net.ClashSecret,
 				"default_mode":        clashDefaultMode,
-			},
+			}
 		}
+		cfg["experimental"] = expObj
 		return json.MarshalIndent(cfg, "", "  ")
 	}
 
@@ -3177,6 +3240,21 @@ func BuildSingBoxWithResolvConfAndSlot(ir *schema.ConfigIR, resolvConfPath strin
 
 	}
 
+	if portableActive {
+		availSet := make(map[string]struct{}, len(ruleSets))
+		for _, rs := range ruleSets {
+			if tag, _ := rs["tag"].(string); tag != "" {
+				availSet[tag] = struct{}{}
+			}
+		}
+		routeRules = filterSingboxRulesForActiveSets(routeRules, availSet)
+		if dMap, ok := cfg["dns"].(map[string]any); ok {
+			if dr, ok := dMap["rules"].([]map[string]any); ok {
+				dMap["rules"] = filterSingboxRulesForActiveSets(dr, availSet)
+			}
+		}
+	}
+
 	// Compact Radix Tree Optimization for route rules
 	optimizedRouteRules, stats := OptimizeSingboxRules(routeRules)
 	if ir.Network.QUICPolicy == "block" {
@@ -3194,20 +3272,19 @@ func BuildSingBoxWithResolvConfAndSlot(ir *schema.ConfigIR, resolvConfPath strin
 	}
 	activeRuleSets := pruneUnusedSingboxRuleSets(ruleSets, dnsCfgMap, optimizedRouteRules)
 
-	cfg["route"] = map[string]any{
-
-		"auto_detect_interface": false,
-
-		"default_interface": detectDefaultInterface(),
-
+	routeObj := map[string]any{
+		"auto_detect_interface":   portableActive,
 		"default_domain_resolver": "dns-direct",
-
-		"rule_set": activeRuleSets,
-
-		"rules": optimizedRouteRules,
-
-		"final": finalOutbound,
+		"rules":                   optimizedRouteRules,
+		"final":                   finalOutbound,
 	}
+	if !portableActive {
+		routeObj["default_interface"] = detectDefaultInterface()
+	}
+	if len(activeRuleSets) > 0 {
+		routeObj["rule_set"] = activeRuleSets
+	}
+	cfg["route"] = routeObj
 
 	// 5. Experimental Clash API & Cache DB (闪存延寿：>256MB 优先迁入 /run/cubex/cache；<=256MB 关闭 store_fakeip)
 	memProf := ResolveMemoryTierProfile()
@@ -3217,29 +3294,26 @@ func BuildSingBoxWithResolvConfAndSlot(ir *schema.ConfigIR, resolvConfPath strin
 	if slotActive {
 		clashCtrlHost = "127.0.0.1"
 		cacheDBPath = slotIsolatedCacheDBPath(cacheDBPath, slot)
+	} else if portableActive {
+		cacheDBPath = "cache.db"
 	}
-	cfg["experimental"] = map[string]any{
-
+	expObj := map[string]any{
 		"cache_file": map[string]any{
-
-			"enabled": true,
-
-			"path": cacheDBPath,
-
-			"store_fakeip": memProf.StoreFakeIPPersist,
-
-			"store_dns": true,
-		},
-
-		"clash_api": map[string]any{
-
-			"external_controller": fmt.Sprintf("%s:%d", clashCtrlHost, net.ClashAPIPort),
-
-			"secret": net.ClashSecret,
-
-			"default_mode": string(ir.Meta.ProxyMode),
+			"enabled":      true,
+			"path":         cacheDBPath,
+			"store_fakeip": false,
+			"store_dns":    true,
 		},
 	}
+	if !portableActive {
+		expObj["cache_file"].(map[string]any)["store_fakeip"] = memProf.StoreFakeIPPersist
+		expObj["clash_api"] = map[string]any{
+			"external_controller": fmt.Sprintf("%s:%d", clashCtrlHost, net.ClashAPIPort),
+			"secret":              net.ClashSecret,
+			"default_mode":        string(ir.Meta.ProxyMode),
+		}
+	}
+	cfg["experimental"] = expObj
 
 	return json.MarshalIndent(cfg, "", "  ")
 

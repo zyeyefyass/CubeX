@@ -11,6 +11,9 @@ type SlotCompileOptions struct {
 	MixedPort        int    // 如 17891 / 17892（仅绑定 127.0.0.1，避免与前置 :7890 冲突）
 	ClashAPIPort     int    // 如 19091 / 19092（仅绑定 127.0.0.1，避免与前置 :9090 冲突）
 	DisableTProxy    bool   // true 时在双槽并行期屏蔽 redir/tproxy 端口避免端口撞车
+	PortableMode     bool   // 随身同源便携导出模式：剥离网关 tproxy/redir/cubex-tun/0.0.0.0:53/私网DNS/探测槽/本地回环节点
+	RuleBaseURL      string // 随身同源规则集拉取基址（如 "https://gw.example.com"）
+	ExportToken      string // 随身同源规则集只读 Token
 }
 
 // DefaultSlotOptions 返回指定槽位 ("a" / "b") 的标准隔离参数

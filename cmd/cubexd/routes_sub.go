@@ -4391,3 +4391,99 @@ func (s *Server) scheduleBackgroundSubNodesProbe(subIDs []string) {
 	})
 }
 
+func (s *Server) buildPortableSubPayload(r *http.Request) map[string]any {
+	var cfg sub.PortableExportConfig
+	if s.subCenter != nil && s.subCenter.AuthGuard() != nil {
+		cfg = s.subCenter.AuthGuard().Snapshot()
+	}
+	scheme, host := sub.ResolveRequestSchemeAndHost(r)
+	if host == "" {
+		ip := detectOutboundIP()
+		if ip == "" {
+			ip = "127.0.0.1"
+		}
+		port := "2026"
+		if envPort := strings.TrimSpace(os.Getenv("CUBEX_PORT")); envPort != "" {
+			port = envPort
+		}
+		host = net.JoinHostPort(ip, port)
+	}
+	baseURL := scheme + "://" + host
+	usableCount, filteredLocalCount := 0, 0
+	if s.engMgr != nil {
+		usableCount, filteredLocalCount = compiler.CountPortableFilteredProxies(s.engMgr.GetIR())
+	}
+	tokEsc := url.QueryEscape(cfg.Token)
+	return map[string]any{
+		"ok":                   true,
+		"enabled":              cfg.Enabled,
+		"token":                cfg.Token,
+		"created_at":           cfg.CreatedAt,
+		"rotated_at":           cfg.RotatedAt,
+		"base_url":             baseURL,
+		"non_lan_plain_http":   sub.IsNonLANPlainHTTPRequest(r),
+		"usable_nodes":         usableCount,
+		"filtered_local_nodes": filteredLocalCount,
+		"urls": map[string]string{
+			"mihomo":       fmt.Sprintf("%s/sub/clash?token=%s", baseURL, tokEsc),
+			"singbox":      fmt.Sprintf("%s/sub/singbox?token=%s", baseURL, tokEsc),
+			"karing":       fmt.Sprintf("%s/sub/karing?token=%s", baseURL, tokEsc),
+			"shadowrocket": fmt.Sprintf("%s/sub/shadowrocket?token=%s", baseURL, tokEsc),
+		},
+	}
+}
+
+func (s *Server) handlePortableSubInfo(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	sendJSON(w, s.buildPortableSubPayload(r))
+}
+
+func (s *Server) handlePortableSubRotate(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	if s.subCenter == nil || s.subCenter.AuthGuard() == nil {
+		sendJSON(w, map[string]any{"ok": false, "error": "portable export manager not initialized"})
+		return
+	}
+	if _, err := s.subCenter.AuthGuard().RotateToken(); err != nil {
+		sendJSON(w, map[string]any{"ok": false, "error": err.Error()})
+		return
+	}
+	s.logBuffer.Add("INFO", "PORTABLE_SUB", "已轮换随身同源导出令牌，旧订阅链接与二维码已即时作废")
+	sendJSON(w, s.buildPortableSubPayload(r))
+}
+
+func (s *Server) handlePortableSubToggle(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	if s.subCenter == nil || s.subCenter.AuthGuard() == nil {
+		sendJSON(w, map[string]any{"ok": false, "error": "portable export manager not initialized"})
+		return
+	}
+	var req struct {
+		Enabled *bool `json:"enabled"`
+	}
+	_ = json.NewDecoder(r.Body).Decode(&req)
+	nextVal := !s.subCenter.AuthGuard().Snapshot().Enabled
+	if req.Enabled != nil {
+		nextVal = *req.Enabled
+	}
+	if _, err := s.subCenter.AuthGuard().SetEnabled(nextVal); err != nil {
+		sendJSON(w, map[string]any{"ok": false, "error": err.Error()})
+		return
+	}
+	stateText := "停用"
+	if nextVal {
+		stateText = "启用"
+	}
+	s.logBuffer.Add("INFO", "PORTABLE_SUB", "已在控制台"+stateText+"随身同源配置导出")
+	sendJSON(w, s.buildPortableSubPayload(r))
+}
+

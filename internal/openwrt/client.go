@@ -703,9 +703,16 @@ if [ -d /proc/sys/net/ipv4/conf/br-lan ]; then
     sysctl -w net.ipv4.conf.br-lan.rp_filter=0
 fi
 
-# 2. OpenWrt Zone Forwarding (LAN Zone Forward: ACCEPT)
-uci set firewall.@zone[0].forward='ACCEPT'
-uci commit firewall
+# 2. OpenWrt Zone Forwarding (locate exact LAN zone by name='lan', NEVER blind @zone[0])
+_CBX_ZIDX=0
+while uci -q get "firewall.@zone[${_CBX_ZIDX}]" >/dev/null 2>&1; do
+    if [ "$(uci -q get "firewall.@zone[${_CBX_ZIDX}].name" 2>/dev/null || true)" = "lan" ]; then
+        uci set "firewall.@zone[${_CBX_ZIDX}].forward=ACCEPT"
+        uci commit firewall
+        break
+    fi
+    _CBX_ZIDX=$((_CBX_ZIDX + 1))
+done
 
 # 3. Universal Firewall Forwarding (Natively compatible with fw4 nftables & fw3 iptables)
 rm -f /etc/nftables.d/10-cubex-bypass.nft 2>/dev/null || true

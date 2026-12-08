@@ -5,7 +5,7 @@ set -e
 # CubeX iStoreOS / OpenWrt Self-Extracting .run Installer Module (Strict POSIX sh / ash)
 # Zero bashisms: no [[, no declare, no source, no local, no arrays, no &>, no <<<.
 
-CUBEX_RUN_VERSION="v10.2.4"
+CUBEX_RUN_VERSION="v10.2.5"
 CUBEX_RUN_ARCH="@@CUBEX_ARCH@@"
 CUBEX_PAYLOAD_SHA256="@@CUBEX_PAYLOAD_SHA256@@"
 CUBEX_PAYLOAD_SIZE="@@CUBEX_PAYLOAD_SIZE@@"
@@ -124,6 +124,34 @@ if [ "$ACTION_MODE" = "uninstall" ]; then
           /usr/share/luci/menu.d/luci-app-cubex.json /usr/share/rpcd/acl.d/luci-app-cubex.json \
           /www/luci-static/resources/view/cubex/dashboard.js 2>/dev/null || true
     rmdir /www/luci-static/resources/view/cubex 2>/dev/null || true
+    if command -v uci >/dev/null 2>&1; then
+        _FB_FW_CHG=0
+        for _fb_fk in cubex_bypass cubex_fakeip_hairpin cubex_dnat cubex_hairpin cubex_dns_redir_udp cubex_dns_redir_tcp cubex_tproxy; do
+            if uci -q get "firewall.${_fb_fk}" >/dev/null 2>&1; then
+                uci -q delete "firewall.${_fb_fk}" || true
+                _FB_FW_CHG=1
+            fi
+        done
+        if [ -f "${INSTALL_DIR}/firewall_lan_forward.cubex.bak" ]; then
+            _FB_ORIG_FWD=$(head -n 1 "${INSTALL_DIR}/firewall_lan_forward.cubex.bak" 2>/dev/null || true)
+            _FB_ZIDX=0
+            while uci -q get "firewall.@zone[${_FB_ZIDX}]" >/dev/null 2>&1; do
+                if [ "$(uci -q get "firewall.@zone[${_FB_ZIDX}].name" 2>/dev/null || true)" = "lan" ]; then
+                    if [ "$_FB_ORIG_FWD" = "__UNSET__" ] || [ -z "$_FB_ORIG_FWD" ]; then
+                        uci -q delete "firewall.@zone[${_FB_ZIDX}].forward" || true
+                    else
+                        uci set "firewall.@zone[${_FB_ZIDX}].forward=${_FB_ORIG_FWD}" || true
+                    fi
+                    _FB_FW_CHG=1
+                    break
+                fi
+                _FB_ZIDX=$((_FB_ZIDX + 1))
+            done
+            rm -f "${INSTALL_DIR}/firewall_lan_forward.cubex.bak" 2>/dev/null || true
+        fi
+        [ "$_FB_FW_CHG" -eq 1 ] && uci commit firewall >/dev/null 2>&1 || true
+        [ "$_FB_FW_CHG" -eq 1 ] && /etc/init.d/firewall reload >/dev/null 2>&1 || true
+    fi
     if command -v nft >/dev/null 2>&1; then
         nft delete table inet cubex >/dev/null 2>&1 || true
         nft delete table inet cubex_symbiotic >/dev/null 2>&1 || true
@@ -395,6 +423,57 @@ sysctl -w net.ipv4.conf.default.rp_filter=0 >/dev/null 2>&1 || true
 
 _NFT_CREATED=0
 if command -v uci >/dev/null 2>&1; then
+    _OW_IS_FW4=0
+    if command -v fw4 >/dev/null 2>&1 || { [ -f /etc/init.d/firewall ] && grep -q "fw4" /etc/init.d/firewall 2>/dev/null; }; then
+        _OW_IS_FW4=1
+    fi
+    _OW_FW_RELOAD=0
+    _OW_LAN_IDX=""
+    _OW_ZIDX=0
+    while uci -q get "firewall.@zone[${_OW_ZIDX}]" >/dev/null 2>&1; do
+        if [ "$(uci -q get "firewall.@zone[${_OW_ZIDX}].name" 2>/dev/null || true)" = "lan" ]; then
+            _OW_LAN_IDX="$_OW_ZIDX"
+            break
+        fi
+        _OW_ZIDX=$((_OW_ZIDX + 1))
+    done
+    if [ -n "$_OW_LAN_IDX" ]; then
+        _OW_CUR_FWD=$(uci -q get "firewall.@zone[${_OW_LAN_IDX}].forward" 2>/dev/null || true)
+        if [ ! -f "${INSTALL_DIR}/firewall_lan_forward.cubex.bak" ]; then
+            if [ -n "$_OW_CUR_FWD" ]; then
+                printf '%s\n' "$_OW_CUR_FWD" > "${INSTALL_DIR}/firewall_lan_forward.cubex.bak"
+            else
+                printf '%s\n' "__UNSET__" > "${INSTALL_DIR}/firewall_lan_forward.cubex.bak"
+            fi
+            chmod 644 "${INSTALL_DIR}/firewall_lan_forward.cubex.bak" 2>/dev/null || true
+        fi
+        if [ "$_OW_CUR_FWD" != "ACCEPT" ]; then
+            uci set "firewall.@zone[${_OW_LAN_IDX}].forward=ACCEPT" 2>/dev/null || true
+            _OW_FW_RELOAD=1
+        fi
+    fi
+
+    uci -q delete firewall.cubex_bypass || true
+    uci set firewall.cubex_bypass=rule
+    uci set firewall.cubex_bypass.name='CubeX-Bypass-Forward'
+    uci set firewall.cubex_bypass.src='*'
+    uci set firewall.cubex_bypass.dest='*'
+    uci set firewall.cubex_bypass.dest_ip='198.18.0.0/15'
+    uci set firewall.cubex_bypass.proto='all'
+    uci set firewall.cubex_bypass.target='ACCEPT'
+    if [ "$_OW_IS_FW4" -eq 1 ]; then
+        uci set firewall.cubex_bypass.no_flow_offload='1'
+        uci -q delete firewall.cubex_fakeip_hairpin || true
+        uci set firewall.cubex_fakeip_hairpin=nat
+        uci set firewall.cubex_fakeip_hairpin.name='CubeX-FakeIP-Hairpin'
+        uci set firewall.cubex_fakeip_hairpin.src='lan'
+        uci set firewall.cubex_fakeip_hairpin.dest_ip='198.18.0.0/15'
+        uci set firewall.cubex_fakeip_hairpin.proto='all'
+        uci set firewall.cubex_fakeip_hairpin.target='MASQUERADE'
+    fi
+    uci commit firewall >/dev/null 2>&1 || true
+    _OW_FW_RELOAD=1
+
     if [ "$(uci -q get firewall.@defaults[0].flow_offloading 2>/dev/null || true)" = "1" ] || \
        [ "$(uci -q get firewall.@defaults[0].flow_offloading_hw 2>/dev/null || true)" = "1" ]; then
         mkdir -p /etc/nftables.d 2>/dev/null || true
@@ -408,6 +487,8 @@ EOF
         _NFT_CREATED=1
         nft insert rule inet fw4 forward ip daddr 198.18.0.0/15 counter return 2>/dev/null || true
         nft insert rule inet fw4 forward ip saddr 198.18.0.0/15 counter return 2>/dev/null || true
+    fi
+    if [ "$_OW_FW_RELOAD" -eq 1 ] || [ "$_NFT_CREATED" -eq 1 ]; then
         /etc/init.d/firewall reload >/dev/null 2>&1 || true
     fi
 fi

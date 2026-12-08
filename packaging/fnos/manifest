@@ -1,5 +1,5 @@
 appname               = cubex
-version               = 10.2.4
+version               = 10.2.5
 display_name          = CubeX 网络与影音中枢
 desc                  = 12MB 单文件主程序 · 自动防断网双核网关 · 影音刮削/PT 不踩坑 · PVE/飞牛/Linux 轻量沙盒运行
 arch                  = x86_64

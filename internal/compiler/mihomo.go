@@ -41,6 +41,11 @@ func BuildMihomoWithSlot(ir *schema.ConfigIR, slot *SlotCompileOptions) ([]byte,
 
 	SanitizeIR(ir)
 
+	portableActive := slot != nil && slot.PortableMode
+	if portableActive {
+		prepareIRForPortable(ir)
+	}
+
 	net := ir.Network
 	if net.MixedPort <= 0 {
 		net.MixedPort = 7890
@@ -54,7 +59,7 @@ func BuildMihomoWithSlot(ir *schema.ConfigIR, slot *SlotCompileOptions) ([]byte,
 	if net.ClashAPIPort <= 0 {
 		net.ClashAPIPort = 9090
 	}
-	slotActive := slot != nil && slot.Enabled
+	slotActive := slot != nil && slot.Enabled && !portableActive
 	if slotActive {
 		if slot.TunInterface != "" {
 			net.TunInterface = slot.TunInterface
@@ -103,17 +108,13 @@ func BuildMihomoWithSlot(ir *schema.ConfigIR, slot *SlotCompileOptions) ([]byte,
 
 		"mixed-port": net.MixedPort,
 
-		"allow-lan": net.AllowLAN,
+		"allow-lan": net.AllowLAN && !portableActive,
 
 		"mode": proxyMode,
 
 		"log-level": logLevel,
 
 		"ipv6": net.IPv6,
-
-		"external-controller": fmt.Sprintf("%s:%d", extCtrlHost, net.ClashAPIPort),
-
-		"secret": net.ClashSecret,
 
 		"unified-delay": true,
 
@@ -129,10 +130,14 @@ func BuildMihomoWithSlot(ir *schema.ConfigIR, slot *SlotCompileOptions) ([]byte,
 
 		"keep-alive-interval": 15,
 	}
+	if !portableActive {
+		cfg["external-controller"] = fmt.Sprintf("%s:%d", extCtrlHost, net.ClashAPIPort)
+		cfg["secret"] = net.ClashSecret
+	}
 	if slotActive {
 		cfg["bind-address"] = "127.0.0.1"
 	}
-	if !slotActive || !slot.DisableTProxy {
+	if !portableActive && (!slotActive || !slot.DisableTProxy) {
 		cfg["redir-port"] = net.RedirPort
 		cfg["tproxy-port"] = net.TProxyPort
 	}
@@ -176,7 +181,6 @@ func BuildMihomoWithSlot(ir *schema.ConfigIR, slot *SlotCompileOptions) ([]byte,
 	tunCfg := map[string]any{
 		"enable":                   tunEnabled,
 		"stack":                    tunStack,
-		"device":                   net.TunInterface,
 		"auto-route":               tunAutoRoute,
 		"auto-redirect":            false,
 		"auto-detect-interface":    true,
@@ -188,29 +192,30 @@ func BuildMihomoWithSlot(ir *schema.ConfigIR, slot *SlotCompileOptions) ([]byte,
 		"udp-timeout":              60,
 		"endpoint-independent-nat": tunEndpointIndepNAT,
 	}
+	if !portableActive && net.TunInterface != "" {
+		tunCfg["device"] = net.TunInterface
+	}
 	if slotActive && net.TunIPv4 != "" {
 		tunCfg["inet4-address"] = []string{net.TunIPv4}
 	}
 
 	// 飞牛 / NAS 宿主机共生零冲突架构：
 	// 默认收敛 TUN 路由至 Fake-IP 网段 (198.18.0.0/15 与 fc00::/18)，不再强占宿主机 0.0.0.0/0。
-	// 彻底解决 All-in-One 宿主下 Lucky STUN / PT / 宿主本地出站服务被吸入 TUN 导致非对称路由丢包与对称型 NAT 降级！
-	if !net.RouteAllTraffic {
+	// 便携随身模式下放开全局代理接管并显式排除家庭/企业内网网段，防止回到 Wi-Fi 时产生流量环路。
+	if portableActive {
+		excl := portableLANBypassCIDRs()
+		if net.IPv6 && (!legacyKernel || HasKernelIPv6Stack()) {
+			excl = append(excl, "fc00::/7", "fe80::/10", "::1/128")
+		}
+		tunCfg["route-exclude-address"] = excl
+	} else if !net.RouteAllTraffic {
 		routeAddrs := []string{"198.18.0.0/15"}
 		if net.IPv6 && (!legacyKernel || HasKernelIPv6Stack()) {
 			routeAddrs = append(routeAddrs, "fc00::/18")
 		}
 		tunCfg["route-address"] = routeAddrs
 	} else {
-		tunCfg["route-exclude-address"] = []string{
-			"10.0.0.0/8",
-			"100.64.0.0/10",
-			"127.0.0.0/8",
-			"169.254.0.0/16",
-			"172.16.0.0/12",
-			"192.168.0.0/16",
-			"224.0.0.0/4",
-		}
+		tunCfg["route-exclude-address"] = portableLANBypassCIDRs()
 	}
 
 	tunCfg["dns-hijack"] = []string{
@@ -296,6 +301,13 @@ func BuildMihomoWithSlot(ir *schema.ConfigIR, slot *SlotCompileOptions) ([]byte,
 
 	hasGFWMRS := isMRSAvailable("./rules/gfw_domain.mrs")
 
+	if portableActive && strings.TrimSpace(slot.RuleBaseURL) == "" {
+		hasCNDomainMRS = false
+		hasCNIPMRS = false
+		hasCNNotDomainMRS = false
+		hasGFWMRS = false
+	}
+
 	directDNSList := []string{
 		"223.5.5.5",
 		"119.29.29.29",
@@ -369,8 +381,12 @@ func BuildMihomoWithSlot(ir *schema.ConfigIR, slot *SlotCompileOptions) ([]byte,
 	cleanFakeIPFilterRules := dnsPolicy.MihomoFakeIPFilterRules
 
 	dnsListenHost := "0.0.0.0"
+	effectiveDNSPort := dnsPort
 	if slotActive {
 		dnsListenHost = "127.0.0.1"
+	} else if portableActive {
+		dnsListenHost = "127.0.0.1"
+		effectiveDNSPort = 1053
 	}
 	dnsMap := map[string]any{
 
@@ -388,7 +404,7 @@ func BuildMihomoWithSlot(ir *schema.ConfigIR, slot *SlotCompileOptions) ([]byte,
 
 		"strategy": "prefer_ipv4",
 
-		"listen": fmt.Sprintf("%s:%d", dnsListenHost, dnsPort),
+		"listen": fmt.Sprintf("%s:%d", dnsListenHost, effectiveDNSPort),
 
 		"ipv6": net.IPv6,
 
@@ -531,11 +547,6 @@ func BuildMihomoWithSlot(ir *schema.ConfigIR, slot *SlotCompileOptions) ([]byte,
 	// Static DNS bootstrap hosts mapping & DNS Rewrite rules
 
 	hostsMap := map[string]any{
-
-		"probe.test": "127.0.0.1",
-
-		"probe.internal": "127.0.0.1",
-
 		"dns.google": []string{"8.8.8.8", "8.8.4.4"},
 
 		"cloudflare-dns.com": []string{"1.1.1.1", "1.0.0.1"},
@@ -545,9 +556,13 @@ func BuildMihomoWithSlot(ir *schema.ConfigIR, slot *SlotCompileOptions) ([]byte,
 		"doh.pub": []string{"1.12.12.12", "120.53.53.53"},
 	}
 
-	hostsMap[CubexHealthSentinelHost] = CubexHealthSentinelIPv4
-	if lanIP := ResolveCubexLocalIPv4(ir.Network.LocalLANIP); lanIP != "" {
-		hostsMap[CubexLocalHostname] = lanIP
+	if !portableActive {
+		hostsMap["probe.test"] = "127.0.0.1"
+		hostsMap["probe.internal"] = "127.0.0.1"
+		hostsMap[CubexHealthSentinelHost] = CubexHealthSentinelIPv4
+		if lanIP := ResolveCubexLocalIPv4(ir.Network.LocalLANIP); lanIP != "" {
+			hostsMap[CubexLocalHostname] = lanIP
+		}
 	}
 
 	if ir.DNSRewriteEnabled {
@@ -1571,35 +1586,48 @@ func BuildMihomoWithSlot(ir *schema.ConfigIR, slot *SlotCompileOptions) ([]byte,
 
 	}
 
-	probeSlotMembers := make([]string, 0, len(proxiesList)+1)
-	if foreignGroup != "" && foreignGroup != "DIRECT" && foreignGroup != "REJECT" && validTargets[foreignGroup] {
-		probeSlotMembers = append(probeSlotMembers, foreignGroup)
-	}
-	for _, p := range proxiesList {
-		if name, ok := p["name"].(string); ok && name != "" && name != foreignGroup {
-			probeSlotMembers = append(probeSlotMembers, name)
+	if !portableActive {
+		probeSlotMembers := make([]string, 0, len(proxiesList)+1)
+		if foreignGroup != "" && foreignGroup != "DIRECT" && foreignGroup != "REJECT" && validTargets[foreignGroup] {
+			probeSlotMembers = append(probeSlotMembers, foreignGroup)
 		}
+		for _, p := range proxiesList {
+			if name, ok := p["name"].(string); ok && name != "" && name != foreignGroup {
+				probeSlotMembers = append(probeSlotMembers, name)
+			}
+		}
+		if len(probeSlotMembers) == 0 {
+			probeSlotMembers = append(probeSlotMembers, "DIRECT")
+		}
+		groupsList = append(groupsList, map[string]any{
+			"name":    schema.ProbeSlotGroupName,
+			"type":    "select",
+			"proxies": probeSlotMembers,
+		})
+		validTargets[schema.ProbeSlotGroupName] = true
 	}
-	if len(probeSlotMembers) == 0 {
-		probeSlotMembers = append(probeSlotMembers, "DIRECT")
-	}
-	groupsList = append(groupsList, map[string]any{
-		"name":    schema.ProbeSlotGroupName,
-		"type":    "select",
-		"proxies": probeSlotMembers,
-	})
-	validTargets[schema.ProbeSlotGroupName] = true
 
 	cfg["proxy-groups"] = groupsList
 
 	// 217heidai MRS Adaptive Rule Providers for Mihomo (Full Dual-Engine Coverage)
 
-	ruleProviders := map[string]any{
-		"217heidai_ads":  newMihomoMRSProvider("domain", "./rules/ads_domain.mrs"),
-		"privacy_domain": newMihomoMRSProvider("domain", "./rules/privacy_domain.mrs"),
-		"cn_domain":      newMihomoMRSProvider("domain", "./rules/cn_domain.mrs"),
-		"cn_ip":          newMihomoMRSProvider("ipcidr", "./rules/cn_ip.mrs"),
+	ruleProviders := map[string]any{}
+	addRuleProvider := func(tag, behavior, localPath string) {
+		if portableActive {
+			if strings.TrimSpace(slot.RuleBaseURL) == "" || !isMRSAvailable(localPath) {
+				return
+			}
+			if prov, ok := newPortableMihomoRuleProvider(behavior, localPath, slot.RuleBaseURL, slot.ExportToken); ok {
+				ruleProviders[tag] = prov
+			}
+			return
+		}
+		ruleProviders[tag] = newMihomoMRSProvider(behavior, localPath)
 	}
+	addRuleProvider("217heidai_ads", "domain", "./rules/ads_domain.mrs")
+	addRuleProvider("privacy_domain", "domain", "./rules/privacy_domain.mrs")
+	addRuleProvider("cn_domain", "domain", "./rules/cn_domain.mrs")
+	addRuleProvider("cn_ip", "ipcidr", "./rules/cn_ip.mrs")
 
 	domesticGroup := "DIRECT"
 	if validTargets["🎯 国内流量"] {
@@ -1618,7 +1646,7 @@ func BuildMihomoWithSlot(ir *schema.ConfigIR, slot *SlotCompileOptions) ([]byte,
 	bizMRSMappings := buildMihomoBizRuleMappings(foreignGroup, domesticGroup, aiTargetGroup)
 	for _, m := range bizMRSMappings {
 		if isMRSAvailable(m.filename) {
-			ruleProviders[m.tag] = newMihomoMRSProvider(m.behavior, m.filename)
+			addRuleProvider(m.tag, m.behavior, m.filename)
 		}
 	}
 
@@ -1687,12 +1715,21 @@ func BuildMihomoWithSlot(ir *schema.ConfigIR, slot *SlotCompileOptions) ([]byte,
 		}
 	}
 
-	if hasProxyPath && validTargets[schema.ProbeSlotGroupName] {
+	if !portableActive && hasProxyPath && validTargets[schema.ProbeSlotGroupName] {
 		// 控制面双栈环回隔离规则：仅命中本机 127.0.0.0/8 与 ::1/128 访问 speed.cloudflare.com 的 CONNECT 抽检流，零影响局域网客户端
 		rulesList = append(rulesList,
 			fmt.Sprintf("AND,((SRC-IP-CIDR,127.0.0.0/8,no-resolve),(DOMAIN,speed.cloudflare.com)),%s", schema.ProbeSlotGroupName),
 			fmt.Sprintf("AND,((SRC-IP-CIDR,::1/128,no-resolve),(DOMAIN,speed.cloudflare.com)),%s", schema.ProbeSlotGroupName),
 		)
+	}
+	if portableActive {
+		// 随身便携模式显式放行全部局域网网段，防止回到家中 Wi-Fi 时发生内网流量回流环路
+		for _, lanCIDR := range portableLANBypassCIDRs() {
+			rulesList = append(rulesList, fmt.Sprintf("IP-CIDR,%s,DIRECT,no-resolve", lanCIDR))
+		}
+		if net.IPv6 {
+			rulesList = append(rulesList, "IP-CIDR6,fc00::/7,DIRECT,no-resolve", "IP-CIDR6,fe80::/10,DIRECT,no-resolve", "IP-CIDR6,::1/128,DIRECT,no-resolve")
+		}
 	}
 
 	if hasProxyPath && validTargets[foreignGroup] {
@@ -2383,6 +2420,10 @@ func BuildMihomoWithSlot(ir *schema.ConfigIR, slot *SlotCompileOptions) ([]byte,
 
 		}
 
+	}
+
+	if portableActive {
+		rulesList = filterMihomoRulesForActiveProviders(rulesList, ruleProviders)
 	}
 
 	// Compact Radix Tree Optimization for Mihomo rules

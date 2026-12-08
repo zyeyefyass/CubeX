@@ -192,10 +192,21 @@ run_platform_openwrt_docker() {
         uci set network.cubex_shim_route.netmask='255.255.255.255'
         uci commit network 2>/dev/null || true
 
-        uci -q del_list firewall.@zone[0].device='macvlan-shim' || true
-        uci add_list firewall.@zone[0].device='macvlan-shim' 2>/dev/null || true
-        uci -q del_list firewall.@zone[0].network='cubex_shim' || true
-        uci add_list firewall.@zone[0].network='cubex_shim' 2>/dev/null || true
+        _OW_ZIDX=0
+        _OW_LAN_IDX=""
+        while uci -q get "firewall.@zone[${_OW_ZIDX}]" >/dev/null 2>&1; do
+            if [ "$(uci -q get "firewall.@zone[${_OW_ZIDX}].name" 2>/dev/null || true)" = "lan" ]; then
+                _OW_LAN_IDX="$_OW_ZIDX"
+                break
+            fi
+            _OW_ZIDX=$((_OW_ZIDX + 1))
+        done
+        if [ -n "$_OW_LAN_IDX" ]; then
+            uci -q del_list "firewall.@zone[${_OW_LAN_IDX}].device=macvlan-shim" || true
+            uci add_list "firewall.@zone[${_OW_LAN_IDX}].device=macvlan-shim" 2>/dev/null || true
+            uci -q del_list "firewall.@zone[${_OW_LAN_IDX}].network=cubex_shim" || true
+            uci add_list "firewall.@zone[${_OW_LAN_IDX}].network=cubex_shim" 2>/dev/null || true
+        fi
 
         uci -q delete firewall.cubex_dnat || true
         uci set firewall.cubex_dnat=redirect
@@ -338,7 +349,23 @@ RCEOF
 
     sysctl -w net.ipv4.ip_forward=1 >/dev/null 2>&1 || true
     sysctl -w net.ipv4.conf.all.rp_filter=0 >/dev/null 2>&1 || true
-    uci set firewall.@zone[0].forward='ACCEPT' 2>/dev/null || true
+    _OW_ZIDX=0
+    _OW_LAN_IDX=""
+    while uci -q get "firewall.@zone[${_OW_ZIDX}]" >/dev/null 2>&1; do
+        if [ "$(uci -q get "firewall.@zone[${_OW_ZIDX}].name" 2>/dev/null || true)" = "lan" ]; then
+            _OW_LAN_IDX="$_OW_ZIDX"
+            break
+        fi
+        _OW_ZIDX=$((_OW_ZIDX + 1))
+    done
+    if [ -n "$_OW_LAN_IDX" ]; then
+        _OW_ORIG_FWD=$(uci -q get "firewall.@zone[${_OW_LAN_IDX}].forward" 2>/dev/null || true)
+        if [ ! -f "${OW_DATA_DIR}/firewall_lan_forward.cubex.bak" ]; then
+            [ -n "$_OW_ORIG_FWD" ] || _OW_ORIG_FWD="__UNSET__"
+            printf '%s\n' "$_OW_ORIG_FWD" > "${OW_DATA_DIR}/firewall_lan_forward.cubex.bak" 2>/dev/null || true
+        fi
+        uci set "firewall.@zone[${_OW_LAN_IDX}].forward=ACCEPT" 2>/dev/null || true
+    fi
     uci -q delete firewall.cubex_bypass || true
     uci set firewall.cubex_bypass=rule
     uci set firewall.cubex_bypass.name='CubeX-Bypass-Forward'
@@ -571,14 +598,31 @@ _NFT_REMOVED=0
 rm -f /etc/nftables.d/10-cubex-offload-exempt.nft 2>/dev/null || true
 if command -v uci >/dev/null 2>&1; then
     _FW_CHG=0
-    for _fk in cubex_bypass cubex_dnat cubex_hairpin cubex_dns_redir_udp cubex_dns_redir_tcp cubex_tproxy; do
+    for _fk in cubex_bypass cubex_fakeip_hairpin cubex_dnat cubex_hairpin cubex_dns_redir_udp cubex_dns_redir_tcp cubex_tproxy; do
         if uci -q get "firewall.${_fk}" >/dev/null 2>&1; then
             uci -q delete "firewall.${_fk}" || true
             _FW_CHG=1
         fi
     done
-    uci -q del_list firewall.@zone[0].device='macvlan-shim' 2>/dev/null && _FW_CHG=1 || true
-    uci -q del_list firewall.@zone[0].network='cubex_shim' 2>/dev/null && _FW_CHG=1 || true
+    _U_ZIDX=0
+    while uci -q get "firewall.@zone[${_U_ZIDX}]" >/dev/null 2>&1; do
+        if [ "$(uci -q get "firewall.@zone[${_U_ZIDX}].name" 2>/dev/null || true)" = "lan" ]; then
+            uci -q del_list "firewall.@zone[${_U_ZIDX}].device=macvlan-shim" 2>/dev/null && _FW_CHG=1 || true
+            uci -q del_list "firewall.@zone[${_U_ZIDX}].network=cubex_shim" 2>/dev/null && _FW_CHG=1 || true
+            if [ -f "${OW_DATA_DIR}/firewall_lan_forward.cubex.bak" ]; then
+                _U_ORIG_FWD=$(head -n 1 "${OW_DATA_DIR}/firewall_lan_forward.cubex.bak" 2>/dev/null || true)
+                if [ "$_U_ORIG_FWD" = "__UNSET__" ] || [ -z "$_U_ORIG_FWD" ]; then
+                    uci -q delete "firewall.@zone[${_U_ZIDX}].forward" 2>/dev/null || true
+                else
+                    uci set "firewall.@zone[${_U_ZIDX}].forward=${_U_ORIG_FWD}" 2>/dev/null || true
+                fi
+                rm -f "${OW_DATA_DIR}/firewall_lan_forward.cubex.bak" 2>/dev/null || true
+                _FW_CHG=1
+            fi
+            break
+        fi
+        _U_ZIDX=$((_U_ZIDX + 1))
+    done
     [ "$_FW_CHG" -eq 1 ] && uci commit firewall >/dev/null 2>&1 || true
     if [ "$_FW_CHG" -eq 1 ] || [ "$_NFT_REMOVED" -eq 1 ]; then
         /etc/init.d/firewall reload >/dev/null 2>&1 || true

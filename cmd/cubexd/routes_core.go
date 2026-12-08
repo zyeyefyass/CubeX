@@ -45,6 +45,8 @@ func (s *Server) RegisterRoutes(mux *http.ServeMux) {
 
 	mux.HandleFunc("/sub/shadowrocket", s.subCenter.HandleShadowrocket)
 
+	mux.HandleFunc("/sub/rules/", s.subCenter.HandleRuleFile)
+
 	// 2. REST API v1 & High-Availability Healthz
 
 	mux.HandleFunc("/healthz", func(w http.ResponseWriter, r *http.Request) {
@@ -401,6 +403,10 @@ func (s *Server) RegisterRoutes(mux *http.ServeMux) {
 
 	mux.HandleFunc("/api/v1/config/subscriptions/edit", s.handleSubEdit)
 
+	mux.HandleFunc("/api/v1/sub/portable/info", s.handlePortableSubInfo)
+	mux.HandleFunc("/api/v1/sub/portable/rotate", s.handlePortableSubRotate)
+	mux.HandleFunc("/api/v1/sub/portable/toggle", s.handlePortableSubToggle)
+
 	mux.HandleFunc("/api/v1/ros/script", s.handleRosScript)
 
 	mux.HandleFunc("/api/v1/ros/conntrack/clean", s.handleRosConntrackClean)
@@ -689,6 +695,7 @@ func gzipMiddleware(next http.Handler) http.Handler {
 		// CRITICAL GUARD: Exempt pre-compressed gzip archives and theme assets (video & image streams) from gzip middleware
 		// This prevents double-compression on .tar.gz/.json.gz downloads and preserves HTTP 206 Partial Content for media.
 		if r.URL.Path == "/api/v1/system/backup/export" || r.URL.Path == "/api/v1/diag/bundle" ||
+			strings.HasPrefix(r.URL.Path, "/sub/rules/") ||
 			(strings.Contains(r.URL.Path, "/themes/") && strings.Contains(r.URL.Path, "/assets/")) {
 			next.ServeHTTP(w, r)
 			return

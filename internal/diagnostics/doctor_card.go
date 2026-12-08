@@ -79,6 +79,7 @@ func RunDoctorCardWithWorkDir(ctx context.Context, hostIP string, controlPort in
 	checks = append(checks, checkHostRPFilter(ctx))
 	checks = append(checks, checkHostNatPostroutingMasquerade(ctx))
 	checks = append(checks, checkPort53Listener(ctx))
+	checks = append(checks, checkOpenWrtFW4ForwardWithDeps(ctx, currentOpenWrtFW4Deps()))
 	checks = append(checks, checkCARootCerts())
 	checks = append(checks, checkDiskFreeSpace(workDir))
 	for i := range checks {

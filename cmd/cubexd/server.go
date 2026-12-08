@@ -97,7 +97,7 @@ func NewServer(dir string, listenAddr string) (*Server, error) {
 
 	// Sub Center
 
-	subCenter := sub.NewCenter(func() *schema.ConfigIR {
+	subCenter := sub.NewCenterWithWorkDir(dir, func() *schema.ConfigIR {
 
 		return engMgr.GetIR()
 

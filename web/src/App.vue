@@ -1316,6 +1316,16 @@
 
                   </button>
 
+                  <button @click="openPortableExportModal"
+                    data-testid="routing-portable-export-btn"
+                    title="生成随身同源配置链接与扫码二维码（带独立防爆破 Token，已剥离网关 TProxy 与回环节点）"
+                    class="min-h-[40px] px-3.5 rounded-2xl text-xs font-bold cbx-btn-ghost transition flex items-center gap-1.5 whitespace-nowrap cursor-pointer">
+
+                    <CbxIcon name="globe" :size="14" />
+                    <span>随身导出</span>
+
+                  </button>
+
                   <span
                     class="min-h-[36px] px-2.5 py-1 rounded-2xl text-[11px] font-mono font-bold cbx-btn-ghost border inline-flex items-center gap-1 whitespace-nowrap font-tabular"
                     style="border-color: var(--cbx-border-soft);"
@@ -1326,14 +1336,25 @@
 
                 </div>
 
-                <button v-else-if="routingSubTab === 'sub'" @click="openImportModal('sub')"
+                <div v-else-if="routingSubTab === 'sub'" class="flex flex-wrap items-center gap-2">
+                  <button @click="openPortableExportModal"
+                    data-testid="subs-portable-export-btn"
+                    title="导出供手机/笔记本扫码使用的随身同源配置"
+                    class="min-h-[40px] px-3.5 rounded-xl text-xs font-bold cbx-btn-ghost active:scale-95 transition flex items-center gap-1.5 whitespace-nowrap cursor-pointer">
 
-                  class="min-h-[40px] px-4 rounded-xl text-xs font-bold cbx-btn-primary text-white active:scale-95 transition flex items-center gap-1.5 whitespace-nowrap cursor-pointer">
+                    <CbxIcon name="globe" :size="14" />
+                    <span>随身导出</span>
 
-                  <CbxIcon name="plus" :size="14" />
-                  <span>导入订阅</span>
+                  </button>
+                  <button @click="openImportModal('sub')"
 
-                </button>
+                    class="min-h-[40px] px-4 rounded-xl text-xs font-bold cbx-btn-primary text-white active:scale-95 transition flex items-center gap-1.5 whitespace-nowrap cursor-pointer">
+
+                    <CbxIcon name="plus" :size="14" />
+                    <span>导入订阅</span>
+
+                  </button>
+                </div>
 
               </div>
 
@@ -1662,7 +1683,7 @@
 
                         <span v-if="isDirectActive(grp)" class="w-1.5 h-1.5 rounded-full bg-emerald-400 shrink-0"></span>
 
-                        <RegionFlag v-else country-code="CN" name="中国" size-class="w-4 h-2.5" />
+                        <RegionFlag v-else country-code="CN" name="中国" size-class="w-4 h-4" />
 
                         <span class="text-xs sm:text-[13px] font-black truncate text-white tracking-wide">
 
@@ -1674,7 +1695,7 @@
 
                       <span :class="[
 
-                        'text-[9.5px] font-mono font-bold px-2 py-0.5 rounded-full shadow-md transition shrink-0',
+                        'text-[11px] font-mono font-bold px-2 py-0.5 rounded-full shadow-md transition shrink-0',
 
                         isDirectActive(grp)
 
@@ -1780,7 +1801,7 @@
 
                           <span :class="[
 
-                            'text-[9.5px] font-mono font-bold px-2 py-0.5 rounded-full shadow-md transition shrink-0 flex items-center gap-1 cursor-pointer select-none',
+                            'text-[11px] font-mono font-bold px-2 py-0.5 rounded-full shadow-md transition shrink-0 flex items-center gap-1 cursor-pointer select-none',
 
                             regionTestingMap[reg.id]
 
@@ -1894,7 +1915,7 @@
 
                         <span :class="[
 
-                          'text-[9.5px] font-mono font-bold px-2 py-0.5 rounded-full shadow-md transition shrink-0 select-none',
+                          'text-[11px] font-mono font-bold px-2 py-0.5 rounded-full shadow-md transition shrink-0 select-none',
 
                           isRejectActive(grp)
 
@@ -3890,6 +3911,7 @@
           <ProbeModal v-if="showProbeModal" />
           <GeodataDetailModal v-if="showGeodataDetailModal" />
           <HostPreviewModal v-if="hostPreviewModal.visible" />
+          <PortableExportModal v-if="portableExportModal.visible" />
           <DiagnosticOpsModals v-if="executionModal.visible || chaosReportModal || diagnosticModal.visible || showDnsRewriteModal || showRuleSourceModal || (showSourcePreviewModal && previewingSource)" />
 
   </div>
@@ -3996,6 +4018,7 @@ const ImportModal = defineAsyncComponent(() => import('./components/modals/Impor
 const ProbeModal = defineAsyncComponent(() => import('./components/modals/ProbeModal.vue'))
 const GeodataDetailModal = defineAsyncComponent(() => import('./components/modals/GeodataDetailModal.vue'))
 const HostPreviewModal = defineAsyncComponent(() => import('./components/modals/HostPreviewModal.vue'))
+const PortableExportModal = defineAsyncComponent(() => import('./components/modals/PortableExportModal.vue'))
 const DiagnosticOpsModals = defineAsyncComponent(() => import('./components/modals/DiagnosticOpsModals.vue'))
 const IPPerspectiveModal = defineAsyncComponent(() => import('./components/modals/IPPerspectiveModal.vue'))
 const ConsoleAuthModal = defineAsyncComponent(() => import('./components/modals/ConsoleAuthModal.vue'))
@@ -6361,6 +6384,94 @@ const hostPreviewModal = ref({
 
 function closeHostPreviewModal() {
   hostPreviewModal.value.visible = false
+}
+
+const portableExportModal = ref({
+  visible: false,
+  loading: false,
+  busy: false,
+  error: '',
+  enabled: true,
+  token: '',
+  base_url: '',
+  non_lan_plain_http: false,
+  usable_nodes: 0,
+  filtered_local_nodes: 0,
+})
+
+function closePortableExportModal() {
+  portableExportModal.value.visible = false
+}
+
+function applyPortablePayload(data) {
+  portableExportModal.value.enabled = data?.enabled !== false
+  portableExportModal.value.token = data?.token || ''
+  portableExportModal.value.base_url = data?.base_url || window.location.origin || ''
+  portableExportModal.value.non_lan_plain_http = Boolean(data?.non_lan_plain_http)
+  portableExportModal.value.usable_nodes = Number(data?.usable_nodes || 0)
+  portableExportModal.value.filtered_local_nodes = Number(data?.filtered_local_nodes || 0)
+}
+
+async function openPortableExportModal() {
+  portableExportModal.value.visible = true
+  portableExportModal.value.loading = true
+  portableExportModal.value.error = ''
+  try {
+    const res = await apiFetch('/api/v1/sub/portable/info', { timeoutMs: 10000 })
+    const data = await res.json().catch(() => ({}))
+    if (res.ok && data?.ok) {
+      applyPortablePayload(data)
+    } else {
+      portableExportModal.value.error = data?.error || '读取随身配置导出信息失败'
+    }
+  } catch (e) {
+    portableExportModal.value.error = '读取随身配置导出异常: ' + (e?.message || '网络异常')
+  } finally {
+    portableExportModal.value.loading = false
+  }
+}
+
+async function rotatePortableSubToken() {
+  if (portableExportModal.value.busy) return
+  portableExportModal.value.busy = true
+  try {
+    const res = await apiFetch('/api/v1/sub/portable/rotate', { method: 'POST', timeoutMs: 10000 })
+    const data = await res.json().catch(() => ({}))
+    if (res.ok && data?.ok) {
+      applyPortablePayload(data)
+      showToast('已轮换随身令牌，旧订阅链接与二维码已作废')
+    } else {
+      showToast('轮换令牌失败: ' + (data?.error || '未知错误'), true)
+    }
+  } catch (e) {
+    showToast('轮换令牌异常: ' + (e?.message || '网络异常'), true)
+  } finally {
+    portableExportModal.value.busy = false
+  }
+}
+
+async function togglePortableSubEnabled() {
+  if (portableExportModal.value.busy) return
+  portableExportModal.value.busy = true
+  const nextVal = !portableExportModal.value.enabled
+  try {
+    const res = await apiFetch('/api/v1/sub/portable/toggle', {
+      method: 'POST',
+      json: { enabled: nextVal },
+      timeoutMs: 10000
+    })
+    const data = await res.json().catch(() => ({}))
+    if (res.ok && data?.ok) {
+      applyPortablePayload(data)
+      showToast(nextVal ? '已启用随身同源导出' : '已停用随身同源导出')
+    } else {
+      showToast('切换状态失败: ' + (data?.error || '未知错误'), true)
+    }
+  } catch (e) {
+    showToast('切换状态异常: ' + (e?.message || '网络异常'), true)
+  } finally {
+    portableExportModal.value.busy = false
+  }
 }
 
 async function openHostPreviewModal() {
@@ -22472,7 +22583,7 @@ let handleHashChange = null
 let unbindGeekCommandPalette = null
 
 provide('cubexApp', reactive({
-  needsAuthUnlock, colorMode, toggleColorMode, showToast, isBackendOnline, checkBackendHeartbeat, activeEngine, adblockStats, addFakeIpFilter, addWhitelistItem, aiActionResult, aiActions, aiConfig, aiLoading, aiPresetQuestions, aiPrompt, aiProviders, aiReply, authState, batchAddingNodes, batchImportingSubs, batchNodeText, batchSubText, chaosDrillReport, chaosReportModal, checkHostUpgrade, checkingGeoUpgrade, checkingHostUpgrade, cleanActionLabelMap, cleaningRosFirewall, clearSystemLogs, closeHostPreviewModal, confirmSystemReboot, copyDiagnosticMarkdown, copyText, coreUpgradeFrozen, coreUpgradeLog, creatingGithubIssue, customNodes, deleteDnsRewriteRule, deleteNode, deleteSourceItem, deleteSubscription, diagnosticModal, displayedLogs, dnsBlockedLastY, dnsBlockedPath, dnsFilterStats, dnsLatencyLastY, dnsLatencyPath, dnsQueryLastY, dnsQueryPath, dnsRewriteConfig, editingDnsRewriteRule, editingRuleSource, executeAIAction, executeHostUpgrade, executingAIActionId, executingHostUpgrade, executionModal, exportBackup, exportingBackup, fakeIpBuiltinCount, fakeIpBuiltinEnabled, fakeIpFilters, fakeIpLoading, fetchDnsFilterStats, fetchRouterHardware, fetchSystemLogs, filterConfig, filteredGeodataFiles, formatExpire, geoAutoUpdateEnabled, geoUpdateLog, geodataFilterCategory, geodataFilterEngine, geodataLastUpdateText, geodataSearchQuery, geodataStatus, formatNodeDelayLabel, getNodeDelayClass, getNodeDelayTooltip, getSubRegions, hasAnyUpdate, healingSteps, hostBadge, hostConfig, hostInfo, hostLastExecution, hostPreviewModal, hostUpgradeDetails, hostUpgradeResult, localRuntimeDisplay, importBackup, importingBackup, inspectAndCleanReapplyRos, ir, isHotRestarting, isIKuai, isOpenWrt, isProbingAll, isRouterOS, isSubDrawerExpanded, isUpdatingSource, lockConsoleNow, logContainerRef, logFilterLevel, logFilterModule, logSearchQuery, minimalGroupsBusy, newFakeIpInput, newWhitelistDomain, openAddDnsRewriteModal, openAddSourceModal, openEditDnsRewriteModal, openEditSourceModal, openGitHubIssuePrompt, openHostPreviewModal, openProbeModal, openSourcePreview, openSubRollbackDialog, openUpgradeModal, onHostPlatformChange, panelUpgradeLog, parsedBatchNodes, parsedBatchSubs, previewingSource, probeAllFourDimensions, probeChecked, probeLastTime, refreshSourceItem, removeFakeIpFilter, removeWhitelistItem, resetDnsRewriteDefaults, routerHW, routerHWMemoryDisplay, runSecurityAudit, runSubSpeedTest, saveAIConfig, saveDnsRewriteRule, saveFilterAutoUpdate, saveRuleSource, savingAndLinkingHost, savingAndLinkingStage, securityAudit, selectAIProvider, sendAIChat, setNodeAsPrimaryOutbound, showAISettingsModal, showAuthManageModal, showDnsRewriteModal, showImportModal, showLogsModal, showGuideModal, lastSpeedTestErrorSummary, showProbeModal, showGeodataDetailModal, showRuleSourceModal, showSourcePreviewModal, saveCredentialsAndLinkHost, SUB_ERR_LABELS, subBatchFailures, subHealthMap, subMetaMap, subModalTab, subNodesMap, subQuotaMap, subSnapshotCounts, subSpeedTesting, submitBatchNodes, submitBatchSubs, systemOverview, systemStatus, toggleCoreUpgradeFreeze, toggleDnsRewriteMaster, toggleDnsRewriteRule, toggleFakeIpBuiltin, toggleFilterMaster, toggleGeoAutoUpdate, toggleMinimalGroups, toggleSourceItem, toggleSubAutoUpdate, toggleSubDrawer, toggleSubscription, triggerFastSelfHeal, triggerHotRestart, triggerWANHeal, triggerQuickAIPrompt, updateAllSubscriptions, updateDetailText, updateGeoData, updateSubscription, updateSummaryText, updatingGeo, upgradeCore, upgradePanel, upgradingCoreMihomo, upgradingCoreSingbox, upgradingPanel, uploadToGithubIssue, withdrawHostBypass, withdrawingHostBypass
+  needsAuthUnlock, colorMode, toggleColorMode, showToast, isBackendOnline, checkBackendHeartbeat, activeEngine, adblockStats, addFakeIpFilter, addWhitelistItem, aiActionResult, aiActions, aiConfig, aiLoading, aiPresetQuestions, aiPrompt, aiProviders, aiReply, authState, batchAddingNodes, batchImportingSubs, batchNodeText, batchSubText, chaosDrillReport, chaosReportModal, checkHostUpgrade, checkingGeoUpgrade, checkingHostUpgrade, cleanActionLabelMap, cleaningRosFirewall, clearSystemLogs, closeHostPreviewModal, closePortableExportModal, confirmSystemReboot, copyDiagnosticMarkdown, copyText, coreUpgradeFrozen, coreUpgradeLog, creatingGithubIssue, customNodes, deleteDnsRewriteRule, deleteNode, deleteSourceItem, deleteSubscription, diagnosticModal, displayedLogs, dnsBlockedLastY, dnsBlockedPath, dnsFilterStats, dnsLatencyLastY, dnsLatencyPath, dnsQueryLastY, dnsQueryPath, dnsRewriteConfig, editingDnsRewriteRule, editingRuleSource, executeAIAction, executeHostUpgrade, executingAIActionId, executingHostUpgrade, executionModal, exportBackup, exportingBackup, fakeIpBuiltinCount, fakeIpBuiltinEnabled, fakeIpFilters, fakeIpLoading, fetchDnsFilterStats, fetchRouterHardware, fetchSystemLogs, filterConfig, filteredGeodataFiles, formatExpire, geoAutoUpdateEnabled, geoUpdateLog, geodataFilterCategory, geodataFilterEngine, geodataLastUpdateText, geodataSearchQuery, geodataStatus, formatNodeDelayLabel, getNodeDelayClass, getNodeDelayTooltip, getSubRegions, hasAnyUpdate, healingSteps, hostBadge, hostConfig, hostInfo, hostLastExecution, hostPreviewModal, portableExportModal, openPortableExportModal, rotatePortableSubToken, togglePortableSubEnabled, hostUpgradeDetails, hostUpgradeResult, localRuntimeDisplay, importBackup, importingBackup, inspectAndCleanReapplyRos, ir, isHotRestarting, isIKuai, isOpenWrt, isProbingAll, isRouterOS, isSubDrawerExpanded, isUpdatingSource, lockConsoleNow, logContainerRef, logFilterLevel, logFilterModule, logSearchQuery, minimalGroupsBusy, newFakeIpInput, newWhitelistDomain, openAddDnsRewriteModal, openAddSourceModal, openEditDnsRewriteModal, openEditSourceModal, openGitHubIssuePrompt, openHostPreviewModal, openProbeModal, openSourcePreview, openSubRollbackDialog, openUpgradeModal, onHostPlatformChange, panelUpgradeLog, parsedBatchNodes, parsedBatchSubs, previewingSource, probeAllFourDimensions, probeChecked, probeLastTime, refreshSourceItem, removeFakeIpFilter, removeWhitelistItem, resetDnsRewriteDefaults, routerHW, routerHWMemoryDisplay, runSecurityAudit, runSubSpeedTest, saveAIConfig, saveDnsRewriteRule, saveFilterAutoUpdate, saveRuleSource, savingAndLinkingHost, savingAndLinkingStage, securityAudit, selectAIProvider, sendAIChat, setNodeAsPrimaryOutbound, showAISettingsModal, showAuthManageModal, showDnsRewriteModal, showImportModal, showLogsModal, showGuideModal, lastSpeedTestErrorSummary, showProbeModal, showGeodataDetailModal, showRuleSourceModal, showSourcePreviewModal, saveCredentialsAndLinkHost, SUB_ERR_LABELS, subBatchFailures, subHealthMap, subMetaMap, subModalTab, subNodesMap, subQuotaMap, subSnapshotCounts, subSpeedTesting, submitBatchNodes, submitBatchSubs, systemOverview, systemStatus, toggleCoreUpgradeFreeze, toggleDnsRewriteMaster, toggleDnsRewriteRule, toggleFakeIpBuiltin, toggleFilterMaster, toggleGeoAutoUpdate, toggleMinimalGroups, toggleSourceItem, toggleSubAutoUpdate, toggleSubDrawer, toggleSubscription, triggerFastSelfHeal, triggerHotRestart, triggerWANHeal, triggerQuickAIPrompt, updateAllSubscriptions, updateDetailText, updateGeoData, updateSubscription, updateSummaryText, updatingGeo, upgradeCore, upgradePanel, upgradingCoreMihomo, upgradingCoreSingbox, upgradingPanel, uploadToGithubIssue, withdrawHostBypass, withdrawingHostBypass
 }))
 
 const commitConfirmBanner = ref(null)

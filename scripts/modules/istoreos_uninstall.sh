@@ -104,12 +104,29 @@ rmdir /www/luci-static/resources/view/cubex 2>/dev/null || true
 printf '%s\n' "[CubeX] Restoring network and firewall rules..."
 if command -v uci >/dev/null 2>&1; then
     _UCI_FW_CHANGED=0
-    for _fw_key in cubex_bypass cubex_dnat cubex_hairpin cubex_dns_redir_udp cubex_dns_redir_tcp cubex_tproxy; do
+    for _fw_key in cubex_bypass cubex_fakeip_hairpin cubex_dnat cubex_hairpin cubex_dns_redir_udp cubex_dns_redir_tcp cubex_tproxy; do
         if uci -q get "firewall.${_fw_key}" >/dev/null 2>&1; then
             uci -q delete "firewall.${_fw_key}" || true
             _UCI_FW_CHANGED=1
         fi
     done
+    if [ -f "${INSTALL_DIR}/firewall_lan_forward.cubex.bak" ]; then
+        _IU_ORIG_FWD=$(head -n 1 "${INSTALL_DIR}/firewall_lan_forward.cubex.bak" 2>/dev/null || true)
+        _IU_ZIDX=0
+        while uci -q get "firewall.@zone[${_IU_ZIDX}]" >/dev/null 2>&1; do
+            if [ "$(uci -q get "firewall.@zone[${_IU_ZIDX}].name" 2>/dev/null || true)" = "lan" ]; then
+                if [ "$_IU_ORIG_FWD" = "__UNSET__" ] || [ -z "$_IU_ORIG_FWD" ]; then
+                    uci -q delete "firewall.@zone[${_IU_ZIDX}].forward" || true
+                else
+                    uci set "firewall.@zone[${_IU_ZIDX}].forward=${_IU_ORIG_FWD}" || true
+                fi
+                _UCI_FW_CHANGED=1
+                break
+            fi
+            _IU_ZIDX=$((_IU_ZIDX + 1))
+        done
+        rm -f "${INSTALL_DIR}/firewall_lan_forward.cubex.bak" 2>/dev/null || true
+    fi
     if [ "$_UCI_FW_CHANGED" -eq 1 ]; then
         uci commit firewall >/dev/null 2>&1 || true
     fi

@@ -15,7 +15,7 @@
 <a href="#"><img src="https://img.shields.io/badge/断网保底-秒级自动切回原网-7B2CBF?style=for-the-badge&logo=shield" alt="Fail-Open" /></a>
 <a href="#"><img src="https://img.shields.io/badge/双核切换-Mihomo_%C3%97_sing--box-0077B6?style=for-the-badge&logo=go" alt="Dual-Core" /></a>
 <a href="#"><img src="https://img.shields.io/badge/一键体检-网络故障秒查清-10B981?style=for-the-badge&logo=checkmarx" alt="Doctor" /></a>
-<a href="https://github.com/zyeyefyass/CubeX/releases/latest"><img src="https://img.shields.io/badge/Version-v10.2.4-007AFF?style=for-the-badge&logo=github" alt="Version" /></a>
+<a href="https://github.com/zyeyefyass/CubeX/releases/latest"><img src="https://img.shields.io/badge/Version-v10.2.5-007AFF?style=for-the-badge&logo=github" alt="Version" /></a>
 
 </p>
 
@@ -378,6 +378,7 @@ curl -fsSL https://gh-proxy.com/https://raw.githubusercontent.com/zyeyefyass/Cub
 >
 > | 这次升级了什么？ | 小白也能看懂的真实体验 |
 > | :--- | :--- |
+> | **随身同源配置导出、防爆破令牌与 OpenWrt `fw4` 精准自愈（v10.2.5）** | 出差外出无需重搭环境，控制台一键生成 `Mihomo / sing-box / Karing / Shadowrocket` 四端便携链接与离线 SVG 二维码，自动剔除网关透明劫持和本地前置节点并保留回家 Wi-Fi 直连防环路；支持 256-bit 随机令牌、防伪造 IP 爆破 `429` 限流、一键轮换吊销与公网 HTTP 红标警示；OpenWrt `.run` 按 `name='lan'` 精准放行 `fw4` 转发并支持卸载无损回滚与体检代修；同步修复 `DIRECT` 徽章重叠并全站清零 `<11px` 字号 |
 > | **全端字号自适应重构、SOCKS5/HTTP 出站、极简分组与只读预览（v10.2.4）** | 全站消除极小字号并重构页眉字标比例，桌面与 `360px` 手机竖屏零溢出；原生打通 `socks5/http(s)` 级联出站且防与订阅链接混淆、防自环；新增「极简核心分组」一键无损切换、单订阅 12h 自动更新独立开关及联动前「只读更改预览」弹窗 |
 > | **克制订阅容错、按需 Top 3 吞吐抽检 & 纯国内无代理加固（v10.2.3）** | 订阅失败按客户端 UA 克制轮询并在 0 节点冷启时秒级跳过代理给出中文原因与全链路脱敏；节点分栏支持按策略组抽检前 3 节点真实下载带宽（24 小时 50MB 防超额配额、支持随时取消与 6 小时指纹缓存，清除假速率反推）；统一对齐高可用国内加速源并支持 OpenWrt `apk` 失败自动回滚与 PVE 国内模板回退 |
 > | **双核在线热更加固 & 指纹衰减冷启 & 换线可追溯（v10.2.2）** | 修复同核热更新锁库及日志淹没报错，换新核前先核验真实配置零弃用并支持备核无感静默更新（同步对齐 `sing-box v1.14.8` 与 `Mihomo v1.19.34`）；重启第 0 秒即可延续历史优选排序，换 IP/端口自动清零重测，并新增「最近自动换线记录」弹窗与四态健康徽章 |

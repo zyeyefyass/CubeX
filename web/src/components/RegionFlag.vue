@@ -13,14 +13,14 @@
       ></div>
       <div class="absolute top-2.5 right-2.5 flex items-center gap-1 px-1.5 py-0.5 rounded-md border border-white/15 bg-black/25 backdrop-blur-xs text-white/90">
         <CbxIcon :name="badgeIcon" :size="11" />
-        <span class="font-mono font-black text-[9.5px] tracking-wider uppercase tabular-nums">{{ badgeLabel }}</span>
+        <span class="font-mono font-black text-[11px] tracking-wider uppercase tabular-nums">{{ badgeLabel }}</span>
       </div>
     </template>
 
     <!-- Compact Inline Pill Badge (Zero Country Flags) -->
     <span
       v-else
-      :class="[sizeClass, 'inline-flex items-center justify-center gap-0.5 rounded px-1 font-mono font-black tracking-tight border text-[11px] leading-none shrink-0 uppercase tabular-nums']"
+      :class="[sizeClass, 'inline-flex items-center justify-center gap-0.5 rounded px-1 font-mono font-black tracking-tight border text-[11px] leading-none shrink-0 overflow-hidden uppercase tabular-nums']"
       :style="{ background: palette.pillBg, borderColor: palette.pillBorder, color: palette.pillText }"
     >
       <CbxIcon v-if="showInlineIconOnly" :name="badgeIcon" :size="11" />
@@ -176,7 +176,7 @@ const badgeIcon = computed(() => {
   return 'globe'
 })
 
-const showInlineIconOnly = computed(() => multiCodes.value.length >= 2 || ['REJECT', 'SUB', 'CUSTOM', 'OTHERS'].includes(code.value))
+const showInlineIconOnly = computed(() => multiCodes.value.length >= 2 || ['CN', 'REJECT', 'SUB', 'CUSTOM', 'OTHERS'].includes(code.value))
 
 const PALETTES = {
   CN:     { bg: 'linear-gradient(135deg,#042f2e,#065f46 58%,#0f766e)', glow: '#10b981', accent: '#00f5d4', pillBg: 'rgba(16,185,129,0.18)', pillBorder: 'rgba(52,211,153,0.45)', pillText: '#6ee7b7' },

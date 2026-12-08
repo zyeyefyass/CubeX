@@ -23,6 +23,7 @@ var DoctorAutoFixWhitelist = map[string]bool{
 	"host_nat_masquerade":    true,
 	"resolv_conf_loop_guard": true,
 	"port_53_listener":       true,
+	"openwrt_fw4_forward":    true,
 }
 
 // IsDoctorAutoFixAllowed 返回指定诊断项是否允许执行安全一键代修
@@ -273,6 +274,8 @@ func executeAutoFixItem(ctx context.Context, deps autoFixDeps, id, hostIP, backu
 		return autoFixResolvLoop(ctx, deps, hostIP, backupDir, res)
 	case "port_53_listener":
 		return autoFixPort53Listener(ctx, deps, hostIP, backupDir, res)
+	case "openwrt_fw4_forward":
+		return autoFixOpenWrtFW4ForwardWithDeps(ctx, currentOpenWrtFW4Deps(), backupDir, res)
 	default:
 		res.Status = "rejected"
 		res.Message = "不在白名单内"
