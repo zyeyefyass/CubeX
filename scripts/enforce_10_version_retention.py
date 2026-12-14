@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-CubeX 全平台最新 5 版本强制存留门禁守护脚本 (Strict 5-Version Retention Policy)
+CubeX 全平台最新 1 版本强制存留门禁守护脚本 (Strict 1-Version Retention Policy)
 功能：
-1. 审计 GitHub Releases，若超过 5 个版本，全自动清理第 6 个及历史更早的 Release 资产；
-2. 审计 Git 远程与本地 Tags，同步清理历史旧 Tag，确保仅存留最新的 5 个 Tag；
-3. 审计本地 dist/release 归档包与 Docker Hub 标签，清理冗余旧版本；
-4. 全自主闭环执行，杜绝陈旧遗留资产与历史冗余。
+1. 安全前置熔断保护：清理任何历史版本前，必须实查确认目标最新版 GitHub Release 已非草稿且 17 项标准资产全部上传，且 Docker Hub 对应版本 Tag 处于 active 状态；
+2. 审计 GitHub Releases，仅保留最新 1 个正式版本（清理其余所有历史版本 Release 资产）；
+3. 审计 Git 远程与本地 Tags，仅存留最新 1 个正式版 Tag；
+4. 审计本地 dist/release 归档包与 Docker Hub 标签，Docker Hub 仅保留 latest + 当前最新版本号，彻底清理冗余旧版本。
 """
 
 import argparse
@@ -17,10 +17,11 @@ import re
 import urllib.request
 import subprocess
 
-MAX_VERSIONS = 5
+MAX_VERSIONS = 1
+MIN_RELEASE_ASSETS = int(os.environ.get("CUBEX_RETENTION_MIN_ASSETS", "17"))
 REPO = "zyeyefyass/CubeX"
 
-# 可选里程碑常驻白名单（按用户指令已解除 v10.0 豁免，全平台统一仅保留最新 5 个版本）
+# 可选里程碑常驻白名单（全平台统一仅保留最新 1 个正式版）
 PINNED_RELEASES = frozenset()
 
 _TAG_RE = re.compile(r"^(?:test[-_.]?)?v?(\d+)\.(\d+)(?:\.(\d+))?(?:[-_.](.+))?$", re.IGNORECASE)
@@ -184,7 +185,7 @@ def prune_github_releases(dry_run=False):
         return sorted(pinned)
 
     keep, to_prune, skipped_pinned = plan_release_retention(all_releases, MAX_VERSIONS, pinned)
-    published_count = len(keep) + len(to_prune) - len(skipped_pinned) + len(skipped_pinned)
+    published_count = len(keep) + len(to_prune)
     print(f"   Found {published_count} published releases (total={len(all_releases)}).")
     for r in skipped_pinned:
         print(f"   📌 [PINNED] Skipping milestone release ID {r['id']} ({r['tag_name']})")
@@ -249,14 +250,27 @@ def prune_git_tags(keep_tags, dry_run=False):
         return
 
     print(f"   Pruning {len(tags_to_delete)} older git tags from remote and local...")
+    tag_errors = []
     batch_size = 10
     for i in range(0, len(tags_to_delete), batch_size):
         batch = tags_to_delete[i:i+batch_size]
         cmd = ['git', 'push', 'origin', '--delete'] + batch
-        subprocess.run(cmd, capture_output=True, timeout=60)
+        push_res = subprocess.run(cmd, capture_output=True, text=True, timeout=60)
+        if push_res.returncode != 0:
+            err_detail = (push_res.stderr or push_res.stdout or "").strip()
+            tag_errors.append(f"remote delete {batch} failed (rc={push_res.returncode}): {err_detail}")
 
     for t in tags_to_delete:
-        subprocess.run(['git', 'tag', '-d', t], capture_output=True, timeout=60)
+        if t in local_tags:
+            del_res = subprocess.run(['git', 'tag', '-d', t], capture_output=True, text=True, timeout=60)
+            if del_res.returncode != 0:
+                err_detail = (del_res.stderr or del_res.stdout or "").strip()
+                tag_errors.append(f"local delete {t} failed (rc={del_res.returncode}): {err_detail}")
+
+    if tag_errors:
+        for err in tag_errors:
+            print(f"   ⚠️ {err}")
+        raise RuntimeError(f"Git tag cleanup encountered {len(tag_errors)} failure(s)")
 
     print(f"   ✓ Git tags cleanly pruned. Active + pinned tags: {sorted(list(keep_set))}")
 
@@ -367,10 +381,128 @@ def prune_dockerhub_tags(keep_tags, dry_run=False):
 
     print(f"   ✓ Docker Hub tags successfully pruned! Remaining tags: {len(all_tags) - pruned}")
 
+def verify_latest_release_ready(all_releases, expected_tag="", min_assets=MIN_RELEASE_ASSETS):
+    """
+    安全前置熔断保护（GitHub Release 维度）：
+    删除任何历史版本前，确认最新已发布版本：
+    1. 存在且非 draft（draft == False）；
+    2. 如指定 expected_tag（来自 meta.json 当前目标版本），最新正式版 tag 必须匹配；
+    3. 已上传资产数 >= min_assets（默认 17 项标准资产且 state == "uploaded"）。
+    返回 (ready: bool, latest_tag: str, reason: str)。
+    """
+    published = [
+        r for r in (all_releases or [])
+        if not r.get('draft') and not (r.get('tag_name') or '').startswith('untagged-')
+    ]
+    if not published:
+        return False, "", "GitHub Releases 中未找到任何已发布（draft=false）的正式版本"
+
+    published.sort(
+        key=lambda x: (parse_cubex_tag_key(x.get('tag_name', '')), x.get('published_at') or x.get('created_at') or ''),
+        reverse=True,
+    )
+    latest = published[0]
+    latest_tag = (latest.get('tag_name') or '').strip()
+    if expected_tag and latest_tag != expected_tag:
+        return False, latest_tag, f"最新已发布 Release ({latest_tag}) 与本地当前目标版本 ({expected_tag}) 不一致，拒绝提前清算"
+
+    assets = latest.get('assets') or []
+    uploaded_assets = [a for a in assets if str(a.get('state') or 'uploaded').lower() == 'uploaded']
+    if len(uploaded_assets) < min_assets:
+        return False, latest_tag, f"最新 Release ({latest_tag}) 仅就绪 {len(uploaded_assets)}/{min_assets} 项资产，尚未完整上传"
+
+    return True, latest_tag, f"GitHub Release {latest_tag} 已正式发布且 {len(uploaded_assets)}/{min_assets} 项资产完整就绪"
+
+
+def verify_dockerhub_tag_active(tag_records, target_tag):
+    """
+    安全前置熔断保护（Docker Hub 维度）：
+    确认 Docker Hub 仓库中目标版本 Tag（如 v10.2.6）已存在且 tag_status == 'active'。
+    """
+    if not target_tag:
+        return False, "未指定目标版本 Tag，无法校验 Docker Hub 就绪状态"
+    for item in (tag_records or []):
+        if (item.get('name') or '').strip() == target_tag:
+            status = str(item.get('tag_status') or '').strip().lower()
+            images = item.get('images') or []
+            if status == 'active' or (status == '' and len(images) > 0):
+                return True, f"Docker Hub Tag {target_tag} 状态为 active (images={len(images)})"
+            return False, f"Docker Hub Tag {target_tag} 状态异常: tag_status={status or 'unknown'}"
+    return False, f"Docker Hub 尚未检测到目标版本 Tag {target_tag}"
+
+
+def query_dockerhub_tag_records(d_user="fyasshole", jwt=""):
+    """分页查询 Docker Hub 仓库全部 Tag 记录（公开仓库无 JWT 亦可读校验）。"""
+    records = []
+    url = f"https://hub.docker.com/v2/repositories/{d_user}/cubex/tags?page_size=100"
+    headers = {"Authorization": f"Bearer {jwt}"} if jwt else {}
+    while url:
+        req = urllib.request.Request(url, headers=headers)
+        with urllib.request.urlopen(req, timeout=15) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+            results = data.get("results", [])
+            records.extend(results)
+            if len(results) < 100:
+                break
+            url = data.get("next")
+    return records
+
+
+def run_readiness_fuse(expected_tag="", min_assets=MIN_RELEASE_ASSETS):
+    """执行双端前置熔断校验；任一未就绪立即阻断全部删除动作。"""
+    print(f"\n🔒 [PRE-FLIGHT FUSE] Verifying target release readiness (expected={expected_tag or 'latest'}, min_assets={min_assets})...")
+    all_releases = fetch_github_releases()
+    gh_ok, latest_tag, gh_reason = verify_latest_release_ready(all_releases, expected_tag=expected_tag, min_assets=min_assets)
+    print(f"   GitHub: {'PASS' if gh_ok else 'BLOCKED'} - {gh_reason}")
+    if not gh_ok:
+        return False, latest_tag, gh_reason
+
+    d_user = os.environ.get("DOCKERHUB_USERNAME") or "fyasshole"
+    jwt = ""
+    d_tok = get_dockerhub_token()
+    if d_tok:
+        try:
+            login_url = "https://hub.docker.com/v2/users/login/"
+            login_data = json.dumps({"username": d_user, "password": d_tok}).encode("utf-8")
+            login_req = urllib.request.Request(login_url, data=login_data, headers={"Content-Type": "application/json"})
+            with urllib.request.urlopen(login_req, timeout=15) as resp:
+                jwt = json.loads(resp.read().decode("utf-8"))["token"]
+        except Exception as e:
+            return False, latest_tag, f"Docker Hub 登录校验失败: {e}"
+
+    try:
+        dh_records = query_dockerhub_tag_records(d_user=d_user, jwt=jwt)
+    except Exception as e:
+        return False, latest_tag, f"Docker Hub Tag 查询失败: {e}"
+
+    dh_ok, dh_reason = verify_dockerhub_tag_active(dh_records, latest_tag)
+    print(f"   DockerHub: {'PASS' if dh_ok else 'BLOCKED'} - {dh_reason}")
+    if not dh_ok:
+        return False, latest_tag, dh_reason
+
+    return True, latest_tag, "双端前置熔断校验全部通过，准予执行旧版本清算"
+
+
+def plan_dockerhub_only_kept_tags(all_releases, pinned_tags=None, max_versions=MAX_VERSIONS):
+    """计算 --dockerhub-only 模式下应保留的 Docker Hub 版本标签列表（与全量模式保留语义一致：最新 max_versions + pinned）。"""
+    pinned = set(pinned_tags) if pinned_tags is not None else get_pinned_tags()
+    keep_rels, _, _ = plan_release_retention(all_releases, max_versions=max_versions, pinned_tags=pinned)
+    kept_tags = []
+    for r in keep_rels:
+        t = r.get("tag_name")
+        if t and t not in kept_tags:
+            kept_tags.append(t)
+    for p in sorted(pinned):
+        if p and p not in kept_tags:
+            kept_tags.append(p)
+    return kept_tags
+
+
 def main():
-    parser = argparse.ArgumentParser(description="CubeX 5-Version Retention Guard")
-    parser.add_argument("--dry-run", action="store_true", help="只读预演：打印保留、白名单跳过与拟删除列表，不执行任何删除操作")
-    parser.add_argument("--dockerhub-only", action="store_true", help="仅按 GitHub Releases 最新 5 版本同步清理 Docker Hub 历史标签")
+    parser = argparse.ArgumentParser(description="CubeX Strict 1-Version Retention Guard")
+    parser.add_argument("--dry-run", action="store_true", help="只读预演：打印保留、熔断状态与拟删除列表，不执行任何删除操作")
+    parser.add_argument("--dockerhub-only", action="store_true", help="仅按 GitHub Releases 最新 1 版本同步清理 Docker Hub 历史标签")
+    parser.add_argument("--skip-readiness-guard", action="store_true", help="仅限紧急修复/测试：跳过最新版 17 资产与 Docker Hub active 前置熔断校验")
     args = parser.parse_args()
 
     print("="*70)
@@ -378,14 +510,21 @@ def main():
     if args.dry_run:
         print("   [MODE: DRY-RUN 只读预演，绝不执行任何删除]")
     print("="*70)
+
+    expected_tag = get_protected_current_tag()
+    if not args.skip_readiness_guard:
+        try:
+            fused_ok, _, fuse_reason = run_readiness_fuse(expected_tag=expected_tag, min_assets=MIN_RELEASE_ASSETS)
+        except Exception as e:
+            fused_ok, fuse_reason = False, f"前置熔断校验异常: {e}"
+        if not fused_ok:
+            print(f"\n🛑 [FUSE TRIGGERED] 安全前置熔断已拦截清算操作，未删除任何历史版本！原因: {fuse_reason}")
+            if not args.dry_run:
+                sys.exit(2)
+
     if args.dockerhub_only:
         all_releases = fetch_github_releases()
-        keep_rels, _, _ = plan_release_retention(all_releases, max_versions=MAX_VERSIONS)
-        kept_tags = [r.get("tag_name") for r in keep_rels if r.get("tag_name")]
-        cur_tag = get_protected_current_tag()
-        if cur_tag and cur_tag not in kept_tags:
-            kept_tags.insert(0, cur_tag)
-            kept_tags = kept_tags[:MAX_VERSIONS]
+        kept_tags = plan_dockerhub_only_kept_tags(all_releases, max_versions=MAX_VERSIONS)
         prune_dockerhub_tags(kept_tags, dry_run=args.dry_run)
     else:
         kept_tags = prune_github_releases(dry_run=args.dry_run)

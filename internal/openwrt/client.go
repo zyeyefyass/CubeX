@@ -299,10 +299,25 @@ func (c *Client) runSSHCommand(cmd string) (string, error) {
 		sshPort = c.cfg.Port
 	}
 
+	kiAttempts := 0
 	sshConfig := &ssh.ClientConfig{
 		User: c.cfg.User,
 		Auth: []ssh.AuthMethod{
 			ssh.Password(c.cfg.Password),
+			ssh.KeyboardInteractive(func(user, instruction string, questions []string, echos []bool) ([]string, error) {
+				if len(questions) == 0 {
+					return nil, nil
+				}
+				kiAttempts++
+				if kiAttempts > 2 {
+					return nil, fmt.Errorf("too many keyboard-interactive attempts")
+				}
+				answers := make([]string, len(questions))
+				for i := range questions {
+					answers[i] = c.cfg.Password
+				}
+				return answers, nil
+			}),
 		},
 		HostKeyCallback: ssh.InsecureIgnoreHostKey(),
 		Timeout:         5 * time.Second,
@@ -348,8 +363,12 @@ func (c *Client) probeViaSSH() (*SystemInfo, error) {
 	script := `
 if [ -f /etc/openwrt_release ]; then
     cat /etc/openwrt_release
-else
-    echo "NOT_OPENWRT"
+fi
+if [ -f /etc/os-release ]; then
+    cat /etc/os-release
+fi
+if command -v uci >/dev/null 2>&1; then
+    echo "CUBEX_HAS_UCI=1"
 fi
 echo "---SPLIT---"
 uname -r
@@ -358,10 +377,14 @@ cat /proc/sys/kernel/hostname
 echo "---SPLIT---"
 cat /proc/meminfo | grep -E "MemTotal|MemFree"
 echo "---SPLIT---"
-if command -v fw4 >/dev/null 2>&1 || [ -f /etc/init.d/firewall ] && grep -q "fw4" /etc/init.d/firewall; then
+if command -v fw4 >/dev/null 2>&1 || [ -x /sbin/fw4 ] || ([ -f /etc/init.d/firewall ] && grep -q "fw4" /etc/init.d/firewall); then
     echo "firewall4"
 else
     echo "firewall3"
+fi
+echo "---SPLIT---"
+if command -v ubus >/dev/null 2>&1; then
+    ubus call system board 2>/dev/null || true
 fi
 `
 	out, err := c.runSSHCommand(script)
@@ -375,7 +398,20 @@ fi
 	}
 
 	lower0 := strings.ToLower(parts[0])
-	if strings.Contains(lower0, "not_openwrt") || (!strings.Contains(lower0, "openwrt") && !strings.Contains(lower0, "immortalwrt") && !strings.Contains(lower0, "lede") && !strings.Contains(lower0, "istoreos")) {
+	boardJSON := ""
+	if len(parts) >= 6 {
+		boardJSON = strings.TrimSpace(parts[5])
+	}
+	lowerCombined := lower0 + "\n" + strings.ToLower(boardJSON)
+	hasKnownDistro := strings.Contains(lowerCombined, "openwrt") ||
+		strings.Contains(lowerCombined, "immortalwrt") ||
+		strings.Contains(lowerCombined, "lede") ||
+		strings.Contains(lowerCombined, "istoreos") ||
+		strings.Contains(lowerCombined, "qwrt") ||
+		strings.Contains(lowerCombined, "x-wrt")
+	hasUCI := strings.Contains(parts[0], "CUBEX_HAS_UCI=1")
+
+	if !hasKnownDistro && !hasUCI {
 		return nil, fmt.Errorf("target host is not an OpenWrt system")
 	}
 
@@ -384,7 +420,17 @@ fi
 		FirewallVer: "firewall4",
 	}
 
-	if len(parts) >= 1 {
+	if boardJSON != "" {
+		var board struct {
+			Release struct {
+				Description string `json:"description"`
+			} `json:"release"`
+		}
+		if json.Unmarshal([]byte(boardJSON), &board) == nil && strings.TrimSpace(board.Release.Description) != "" {
+			info.Release = strings.TrimSpace(board.Release.Description)
+		}
+	}
+	if len(parts) >= 1 && info.Release == "OpenWrt" {
 		for _, line := range strings.Split(strings.TrimSpace(parts[0]), "\n") {
 			if strings.HasPrefix(line, "DISTRIB_DESCRIPTION=") {
 				info.Release = strings.Trim(strings.TrimPrefix(line, "DISTRIB_DESCRIPTION="), "\"'")

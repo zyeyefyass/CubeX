@@ -387,6 +387,7 @@ type Subscription struct {
 	Type              string    `json:"type" yaml:"type"` // clash / singbox / v2ray
 	Enabled           bool      `json:"enabled" yaml:"enabled"`
 	AutoUpdate        *bool     `json:"auto_update,omitempty" yaml:"auto_update,omitempty"`
+	DisabledNodes     []string  `json:"disabled_nodes,omitempty" yaml:"disabled_nodes,omitempty"`
 	NodeCount         int       `json:"node_count" yaml:"node_count"`
 	UsedBytes         int64     `json:"used_bytes" yaml:"used_bytes"`
 	TotalBytes        int64     `json:"total_bytes" yaml:"total_bytes"`
@@ -404,6 +405,74 @@ type Subscription struct {
 // Nil preserves backward-compatible true for legacy config.ir.json entries.
 func (s Subscription) IsAutoUpdateEnabled() bool {
 	return s.AutoUpdate == nil || *s.AutoUpdate
+}
+
+// BuildNodeDisableFingerprint 生成基于节点协议/主机/端口/凭证的内容指纹键（格式 "fp:<24hex>"），
+// 面向所有通用订阅且同宿同端口多节点零误伤，忽略节点展示名或延迟备注漂移。
+func BuildNodeDisableFingerprint(p ProxyNode) string {
+	return "fp:" + ComputeNodeContentFingerprint(p)
+}
+
+// stripSubPrefixForMatch 移除 "[订阅名] " 前缀以兼容精确展示名匹配。
+func stripSubPrefixForMatch(name, subName string) string {
+	t := strings.TrimSpace(name)
+	if subName != "" {
+		pfx := "[" + subName + "]"
+		if strings.HasPrefix(t, pfx) {
+			t = strings.TrimSpace(strings.TrimPrefix(t, pfx))
+		}
+	}
+	return t
+}
+
+// ShouldDisableNode reports whether node matches a persisted disabled entry in this subscription.
+func (s Subscription) ShouldDisableNode(p ProxyNode) bool {
+	if len(s.DisabledNodes) == 0 {
+		return false
+	}
+	fpKey := BuildNodeDisableFingerprint(p)
+	rawName := strings.TrimSpace(p.Name)
+	plainName := stripSubPrefixForMatch(rawName, s.Name)
+	for _, entry := range s.DisabledNodes {
+		e := strings.TrimSpace(entry)
+		if e == "" {
+			continue
+		}
+		if e == fpKey || (rawName != "" && e == rawName) || (plainName != "" && e == plainName) {
+			return true
+		}
+	}
+	return false
+}
+
+// SetNodeDisabled persists or clears a node's disabled state using its content fingerprint.
+func (s *Subscription) SetNodeDisabled(p ProxyNode, disabled bool) {
+	if s == nil {
+		return
+	}
+	fpKey := BuildNodeDisableFingerprint(p)
+	rawName := strings.TrimSpace(p.Name)
+	plainName := stripSubPrefixForMatch(rawName, s.Name)
+
+	next := make([]string, 0, len(s.DisabledNodes)+1)
+	seen := make(map[string]bool, len(s.DisabledNodes)+1)
+	for _, entry := range s.DisabledNodes {
+		e := strings.TrimSpace(entry)
+		if e == "" {
+			continue
+		}
+		if e == fpKey || (rawName != "" && e == rawName) || (plainName != "" && e == plainName) {
+			continue
+		}
+		if !seen[e] {
+			seen[e] = true
+			next = append(next, e)
+		}
+	}
+	if disabled && !seen[fpKey] {
+		next = append(next, fpKey)
+	}
+	s.DisabledNodes = next
 }
 
 // ProxyNode represents an outbound node in standard representation.
@@ -428,6 +497,7 @@ type ProxyNode struct {
 	DelayStatus    string         `json:"delay_status,omitempty" yaml:"delay_status,omitempty"` // ok, timeout, dns_failed, conn_refused, resource_limit, tls_failed, conn_reset, error
 	DelayText      string         `json:"delay_text,omitempty" yaml:"delay_text,omitempty"`     // 正常, 握手超时, DNS解析失败, 连接被拒, 系统资源受限, TLS握手异常, 连接重置, 连接异常
 	SubID          string         `json:"sub_id,omitempty" yaml:"sub_id,omitempty"`
+	Disabled       bool           `json:"disabled,omitempty" yaml:"disabled,omitempty"`
 	RawConfig      map[string]any `json:"raw_config,omitempty" yaml:"raw_config,omitempty"`
 }
 
@@ -510,7 +580,7 @@ func (ir *ConfigIR) NormalizeDefaults() {
 		ir.Network.TunMTU = def.Network.TunMTU
 	}
 	if strings.TrimSpace(ir.Network.TunStack) == "" {
-		ir.Network.TunStack = def.Network.TunStack
+		ir.Network.TunStack = "mixed"
 	}
 	if ir.Network.TProxyPort <= 0 {
 		ir.Network.TProxyPort = def.Network.TProxyPort
@@ -571,7 +641,7 @@ func NewDefaultIR() *ConfigIR {
 			TunInterface: "cubex-tun",
 			TunIPv4:      "172.19.0.1/30",
 			TunMTU:       1500,
-			TunStack:     "system",
+			TunStack:     "mixed",
 			TProxyPort:   7893,
 			MixedPort:    7890,
 			RedirPort:    7892,
@@ -802,6 +872,7 @@ func (ir *ConfigIR) Clone() *ConfigIR {
 				v := *sub.AutoUpdate
 				sCopy.AutoUpdate = &v
 			}
+			sCopy.DisabledNodes = append([]string(nil), sub.DisabledNodes...)
 			cp.Subscriptions[i] = sCopy
 		}
 	}

@@ -162,6 +162,15 @@ type MemoryGuard struct {
 	idleScavengeCount atomic.Uint64
 	lastScavengeMilli atomic.Int64
 	isWebUIActiveFunc func() bool
+	onPeriodicHook    func()
+}
+
+// SetPeriodicHook 注册随 3 分钟闲时巡检周期共同执行的轻量维护钩子（避免额外高频唤醒）。
+func (mg *MemoryGuard) SetPeriodicHook(fn func()) {
+	if mg == nil {
+		return
+	}
+	mg.onPeriodicHook = fn
 }
 
 // NewMemoryGuard 初始化内存护栏。
@@ -232,6 +241,9 @@ func (mg *MemoryGuard) StartIdleScavenger(ctx context.Context, interval time.Dur
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
+			if mg.onPeriodicHook != nil {
+				mg.onPeriodicHook()
+			}
 			// 仅当 Web UI 处于非活跃/无客户端连入/后台休眠态时，执行深度物理页归还
 			if mg.isWebUIActiveFunc == nil || !mg.isWebUIActiveFunc() {
 				var m runtime.MemStats

@@ -64,8 +64,8 @@ jobs:
         run: |
           mkdir -p bin/amd64 bin/arm64 bin/armv7 etc/rules data
 
-          MH_VER=$(python3 -c 'import json; d=json.load(open("meta.json")); print(d.get("core_versions", {}).get("mihomo", "v1.19.34"))')
-          SB_TAG=$(python3 -c 'import json; d=json.load(open("meta.json")); print(d.get("core_versions", {}).get("sing_box", "v1.14.7"))')
+          MH_VER=$(python3 -c 'import json; d=json.load(open("meta.json")); print(d.get("core_versions", {}).get("mihomo", "v1.19.35"))')
+          SB_TAG=$(python3 -c 'import json; d=json.load(open("meta.json")); print(d.get("core_versions", {}).get("sing_box", "v1.14.9"))')
           SB_VER="${SB_TAG#v}"
 
           echo "Downloading official Mihomo ${MH_VER} binaries (-compatible- amd64 + arm64 + armv7)..."

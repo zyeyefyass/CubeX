@@ -222,6 +222,9 @@ func SyncAllStrategyGroups(ir *ConfigIR) {
 	}
 
 	isProxyDisabled := func(p *ProxyNode) bool {
+		if p.Disabled {
+			return true
+		}
 		if p.SubID != "" && disabledSubIDs[p.SubID] {
 			return true
 		}

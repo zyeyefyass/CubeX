@@ -383,6 +383,7 @@ func (s *Server) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/v1/config/subscriptions/node/batch-add", s.handleNodeBatchAdd)
 
 	mux.HandleFunc("/api/v1/config/subscriptions/node/delete", s.handleNodeDelete)
+	mux.HandleFunc("/api/v1/config/subscriptions/node/toggle", s.handleNodeToggle)
 
 	mux.HandleFunc("/api/v1/engine/group/select", s.handleGroupSelect)
 
@@ -1243,6 +1244,19 @@ func (s *Server) handleUIState(w http.ResponseWriter, r *http.Request) {
 }
 
 
+func normalizeTunStack(raw string) (string, error) {
+	tunNorm := strings.ToLower(strings.TrimSpace(raw))
+	if tunNorm == "" {
+		return "mixed", nil
+	}
+	switch tunNorm {
+	case "system", "gvisor", "mixed":
+		return tunNorm, nil
+	default:
+		return "", fmt.Errorf("TUN 协议栈填写有误，仅支持 system、gvisor 或 mixed")
+	}
+}
+
 func (s *Server) handleConfigIR(w http.ResponseWriter, r *http.Request) {
 
 	if r.Method == http.MethodGet {
@@ -1257,6 +1271,57 @@ func (s *Server) handleConfigIR(w http.ResponseWriter, r *http.Request) {
 
 	}
 
+	if r.Method == http.MethodPatch {
+
+		r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
+
+		var patchReq struct {
+			TunStack string `json:"tun_stack"`
+			Network  *struct {
+				TunStack string `json:"tun_stack"`
+			} `json:"network"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&patchReq); err != nil {
+			sendJSONError(w, http.StatusBadRequest, "请求参数格式有误: "+err.Error())
+			return
+		}
+		rawStack := patchReq.TunStack
+		if patchReq.Network != nil && strings.TrimSpace(patchReq.Network.TunStack) != "" {
+			rawStack = patchReq.Network.TunStack
+		}
+		tunNorm, err := normalizeTunStack(rawStack)
+		if err != nil {
+			sendJSONError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+
+		s.subSyncMu.Lock()
+		curIR := s.engMgr.GetIR()
+		if curIR == nil {
+			s.subSyncMu.Unlock()
+			sendJSONError(w, http.StatusInternalServerError, "系统配置尚未初始化")
+			return
+		}
+		curIR.Network.TunStack = tunNorm
+		curIR.UpdatedAt = time.Now()
+		err = s.engMgr.UpdateIRWithErr(curIR)
+		s.subSyncMu.Unlock()
+		if err != nil {
+			sendJSONError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		s.syncKernelFastPath(curIR)
+
+		sendJSON(w, map[string]any{
+			"ok":         true,
+			"status":     "saved",
+			"tun_stack":  tunNorm,
+			"updated_at": curIR.UpdatedAt,
+		})
+		return
+
+	}
+
 	if r.Method == http.MethodPut || r.Method == http.MethodPost {
 
 		r.Body = http.MaxBytesReader(w, r.Body, 10<<20)
@@ -1265,7 +1330,7 @@ func (s *Server) handleConfigIR(w http.ResponseWriter, r *http.Request) {
 
 		if err := json.NewDecoder(r.Body).Decode(&newIR); err != nil {
 
-			http.Error(w, err.Error(), http.StatusBadRequest)
+			sendJSONError(w, http.StatusBadRequest, "配置 JSON 解析失败: "+err.Error())
 
 			return
 
@@ -1274,19 +1339,26 @@ func (s *Server) handleConfigIR(w http.ResponseWriter, r *http.Request) {
 		if newIR.Network.MixedPort < 1 || newIR.Network.MixedPort > 65535 ||
 			newIR.Network.DNSPort < 1 || newIR.Network.DNSPort > 65535 ||
 			newIR.Network.ClashAPIPort < 1 || newIR.Network.ClashAPIPort > 65535 {
-			http.Error(w, "端口范围填写有误，请检查后重试", http.StatusBadRequest)
+			sendJSONError(w, http.StatusBadRequest, "端口范围填写有误，请检查后重试")
 			return
 		}
 		newIR.Meta.ActiveEngine = schema.NormalizeEngineType(newIR.Meta.ActiveEngine)
 		if newIR.Meta.ActiveEngine != "" &&
 			newIR.Meta.ActiveEngine != schema.EngineMihomo &&
 			newIR.Meta.ActiveEngine != schema.EngineSingbox {
-			http.Error(w, "内核类型填写有误，仅支持 sing-box 或 Mihomo", http.StatusBadRequest)
+			sendJSONError(w, http.StatusBadRequest, "内核类型填写有误，仅支持 sing-box 或 Mihomo")
 			return
 		}
+		tunNorm, err := normalizeTunStack(newIR.Network.TunStack)
+		if err != nil {
+			sendJSONError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		newIR.Network.TunStack = tunNorm
 
 		newIR.UpdatedAt = time.Now()
 
+		s.subSyncMu.Lock()
 		if newIR.UserOverrides != nil && s.userOverrideMgr != nil {
 			_ = s.userOverrideMgr.UpdateSpec(compiler.UserOverrideSpec{
 				ForceDirectDomains: newIR.UserOverrides.ForceDirectDomains,
@@ -1295,19 +1367,21 @@ func (s *Server) handleConfigIR(w http.ResponseWriter, r *http.Request) {
 			})
 		}
 
-		if err := s.engMgr.UpdateIRWithErr(&newIR); err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
+		err = s.engMgr.UpdateIRWithErr(&newIR)
+		s.subSyncMu.Unlock()
+		if err != nil {
+			sendJSONError(w, http.StatusInternalServerError, err.Error())
 			return
 		}
 		s.syncKernelFastPath(&newIR)
 
-		sendJSON(w, map[string]any{"status": "saved", "updated_at": newIR.UpdatedAt})
+		sendJSON(w, map[string]any{"ok": true, "status": "saved", "updated_at": newIR.UpdatedAt})
 
 		return
 
 	}
 
-	http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+	sendJSONError(w, http.StatusMethodNotAllowed, "method not allowed")
 
 }
 

@@ -18,8 +18,8 @@ const (
 	DefaultFakeIPRange   = "198.18.0.0/15"
 	DefaultFakeIPv6Range = "fc00::/18"
 
-	DefaultSingBoxVersion = "v1.14.8"
-	DefaultMihomoVersion  = "v1.19.34"
+	DefaultSingBoxVersion = "v1.14.9"
+	DefaultMihomoVersion  = "v1.19.35"
 )
 
 // MetaCoreVersions 从 meta.json 单一真源读取当前随包对齐的双核版本，缺失时安全回退默认版本。

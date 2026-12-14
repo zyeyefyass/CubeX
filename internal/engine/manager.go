@@ -55,7 +55,93 @@ import (
 var (
 	ansiStripRegex  = regexp.MustCompile(`\x1b\[[0-9;]*[a-zA-Z]|\x1b\].*?\x07`)
 	conntrackExecMu sync.Mutex
+
+	corePipeMu       sync.Mutex
+	corePipeDedupMap = make(map[string]*corePipeThrottleEntry)
 )
+
+type corePipeThrottleEntry struct {
+	lastEmit   time.Time
+	suppressed int
+}
+
+const (
+	corePipeThrottleWindow = 30 * time.Second
+	corePipeThrottleMaxCap = 128
+)
+
+var pipeDigitsRegex = regexp.MustCompile(`\d+`)
+
+// shouldEmitCorePipeLine 对内核 stdout/stderr 透传行按 30 秒时间窗去重合并，防止异常死循环刷爆宿主日志。
+func shouldEmitCorePipeLine(pipeType, cleanLine string) (emit bool, suppressed int) {
+	sig := pipeType + "|" + pipeDigitsRegex.ReplaceAllString(strings.TrimSpace(cleanLine), "#")
+	if len(sig) > 160 {
+		sig = sig[:160]
+	}
+	now := time.Now()
+	corePipeMu.Lock()
+	defer corePipeMu.Unlock()
+
+	if entry, ok := corePipeDedupMap[sig]; ok {
+		if now.Sub(entry.lastEmit) < corePipeThrottleWindow {
+			entry.suppressed++
+			return false, 0
+		}
+		sup := entry.suppressed
+		entry.lastEmit = now
+		entry.suppressed = 0
+		return true, sup
+	}
+
+	if len(corePipeDedupMap) >= corePipeThrottleMaxCap {
+		for k, e := range corePipeDedupMap {
+			if now.Sub(e.lastEmit) >= corePipeThrottleWindow || len(corePipeDedupMap) >= corePipeThrottleMaxCap {
+				delete(corePipeDedupMap, k)
+				if len(corePipeDedupMap) < corePipeThrottleMaxCap {
+					break
+				}
+			}
+		}
+	}
+	corePipeDedupMap[sig] = &corePipeThrottleEntry{lastEmit: now}
+	return true, 0
+}
+
+// ExtractDryRunErrorLine 从 mihomo -t / sing-box check 的失败输出中提取最核心 1 行可诊断报错并做基础脱敏。
+func ExtractDryRunErrorLine(raw string) string {
+	raw = ansiStripRegex.ReplaceAllString(raw, "")
+	raw = scrubDiagLogLine(raw)
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return ""
+	}
+	var fallback string
+	for _, line := range strings.Split(raw, "\n") {
+		l := strings.TrimSpace(line)
+		if l == "" {
+			continue
+		}
+		if fallback == "" {
+			fallback = l
+		}
+		lower := strings.ToLower(l)
+		if strings.Contains(lower, "fatal") ||
+			strings.Contains(lower, "not found") ||
+			strings.Contains(lower, "error") ||
+			strings.Contains(lower, "invalid") ||
+			strings.Contains(lower, "failed") ||
+			strings.Contains(lower, "parse") {
+			if len(l) > 220 {
+				l = l[:220] + "..."
+			}
+			return l
+		}
+	}
+	if len(fallback) > 220 {
+		fallback = fallback[:220] + "..."
+	}
+	return fallback
+}
 
 // CoreLifecycleState defines the standardized state machine for dual-engine lifecycle management.
 type CoreLifecycleState string
@@ -1183,14 +1269,20 @@ func (m *Manager) streamLogPipeWithDiag(eng schema.EngineType, pipeType string, 
 			m.writeDiagLog(level, module, cleanLine)
 		}
 
-		if pipeType == "stderr" {
-
-			fmt.Fprintln(os.Stderr, line)
-
-		} else {
-
-			fmt.Fprintln(os.Stdout, line)
-
+		if emit, suppressed := shouldEmitCorePipeLine(pipeType, cleanLine); emit {
+			if pipeType == "stderr" {
+				if suppressed > 0 {
+					fmt.Fprintf(os.Stderr, "[EnginePipe] (过去30s已合并 %d 条重复stderr) %s\n", suppressed, line)
+				} else {
+					fmt.Fprintln(os.Stderr, line)
+				}
+			} else {
+				if suppressed > 0 {
+					fmt.Fprintf(os.Stdout, "[EnginePipe] (过去30s已合并 %d 条重复stdout) %s\n", suppressed, line)
+				} else {
+					fmt.Fprintln(os.Stdout, line)
+				}
+			}
 		}
 
 		// Strip redundant timestamp & level prefix from sing-box lines
@@ -1469,11 +1561,14 @@ func (m *Manager) dryRunCheck(eng schema.EngineType, binPath, etcDir, configPath
 	}
 
 	if err != nil {
+		coreLine := ExtractDryRunErrorLine(outStr)
+		if coreLine == "" {
+			coreLine = outStr
+		}
+		m.log("ERROR", engTag, fmt.Sprintf("内核预检失败: %s (%v)", coreLine, err))
+		m.writeDiagLog("ERROR", engTag, fmt.Sprintf("内核预检失败: %s (%v)", coreLine, err))
 
-		m.log("ERROR", engTag, fmt.Sprintf("内核预检失败: %s (%v)", outStr, err))
-		m.writeDiagLog("ERROR", engTag, fmt.Sprintf("内核预检失败: %s (%v)", outStr, err))
-
-		return fmt.Errorf("%s dry-run failed: %s (%w)", eng, outStr, err)
+		return fmt.Errorf("%s dry-run failed: %s (%w)", eng, coreLine, err)
 
 	}
 

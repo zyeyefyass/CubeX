@@ -450,7 +450,41 @@ depend() {
     need net
     after firewall
 }
+
+start_pre() {
+    rm -f "$INSTALL_DIR"/etc/cubex-tmp-* "$INSTALL_DIR"/data/cubex-tmp-* "${NATIVE_STORE_DIR}"/data/cubex-tmp-* 2>/dev/null || true
+    local _buf_dir="/dev/shm"
+    [ -d "\$_buf_dir" ] && [ -w "\$_buf_dir" ] || _buf_dir="/tmp"
+    local _lf _sz _tmp
+    for _lf in /var/log/cubex.log /var/log/cubex.err; do
+        [ -f "\$_lf" ] || continue
+        _sz=\$(wc -c < "\$_lf" 2>/dev/null || echo 0)
+        case "\$_sz" in ''|*[!0-9]*) _sz=0 ;; esac
+        if [ "\$_sz" -gt 10485760 ]; then
+            _tmp="\${_buf_dir}/cubex_log_trim_\$\$"
+            if tail -c 1048576 "\$_lf" > "\$_tmp" 2>/dev/null && cat "\$_tmp" > "\$_lf" 2>/dev/null; then
+                :
+            else
+                : > "\$_lf" 2>/dev/null || true
+            fi
+            rm -f "\$_tmp" 2>/dev/null || true
+        fi
+    done
+    return 0
+}
 EOF
+            if [ -d /etc/logrotate.d ]; then
+                cat << 'LR_EOF' > /etc/logrotate.d/cubex
+/var/log/cubex.log /var/log/cubex.err {
+    maxsize 10M
+    rotate 2
+    missingok
+    notifempty
+    compress
+    copytruncate
+}
+LR_EOF
+            fi
             chmod 755 /etc/init.d/cubex
             command -v rc-update >/dev/null 2>&1 && rc-update add cubex default >/dev/null 2>&1 || true
             command -v rc-service >/dev/null 2>&1 && { rc-service cubex restart >/dev/null 2>&1 || rc-service cubex start >/dev/null 2>&1 || true; }

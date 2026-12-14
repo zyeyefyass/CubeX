@@ -702,6 +702,68 @@
         </div>
       </div>
 
+      <!-- TUN 透明接管协议栈编排 (v10.2.6 新增：双核统一校验切换) -->
+      <form @submit.prevent="submitTunStack" class="p-5 sm:p-6 cbx-card transition-all duration-300 space-y-4">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div class="flex items-center gap-3 min-w-0">
+            <div class="w-10 h-10 cbx-sub-card flex items-center justify-center shrink-0" style="color: var(--cbx-accent-fg);">
+              <CbxIcon name="bolt" :size="20" />
+            </div>
+            <div class="min-w-0">
+              <h4 class="text-sm sm:text-base font-extrabold cbx-text-main tracking-wide flex items-center gap-2 flex-wrap">
+                <span>TUN 透明接管协议栈</span>
+                <span class="cbx-dot-badge font-mono">
+                  <span class="cbx-dot" style="background: var(--cbx-ok-fg);"></span>
+                  <span>当前: {{ selectedTunStack }}</span>
+                </span>
+              </h4>
+              <p id="tun-stack-desc" class="text-xs cbx-text-sub mt-0.5 font-medium">
+                双核（Mihomo × sing-box）统一生效 · 空值默认 mixed，保存配置后点击「平滑热重载」即时生效
+              </p>
+            </div>
+          </div>
+          <button
+            type="submit"
+            :disabled="app.savingTunStack"
+            class="px-4 py-2 rounded-xl cbx-btn-primary text-xs font-bold transition flex items-center justify-center gap-2 shrink-0 cursor-pointer disabled:opacity-50"
+          >
+            <CbxIcon v-if="app.savingTunStack" name="refresh" :size="14" class="animate-spin" />
+            <CbxIcon v-else name="check" :size="14" />
+            <span>{{ app.savingTunStack ? '保存配置中...' : '保存协议栈' }}</span>
+          </button>
+        </div>
+
+        <fieldset aria-describedby="tun-stack-desc" class="grid grid-cols-1 md:grid-cols-3 gap-3">
+          <legend class="sr-only">选择 TUN 透明接管协议栈</legend>
+          <label
+            v-for="opt in tunStackOptions"
+            :key="opt.value"
+            :for="`tun-stack-${opt.value}`"
+            class="p-3.5 rounded-xl border transition-all cursor-pointer flex items-start gap-3 select-none"
+            :class="selectedTunStack === opt.value ? 'cbx-badge-info ring-1 ring-sky-400/50' : 'cbx-sub-card hover:border-sky-400/50'"
+          >
+            <input
+              :id="`tun-stack-${opt.value}`"
+              v-model="selectedTunStack"
+              type="radio"
+              name="tun_stack"
+              :value="opt.value"
+              :aria-describedby="`tun-stack-hint-${opt.value}`"
+              class="mt-0.5 accent-sky-500 cursor-pointer"
+            />
+            <div class="min-w-0 space-y-1">
+              <div class="text-xs font-extrabold cbx-text-main flex items-center gap-1.5 flex-wrap">
+                <span class="font-mono uppercase">{{ opt.value }}</span>
+                <span v-if="opt.badge" class="text-[11px] px-1.5 py-0.2 rounded cbx-badge-ok border font-sans">{{ opt.badge }}</span>
+              </div>
+              <p :id="`tun-stack-hint-${opt.value}`" class="text-[11px] cbx-text-sub leading-relaxed">
+                {{ opt.desc }}
+              </p>
+            </div>
+          </label>
+        </fieldset>
+      </form>
+
       <!-- 第二层：日常运维与安全（等高双栏 Bento，零底栏红字重置区） -->
       <div class="grid grid-cols-1 lg:grid-cols-2 gap-5 items-stretch pt-2">
         <!-- 左栏：配置备份与维保 -->
@@ -818,11 +880,39 @@
 </template>
 
 <script setup>
-import { inject, ref } from 'vue'
+import { inject, ref, watch } from 'vue'
 import CbxIcon from '../CbxIcon.vue'
 
 const app = inject('cubexApp')
 const refreshingHW = ref(false)
+const tunStackOptions = [
+  {
+    value: 'mixed',
+    badge: '默认推荐',
+    desc: 'TCP 走系统内核态 + UDP 走 gVisor 用户态，兼顾高吞吐与 NAT/游戏低延迟兼容。'
+  },
+  {
+    value: 'system',
+    desc: 'TCP 与 UDP 全走系统内核协议栈，CPU 占用最低、性能最佳，适合大带宽千兆转发。'
+  },
+  {
+    value: 'gvisor',
+    desc: '全量用户态网络栈，无惧复杂容器/无特权环境网卡权限限制，兼容性最稳妥。'
+  }
+]
+const selectedTunStack = ref(app?.ir?.network?.tun_stack || 'mixed')
+watch(() => app?.ir?.network?.tun_stack, (val) => {
+  if (val && ['system', 'gvisor', 'mixed'].includes(val)) {
+    selectedTunStack.value = val
+  }
+}, { immediate: true })
+
+async function submitTunStack() {
+  if (app && typeof app.saveTunStackSetting === 'function') {
+    await app.saveTunStackSetting(selectedTunStack.value)
+  }
+}
+
 const systemAdvancedOpen = ref((() => {
   try {
     return localStorage.getItem('cubex_system_advanced_open') === 'true'

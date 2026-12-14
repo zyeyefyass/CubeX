@@ -6,9 +6,76 @@ import (
 	"net"
 	"strconv"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/zyeyefyass/CubeX/internal/schema"
 )
+
+var (
+	compilerStatMu       sync.Mutex
+	compilerStatThrottle = make(map[string]compilerStatThrottleEntry)
+)
+
+type compilerStatThrottleEntry struct {
+	sig    string
+	logged time.Time
+}
+
+// ShouldLogCompilerStat 对高频编译统计日志按 {tag, signature} 进行 60s 指纹去重节流，
+// 防止后台预热或异常重连期间反复打印同一摘要撑爆 OpenRC 日志文件。
+func ShouldLogCompilerStat(tag, signature string) bool {
+	now := time.Now()
+	compilerStatMu.Lock()
+	defer compilerStatMu.Unlock()
+
+	if prev, ok := compilerStatThrottle[tag]; ok {
+		if prev.sig == signature && now.Sub(prev.logged) < 60*time.Second {
+			return false
+		}
+	}
+	if len(compilerStatThrottle) >= 32 {
+		for k, v := range compilerStatThrottle {
+			if now.Sub(v.logged) >= 60*time.Second || len(compilerStatThrottle) >= 32 {
+				delete(compilerStatThrottle, k)
+				if len(compilerStatThrottle) < 32 {
+					break
+				}
+			}
+		}
+	}
+	compilerStatThrottle[tag] = compilerStatThrottleEntry{sig: signature, logged: now}
+	return true
+}
+
+// NormalizeGeoRuleValue 剥离第三方导入或自定义规则中的 rule-set:/geosite:/geoip: 前缀，
+// 防止编译器将前缀原样拼入 GEOSITE/rule_set 指令导致 Mihomo / sing-box 校验崩溃。
+func NormalizeGeoRuleValue(raw string) string {
+	val := strings.TrimSpace(raw)
+	for {
+		lower := strings.ToLower(val)
+		switch {
+		case strings.HasPrefix(lower, "rule-set:"):
+			val = strings.TrimSpace(val[len("rule-set:"):])
+		case strings.HasPrefix(lower, "ruleset:"):
+			val = strings.TrimSpace(val[len("ruleset:"):])
+		case strings.HasPrefix(lower, "geosite:"):
+			val = strings.TrimSpace(val[len("geosite:"):])
+		case strings.HasPrefix(lower, "geoip:"):
+			val = strings.TrimSpace(val[len("geoip:"):])
+		default:
+			return val
+		}
+	}
+}
+
+// IsSafeGeoRuleName 校验规范化后的规则集名是否安全（不含冒号、空白、路径斜杠或控制字符）。
+func IsSafeGeoRuleName(val string) bool {
+	if val == "" {
+		return false
+	}
+	return !strings.ContainsAny(val, ": \t\r\n/\\")
+}
 
 // SanitizeIR runs a fault-tolerant sandbox cleaning pipeline over the IR.
 // It detects, cleans, and discards any illegal, corrupt, or broken third-party rules and proxy entries,
@@ -73,6 +140,12 @@ func SanitizeIR(ir *schema.ConfigIR) {
 			// Domain must not contain whitespace, unprintable characters, or invalid symbols
 			if strings.ContainsAny(trimmedVal, " \t\r\n/\\@!#$%^&*()=+~`\"'<>?") {
 				log.Printf("[RuleSanitizer] Dropped invalid domain syntax: %s", trimmedVal)
+				isValid = false
+			}
+		case "geosite", "geoip", "rule_set", "rule-set":
+			trimmedVal = NormalizeGeoRuleValue(trimmedVal)
+			if !IsSafeGeoRuleName(trimmedVal) {
+				log.Printf("[RuleSanitizer] Dropped malformed geo/rule-set rule: %s (type=%s)", r.Value, rType)
 				isValid = false
 			}
 		}
@@ -198,7 +271,7 @@ func FilterIPv6LiteralNodes(nodes []schema.ProxyNode) []schema.ProxyNode {
 		}
 		filtered = append(filtered, p)
 	}
-	if dropped > 0 {
+	if dropped > 0 && ShouldLogCompilerStat("IPv6Guard", strconv.Itoa(dropped)) {
 		log.Printf("[IPv6Guard] IPv6 disabled: filtered %d pure IPv6 literal proxy node(s)", dropped)
 	}
 	return filtered
@@ -235,6 +308,9 @@ func sanitizeAndDeduplicateNodesWithIR(nodes []schema.ProxyNode, ir *schema.Conf
 	nameSet := make(map[string]bool)
 
 	for _, p := range nodes {
+		if p.Disabled {
+			continue
+		}
 		p.Name = strings.TrimSpace(p.Name)
 		p.Server = strings.TrimSpace(p.Server)
 

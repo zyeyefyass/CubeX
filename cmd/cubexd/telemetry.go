@@ -1026,17 +1026,24 @@ func (s *Server) handleSystemLatency(w http.ResponseWriter, r *http.Request) {
 				}
 				defer pTr.CloseIdleConnections()
 				probeClient = &http.Client{
-					Timeout:   2800 * time.Millisecond,
+					Timeout:   4500 * time.Millisecond,
 					Transport: pTr,
 				}
 			}
 		}
 
-		tStart := time.Now()
-		reqT, reqErr := http.NewRequestWithContext(r.Context(), http.MethodGet, targetURL.String(), nil)
 		targetOK := false
 		targetMs := 0
-		if reqErr == nil {
+		maxAttempts := 1
+		if !isDirectTarget {
+			maxAttempts = 2
+		}
+		for attempt := 0; attempt < maxAttempts; attempt++ {
+			tStart := time.Now()
+			reqT, reqErr := http.NewRequestWithContext(r.Context(), http.MethodGet, targetURL.String(), nil)
+			if reqErr != nil {
+				break
+			}
 			reqT.Header.Set("User-Agent", "Mozilla/5.0 (CubeX-Probe)")
 			reqT.Header.Set("Range", "bytes=0-0")
 			respT, doErr := probeClient.Do(reqT)
@@ -1049,6 +1056,12 @@ func (s *Server) handleSystemLatency(w http.ResponseWriter, r *http.Request) {
 					targetOK = true
 				}
 				netutil.DrainAndCloseBody(respT)
+				if targetOK {
+					break
+				}
+			}
+			if r.Context().Err() != nil {
+				break
 			}
 		}
 		sendJSON(w, map[string]any{

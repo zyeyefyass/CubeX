@@ -70,6 +70,9 @@ func hasUsableProxyNodes(ir *schema.ConfigIR) bool {
 		return false
 	}
 	for _, p := range ir.Proxies {
+		if p.Disabled || strings.EqualFold(p.Type, "direct") || strings.EqualFold(p.Type, "block") || strings.EqualFold(p.Type, "reject") {
+			continue
+		}
 		if strings.TrimSpace(p.Server) != "" && p.Port > 0 {
 			return true
 		}

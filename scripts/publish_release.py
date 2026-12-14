@@ -66,15 +66,15 @@ TAG = get_tag()
 
 RELEASE_TITLE = f"CubeX {TAG}"
 
-RELEASE_BODY = f"""## CubeX {TAG} 随身同源配置导出、防爆破令牌门禁、OpenWrt fw4 精准自愈与 UI 打磨更新
+RELEASE_BODY = f"""## CubeX {TAG} 日志原地裁剪、双核 v1.19.35/v1.14.9 对齐、单节点指纹禁用与 TUN 协议栈切换
 
-本次更新新增免装私有全家桶的「随身同源配置导出」（四端链接与离线扫码即连）、高强度防爆破令牌门禁、OpenWrt / ImmortalWrt `fw4` 按区域名精确转发自愈，并进一步打磨徽章重叠与字号底线，老用户可在控制台直接在线升级。
+本次更新带来存储与日志防满盘原地自愈、内置双核稳定版对齐、规则与协议字段深度净化、单节点内容指纹禁用全链路同步以及系统设置 `TUN 协议栈` 切换等重要增强，并自本版起全平台正式切换为「仅保留最新 1 个正式版」存留门禁，老用户可在控制台直接在线升级。
 
 ### 本版更新重点
-* **免装私有全家桶的「随身同源配置导出」**：一键生成 `Mihomo`、`sing-box v1.14+`、`Karing` 与 `Shadowrocket` 四端便携配置链接与 V1–V10 离线 SVG 二维码；自动剥离网关透明劫持、内部探测槽与本地级联节点，内置回家连 Wi-Fi 局域网直连防环路与公共 DNS，配合同源 `.mrs/.srs` 规则分发（支持编辑反代域名并引导家用 Wi-Fi 先缓存、外出 5G 秒开）。
-* **随身导出高强度安全防护**：采用 256-bit 高熵随机令牌与常量时间比较鉴权，拒绝公网伪造 `X-Forwarded-For` 绕过限流；连续 5 次错码自动触发 `HTTP 429` 冷却锁定；支持控制台一键轮换吊销旧令牌，并对非局域网明文 HTTP 链接发出高危预警。
-* **OpenWrt / ImmortalWrt `.run` 离线包 `fw4` 跨区转发精准自愈**：按 `lan` 区域精确匹配定位并先备份后修改（严禁盲改 `@zone[0]`），根治下挂终端 `198.18.0.0/15` 端口不可达问题，卸载自动精准回滚并接入体检一键代修。
-* **前端细节打磨**：修复 `DIRECT` 内联徽章重叠遮挡问题，全站彻底清零 `<11px` 极小字号。
+* **存储防爆破与日志原地裁剪**：PVE LXC 默认磁盘调整至 `4GB`；OpenRC 重启前自动清理孤立临时文件并对超 `10 MiB` 日志经内存盘原地裁剪保留尾部 `1 MiB`（保持原 inode 不变）；运行期 3 分钟自动巡检并对超 `15 MiB` 或磁盘余量 `< 100 MiB` 日志原地截断，配合 `30s` 内核错行合并与 `60s` 编译器统计去重，根治日志撑爆引导盘。
+* **双核稳定版对齐与规则/协议深度净化**：内置三架构内核同步对齐 `Mihomo v1.19.35` 与 `sing-box v1.14.9`；统一剥离 `GEOSITE/RULE-SET` 冗余 `rule-set:/geosite:/geoip:` 前缀并核验双核规则集，清理 `VLESS` 残留 `alterId`/`cipher: auto` 与 `AnyTLS` 冗余 `servername` 并透传 `ALPN`；`dry-run` 与双核切换失败直透真实脱敏定位行。
+* **单节点指纹禁用、纯 IPv6 标识与交互打磨**：支持单节点按内容指纹禁用（贯穿网关双核、测速、`Top 3` 抽检与四格式随身导出，换链/回退不复活并修复并发写覆盖与深拷贝隔离）；新增仅 `AAAA` 无 `A` 记录域名「仅 IPv6」提示；策略切区弹窗确认与选中高亮/最快徽章解耦，系统设置新增 `TUN 协议栈`（`mixed`/`system`/`gvisor`）局部 `PATCH` 保存与全端 JSON 报错透传。
+* **OpenWrt 联合识别与全平台 1 版本留存新政**：补齐 OpenWrt SSH 交互认证与 `uci + fw4/fw3` 联合识别；自本版起 `enforce_10_version_retention.py` 切换为仅留存最新 1 个正式版并自带 17 项资产与 Docker Hub 激活前置熔断校验。
 
 ---
 
@@ -479,10 +479,10 @@ def main(skip_retention: bool = False):
     if skip_retention:
         print("\n⏸️ 已按 --skip-retention 跳过本次存留清理，请待 Docker Hub 多架构标签就绪后再执行 enforce_10_version_retention.py。")
     else:
-        print("\n🧹 执行全平台 10 周期存留红线清算...")
+        print("\n🧹 执行全平台最新 1 版本存留红线清算...")
         enforce_script = SCRIPT_DIR / "enforce_10_version_retention.py"
         subprocess.run([sys.executable, str(enforce_script)], check=True, timeout=120)
-        print("✅ 10 周期存留红线清算完成！发布流程圆满收官！")
+        print("✅ 最新 1 版本存留红线清算完成！发布流程圆满收官！")
 
 
 DOCKERHUB_MAX_BYTES = 25000

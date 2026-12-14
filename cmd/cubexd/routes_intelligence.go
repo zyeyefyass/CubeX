@@ -291,6 +291,15 @@ func (s *Server) handleProxyBurstSpeedtest(w http.ResponseWriter, r *http.Reques
 		}
 	}
 
+	if targetNode.Disabled {
+		sendJSON(w, map[string]any{
+			"ok":     false,
+			"error":  "该节点已禁用，请先启用后再进行吞吐抽检",
+			"status": "disabled",
+		})
+		return
+	}
+
 	prober := s.ensureBandwidthProber()
 	probeRes := s.testNodeRealDelayFresh(targetNode, clashPort, clashSecret)
 	probeDelay := probeRes.Delay
@@ -416,7 +425,7 @@ func (s *Server) collectGroupTopBandwidthCandidates(ir *schema.ConfigIR, groupNa
 		}
 		if p, ok := proxyByName[name]; ok && !seenNodes[name] {
 			seenNodes[name] = true
-			if p.Type == "direct" || p.Type == "block" || p.Type == "reject" || isSelfLoopbackProxyTarget(p, ir.Network.ClashAPIPort, ir) {
+			if p.Disabled || p.Type == "direct" || p.Type == "block" || p.Type == "reject" || isSelfLoopbackProxyTarget(p, ir.Network.ClashAPIPort, ir) {
 				return
 			}
 			collected = append(collected, p)

@@ -1141,6 +1141,127 @@ func (s *Server) handleNodeDelete(w http.ResponseWriter, r *http.Request) {
 
 }
 
+func applySubDisabledState(sub schema.Subscription, node *schema.ProxyNode) {
+	if node == nil {
+		return
+	}
+	node.Disabled = sub.ShouldDisableNode(*node)
+	if node.Disabled {
+		node.Delay = 0
+		node.DelayStatus = "disabled"
+		node.DelayText = "已禁用"
+	}
+}
+
+func (s *Server) handleNodeToggle(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		sendJSONError(w, http.StatusMethodNotAllowed, "请求方法不支持，请使用 POST")
+		return
+	}
+
+	var req struct {
+		Name     string `json:"name"`
+		NodeName string `json:"node_name"`
+		SubID    string `json:"sub_id"`
+		Disabled *bool  `json:"disabled"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		sendJSONError(w, http.StatusBadRequest, "请求参数 JSON 解析失败: "+err.Error())
+		return
+	}
+
+	targetName := strings.TrimSpace(req.Name)
+	if targetName == "" {
+		targetName = strings.TrimSpace(req.NodeName)
+	}
+	if targetName == "" {
+		sendJSONError(w, http.StatusBadRequest, "节点名称不能为空")
+		return
+	}
+	reqSubID := strings.TrimSpace(req.SubID)
+
+	s.subSyncMu.Lock()
+	ir := s.engMgr.GetIR()
+	if ir == nil {
+		s.subSyncMu.Unlock()
+		sendJSONError(w, http.StatusInternalServerError, "系统配置尚未初始化")
+		return
+	}
+
+	foundIdx := -1
+	for i, p := range ir.Proxies {
+		if p.Name == targetName && (reqSubID == "" || p.SubID == reqSubID) {
+			foundIdx = i
+			break
+		}
+	}
+	if foundIdx < 0 && reqSubID == "custom" {
+		for i, p := range ir.Proxies {
+			if p.Name == targetName && p.SubID == "" {
+				foundIdx = i
+				break
+			}
+		}
+	}
+	if foundIdx < 0 {
+		s.subSyncMu.Unlock()
+		sendJSONError(w, http.StatusNotFound, fmt.Sprintf("未找到目标节点: %s", targetName))
+		return
+	}
+
+	nextDisabled := !ir.Proxies[foundIdx].Disabled
+	if req.Disabled != nil {
+		nextDisabled = *req.Disabled
+	}
+	ir.Proxies[foundIdx].Disabled = nextDisabled
+	if nextDisabled {
+		ir.Proxies[foundIdx].Delay = 0
+		ir.Proxies[foundIdx].DelayStatus = "disabled"
+		ir.Proxies[foundIdx].DelayText = "已禁用"
+		s.delayCacheMu.Lock()
+		if s.delayCache != nil {
+			delete(s.delayCache, ir.Proxies[foundIdx].Name)
+		}
+		s.delayCacheMu.Unlock()
+	} else if ir.Proxies[foundIdx].DelayStatus == "disabled" {
+		ir.Proxies[foundIdx].DelayStatus = ""
+		ir.Proxies[foundIdx].DelayText = ""
+	}
+
+	nodeSnap := ir.Proxies[foundIdx]
+	subID := nodeSnap.SubID
+	if subID != "" && subID != "custom" {
+		for i := range ir.Subscriptions {
+			if ir.Subscriptions[i].ID == subID {
+				ir.Subscriptions[i].SetNodeDisabled(nodeSnap, nextDisabled)
+				break
+			}
+		}
+	}
+
+	schema.SyncAllStrategyGroups(ir)
+	err := s.engMgr.UpdateIRWithErr(ir)
+	s.subSyncMu.Unlock()
+	if err != nil {
+		sendJSONError(w, http.StatusInternalServerError, "保存节点禁用状态失败: "+err.Error())
+		return
+	}
+
+	actionLabel := "已启用节点"
+	if nextDisabled {
+		actionLabel = "已禁用节点"
+	}
+	resp := map[string]any{
+		"ok":       true,
+		"name":     nodeSnap.Name,
+		"sub_id":   subID,
+		"disabled": nextDisabled,
+		"message":  fmt.Sprintf("%s: %s", actionLabel, nodeSnap.Name),
+	}
+	_ = s.reloadActiveEngineWithNotice(actionLabel, resp)
+	sendJSON(w, resp)
+}
+
 
 func (s *Server) handleGroupSelect(w http.ResponseWriter, r *http.Request) {
 
@@ -1682,6 +1803,8 @@ func (s *Server) handleSubEdit(w http.ResponseWriter, r *http.Request) {
 
 		}
 
+		applySubDisabledState(ir.Subscriptions[subIdx], &n)
+
 		newProxies = append(newProxies, n)
 
 	}
@@ -1880,6 +2003,7 @@ func (s *Server) handleSubUpdate(w http.ResponseWriter, r *http.Request) {
 					if !strings.HasPrefix(n.Name, prefix) {
 						n.Name = fmt.Sprintf("%s %s", prefix, n.Name)
 					}
+					applySubDisabledState(nextSubs[i], &n)
 					updatedProxies = append(updatedProxies, n)
 				}
 				totalNodes += res.NodeCount
@@ -2117,6 +2241,7 @@ func (s *Server) updateAllSubscriptionsWithOptions(isAutoCron bool) (int, int, [
 				if !strings.HasPrefix(n.Name, prefix) {
 					n.Name = fmt.Sprintf("%s %s", prefix, n.Name)
 				}
+				applySubDisabledState(nextSubs[i], &n)
 				updatedProxies = append(updatedProxies, n)
 			}
 			totalNodes += res.NodeCount
@@ -2314,6 +2439,7 @@ func (s *Server) handleSubRollback(w http.ResponseWriter, r *http.Request) {
 		if !strings.HasPrefix(n.Name, prefix) {
 			n.Name = fmt.Sprintf("%s %s", prefix, n.Name)
 		}
+		applySubDisabledState(ir.Subscriptions[subIdx], &n)
 		newProxies = append(newProxies, n)
 	}
 
@@ -2487,6 +2613,9 @@ func (s *Server) testNodeRealDelayWithOpts(node schema.ProxyNode, clashPort int,
 	}
 	if node.Type == "direct" {
 		return NodeDelayResult{Delay: 1, Status: "ok", StatusText: "直连"}
+	}
+	if node.Disabled {
+		return NodeDelayResult{Delay: 0, Status: "disabled", StatusText: "已禁用"}
 	}
 	if node.Type == "block" || node.Type == "reject" {
 		return NodeDelayResult{Delay: 0, Status: "block", StatusText: "阻断"}
@@ -2719,11 +2848,78 @@ func (s *Server) executeNodeRealDelayProbe(node schema.ProxyNode, clashPort int,
 	if lastStatus == "" {
 		lastStatus, lastText = "timeout", "握手超时"
 	}
+	if irSnap != nil && !irSnap.Network.IPv6 && lastStatus != "loopback_error" && lastStatus != "not_found" {
+		if isDomainIPv6OnlyCached(node.Server) {
+			lastStatus, lastText = "ipv6_only", "纯IPv6入口(未开启IPv6)"
+		}
+	}
 	return NodeDelayResult{
 		Delay:      0,
 		Status:     lastStatus,
 		StatusText: lastText,
 	}
+}
+
+var (
+	ipv6OnlyDNSCacheMu sync.Mutex
+	ipv6OnlyDNSCache   = make(map[string]ipv6OnlyDNSCacheEntry)
+)
+
+type ipv6OnlyDNSCacheEntry struct {
+	ipv6Only  bool
+	expiresAt time.Time
+}
+
+// isDomainIPv6OnlyCached 查询域名是否仅存在 AAAA 记录且无任何 A 记录（带 3 分钟内存 TTL 缓存与上限控制）。
+// 仅在关闭全局 IPv6 且节点测速失败后触发，避免影响正常节点零开销测速路径。
+func isDomainIPv6OnlyCached(host string) bool {
+	h := strings.TrimSpace(strings.Trim(host, "[]"))
+	if h == "" || net.ParseIP(h) != nil {
+		return false
+	}
+	now := time.Now()
+	ipv6OnlyDNSCacheMu.Lock()
+	if ent, ok := ipv6OnlyDNSCache[h]; ok && now.Before(ent.expiresAt) {
+		ipv6OnlyDNSCacheMu.Unlock()
+		return ent.ipv6Only
+	}
+	ipv6OnlyDNSCacheMu.Unlock()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 400*time.Millisecond)
+	defer cancel()
+	addrs, err := net.DefaultResolver.LookupIPAddr(ctx, h)
+	if err != nil || len(addrs) == 0 {
+		// Do not negative-cache transient DNS timeouts/failures for 3 minutes
+		return false
+	}
+	hasV4 := false
+	hasV6 := false
+	for _, a := range addrs {
+		if a.IP == nil {
+			continue
+		}
+		if a.IP.To4() != nil {
+			hasV4 = true
+		} else if a.IP.To16() != nil {
+			hasV6 = true
+		}
+	}
+	ipv6Only := hasV6 && !hasV4
+
+	ipv6OnlyDNSCacheMu.Lock()
+	if len(ipv6OnlyDNSCache) >= 512 {
+		for k, v := range ipv6OnlyDNSCache {
+			if now.After(v.expiresAt) || len(ipv6OnlyDNSCache) >= 512 {
+				delete(ipv6OnlyDNSCache, k)
+				if len(ipv6OnlyDNSCache) < 512 {
+					break
+				}
+			}
+		}
+	}
+	ipv6OnlyDNSCache[h] = ipv6OnlyDNSCacheEntry{ipv6Only: ipv6Only, expiresAt: now.Add(3 * time.Minute)}
+	ipv6OnlyDNSCacheMu.Unlock()
+	return ipv6Only
 }
 
 
@@ -2849,7 +3045,7 @@ func (s *Server) handleSubSpeedTest(w http.ResponseWriter, r *http.Request) {
 
 		}
 
-		if p.Type == "direct" || p.Type == "block" || p.Type == "reject" || p.Server == "" {
+		if p.Disabled || p.Type == "direct" || p.Type == "block" || p.Type == "reject" || p.Server == "" {
 
 			continue
 
@@ -3029,7 +3225,7 @@ func (s *Server) handleProxiesSpeedTest(w http.ResponseWriter, r *http.Request) 
 
 		}
 
-		if p.Type == "direct" || p.Type == "block" || p.Type == "reject" || p.Server == "" {
+		if p.Disabled || p.Type == "direct" || p.Type == "block" || p.Type == "reject" || p.Server == "" {
 
 			continue
 
@@ -3161,12 +3357,19 @@ proxiesSpeedLoop:
 	groupsChanged := s.syncGroupsAndReloadIfChanged(ir, prevGroups, "节点测速刷新")
 
 	if req.Group != "" && ir.Network.ClashAPIPort > 0 {
-		grp, port := req.Group, ir.Network.ClashAPIPort
+		grp, port, secret := req.Group, ir.Network.ClashAPIPort, ir.Network.ClashSecret
 		SafeGo("GroupDelayProbe", func() {
 			escaped := encodeClashProxyPath(grp)
-			u := fmt.Sprintf("http://127.0.0.1:%d/proxies/%s/delay?url=https://cp.cloudflare.com/generate_204&timeout=1800", port, escaped)
-			client := http.Client{Timeout: 2500 * time.Millisecond}
-			if resp, err := client.Get(u); err == nil && resp != nil {
+			u := fmt.Sprintf("http://127.0.0.1:%d/proxies/%s/delay?url=https://cp.cloudflare.com/generate_204&timeout=3000", port, escaped)
+			reqProbe, reqErr := http.NewRequest(http.MethodGet, u, nil)
+			if reqErr != nil {
+				return
+			}
+			if secret != "" {
+				reqProbe.Header.Set("Authorization", "Bearer "+secret)
+			}
+			client := http.Client{Timeout: 4200 * time.Millisecond}
+			if resp, err := client.Do(reqProbe); err == nil && resp != nil {
 				_ = resp.Body.Close()
 			}
 		})
@@ -3195,13 +3398,14 @@ func (s *Server) reloadActiveEngineWithNotice(action string, resp map[string]any
 	}
 	_, err := s.engMgr.SwitchEngine(s.engMgr.GetActiveEngine())
 	if err != nil {
-		log.Printf("[Sub] %s engine reload error: %v", action, err)
+		errSummary := summarizeTimelineErr(err)
+		log.Printf("[Sub] %s engine reload error: %s", action, errSummary)
 		if s.logBuffer != nil {
-			s.logBuffer.Add("WARN", "ENGINE_RELOAD", fmt.Sprintf("%s后代理内核重载异常: %v", action, err))
+			s.logBuffer.Add("WARN", "ENGINE_RELOAD", fmt.Sprintf("%s后代理内核重载异常: %s", action, errSummary))
 		}
 		if resp != nil {
-			resp["reload_error"] = err.Error()
-			resp["warning"] = fmt.Sprintf("%s，但代理内核重载异常: %v", action, err)
+			resp["reload_error"] = errSummary
+			resp["warning"] = fmt.Sprintf("%s，但代理内核重载异常: %s", action, errSummary)
 		}
 		return err
 	}
@@ -4342,7 +4546,7 @@ func (s *Server) scheduleBackgroundSubNodesProbe(subIDs []string) {
 
 		var targets []schema.ProxyNode
 		for _, p := range ir.Proxies {
-			if idSet[p.SubID] && p.Type != "direct" && p.Type != "block" && p.Type != "reject" && p.Server != "" && !schema.IsInformationalOrInvalidNode(p.Name) {
+			if !p.Disabled && idSet[p.SubID] && p.Type != "direct" && p.Type != "block" && p.Type != "reject" && p.Server != "" && !schema.IsInformationalOrInvalidNode(p.Name) {
 				targets = append(targets, p)
 			}
 		}

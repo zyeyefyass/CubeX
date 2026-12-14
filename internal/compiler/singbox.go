@@ -1408,6 +1408,13 @@ func BuildSingBoxWithResolvConfAndSlot(ir *schema.ConfigIR, resolvConfPath strin
 			nodeMap["type"] = "anytls"
 
 			nodeMap["password"] = p.Password
+			if p.RawConfig != nil {
+				for _, optKey := range []string{"idle_session_check_interval", "idle_session_timeout", "min_idle_session"} {
+					if v, exists := p.RawConfig[optKey]; exists && v != nil {
+						nodeMap[optKey] = v
+					}
+				}
+			}
 
 		case "snell":
 
@@ -1558,6 +1565,12 @@ func BuildSingBoxWithResolvConfAndSlot(ir *schema.ConfigIR, resolvConfPath strin
 
 					alpnList = rawAlpnStr
 
+				} else if rawAlpnComma, ok := p.RawConfig["alpn"].(string); ok && strings.TrimSpace(rawAlpnComma) != "" {
+					for _, part := range strings.Split(rawAlpnComma, ",") {
+						if ps := strings.TrimSpace(part); ps != "" {
+							alpnList = append(alpnList, ps)
+						}
+					}
 				}
 
 			}
@@ -3031,6 +3044,40 @@ func BuildSingBoxWithResolvConfAndSlot(ir *schema.ConfigIR, resolvConfPath strin
 		"outbound": domesticTarget,
 	})
 
+	declaredRuleSets := make(map[string]struct{}, len(ruleSets))
+	for _, rs := range ruleSets {
+		if tag, ok := rs["tag"].(string); ok && tag != "" {
+			declaredRuleSets[strings.ToLower(tag)] = struct{}{}
+		}
+	}
+	resolveSingboxRuleSetTag := func(rawVal string) (string, bool) {
+		norm := strings.ToLower(NormalizeGeoRuleValue(rawVal))
+		if !IsSafeGeoRuleName(norm) {
+			return "", false
+		}
+		hyphen := strings.ReplaceAll(norm, "_", "-")
+		candidates := []string{
+			norm,
+			hyphen,
+			hyphen + "-srs",
+			norm + "-srs",
+			"geosite-" + hyphen,
+			"geosite-" + norm,
+			"geoip-" + hyphen,
+		}
+		for _, c := range candidates {
+			if _, ok := declaredRuleSets[c]; ok {
+				for _, rs := range ruleSets {
+					if t, ok2 := rs["tag"].(string); ok2 && strings.EqualFold(t, c) {
+						return t, true
+					}
+				}
+				return c, true
+			}
+		}
+		return "", false
+	}
+
 	// I. Custom / User Defined Generic Rules (Deduplicated)
 
 	for _, r := range ir.Rules {
@@ -3079,7 +3126,7 @@ func BuildSingBoxWithResolvConfAndSlot(ir *schema.ConfigIR, resolvConfPath strin
 
 		// Deduplicate built-in rules
 
-		val := strings.ToLower(strings.TrimSpace(r.Value))
+		val := strings.ToLower(NormalizeGeoRuleValue(r.Value))
 		isBuiltinAdGeosite := val == "ad" || val == "ads" || val == "category-ads" || val == "category-ads-all" || val == "adblock"
 
 		if (rType == "geosite" && (val == "cn" || isBuiltinAdGeosite)) ||
@@ -3132,9 +3179,13 @@ func BuildSingBoxWithResolvConfAndSlot(ir *schema.ConfigIR, resolvConfPath strin
 
 			ruleMap["source_ip_cidr"] = []string{r.Value}
 
-		case "rule_set", "rule-set":
+		case "geosite", "rule_set", "rule-set":
 
-			ruleMap["rule_set"] = []string{r.Value}
+			if matchedTag, ok := resolveSingboxRuleSetTag(r.Value); ok {
+				ruleMap["rule_set"] = []string{matchedTag}
+			} else if ShouldLogCompilerStat("SingboxUnmappedRule", r.Value) {
+				log.Printf("[RuleSanitizer] Skipped unmapped Sing-box %s rule '%s' (no matching registered rule_set)", rType, r.Value)
+			}
 
 		}
 
@@ -3260,7 +3311,7 @@ func BuildSingBoxWithResolvConfAndSlot(ir *schema.ConfigIR, resolvConfPath strin
 	if ir.Network.QUICPolicy == "block" {
 		_, optimizedRouteRules = InjectQUICDegradationRule(true, nil, optimizedRouteRules)
 	}
-	if stats.PrunedCount > 0 {
+	if stats.PrunedCount > 0 && ShouldLogCompilerStat("SingboxRuleOptimizer", fmt.Sprintf("%d", stats.PrunedCount)) {
 		log.Printf("[RuleOptimizer] Singbox Radix Tree pruned %d redundant rule entries (%.1f%% reduction)",
 			stats.PrunedCount, stats.CompressionPct)
 	}
@@ -3398,7 +3449,7 @@ func pruneUnusedSingboxRuleSets(allRuleSets []map[string]any, dnsCfg map[string]
 		}
 	}
 
-	if len(allRuleSets) > len(pruned) {
+	if len(allRuleSets) > len(pruned) && ShouldLogCompilerStat("SingboxRulePruner", fmt.Sprintf("%d->%d", len(allRuleSets), len(pruned))) {
 		log.Printf("[RulePruner] Sing-box rule_sets pruned from %d to %d active sets (saved %d unused .srs sets from cold deserialization)",
 			len(allRuleSets), len(pruned), len(allRuleSets)-len(pruned))
 	}

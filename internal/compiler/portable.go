@@ -77,7 +77,7 @@ func CountPortableFilteredProxies(ir *schema.ConfigIR) (usableCount int, filtere
 		if pt == "" || pt == "direct" || pt == "block" || pt == "reject" {
 			continue
 		}
-		if p.SubID != "" && disabledSubs[p.SubID] {
+		if p.Disabled || (p.SubID != "" && disabledSubs[p.SubID]) {
 			continue
 		}
 		if p.Server == "" || p.Port <= 0 || p.Name == "" || schema.IsInformationalOrInvalidNode(p.Name) {
@@ -102,7 +102,7 @@ func FilterProxiesForPortable(proxies []schema.ProxyNode) ([]schema.ProxyNode, m
 			out = append(out, p)
 			continue
 		}
-		if IsLocalLoopbackOrPrivateHost(p.Server) {
+		if p.Disabled || IsLocalLoopbackOrPrivateHost(p.Server) {
 			if p.Name != "" {
 				removed[p.Name] = true
 			}

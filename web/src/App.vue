@@ -2184,17 +2184,34 @@
 
                             'p-2.5 rounded-xl text-left transition flex flex-col justify-between gap-1.5 border select-none cursor-pointer',
 
-                            reg.winner === node.name
+                            manualSelectedNodeName === node.name && !node.disabled
 
                               ? 'bg-emerald-600 text-white font-bold border-emerald-500 shadow-sm ring-1 ring-emerald-400/40'
 
-                              : 'cbx-sub-card hover:border-sky-400/60'
+                              : (node.disabled
+
+                                ? 'cbx-sub-card opacity-55 border-dashed hover:border-amber-400/60'
+
+                                : 'cbx-sub-card hover:border-sky-400/60')
 
                           ]">
 
                           <div class="text-[11px] truncate font-semibold flex items-center justify-between gap-1">
 
-                            <span class="truncate" :class="reg.winner === node.name ? 'text-white' : 'cbx-text-main'">{{ node.name }}</span>
+                            <div class="flex items-center gap-1 min-w-0">
+                              <span class="truncate" :class="[manualSelectedNodeName === node.name && !node.disabled ? 'text-white' : 'cbx-text-main', node.disabled ? 'line-through opacity-80' : '']">{{ node.name }}</span>
+                              <span v-if="reg.winner === node.name && !node.disabled"
+                                class="text-[11px] px-1.5 py-0.2 rounded font-bold border shrink-0 whitespace-nowrap"
+                                :class="manualSelectedNodeName === node.name && !node.disabled ? 'bg-white/20 text-white border-white/30' : 'cbx-badge-ok'"
+                                title="当前分组端到端测速最快节点">
+                                ⚡ 最快
+                              </span>
+                              <span v-if="node.disabled"
+                                class="text-[11px] px-1.5 py-0.2 rounded font-bold border shrink-0 whitespace-nowrap cbx-badge-danger"
+                                title="已禁用：已从网关编译、测速及随身导出中剔除">
+                                已禁用
+                              </span>
+                            </div>
 
                             <div class="flex items-center gap-1 shrink-0">
                               <span v-if="triangleScores[node.name]"
@@ -2221,7 +2238,8 @@
                               </button>
                               <button type="button" @click.stop="triggerBurstSpeedtest(node.name)"
                                 class="cbx-touch-extend text-[11px] px-1.5 py-0.5 rounded cbx-badge-warn border font-bold transition active:scale-95 cursor-pointer inline-flex items-center justify-center"
-                                title="触发单节点 ≤2MB 闪电测速">
+                                title="触发单节点 ≤2MB 闪电测速"
+                                aria-label="触发单节点闪电测速">
                                 <CbxIcon name="bolt" :size="12" />
                               </button>
                               <button type="button" @click.stop="setNodeAsPrimaryOutbound(node.name)"
@@ -2229,9 +2247,16 @@
                                 title="立即设为当前分流主力节点">
                                 主力
                               </button>
+                              <button type="button" @click.stop="toggleNodeDisabled(node)"
+                                class="cbx-touch-extend text-[11px] px-1.5 py-0.5 rounded border font-semibold transition active:scale-95 cursor-pointer whitespace-nowrap"
+                                :class="node.disabled ? 'cbx-badge-ok' : 'cbx-btn-ghost'"
+                                :title="node.disabled ? '恢复启用该节点并重新参与路由编排' : '禁用该节点（保留在订阅中，但从路由/测速/随身导出中剔除）'">
+                                {{ node.disabled ? '启用' : '禁用' }}
+                              </button>
                               <button type="button" @click.stop="deleteNode(node.name)"
                                 class="cbx-touch-extend text-[11px] px-1.5 py-0.5 rounded cbx-badge-danger border font-semibold transition active:scale-95 cursor-pointer"
-                                title="移除此节点">
+                                title="移除此节点"
+                                aria-label="移除此节点">
                                 ✕
                               </button>
                             </div>
@@ -2242,7 +2267,7 @@
 
                             <div class="flex items-center gap-1 flex-wrap min-w-0">
 
-                              <span :class="reg.winner === node.name ? 'text-emerald-100' : 'cbx-text-muted'">{{ node.type || 'vless' }}</span>
+                              <span :class="manualSelectedNodeName === node.name && !node.disabled ? 'text-emerald-100' : 'cbx-text-muted'">{{ node.type || 'vless' }}</span>
 
                               <span v-if="node.name.includes('原生') || (nodeScores[node.name] && nodeScores[node.name].ip_quality_score >= 90)" class="px-1 rounded text-[11px] cbx-badge-ok border">原生</span>
 
@@ -2250,14 +2275,14 @@
 
                               <span v-if="nodeHealthBadgeMap[node.name]"
                                 class="px-1.5 py-0.2 rounded text-[11px] font-sans font-semibold border whitespace-nowrap shrink-0"
-                                :class="reg.winner === node.name ? 'bg-white/15 text-white border-white/30' : nodeHealthBadgeMap[node.name].cls"
+                                :class="manualSelectedNodeName === node.name && !node.disabled ? 'bg-white/15 text-white border-white/30' : nodeHealthBadgeMap[node.name].cls"
                                 :title="nodeHealthBadgeMap[node.name].tip">
                                 {{ nodeHealthBadgeMap[node.name].label }}
                               </span>
 
                               <span v-if="nodeBandwidthBadgeMap[node.name]"
                                 class="px-1.5 py-0.2 rounded text-[11px] font-mono font-bold font-tabular border whitespace-nowrap shrink-0"
-                                :class="reg.winner === node.name ? 'bg-white/15 text-white border-white/30' : nodeBandwidthBadgeMap[node.name].cls"
+                                :class="manualSelectedNodeName === node.name && !node.disabled ? 'bg-white/15 text-white border-white/30' : nodeBandwidthBadgeMap[node.name].cls"
                                 :title="nodeBandwidthBadgeMap[node.name].tip">
                                 {{ nodeBandwidthBadgeMap[node.name].label }}
                               </span>
@@ -2265,11 +2290,12 @@
                             </div>
 
                             <span
-                              :class="['px-1.5 py-0.2 rounded font-bold font-tabular inline-flex items-center', getNodePillClass(node.delay, reg.winner === node.name, node.delay_status)]"
+                              :class="['px-1.5 py-0.2 rounded font-bold font-tabular inline-flex items-center', getNodePillClass(node.delay, manualSelectedNodeName === node.name && !node.disabled, node.delay_status)]"
                               :title="getNodeDelayTooltip(node.delay, node.delay_status, node.delay_text)"
                             >
 
                               <span v-if="node.delay > 0">{{ formatNodeDelayLabel(node.delay, node.delay_status) }}</span>
+                              <span v-else-if="node.delay_status === 'ipv6_only'">仅 IPv6</span>
                               <span v-else-if="node.delay_text">{{ node.delay_text }}</span>
                               <CbxIcon v-else name="bolt" :size="11" />
 
@@ -2654,11 +2680,15 @@
 
                     @keydown.enter="testSingleNode(node)"
 
-                    class="p-2.5 rounded-xl text-left transition-all duration-200 flex flex-col justify-between gap-1.5 cbx-sub-card hover:border-sky-400/60 shadow-sm cursor-pointer group">
+                    class="p-2.5 rounded-xl text-left transition-all duration-200 flex flex-col justify-between gap-1.5 cbx-sub-card hover:border-sky-400/60 shadow-sm cursor-pointer group"
+                    :class="node.disabled ? 'opacity-55 border-dashed' : ''">
 
                     <div class="text-xs truncate font-semibold cbx-text-main group-hover:text-sky-600 dark:group-hover:text-cyan-300 flex items-center justify-between gap-1">
 
-                      <span class="truncate">{{ node.name }}</span>
+                      <div class="flex items-center gap-1 min-w-0">
+                        <span class="truncate" :class="node.disabled ? 'line-through opacity-80' : ''">{{ node.name }}</span>
+                        <span v-if="node.disabled" class="text-[11px] px-1.5 py-0.2 rounded font-bold border shrink-0 whitespace-nowrap cbx-badge-danger">已禁用</span>
+                      </div>
 
                       <div class="flex items-center gap-1 shrink-0">
                         <span v-if="triangleScores[node.name]"
@@ -2682,8 +2712,15 @@
                         </button>
                         <button type="button" @click.stop="triggerBurstSpeedtest(node.name)"
                           class="cbx-touch-extend text-[11px] px-1.5 py-0.5 rounded cbx-badge-warn border font-bold transition active:scale-95 cursor-pointer inline-flex items-center justify-center"
-                          title="触发单节点 ≤2MB 闪电测速">
+                          title="触发单节点 ≤2MB 闪电测速"
+                          aria-label="触发单节点闪电测速">
                           <CbxIcon name="bolt" :size="12" />
+                        </button>
+                        <button type="button" @click.stop="toggleNodeDisabled(node)"
+                          class="cbx-touch-extend text-[11px] px-1.5 py-0.5 rounded border font-semibold transition active:scale-95 cursor-pointer whitespace-nowrap"
+                          :class="node.disabled ? 'cbx-badge-ok' : 'cbx-btn-ghost'"
+                          :title="node.disabled ? '恢复启用该节点' : '禁用该节点'">
+                          {{ node.disabled ? '启用' : '禁用' }}
                         </button>
                       </div>
 
@@ -2714,6 +2751,7 @@
                       >
 
                         <span v-if="node.delay > 0">{{ formatNodeDelayLabel(node.delay, node.delay_status) }}</span>
+                        <span v-else-if="node.delay_status === 'ipv6_only'">仅 IPv6</span>
                         <span v-else-if="node.delay_text">{{ node.delay_text }}</span>
                         <CbxIcon v-else name="bolt" :size="11" />
 
@@ -4520,6 +4558,11 @@ let confirmResolver = null
 
 function askConfirm(options) {
   const opts = typeof options === 'string' ? { message: options } : (options || {})
+  if (confirmResolver) {
+    const prev = confirmResolver
+    confirmResolver = null
+    prev(false)
+  }
   return new Promise((resolve) => {
     confirmResolver = resolve
     confirmDialogState.value = {
@@ -11646,6 +11689,37 @@ const isProxyPaused = computed(() => {
 
 const togglingProxyPause = ref(false)
 const withdrawingHostBypass = ref(false)
+const savingTunStack = ref(false)
+
+async function saveTunStackSetting(nextStack) {
+  const stack = String(nextStack || '').trim().toLowerCase()
+  if (!['system', 'gvisor', 'mixed'].includes(stack) || savingTunStack.value) return
+  savingTunStack.value = true
+  try {
+    const res = await apiFetch('/api/v1/config/ir', {
+      method: 'PATCH',
+      json: {
+        tun_stack: stack,
+        network: { tun_stack: stack }
+      },
+      timeoutMs: 12000
+    })
+    const data = await res.json().catch(() => ({}))
+    if (!res.ok || data?.ok === false) {
+      showToast(`⚠️ TUN 协议栈保存失败: ${data?.error || data?.message || 'HTTP ' + res.status}`, 'error')
+      return
+    }
+    const persistedStack = data?.tun_stack || stack
+    if (!ir.value.network) ir.value.network = {}
+    ir.value.network.tun_stack = persistedStack
+    showToast(`✅ TUN 协议栈「${persistedStack}」已保存并同步预编译（请点击「平滑热重载」立即切换运行内核）`)
+    await fetchIR().catch(() => {})
+  } catch (e) {
+    showToast(`⚠️ TUN 协议栈保存异常: ${e?.message || '网络异常'}`, 'error')
+  } finally {
+    savingTunStack.value = false
+  }
+}
 
 watch(isStoreSafeMode, (val) => {
   if (typeof document !== 'undefined') {
@@ -13385,7 +13459,29 @@ async function switchEngine(target) {
 
     })
 
-    const data = await res.json()
+    const data = await res.json().catch(() => ({}))
+
+    if (!res.ok || data?.ok === false || data?.success === false || data?.status === 'error') {
+
+      isPollingSuspended.value = false
+
+      const errMsg = data?.error || data?.message || `HTTP ${res.status}`
+
+      showToast(`⚠️ 双核切换失败（已自动回退保护核）: ${errMsg}`, 'error')
+
+      frameScheduler.exitSwitchSilenceEarly(() => {
+
+        fetchSystemStatus().catch(() => {})
+
+        fetchIR().catch(() => {})
+
+      })
+
+      await fetchSystemStatus().catch(() => {})
+
+      return
+
+    }
 
     activeEngine.value = target
 
@@ -13419,9 +13515,11 @@ async function switchEngine(target) {
 
   } catch (e) {
 
-    activeEngine.value = target
+    isPollingSuspended.value = false
 
-    showToast(`热切完成: ${target}`)
+    await fetchSystemStatus().catch(() => {})
+
+    showToast(`⚠️ 双核热切异常（已保持当前内核运行）: ${e?.message || '请查看系统日志'}`, 'error')
 
   } finally {
 
@@ -17129,13 +17227,35 @@ async function selectRegionPolicy(reg, policy) {
 
 }
 
+const manualSelectedNodeName = computed(() => {
+  const concreteSet = new Set((ir.value.proxies || []).map(p => p.name))
+  if (activeSelectedNode.value && concreteSet.has(activeSelectedNode.value)) {
+    return activeSelectedNode.value
+  }
+  const primaryGrp = (ir.value.groups || []).find(g => /(节点选择|proxy|global)/i.test(g.name) && !isAutoPolicyGroup(g))
+  if (primaryGrp && primaryGrp.now && concreteSet.has(primaryGrp.now)) {
+    return primaryGrp.now
+  }
+  return ''
+})
+
 async function selectRegionalNodeItem(reg, nodeName) {
+
+  const targetNode = (ir.value.proxies || []).find(p => p.name === nodeName)
+
+  if (targetNode && targetNode.disabled) {
+
+    showToast(`节点「${nodeName}」当前已禁用，请先点击「启用」后再切换`, 'warning')
+
+    return
+
+  }
 
   await selectGroupNode('🚀 节点选择', nodeName)
 
   activeSelectedNode.value = nodeName
 
-  showToast(`【${reg.flag} ${reg.name}】已锁定出站节点: ${nodeName}`)
+  showToast(`【${reg.flag || ''} ${reg.name}】已锁定出站节点: ${nodeName}`)
 
 }
 
@@ -18577,7 +18697,33 @@ function isRegionActiveInGroup(grp, reg) {
 
 }
 
-function selectPolicyRegion(grp, reg, forcedStrategy = null) {
+async function selectPolicyRegion(grp, reg, forcedStrategy = null, skipOverwriteConfirm = false) {
+
+  if (!skipOverwriteConfirm && grp && grp.now) {
+
+    const currentNow = String(grp.now)
+
+    const isBuiltinOrPolicy = currentNow === 'DIRECT' || currentNow === 'REJECT' ||
+      currentNow.includes('直连') || currentNow.includes('拒绝') ||
+      currentNow.includes('自动') || currentNow.includes('故转') || currentNow.includes('容灾')
+
+    const isSingleNode = !isBuiltinOrPolicy && (ir.value.proxies || []).some(p => p.name === currentNow)
+
+    if (isSingleNode) {
+
+      const confirmed = await askConfirm({
+        title: '切换地区策略确认',
+        message: `策略组「${grp.name}」当前已手动锁定单节点「${currentNow}」。切换至【${reg.name}】地区策略将覆盖原有单节点指定，是否继续？`,
+        confirmText: '确认切换地区',
+        cancelText: '保留当前节点',
+        variant: 'warning'
+      })
+
+      if (!confirmed) return
+
+    }
+
+  }
 
   const strategy = forcedStrategy || getGroupRegionStrategy(grp.name, reg.id)
 
@@ -18597,11 +18743,9 @@ function selectPolicyRegion(grp, reg, forcedStrategy = null) {
 
     localStorage.setItem('cubex_group_region_policy_map', JSON.stringify(groupRegionPolicyMap.value))
 
-  syncUIStateToCloud()
-
     localStorage.setItem('cubex_group_selected_region_map', JSON.stringify(groupSelectedRegionMap.value))
 
-  syncUIStateToCloud()
+    syncUIStateToCloud()
 
   } catch (e) {}
 
@@ -19098,6 +19242,7 @@ function getLatencyBadgeClass(latency) {
 }
 
 function formatNodeDelayLabel(delay, status = '') {
+  if (status === 'ipv6_only') return delay > 0 ? `${delay}ms (仅v6)` : '仅 IPv6'
   if (!delay || delay <= 0) return ''
   if (status === 'ok_suspect_low') return `${delay}ms ?`
   if (status === 'ok_tcp_fallback') return `${delay}ms (TCP)`
@@ -19105,6 +19250,9 @@ function formatNodeDelayLabel(delay, status = '') {
 }
 
 function getNodeDelayTooltip(delay, status = '', text = '') {
+  if (status === 'ipv6_only') {
+    return '目标域名仅解析出 AAAA (IPv6) 记录且无 IPv4 记录：纯 IPv4 出口环境下可能无法直连'
+  }
   if (status === 'ok_suspect_low') {
     return `测出异常极低延迟 (${delay}ms)：公网节点通常受透明代理回环或测试探针被劫持影响，不代表真实外网速度`
   }
@@ -19116,6 +19264,10 @@ function getNodeDelayTooltip(delay, status = '', text = '') {
 }
 
 function getNodePillClass(delay, isWinner = false, status = '') {
+
+  if (status === 'ipv6_only') {
+    return 'bg-violet-950/90 text-violet-200 border border-violet-500/40'
+  }
 
   if (status === 'ok_suspect_low' || status === 'ok_tcp_fallback') {
     return 'bg-amber-950/90 text-amber-300 border border-amber-500/40'
@@ -19443,7 +19595,7 @@ const regionalAutoGroups = computed(() => {
 
     for (const n of nodes) {
 
-      if (n.delay > 0 && n.delay < minDelay) {
+      if (!n.disabled && n.delay > 0 && n.delay < minDelay) {
 
         minDelay = n.delay
 
@@ -19453,7 +19605,8 @@ const regionalAutoGroups = computed(() => {
 
     }
 
-    const winnerName = winnerNode ? winnerNode.name : (nodes.length > 0 ? nodes[0].name : '暂无可用节点')
+    const firstEnabled = nodes.find(n => !n.disabled)
+    const winnerName = winnerNode ? winnerNode.name : (firstEnabled ? firstEnabled.name : '暂无可用节点')
 
     const winnerLat = winnerNode ? winnerNode.delay : 0
 
@@ -21752,6 +21905,51 @@ async function deleteNode(nodeName) {
 
 }
 
+async function toggleNodeDisabled(node) {
+  if (!node || !node.name) return
+  const nextDisabled = !node.disabled
+  const subId = node.sub_id || 'custom'
+  try {
+    const res = await apiFetch('/api/v1/config/subscriptions/node/toggle', {
+      method: 'POST',
+      json: {
+        sub_id: subId,
+        node_name: node.name,
+        disabled: nextDisabled
+      },
+      timeoutMs: 12000
+    })
+    const data = await res.json().catch(() => ({}))
+    if (!res.ok || data?.ok === false) {
+      showToast(`⚠️ 节点状态切换失败: ${data?.error || data?.message || 'HTTP ' + res.status}`, 'error')
+      return
+    }
+    ir.value = {
+      ...ir.value,
+      proxies: freezeTelemetryPayload((ir.value.proxies || []).map(p => (p.name === node.name && (!node.sub_id || !p.sub_id || p.sub_id === node.sub_id)) ? {
+        ...p,
+        disabled: nextDisabled,
+        delay: nextDisabled ? 0 : p.delay,
+        delay_status: nextDisabled ? 'disabled' : (p.delay_status === 'disabled' ? '' : p.delay_status),
+        delay_text: nextDisabled ? '已禁用' : (p.delay_status === 'disabled' ? '' : p.delay_text)
+      } : p))
+    }
+    if (nextDisabled && activeSelectedNode.value === node.name) {
+      activeSelectedNode.value = ''
+    }
+    if (data?.reload_error || data?.warning) {
+      showToast(`⚠️ ${data.warning || data.reload_error}`, 'error')
+    } else {
+      showToast(nextDisabled
+        ? `🚫 已禁用节点「${node.name}」：已从网关编译、测速与随身导出中剔除`
+        : `✅ 已启用节点「${node.name}」：已恢复参与网关编排与测速`)
+    }
+    await fetchIR().catch(() => {})
+  } catch (e) {
+    showToast(`⚠️ 节点状态切换异常: ${e?.message || '网络异常'}`, 'error')
+  }
+}
+
 // ── Subscription Telemetry & Health Diagnostics Helpers ──
 
 function formatExpire(expireTimestamp) {
@@ -22583,7 +22781,7 @@ let handleHashChange = null
 let unbindGeekCommandPalette = null
 
 provide('cubexApp', reactive({
-  needsAuthUnlock, colorMode, toggleColorMode, showToast, isBackendOnline, checkBackendHeartbeat, activeEngine, adblockStats, addFakeIpFilter, addWhitelistItem, aiActionResult, aiActions, aiConfig, aiLoading, aiPresetQuestions, aiPrompt, aiProviders, aiReply, authState, batchAddingNodes, batchImportingSubs, batchNodeText, batchSubText, chaosDrillReport, chaosReportModal, checkHostUpgrade, checkingGeoUpgrade, checkingHostUpgrade, cleanActionLabelMap, cleaningRosFirewall, clearSystemLogs, closeHostPreviewModal, closePortableExportModal, confirmSystemReboot, copyDiagnosticMarkdown, copyText, coreUpgradeFrozen, coreUpgradeLog, creatingGithubIssue, customNodes, deleteDnsRewriteRule, deleteNode, deleteSourceItem, deleteSubscription, diagnosticModal, displayedLogs, dnsBlockedLastY, dnsBlockedPath, dnsFilterStats, dnsLatencyLastY, dnsLatencyPath, dnsQueryLastY, dnsQueryPath, dnsRewriteConfig, editingDnsRewriteRule, editingRuleSource, executeAIAction, executeHostUpgrade, executingAIActionId, executingHostUpgrade, executionModal, exportBackup, exportingBackup, fakeIpBuiltinCount, fakeIpBuiltinEnabled, fakeIpFilters, fakeIpLoading, fetchDnsFilterStats, fetchRouterHardware, fetchSystemLogs, filterConfig, filteredGeodataFiles, formatExpire, geoAutoUpdateEnabled, geoUpdateLog, geodataFilterCategory, geodataFilterEngine, geodataLastUpdateText, geodataSearchQuery, geodataStatus, formatNodeDelayLabel, getNodeDelayClass, getNodeDelayTooltip, getSubRegions, hasAnyUpdate, healingSteps, hostBadge, hostConfig, hostInfo, hostLastExecution, hostPreviewModal, portableExportModal, openPortableExportModal, rotatePortableSubToken, togglePortableSubEnabled, hostUpgradeDetails, hostUpgradeResult, localRuntimeDisplay, importBackup, importingBackup, inspectAndCleanReapplyRos, ir, isHotRestarting, isIKuai, isOpenWrt, isProbingAll, isRouterOS, isSubDrawerExpanded, isUpdatingSource, lockConsoleNow, logContainerRef, logFilterLevel, logFilterModule, logSearchQuery, minimalGroupsBusy, newFakeIpInput, newWhitelistDomain, openAddDnsRewriteModal, openAddSourceModal, openEditDnsRewriteModal, openEditSourceModal, openGitHubIssuePrompt, openHostPreviewModal, openProbeModal, openSourcePreview, openSubRollbackDialog, openUpgradeModal, onHostPlatformChange, panelUpgradeLog, parsedBatchNodes, parsedBatchSubs, previewingSource, probeAllFourDimensions, probeChecked, probeLastTime, refreshSourceItem, removeFakeIpFilter, removeWhitelistItem, resetDnsRewriteDefaults, routerHW, routerHWMemoryDisplay, runSecurityAudit, runSubSpeedTest, saveAIConfig, saveDnsRewriteRule, saveFilterAutoUpdate, saveRuleSource, savingAndLinkingHost, savingAndLinkingStage, securityAudit, selectAIProvider, sendAIChat, setNodeAsPrimaryOutbound, showAISettingsModal, showAuthManageModal, showDnsRewriteModal, showImportModal, showLogsModal, showGuideModal, lastSpeedTestErrorSummary, showProbeModal, showGeodataDetailModal, showRuleSourceModal, showSourcePreviewModal, saveCredentialsAndLinkHost, SUB_ERR_LABELS, subBatchFailures, subHealthMap, subMetaMap, subModalTab, subNodesMap, subQuotaMap, subSnapshotCounts, subSpeedTesting, submitBatchNodes, submitBatchSubs, systemOverview, systemStatus, toggleCoreUpgradeFreeze, toggleDnsRewriteMaster, toggleDnsRewriteRule, toggleFakeIpBuiltin, toggleFilterMaster, toggleGeoAutoUpdate, toggleMinimalGroups, toggleSourceItem, toggleSubAutoUpdate, toggleSubDrawer, toggleSubscription, triggerFastSelfHeal, triggerHotRestart, triggerWANHeal, triggerQuickAIPrompt, updateAllSubscriptions, updateDetailText, updateGeoData, updateSubscription, updateSummaryText, updatingGeo, upgradeCore, upgradePanel, upgradingCoreMihomo, upgradingCoreSingbox, upgradingPanel, uploadToGithubIssue, withdrawHostBypass, withdrawingHostBypass
+  needsAuthUnlock, colorMode, toggleColorMode, showToast, isBackendOnline, checkBackendHeartbeat, activeEngine, adblockStats, addFakeIpFilter, addWhitelistItem, aiActionResult, aiActions, aiConfig, aiLoading, aiPresetQuestions, aiPrompt, aiProviders, aiReply, authState, batchAddingNodes, batchImportingSubs, batchNodeText, batchSubText, chaosDrillReport, chaosReportModal, checkHostUpgrade, checkingGeoUpgrade, checkingHostUpgrade, cleanActionLabelMap, cleaningRosFirewall, clearSystemLogs, closeHostPreviewModal, closePortableExportModal, confirmSystemReboot, copyDiagnosticMarkdown, copyText, coreUpgradeFrozen, coreUpgradeLog, creatingGithubIssue, customNodes, deleteDnsRewriteRule, deleteNode, deleteSourceItem, deleteSubscription, diagnosticModal, displayedLogs, dnsBlockedLastY, dnsBlockedPath, dnsFilterStats, dnsLatencyLastY, dnsLatencyPath, dnsQueryLastY, dnsQueryPath, dnsRewriteConfig, editingDnsRewriteRule, editingRuleSource, executeAIAction, executeHostUpgrade, executingAIActionId, executingHostUpgrade, executionModal, exportBackup, exportingBackup, fakeIpBuiltinCount, fakeIpBuiltinEnabled, fakeIpFilters, fakeIpLoading, fetchDnsFilterStats, fetchRouterHardware, fetchSystemLogs, filterConfig, filteredGeodataFiles, formatExpire, geoAutoUpdateEnabled, geoUpdateLog, geodataFilterCategory, geodataFilterEngine, geodataLastUpdateText, geodataSearchQuery, geodataStatus, formatNodeDelayLabel, getNodeDelayClass, getNodeDelayTooltip, getSubRegions, hasAnyUpdate, healingSteps, hostBadge, hostConfig, hostInfo, hostLastExecution, hostPreviewModal, portableExportModal, openPortableExportModal, rotatePortableSubToken, togglePortableSubEnabled, hostUpgradeDetails, hostUpgradeResult, localRuntimeDisplay, importBackup, importingBackup, inspectAndCleanReapplyRos, ir, isHotRestarting, isIKuai, isOpenWrt, isProbingAll, isRouterOS, isSubDrawerExpanded, isUpdatingSource, lockConsoleNow, logContainerRef, logFilterLevel, logFilterModule, logSearchQuery, minimalGroupsBusy, newFakeIpInput, newWhitelistDomain, openAddDnsRewriteModal, openAddSourceModal, openEditDnsRewriteModal, openEditSourceModal, openGitHubIssuePrompt, openHostPreviewModal, openProbeModal, openSourcePreview, openSubRollbackDialog, openUpgradeModal, onHostPlatformChange, panelUpgradeLog, parsedBatchNodes, parsedBatchSubs, previewingSource, probeAllFourDimensions, probeChecked, probeLastTime, refreshSourceItem, removeFakeIpFilter, removeWhitelistItem, resetDnsRewriteDefaults, routerHW, routerHWMemoryDisplay, runSecurityAudit, runSubSpeedTest, saveAIConfig, saveDnsRewriteRule, saveFilterAutoUpdate, saveRuleSource, savingAndLinkingHost, savingAndLinkingStage, securityAudit, selectAIProvider, sendAIChat, setNodeAsPrimaryOutbound, showAISettingsModal, showAuthManageModal, showDnsRewriteModal, showImportModal, showLogsModal, showGuideModal, lastSpeedTestErrorSummary, showProbeModal, showGeodataDetailModal, showRuleSourceModal, showSourcePreviewModal, saveCredentialsAndLinkHost, SUB_ERR_LABELS, subBatchFailures, subHealthMap, subMetaMap, subModalTab, subNodesMap, subQuotaMap, subSnapshotCounts, subSpeedTesting, submitBatchNodes, submitBatchSubs, systemOverview, systemStatus, toggleCoreUpgradeFreeze, toggleDnsRewriteMaster, toggleDnsRewriteRule, toggleFakeIpBuiltin, toggleFilterMaster, toggleGeoAutoUpdate, toggleMinimalGroups, toggleSourceItem, toggleSubAutoUpdate, toggleSubDrawer, toggleSubscription, triggerFastSelfHeal, triggerHotRestart, triggerWANHeal, triggerQuickAIPrompt, updateAllSubscriptions, updateDetailText, updateGeoData, updateSubscription, updateSummaryText, updatingGeo, upgradeCore, upgradePanel, upgradingCoreMihomo, upgradingCoreSingbox, upgradingPanel, uploadToGithubIssue, withdrawHostBypass, withdrawingHostBypass, manualSelectedNodeName, toggleNodeDisabled, savingTunStack, saveTunStackSetting
 }))
 
 const commitConfirmBanner = ref(null)

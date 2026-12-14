@@ -340,8 +340,8 @@ if ($LASTEXITCODE -ne 0) {
 }
 
 if (-not $SkipRetention) {
-    # Enforce Strict 5-Version Retention Policy Across All Platforms
+    # Enforce Strict 1-Version Retention Policy Across All Platforms
     python "$RootDir\scripts\enforce_10_version_retention.py"
 } else {
-    Write-Host "ℹ️  Skipping remote 5-version retention cleanup (-SkipRetention)" -ForegroundColor DarkCyan
+    Write-Host "ℹ️  Skipping remote 1-version retention cleanup (-SkipRetention)" -ForegroundColor DarkCyan
 }

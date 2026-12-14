@@ -126,7 +126,7 @@ EOF
         prompt_read "上级主路由网关 IP [默认: $GW_IP]: "; CT_GW="$REPLY"
         prompt_read "LXC 存储池 [默认: $DEFAULT_STORAGE]: "; CT_STORAGE="$REPLY"
         prompt_read "分配内存 (MB) [推荐 256~512MB, 默认: 256]: "; CT_MEM="$REPLY"
-        prompt_read "分配磁盘大小 (GB) [推荐 2~4GB, 默认: 2]: "; CT_DISK="$REPLY"
+        prompt_read "分配磁盘大小 (GB) [推荐 4GB+, 默认: 4]: "; CT_DISK="$REPLY"
         prompt_read "容器主机名 [默认: cubex-gateway]: "; CT_NAME="$REPLY"
 
         CT_ID=${CT_ID:-$NEXT_ID}
@@ -134,7 +134,7 @@ EOF
         CT_GW=${CT_GW:-$GW_IP}
         CT_STORAGE=${CT_STORAGE:-$DEFAULT_STORAGE}
         CT_MEM=${CT_MEM:-256}
-        CT_DISK=${CT_DISK:-2}
+        CT_DISK=${CT_DISK:-4}
         CT_NAME=${CT_NAME:-cubex-gateway}
     else
         CT_ID="$NEXT_ID"
@@ -142,7 +142,7 @@ EOF
         CT_GW="$GW_IP"
         CT_STORAGE="$DEFAULT_STORAGE"
         CT_MEM=256
-        CT_DISK=2
+        CT_DISK=4
         CT_NAME="cubex-gateway"
         msg "${GREEN}✓ 已启用非交互极速模式，自动匹配参数: VMID=$CT_ID, IP=$CT_IP, GW=$CT_GW, Storage=$CT_STORAGE${NC}"
     fi
@@ -154,7 +154,7 @@ EOF
         ''|*[!0-9]*) CT_MEM=256 ;;
     esac
     case "$CT_DISK" in
-        ''|*[!0-9]*) CT_DISK=2 ;;
+        ''|*[!0-9]*) CT_DISK=4 ;;
     esac
     if ! printf '%s\n' "$CT_IP" | grep -qE '^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+/[0-9]+$'; then
         if printf '%s\n' "$CT_IP" | grep -qE '^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$'; then
@@ -471,7 +471,42 @@ depend() {
     need net
     after firewall
 }
+
+start_pre() {
+    rm -f /opt/cubex/etc/cubex-tmp-* /opt/CubeX/etc/cubex-tmp-* /opt/cubex/data/cubex-tmp-* /opt/cubex/store/data/cubex-tmp-* 2>/dev/null || true
+    local _buf_dir="/dev/shm"
+    [ -d "$_buf_dir" ] && [ -w "$_buf_dir" ] || _buf_dir="/tmp"
+    local _lf _sz _tmp
+    for _lf in /var/log/cubexd.log /var/log/cubexd.err; do
+        [ -f "$_lf" ] || continue
+        _sz=$(wc -c < "$_lf" 2>/dev/null || echo 0)
+        case "$_sz" in ''|*[!0-9]*) _sz=0 ;; esac
+        if [ "$_sz" -gt 10485760 ]; then
+            _tmp="${_buf_dir}/cubex_log_trim_$$"
+            if tail -c 1048576 "$_lf" > "$_tmp" 2>/dev/null && cat "$_tmp" > "$_lf" 2>/dev/null; then
+                :
+            else
+                : > "$_lf" 2>/dev/null || true
+            fi
+            rm -f "$_tmp" 2>/dev/null || true
+        fi
+    done
+    return 0
+}
 INIT
+
+if [ -d /etc/logrotate.d ]; then
+    cat << 'LR_EOF' > /etc/logrotate.d/cubexd
+/var/log/cubexd.log /var/log/cubexd.err {
+    maxsize 10M
+    rotate 2
+    missingok
+    notifempty
+    compress
+    copytruncate
+}
+LR_EOF
+fi
 
 chmod 755 /etc/init.d/cubexd
 if ! head -n 1 /etc/init.d/cubexd | grep -q "openrc-run"; then
@@ -512,6 +547,45 @@ fi
 [ -e /opt/CubeX ] || ln -s /opt/cubex /opt/CubeX 2>/dev/null || true
 if [ -f /etc/init.d/cubexd ] && grep -q "/opt/CubeX" /etc/init.d/cubexd 2>/dev/null; then
     sed -i 's|/opt/CubeX/|/opt/cubex/|g; s|directory="/opt/CubeX"|directory="/opt/cubex"|g' /etc/init.d/cubexd 2>/dev/null || true
+fi
+rm -f /opt/cubex/etc/cubex-tmp-* /opt/CubeX/etc/cubex-tmp-* /opt/cubex/data/cubex-tmp-* /opt/cubex/store/data/cubex-tmp-* 2>/dev/null || true
+if [ -f /etc/init.d/cubexd ] && ! grep -q "start_pre()" /etc/init.d/cubexd 2>/dev/null; then
+    cat << 'GUARD_EOF' >> /etc/init.d/cubexd
+
+start_pre() {
+    rm -f /opt/cubex/etc/cubex-tmp-* /opt/CubeX/etc/cubex-tmp-* /opt/cubex/data/cubex-tmp-* /opt/cubex/store/data/cubex-tmp-* 2>/dev/null || true
+    local _buf_dir="/dev/shm"
+    [ -d "$_buf_dir" ] && [ -w "$_buf_dir" ] || _buf_dir="/tmp"
+    local _lf _sz _tmp
+    for _lf in /var/log/cubexd.log /var/log/cubexd.err; do
+        [ -f "$_lf" ] || continue
+        _sz=$(wc -c < "$_lf" 2>/dev/null || echo 0)
+        case "$_sz" in ''|*[!0-9]*) _sz=0 ;; esac
+        if [ "$_sz" -gt 10485760 ]; then
+            _tmp="${_buf_dir}/cubex_log_trim_$$"
+            if tail -c 1048576 "$_lf" > "$_tmp" 2>/dev/null && cat "$_tmp" > "$_lf" 2>/dev/null; then
+                :
+            else
+                : > "$_lf" 2>/dev/null || true
+            fi
+            rm -f "$_tmp" 2>/dev/null || true
+        fi
+    done
+    return 0
+}
+GUARD_EOF
+fi
+if [ -d /etc/logrotate.d ] && [ ! -f /etc/logrotate.d/cubexd ]; then
+    cat << 'LR_EOF' > /etc/logrotate.d/cubexd
+/var/log/cubexd.log /var/log/cubexd.err {
+    maxsize 10M
+    rotate 2
+    missingok
+    notifempty
+    compress
+    copytruncate
+}
+LR_EOF
 fi
 if [ -f /etc/init.d/cubex ]; then
     rc-service cubex stop >/dev/null 2>&1 || true
