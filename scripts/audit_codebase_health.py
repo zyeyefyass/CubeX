@@ -293,8 +293,10 @@ if timeline_en_violations:
 log_header("CHECK 5: Clean-Room & Zero-Hardcode Gateway Policy Compliance")
 legacy_matches = []
 hardcoded_ip_matches = []
+sensitive_word_matches = []
 legacy_regex = re.compile(r'open[-_]?box|ros[-_]?box', re.I)
 hardcoded_ip_regex = re.compile(r'(?<![0-9])(?:10\.0\.0\.(?:1|2|7|11|228)|192\.168\.(?:1|0|88)\.(?:1|2|7|11))(?!/[0-9])')
+sensitive_word_regex = re.compile(r'科学上网|翻墙|梯子|偷跑|绝对安全|加密通道')
 
 EXCLUDE_DIRS = {".git", "dist", "node_modules", "bin", "scratch", ".gemini", "docs", "video_materials", "scripts", "aerial-tv", "cleanyourtv", "packaging", "dist-fpk", "build", "data", "etc", "oppo-dv-mkv-v2.1.2-beta-full"}
 EXCLUDE_EXTS = {".dat", ".bin", ".png", ".jpg", ".svg", ".ico", ".mp4", ".tar", ".gz", ".zip", ".md", ".ttf", ".woff", ".woff2", ".otf", ".apk", ".txt"}
@@ -326,6 +328,10 @@ for root, dirs, files in os.walk(ROOT):
                         if "例如" in code_part or "例:" in code_part or "placeholder=" in code_part.lower():
                             continue
                         hardcoded_ip_matches.append((relpath, idx, stripped))
+                    if in_business_src and sensitive_word_regex.search(line):
+                        code_part = line.split("//", 1)[0].strip()
+                        if code_part and not stripped.startswith(("//", "#", "/*", "*", "<!--")) and sensitive_word_regex.search(code_part):
+                            sensitive_word_matches.append((relpath, idx, stripped))
         except Exception:
             pass
 
@@ -340,14 +346,20 @@ else:
     results["failures"] += 1
 
 print(f"  • Active hardcoded private host IP occurrences in business src: {len(hardcoded_ip_matches)}")
-if len(hardcoded_ip_matches) == 0:
-    print("  ✓ Zero hardcoded private host IPs in business Go/Vue source.")
+if len(hardcoded_ip_matches) == 0 and len(sensitive_word_matches) == 0:
+    print("  ✓ Zero hardcoded private host IPs & zero sensitive words in business Go/Vue source.")
     results["checks"]["hardcoded_ips"] = {"status": "PASS", "count": 0}
     results["passed"] += 1
 else:
     for p, lno, l in hardcoded_ip_matches[:10]:
         print(f"    ✗ {p}:{lno} -> {l[:100]}")
-    results["checks"]["hardcoded_ips"] = {"status": "FAIL", "count": len(hardcoded_ip_matches), "matches": hardcoded_ip_matches[:10]}
+    for p, lno, l in sensitive_word_matches[:10]:
+        print(f"    ✗ [SENSITIVE] {p}:{lno} -> {l[:100]}")
+    results["checks"]["hardcoded_ips"] = {
+        "status": "FAIL",
+        "count": len(hardcoded_ip_matches) + len(sensitive_word_matches),
+        "matches": (hardcoded_ip_matches + sensitive_word_matches)[:10],
+    }
     results["failures"] += 1
 
 # -------------------------------------------------------------

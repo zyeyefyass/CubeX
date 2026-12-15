@@ -113,7 +113,7 @@
           </div>
         </div>
 
-        <!-- 宿主连通凭据表单 -->
+        <!-- 宿主连通凭据表单（已保存态默认折叠为脱敏摘要） -->
         <div class="cbx-sub-card p-4 sm:p-5 space-y-3.5 relative z-10 transition-all">
           <div class="flex flex-wrap items-center justify-between gap-2 border-b pb-2.5" style="border-color: var(--cbx-border-soft);">
             <div class="flex items-center gap-2 flex-wrap">
@@ -123,10 +123,37 @@
                 {{ app.isRouterOS ? 'RouterOS REST API' : (app.isOpenWrt ? 'OpenWrt UCI / SSH' : (app.isIKuai ? '爱快 Web-RPC' : '可选主路由联动')) }}
               </span>
             </div>
-            <span class="text-[11px] cbx-text-muted font-mono font-medium">可选配置 · 不填凭据即为纯旁路由独立运行，绝不改动主路由 · 仅存本地</span>
+            <div class="flex items-center gap-2 flex-wrap">
+              <span class="text-[11px] cbx-text-muted font-mono font-medium">可选配置 · 不填凭据即为纯旁路由独立运行，绝不改动主路由 · 仅存本地</span>
+              <button
+                v-if="hasSavedHostCredentials"
+                type="button"
+                @click="hostCredsExpanded = !hostCredsExpanded"
+                :aria-expanded="hostCredsExpanded ? 'true' : 'false'"
+                class="px-2.5 py-1 rounded-lg cbx-btn-ghost text-[11px] font-bold font-mono cursor-pointer whitespace-nowrap"
+              >
+                {{ hostCredsExpanded ? '收起凭据 ▲' : '编辑凭据 ✎' }}
+              </button>
+            </div>
           </div>
 
-          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 text-xs">
+          <!-- 已保存凭据默认脱敏摘要卡 -->
+          <div v-if="hasSavedHostCredentials && !hostCredsExpanded"
+            class="p-3 rounded-xl border flex flex-wrap items-center justify-between gap-3 text-xs font-mono"
+            style="border-color: var(--cbx-border-soft); background: var(--cbx-surface-card);">
+            <div class="flex flex-wrap items-center gap-x-4 gap-y-1.5 min-w-0">
+              <span class="cbx-text-main font-bold tabular-nums">{{ app.hostConfig.host }}:{{ app.hostConfig.port || 80 }}</span>
+              <span class="cbx-text-sub">账号: {{ app.hostConfig.user || 'admin' }}</span>
+              <span class="text-[11px] px-2 py-0.5 rounded-md cbx-badge-ok font-bold">✓ 密码已加密脱敏保存</span>
+              <span v-if="app.hostConfig.preserve_host_dhcp" class="text-[11px] px-2 py-0.5 rounded-md cbx-badge-warn border font-bold">跳过修改主路由 DHCP</span>
+            </div>
+            <button type="button" @click="hostCredsExpanded = true"
+              class="px-3 py-1 rounded-lg cbx-btn-ghost text-[11px] font-bold cursor-pointer whitespace-nowrap shrink-0">
+              修改主路由凭据
+            </button>
+          </div>
+
+          <div v-else class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 text-xs">
             <div>
               <label class="block text-[11px] cbx-text-main font-bold mb-1">主路由系统类型</label>
               <select v-model="app.hostConfig.platform_type" @change="app.onHostPlatformChange"
@@ -162,6 +189,22 @@
                 class="w-full px-3 py-2 rounded-xl text-xs font-mono focus:outline-none transition-all font-medium" />
             </div>
           </div>
+
+          <!-- PreserveHostDHCP：跳过修改主路由 DHCP -->
+          <label for="preserve-host-dhcp-toggle"
+            class="p-3 rounded-xl border flex items-start gap-2.5 cursor-pointer select-none transition"
+            style="border-color: var(--cbx-border-soft); background: var(--cbx-surface-card);">
+            <input id="preserve-host-dhcp-toggle" type="checkbox" v-model="app.hostConfig.preserve_host_dhcp"
+              class="mt-0.5 rounded accent-cyan-500 cursor-pointer shrink-0" />
+            <div class="min-w-0 space-y-0.5">
+              <div class="text-xs font-bold cbx-text-main">
+                跳过修改主路由 DHCP（仅注入 198.18.0.0/15 回指与防泄露）
+              </div>
+              <div class="text-[11px] cbx-text-muted leading-relaxed">
+                适合主路由已由 AdGuard Home / 上游 DNS 或特定终端自管理场景：联动与撤回均不触碰主路由 DHCP Option 6 与 DNS，分流终端请手动将 DNS 指向本机。
+              </div>
+            </div>
+          </label>
 
           <div class="flex flex-wrap items-center justify-between gap-3 pt-1">
             <p v-if="app.hostConfig.password === '******'" class="text-[11px] font-bold font-mono" style="color: var(--cbx-ok-fg);">
@@ -880,11 +923,13 @@
 </template>
 
 <script setup>
-import { inject, ref, watch } from 'vue'
+import { computed, inject, ref, watch } from 'vue'
 import CbxIcon from '../CbxIcon.vue'
 
 const app = inject('cubexApp')
 const refreshingHW = ref(false)
+const hostCredsExpanded = ref(false)
+const hasSavedHostCredentials = computed(() => Boolean(app?.hostConfig?.host && app?.hostConfig?.password === '******'))
 const tunStackOptions = [
   {
     value: 'mixed',

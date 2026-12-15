@@ -104,9 +104,9 @@ FORBIDDEN_PRIVATE_IP_PATTERNS = [
 
 FORBIDDEN_SENSITIVE_WORDS = [
     re.compile(r"科学上网"),
-    re.compile(r"\b出海\b"),
-    re.compile(r"\b翻墙\b"),
-    re.compile(r"\b梯子\b"),
+    re.compile(r"出海"),
+    re.compile(r"翻墙"),
+    re.compile(r"梯子"),
     re.compile(r"机场"),
     re.compile(r"偷跑"),
     re.compile(r"后门"),
@@ -695,6 +695,26 @@ def audit_fpk(archive_path, expected_version="", allow_windows=False):
                             )
                     else:
                         errors.append(f"[{archive_name} -> manifest] MISSING VERSION: manifest missing 'version' key!")
+
+                m_plat = re.search(r"^platform[ \t]*=[ \t]*(.*)$", m_text, re.MULTILINE)
+                m_arch = re.search(r"^arch[ \t]*=[ \t]*(.*)$", m_text, re.MULTILINE)
+                plat_val = m_plat.group(1).strip().lower() if m_plat else ""
+                arch_val = m_arch.group(1).strip().lower() if m_arch else ""
+                if not plat_val:
+                    errors.append(
+                        f"[{archive_name} -> manifest] EMPTY PLATFORM: manifest 'platform' must not be empty (ARM64/x86 validation requires explicit platform)!"
+                    )
+                lower_name = archive_name.lower()
+                if "_amd64.fpk" in lower_name:
+                    if arch_val != "x86_64" or plat_val != "x86":
+                        errors.append(
+                            f"[{archive_name} -> manifest] ARCH/PLATFORM MISMATCH: amd64 fpk requires arch='x86_64' & platform='x86', got arch='{arch_val}', platform='{plat_val}'!"
+                        )
+                elif "_arm64.fpk" in lower_name:
+                    if arch_val != "aarch64" or plat_val != "arm":
+                        errors.append(
+                            f"[{archive_name} -> manifest] ARCH/PLATFORM MISMATCH: arm64 fpk requires arch='aarch64' & platform='arm', got arch='{arch_val}', platform='{plat_val}'!"
+                        )
 
                 m_chk = re.search(r"^checksum\s*=\s*([0-9a-fA-F]{32})", m_text, re.MULTILINE)
                 if m_chk and app_tgz_bytes:

@@ -20,10 +20,20 @@ import (
 
 // Config represents connection parameters for iKuai router Web-RPC.
 type Config struct {
-	Host     string `json:"host"`
-	Port     int    `json:"port"`
-	User     string `json:"user"`
-	Password string `json:"password"`
+	Host             string `json:"host"`
+	Port             int    `json:"port"`
+	User             string `json:"user"`
+	Password         string `json:"password"`
+	PreserveHostDHCP bool   `json:"preserve_host_dhcp,omitempty"`
+}
+
+// LANClient represents a discovered LAN/VLAN client from iKuai DHCP leases or ARP tables.
+type LANClient struct {
+	IP        string
+	MAC       string
+	HostName  string
+	Interface string
+	Online    bool
 }
 
 // Client interacts with iKuai's HTTP JSON-RPC API (/Action/call and /Action/login).
@@ -443,6 +453,13 @@ func (c *Client) forceRelogin(failedSess string) (string, error) {
 
 // Call sends a JSON-RPC request to iKuai with session cookie.
 func (c *Client) Call(funcName, action string, param any) (*RPCResponse, error) {
+	return c.callWithTimeout(funcName, action, param, 3*time.Second)
+}
+
+func (c *Client) callWithTimeout(funcName, action string, param any, timeout time.Duration) (*RPCResponse, error) {
+	if timeout <= 0 {
+		timeout = 2 * time.Second
+	}
 	// 1. 熔断保护检查 (Circuit Breaker)
 	c.mu.Lock()
 	if time.Now().Before(c.circuitOpenUntil) {
@@ -471,7 +488,7 @@ func (c *Client) Call(funcName, action string, param any) (*RPCResponse, error) 
 	}
 
 	url := c.getBaseURL() + "/Action/call"
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(bodyBytes))
@@ -1064,58 +1081,62 @@ func (c *Client) ApplyBypass(cubexIP string) ([]string, error) {
 	routeLanIf := c.DetectLANInterface(cubexIP)
 	logs = append(logs, fmt.Sprintf("动态匹配 CubeX (%s) 所属爱快 LAN 接口: %s", cubexIP, routeLanIf))
 
-	// 1. Inspect DHCP server: query existing settings and safely preserve them
+	// 1. Inspect DHCP server & Option 6 (unless PreserveHostDHCP is enabled)
 	optLanIf := routeLanIf
-	fnDHCP, dhcpList, errDHCP := c.getDHCPConfig()
-	if errDHCP == nil && len(dhcpList) > 0 {
-		for _, d := range dhcpList {
-			entryLanIf := routeLanIf
-			if iface, ok := d["interface"].(string); ok && iface != "" {
-				entryLanIf = iface
-				if len(dhcpList) == 1 {
-					optLanIf = iface
+	if c.cfg.PreserveHostDHCP {
+		logs = append(logs, "✓ [爱快] 已开启「跳过主路由 DHCP 修改」：保留主路由原生 DHCP 首选/备选 DNS 与 Option 6，仅注入 198.18.0.0/15 静态回指路由")
+	} else {
+		fnDHCP, dhcpList, errDHCP := c.getDHCPConfig()
+		if errDHCP == nil && len(dhcpList) > 0 {
+			for _, d := range dhcpList {
+				entryLanIf := routeLanIf
+				if iface, ok := d["interface"].(string); ok && iface != "" {
+					entryLanIf = iface
+					if len(dhcpList) == 1 {
+						optLanIf = iface
+					}
 				}
-			}
-			idVal := d["id"]
-			currDNS1, _ := d["dns1"].(string)
-			currDNS2, _ := d["dns2"].(string)
-			gw, _ := d["gateway"].(string)
+				idVal := d["id"]
+				currDNS1, _ := d["dns1"].(string)
+				currDNS2, _ := d["dns2"].(string)
+				gw, _ := d["gateway"].(string)
 
-			if (currDNS1 != cubexIP || currDNS2 != "") && idVal != nil {
-				// Never populate dns2 during active CubeX takeover to prevent dual-DNS race bypassing Fake-IP.
-				clearedBackup := currDNS2
-				editPayload := sanitizeIKuaiEditPayload(d)
-				editPayload["dns1"] = cubexIP
-				editPayload["dns2"] = ""
-				editResp, editErr := c.Call(fnDHCP, "edit", editPayload)
-				if editErr == nil && editResp.IsSuccess() {
-					if clearedBackup != "" {
-						logs = append(logs, fmt.Sprintf("成功更新爱快 DHCP 首选 DNS 为 CubeX (%s)，并清空原备用 DNS (%s) 防终端抢答绕过 Fake-IP (网关: %s, 接口: %s)", cubexIP, clearedBackup, gw, entryLanIf))
+				if (currDNS1 != cubexIP || currDNS2 != "") && idVal != nil {
+					// Never populate dns2 during active CubeX takeover to prevent dual-DNS race bypassing Fake-IP.
+					clearedBackup := currDNS2
+					editPayload := sanitizeIKuaiEditPayload(d)
+					editPayload["dns1"] = cubexIP
+					editPayload["dns2"] = ""
+					editResp, editErr := c.Call(fnDHCP, "edit", editPayload)
+					if editErr == nil && editResp.IsSuccess() {
+						if clearedBackup != "" {
+							logs = append(logs, fmt.Sprintf("成功更新爱快 DHCP 首选 DNS 为 CubeX (%s)，并清空原备用 DNS (%s) 防终端抢答绕过 Fake-IP (网关: %s, 接口: %s)", cubexIP, clearedBackup, gw, entryLanIf))
+						} else {
+							logs = append(logs, fmt.Sprintf("成功更新爱快 DHCP 首选 DNS 为 CubeX 独立 IP: %s (备用DNS保持留空防抢答, 网关: %s, 接口: %s)", cubexIP, gw, entryLanIf))
+						}
 					} else {
-						logs = append(logs, fmt.Sprintf("成功更新爱快 DHCP 首选 DNS 为 CubeX 独立 IP: %s (备用DNS保持留空防抢答, 网关: %s, 接口: %s)", cubexIP, gw, entryLanIf))
+						errMsg := "未知错误"
+						if editErr != nil {
+							errMsg = editErr.Error()
+						} else if editResp != nil {
+							errMsg = editResp.ErrorMessage()
+						}
+						logs = append(logs, fmt.Sprintf("更新爱快 DHCP (%s) 失败: %s", entryLanIf, errMsg))
 					}
-				} else {
-					errMsg := "未知错误"
-					if editErr != nil {
-						errMsg = editErr.Error()
-					} else if editResp != nil {
-						errMsg = editResp.ErrorMessage()
-					}
-					logs = append(logs, fmt.Sprintf("更新爱快 DHCP (%s) 失败: %s", entryLanIf, errMsg))
+				} else if currDNS1 == cubexIP {
+					logs = append(logs, fmt.Sprintf("爱快 DHCP 首选 DNS 已是 CubeX IP (%s)，备用DNS已留空防抢答，接口: %s，状态健康", cubexIP, entryLanIf))
 				}
-			} else if currDNS1 == cubexIP {
-				logs = append(logs, fmt.Sprintf("爱快 DHCP 首选 DNS 已是 CubeX IP (%s)，备用DNS已留空防抢答，接口: %s，状态健康", cubexIP, entryLanIf))
 			}
 		}
-	}
 
-	// 1.1 Custom DHCP Option 6 synchronization
-	opt6Logs, opt6Err := c.ApplyDHCPOption6(cubexIP, optLanIf)
-	if len(opt6Logs) > 0 {
-		logs = append(logs, opt6Logs...)
-	}
-	if opt6Err != nil {
-		logs = append(logs, fmt.Sprintf("⚠️ 爱快 DHCP Option 6 同步告警: %v", opt6Err))
+		// 1.1 Custom DHCP Option 6 synchronization
+		opt6Logs, opt6Err := c.ApplyDHCPOption6(cubexIP, optLanIf)
+		if len(opt6Logs) > 0 {
+			logs = append(logs, opt6Logs...)
+		}
+		if opt6Err != nil {
+			logs = append(logs, fmt.Sprintf("⚠️ 爱快 DHCP Option 6 同步告警: %v", opt6Err))
+		}
 	}
 
 	// 2. Static route injection: Try 4.0 static_rt first
@@ -1557,7 +1578,11 @@ func (c *Client) SyncSelfHealing(cubexIP string) ([]string, error) {
 		return nil, fmt.Errorf("爱快状态自愈巡检失败: %w", err)
 	}
 	hasOpt6, _, _ := c.InspectDHCPOption6(cubexIP)
-	if hasRoute && hasDNS && hasOpt6 {
+	if c.cfg.PreserveHostDHCP {
+		if hasRoute {
+			return []string{fmt.Sprintf("✓ 爱快 Web-RPC 联动巡检正常（跳过 DHCP 模式，仅校验回指路由）: %s", details)}, nil
+		}
+	} else if hasRoute && hasDNS && hasOpt6 {
 		return []string{fmt.Sprintf("✓ 爱快 Web-RPC 联动巡检正常: %s", details)}, nil
 	}
 	// Anomaly detected, auto-reheal
@@ -1635,8 +1660,9 @@ func (c *Client) SetBypassEscape(cubexIP, backupDNS string, escape bool) ([]stri
 		}
 	}
 
-	// 2. Switch DHCP primary DNS safely (escape: cubexIP -> backupDNS; restore: -> cubexIP)
-	if fnDHCP, dhcpList, errDHCP := c.getDHCPConfig(); errDHCP == nil && len(dhcpList) > 0 {
+	// 2. Switch DHCP primary DNS safely (skipped when PreserveHostDHCP is active)
+	if !c.cfg.PreserveHostDHCP {
+		if fnDHCP, dhcpList, errDHCP := c.getDHCPConfig(); errDHCP == nil && len(dhcpList) > 0 {
 		for _, d := range dhcpList {
 			if d["id"] == nil {
 				continue
@@ -1672,8 +1698,9 @@ func (c *Client) SetBypassEscape(cubexIP, backupDNS string, escape bool) ([]stri
 				}
 			}
 		}
-	} else if errDHCP != nil {
-		errs = append(errs, fmt.Sprintf("getDHCPConfig err: %v", errDHCP))
+		} else if errDHCP != nil {
+			errs = append(errs, fmt.Sprintf("getDHCPConfig err: %v", errDHCP))
+		}
 	}
 
 	if len(errs) > 0 && len(logs) == 0 {
@@ -1738,15 +1765,19 @@ func (c *Client) RemoveBypass(cubexIP, backupDNS string) ([]string, error) {
 		}
 	}
 
-	// 1. Restore DHCP server dns1 if pointing to cubexIP (or inferred historic CubeX gateway)
+	// 1. Restore DHCP server dns1 only when CubeX actually points to inferredCubexIP
+	dhcpTouched := false
 	fnDHCP, dhcpList, errDHCP := c.getDHCPConfig()
 	if errDHCP != nil {
-		recordErr(errDHCP)
+		if !c.cfg.PreserveHostDHCP {
+			recordErr(errDHCP)
+		}
 	} else if len(dhcpList) > 0 {
 		for _, d := range dhcpList {
 			currDNS1, _ := d["dns1"].(string)
 			currDNS2, _ := d["dns2"].(string)
 			if currDNS1 != "" && inferredCubexIP != "" && currDNS1 == inferredCubexIP {
+				dhcpTouched = true
 				targetDNS := backupDNS
 				if currDNS2 != "" && currDNS2 != inferredCubexIP {
 					targetDNS = currDNS2
@@ -1760,6 +1791,9 @@ func (c *Client) RemoveBypass(cubexIP, backupDNS string) ([]string, error) {
 				}
 			}
 		}
+	}
+	if c.cfg.PreserveHostDHCP && !dhcpTouched {
+		logs = append(logs, "✓ [爱快] 跳过 DHCP DNS 改动（未由 CubeX 托管，已保留主路由原生 DHCP 设置）")
 	}
 
 	// 2. Remove CubeX DHCP Option 6 (across all iKuai option tables)
@@ -1873,4 +1907,111 @@ func (c *Client) RemoveBypass(cubexIP, backupDNS string) ([]string, error) {
 		logs = append(logs, "✓ [爱快] 未发现残留 CubeX 旁路配置，状态已纯净")
 	}
 	return logs, firstErr
+}
+
+// FetchLANClients queries iKuai's DHCP lease & ARP tables across all LAN/VLAN interfaces (2s bounded, <= maxLimit entries).
+func (c *Client) FetchLANClients(maxLimit int) ([]LANClient, error) {
+	if maxLimit <= 0 || maxLimit > 512 {
+		maxLimit = 512
+	}
+	limitParam := fmt.Sprintf("0,%d", maxLimit)
+	byIP := make(map[string]LANClient)
+	addClient := func(ip, mac, hostname, iface string, online bool) {
+		ip = strings.TrimSpace(ip)
+		if net.ParseIP(ip) == nil || net.ParseIP(ip).To4() == nil {
+			return
+		}
+		mac = strings.ToUpper(strings.TrimSpace(mac))
+		hostname = strings.TrimSpace(hostname)
+		iface = strings.TrimSpace(iface)
+		if prev, ok := byIP[ip]; ok {
+			if prev.MAC == "" {
+				prev.MAC = mac
+			}
+			if prev.HostName == "" {
+				prev.HostName = hostname
+			}
+			if prev.Interface == "" {
+				prev.Interface = iface
+			}
+			prev.Online = prev.Online || online
+			byIP[ip] = prev
+			return
+		}
+		if len(byIP) >= maxLimit {
+			return
+		}
+		byIP[ip] = LANClient{
+			IP:        ip,
+			MAC:       mac,
+			HostName:  hostname,
+			Interface: iface,
+			Online:    online,
+		}
+	}
+
+	var firstErr error
+	for _, fn := range []string{"dhcp_lease", "dhcp_host"} {
+		resp, err := c.callWithTimeout(fn, "show", map[string]string{"TYPE": "data", "limit": limitParam}, 2*time.Second)
+		if err != nil {
+			if firstErr == nil {
+				firstErr = err
+			}
+			continue
+		}
+		if resp == nil || !resp.IsSuccess() || len(resp.Payload()) == 0 {
+			continue
+		}
+		var list struct {
+			Data []map[string]any `json:"data"`
+		}
+		if json.Unmarshal(resp.Payload(), &list) == nil && len(list.Data) > 0 {
+			for _, row := range list.Data {
+				ipStr := firstNonEmptyString(row["ip_addr"], row["ip"])
+				macStr := firstNonEmptyString(row["mac"], row["mac_addr"])
+				hostStr := firstNonEmptyString(row["hostname"], row["host_name"], row["client_name"])
+				ifStr := firstNonEmptyString(row["interface"], row["iface"], row["lan"])
+				addClient(ipStr, macStr, hostStr, ifStr, true)
+			}
+			break
+		}
+	}
+
+	if arpResp, err := c.callWithTimeout("arp", "show", map[string]string{"TYPE": "data", "limit": limitParam}, 2*time.Second); err == nil && arpResp != nil && arpResp.IsSuccess() && len(arpResp.Payload()) > 0 {
+		var list struct {
+			Data []map[string]any `json:"data"`
+		}
+		if json.Unmarshal(arpResp.Payload(), &list) == nil {
+			for _, row := range list.Data {
+				ipStr := firstNonEmptyString(row["ip_addr"], row["ip"])
+				macStr := firstNonEmptyString(row["mac"], row["mac_addr"])
+				hostStr := firstNonEmptyString(row["hostname"], row["host_name"])
+				ifStr := firstNonEmptyString(row["interface"], row["iface"])
+				addClient(ipStr, macStr, hostStr, ifStr, true)
+			}
+		}
+	} else if err != nil && firstErr == nil && len(byIP) == 0 {
+		firstErr = err
+	}
+
+	out := make([]LANClient, 0, len(byIP))
+	for _, item := range byIP {
+		out = append(out, item)
+	}
+	if len(out) == 0 && firstErr != nil {
+		return nil, firstErr
+	}
+	return out, nil
+}
+
+func firstNonEmptyString(vals ...any) string {
+	for _, v := range vals {
+		if s, ok := v.(string); ok {
+			s = strings.TrimSpace(s)
+			if s != "" && s != "<nil>" {
+				return s
+			}
+		}
+	}
+	return ""
 }

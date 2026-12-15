@@ -308,7 +308,7 @@ func buildThreeLightDiagnosis(
 		)
 	case proxyRes.OK && asymmetricRisk:
 		diagnosis = fmt.Sprintf(
-			"本机混合代理端口 :%d 与 Fake-IP 均正常，但检测到透明转发或非对称路由风险（%s）。手动挂 :%d 代理可正常翻墙，但局域网设备走旁路透明网关时可能偶发断流或打不开网页，请按风险提示核对宿主机网络参数。",
+			"本机混合代理端口 :%d 与 Fake-IP 均正常，但检测到透明转发或非对称路由风险（%s）。手动挂 :%d 代理可正常国际跨境访问，但局域网设备走旁路透明网关时可能偶发断流或打不开网页，请按风险提示核对宿主机网络参数。",
 			mixedPort, strings.Join(riskReasons, "；"), mixedPort,
 		)
 	case proxyRes.OK:
@@ -355,7 +355,7 @@ func (s *Server) resolveThreeLightConfig(ir *schema.ConfigIR) threeLightProbeCon
 		DomesticTargets:  []string{"223.5.5.5:53", "119.29.29.29:53"},
 		ProxyAddr:        proxyAddr,
 		MixedPort:        mixedPort,
-		ProxyProbeURL:    "http://cp.cloudflare.com/generate_204",
+		ProxyProbeURL:    "",
 		DNSAddr:          fmt.Sprintf("127.0.0.1:%d", dnsPort),
 		FakeIPTestDomain: "www.google.com",
 		ProbeTimeout:     2 * time.Second,
@@ -460,8 +460,22 @@ func probeProxyReachability(proxyAddr, probeURL string, timeout time.Duration) t
 }
 
 func probeProxyReachabilityCtx(ctx context.Context, proxyAddr, probeURL string, timeout time.Duration) threeLightConnResult {
+	targets := defaultThreeLightProxyProbeURLs()
+	if strings.TrimSpace(probeURL) != "" {
+		targets = []string{strings.TrimSpace(probeURL)}
+	}
+	return probeProxyTargetsCtx(ctx, proxyAddr, targets, timeout)
+}
+
+func probeProxyTargetsCtx(ctx context.Context, proxyAddr string, targets []string, timeout time.Duration) threeLightConnResult {
+	if len(targets) == 0 {
+		targets = defaultThreeLightProxyProbeURLs()
+	}
 	if timeout <= 0 {
 		timeout = 2000 * time.Millisecond
+	}
+	if strings.TrimSpace(proxyAddr) == "" {
+		return threeLightConnResult{OK: false, Detail: "本地代理地址未配置"}
 	}
 	proxyURL, err := url.Parse("http://" + strings.TrimPrefix(strings.TrimPrefix(proxyAddr, "http://"), "https://"))
 	if err != nil {
@@ -481,41 +495,85 @@ func probeProxyReachabilityCtx(ctx context.Context, proxyAddr, probeURL string, 
 		Timeout:   timeout,
 	}
 
-	pCtx, cancel := context.WithTimeout(ctx, timeout)
-	defer cancel()
+	var saw403 bool
+	var lastStatus int
+	var lastErr error
+	var totalElapsed int
+	const probeUserAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
 
-	req, err := http.NewRequestWithContext(pCtx, http.MethodGet, probeURL, nil)
-	if err != nil {
-		return threeLightConnResult{OK: false, Detail: "构造代理探针失败: " + err.Error()}
+	for _, targetURL := range targets {
+		perTimeout := timeout
+		if len(targets) > 1 {
+			perTimeout = timeout / time.Duration(len(targets))
+			if perTimeout < 700*time.Millisecond {
+				perTimeout = 700 * time.Millisecond
+			}
+		}
+		pCtx, cancel := context.WithTimeout(ctx, perTimeout)
+		req, err := http.NewRequestWithContext(pCtx, http.MethodGet, targetURL, nil)
+		if err != nil {
+			cancel()
+			lastErr = err
+			continue
+		}
+		req.Header.Set("User-Agent", probeUserAgent)
+
+		start := time.Now()
+		resp, err := client.Do(req)
+		elapsed := int(time.Since(start).Milliseconds())
+		cancel()
+		if err != nil {
+			lastErr = err
+			continue
+		}
+		netutil.DrainAndCloseBody(resp)
+		totalElapsed += elapsed
+
+		if resp.StatusCode >= 200 && resp.StatusCode < 400 {
+			if elapsed <= 0 {
+				elapsed = 1
+			}
+			detail := fmt.Sprintf("代理链路连通正常 (%s, HTTP %d, %dms)", proxyAddr, resp.StatusCode, elapsed)
+			if saw403 {
+				detail = fmt.Sprintf("代理链路连通正常（主/备探针通过；部分 CDN 探针存在 403 风控拦截，不影响常规访问，%s, HTTP %d, %dms）", proxyAddr, resp.StatusCode, elapsed)
+			}
+			return threeLightConnResult{
+				OK:        true,
+				LatencyMs: elapsed,
+				Detail:    detail,
+			}
+		}
+		lastStatus = resp.StatusCode
+		if resp.StatusCode == http.StatusForbidden {
+			saw403 = true
+		}
 	}
 
-	start := time.Now()
-	resp, err := client.Do(req)
-	elapsed := int(time.Since(start).Milliseconds())
-	if err != nil {
+	if lastStatus > 0 {
+		if totalElapsed <= 0 {
+			totalElapsed = 1
+		}
+		return threeLightConnResult{
+			OK:        false,
+			LatencyMs: totalElapsed,
+			Detail:    fmt.Sprintf("代理节点返回异常状态 HTTP %d", lastStatus),
+		}
+	}
+	if lastErr != nil {
 		return threeLightConnResult{
 			OK:        false,
 			LatencyMs: 0,
-			Detail:    fmt.Sprintf("代理出口探针失败 (%s): %v", proxyAddr, err),
+			Detail:    fmt.Sprintf("代理出口探针失败 (%s): %v", proxyAddr, lastErr),
 		}
 	}
-	netutil.DrainAndCloseBody(resp)
+	return threeLightConnResult{OK: false, LatencyMs: 0, Detail: "代理出口探针未响应"}
+}
 
-	if resp.StatusCode >= 200 && resp.StatusCode < 400 {
-		if elapsed <= 0 {
-			elapsed = 1
-		}
-		return threeLightConnResult{
-			OK:        true,
-			LatencyMs: elapsed,
-			Detail:    fmt.Sprintf("代理链路连通正常 (%s, HTTP %d, %dms)", proxyAddr, resp.StatusCode, elapsed),
-		}
-	}
-
-	return threeLightConnResult{
-		OK:        false,
-		LatencyMs: elapsed,
-		Detail:    fmt.Sprintf("代理节点返回异常状态 HTTP %d", resp.StatusCode),
+func defaultThreeLightProxyProbeURLs() []string {
+	return []string{
+		"https://www.gstatic.com/generate_204",
+		"http://connectivitycheck.gstatic.com/generate_204",
+		"http://cp.cloudflare.com/generate_204",
 	}
 }
 

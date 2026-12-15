@@ -236,6 +236,27 @@ type ROSConfig struct {
 	User string `json:"user"`
 
 	Password string `json:"password"`
+
+	PreserveHostDHCP bool `json:"preserve_host_dhcp,omitempty"`
+}
+
+func (m *Manager) ShouldPreserveHostDHCP() bool {
+	if m == nil {
+		return false
+	}
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	return m.config.PreserveHostDHCP
+}
+
+func (m *Manager) SetPreserveHostDHCP(preserve bool) {
+	if m == nil {
+		return
+	}
+	m.mu.Lock()
+	m.config.PreserveHostDHCP = preserve
+	_ = m.saveConfigLocked()
+	m.mu.Unlock()
 }
 
 // NewManager initialises the ROS and system upgrade manager.
@@ -1553,7 +1574,7 @@ func (m *Manager) TriggerROSFirmwareUpgrade() error {
 // ──────────────────────────────────────────────
 
 func (m *Manager) getLocalPanelVersion() string {
-	return "v10.2.6"
+	return "v10.2.7"
 
 }
 
@@ -3361,6 +3382,15 @@ func (m *Manager) SaveConfig(v any) error {
 
 		m.config.Password = cfg.Password
 
+	}
+
+	if rawVal, hasPreserve := rawMap["preserve_host_dhcp"]; hasPreserve {
+		switch v := rawVal.(type) {
+		case bool:
+			m.config.PreserveHostDHCP = v
+		case string:
+			m.config.PreserveHostDHCP = strings.EqualFold(strings.TrimSpace(v), "true") || strings.TrimSpace(v) == "1"
+		}
 	}
 
 	return m.saveConfigLocked()

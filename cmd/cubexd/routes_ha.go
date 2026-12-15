@@ -936,7 +936,15 @@ func (s *Server) handleHostPreview(w http.ResponseWriter, r *http.Request) {
 	}
 	cfg := s.hostMgr.GetConfig()
 	cached := s.hostMgr.GetCachedHostInfo()
-	plat := strings.ToLower(strings.TrimSpace(cfg.PlatformType))
+	plat := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("platform")))
+	if plat == "" || plat == "auto" {
+		plat = strings.ToLower(strings.TrimSpace(cfg.PlatformType))
+	}
+	if ph := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("preserve_host_dhcp"))); ph == "true" || ph == "1" {
+		cfg.PreserveHostDHCP = true
+	} else if ph == "false" || ph == "0" {
+		cfg.PreserveHostDHCP = false
+	}
 	if plat == "" || plat == "auto" {
 		if cached != nil && cached.Connected && strings.TrimSpace(cached.PlatformID) != "" {
 			plat = strings.ToLower(strings.TrimSpace(cached.PlatformID))
@@ -957,21 +965,33 @@ func (s *Server) handleHostPreview(w http.ResponseWriter, r *http.Request) {
 		items = []string{
 			fmt.Sprintf("新增/校准静态回指路由：198.18.0.0/15 -> %s（仅分流虚拟地址池走旁路，国内大流量直出）", localIP),
 			fmt.Sprintf("创建/校验独立路由表 table cubex 与 Mangle 标记，不修改原默认网关 (%s)", cfg.Host),
-			fmt.Sprintf("配置 DHCP / DNS 指向 %s 并注册 Netwatch 探针，容器离线毫秒级无缝切回直连", localIP),
+		}
+		if cfg.PreserveHostDHCP {
+			items = append(items, fmt.Sprintf("已开启「跳过修改主路由 DHCP」：保留主路由原生 DNS 与 DHCP 网络配置，仅维护路由回指（请确保指定终端 DNS 指向 %s）", localIP))
+		} else {
+			items = append(items, fmt.Sprintf("配置 DHCP / DNS 指向 %s 并注册 Netwatch 探针，容器离线毫秒级无缝切回直连", localIP))
 		}
 		rollbackNote = "随时可点击「撤回主路由规则」一键零残留清除全部回指与 Netwatch 联动。"
 	case "ikuai":
 		title = "爱快 iKuai 主路由 Web-RPC 联动预览"
 		items = []string{
 			fmt.Sprintf("通过 Web-RPC 新增静态路由：198.18.0.0/15 -> %s（不改动现有多 WAN 拨号规则）", localIP),
-			fmt.Sprintf("校准 LAN DHCP 首选 DNS 指向 %s，保留默认网关为爱快主路由本身", localIP),
+		}
+		if cfg.PreserveHostDHCP {
+			items = append(items, fmt.Sprintf("已开启「跳过修改主路由 DHCP」：保留爱快原有 DHCP 首选/备选 DNS 与 Option 6，仅注入 198.18.0.0/15 静态回指路由（手动分流终端请将 DNS 指向 %s）", localIP))
+		} else {
+			items = append(items, fmt.Sprintf("校准 LAN DHCP 首选 DNS 指向 %s（并清空备选 DNS 防抢答绕过 Fake-IP），保留默认网关为爱快主路由本身", localIP))
 		}
 		rollbackNote = "随时可点击「撤回主路由规则」自动删除爱快静态路由并恢复原 DHCP DNS。"
 	case "openwrt", "istoreos":
 		title = "OpenWrt / iStoreOS 协同自愈预览"
 		items = []string{
 			fmt.Sprintf("通过 UCI 写入 198.18.0.0/15 静态回指 -> %s", localIP),
-			fmt.Sprintf("配置 dnsmasq 上游转发至 %s（跳过 127.0.0.1 环路），并豁免 nftables Flow Offloading 防断流", localIP),
+		}
+		if cfg.PreserveHostDHCP {
+			items = append(items, "已开启「跳过修改主路由 DHCP」：不改动 dhcp.lan Option 6 与 dnsmasq 上游，仅加固 Flow Offloading 豁免与静态回指")
+		} else {
+			items = append(items, fmt.Sprintf("配置 dnsmasq 上游转发与 DHCP Option 6 指向 %s（跳过 127.0.0.1 环路），并豁免 nftables Flow Offloading 防断流", localIP))
 		}
 		rollbackNote = "随时可点击「撤回主路由规则」自动恢复原始 dnsmasq 与防火墙配置。"
 	case "generic_router":
@@ -990,14 +1010,15 @@ func (s *Server) handleHostPreview(w http.ResponseWriter, r *http.Request) {
 		rollbackNote = "纯旁路由停用服务即恢复直连，零残留。"
 	}
 	sendJSON(w, map[string]any{
-		"ok":             true,
-		"platform":       plat,
-		"configured":     hasCreds,
-		"local_ip":       localIP,
-		"router_host":    cfg.Host,
-		"title":          title,
-		"items":          items,
-		"rollback_note":  rollbackNote,
+		"ok":                 true,
+		"platform":           plat,
+		"configured":         hasCreds,
+		"local_ip":           localIP,
+		"router_host":        cfg.Host,
+		"preserve_host_dhcp": cfg.PreserveHostDHCP,
+		"title":              title,
+		"items":              items,
+		"rollback_note":      rollbackNote,
 	})
 }
 
@@ -1078,7 +1099,7 @@ func (s *Server) handleHostConfig(w http.ResponseWriter, r *http.Request) {
 				if portVal <= 0 {
 					portVal = 80
 				}
-				_ = s.rosMgr.SaveConfig(map[string]string{
+				_ = s.rosMgr.SaveConfig(map[string]any{
 
 					"host": cfg.Host,
 
@@ -1087,6 +1108,8 @@ func (s *Server) handleHostConfig(w http.ResponseWriter, r *http.Request) {
 					"user": cfg.User,
 
 					"password": cfg.Password,
+
+					"preserve_host_dhcp": cfg.PreserveHostDHCP,
 				})
 			} else if plat != "" && plat != "auto" && s.rosMgr != nil && s.rosMgr.IsConfigured() {
 				// Switching explicitly to another platform (iKuai/OpenWrt/Linux/fnOS/PVE) clears stale ros-config.json
@@ -1294,6 +1317,10 @@ func (s *Server) handleROSApply(w http.ResponseWriter, r *http.Request) {
 	_ = json.NewDecoder(r.Body).Decode(&req)
 	prevIRJSON := s.snapshotCurrentIRJSON()
 
+	if s.hostMgr != nil && strings.TrimSpace(s.hostMgr.GetConfig().Host) != "" && s.rosMgr != nil {
+		s.rosMgr.SetPreserveHostDHCP(s.hostMgr.GetConfig().PreserveHostDHCP)
+	}
+
 	res, err := s.rosMgr.ApplyRouting(req.TargetIP)
 
 	if err != nil {
@@ -1466,6 +1493,10 @@ func (s *Server) handleROSCleanAndReapply(w http.ResponseWriter, r *http.Request
 			Errors:  []string{"未检测到已连接的 RouterOS / 爱快 / OpenWrt 主路由，请先在【宿主共生凭据与鉴权】填写主路由 IP、Web/REST 管理端口（RouterOS/爱快为 80 或 443，Linux 为 22）及账号密码并保存联动"},
 		})
 		return
+	}
+
+	if s.hostMgr != nil && strings.TrimSpace(s.hostMgr.GetConfig().Host) != "" && s.rosMgr != nil {
+		s.rosMgr.SetPreserveHostDHCP(s.hostMgr.GetConfig().PreserveHostDHCP)
 	}
 
 	res, err := s.rosMgr.CleanAndReapplyRouting(req.TargetIP)
@@ -2558,8 +2589,10 @@ func (s *Server) handleOpenWrtInspect(w http.ResponseWriter, r *http.Request) {
 	user := "root"
 	pass := ""
 
+	preserveDHCP := false
 	if s.hostMgr != nil {
 		hostCfg := s.hostMgr.GetConfig()
+		preserveDHCP = hostCfg.PreserveHostDHCP
 		if hostCfg.Host != "" {
 			hostIP = hostCfg.Host
 			port = hostCfg.Port
@@ -2586,10 +2619,11 @@ func (s *Server) handleOpenWrtInspect(w http.ResponseWriter, r *http.Request) {
 	}
 
 	client := openwrt.NewClient(openwrt.Config{
-		Host:     hostIP,
-		Port:     port,
-		User:     user,
-		Password: pass,
+		Host:             hostIP,
+		Port:             port,
+		User:             user,
+		Password:         pass,
+		PreserveHostDHCP: preserveDHCP,
 	})
 
 	sysInfo, probeErr := client.Probe()
@@ -2645,8 +2679,10 @@ func (s *Server) handleOpenWrtApply(w http.ResponseWriter, r *http.Request) {
 	user := "root"
 	pass := ""
 
+	preserveDHCP := false
 	if s.hostMgr != nil {
 		hostCfg := s.hostMgr.GetConfig()
+		preserveDHCP = hostCfg.PreserveHostDHCP
 		if hostCfg.Host != "" {
 			hostIP = hostCfg.Host
 			port = hostCfg.Port
@@ -2673,10 +2709,11 @@ func (s *Server) handleOpenWrtApply(w http.ResponseWriter, r *http.Request) {
 	}
 
 	client := openwrt.NewClient(openwrt.Config{
-		Host:     hostIP,
-		Port:     port,
-		User:     user,
-		Password: pass,
+		Host:             hostIP,
+		Port:             port,
+		User:             user,
+		Password:         pass,
+		PreserveHostDHCP: preserveDHCP,
 	})
 
 	bypassLogs, err1 := client.ApplyBypass(cubexIP)

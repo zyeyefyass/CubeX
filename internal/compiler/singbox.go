@@ -246,6 +246,8 @@ func BuildSingBoxWithResolvConfAndSlot(ir *schema.ConfigIR, resolvConfPath strin
 
 	ir = ir.Clone()
 
+	hadOrigProxies, disabledNodes := collectPreSanitizeDeviceTargetState(ir)
+
 	SanitizeIR(ir)
 
 	portableActive := slot != nil && slot.PortableMode
@@ -1806,6 +1808,12 @@ func BuildSingBoxWithResolvConfAndSlot(ir *schema.ConfigIR, resolvConfPath strin
 
 	validOutbounds["block"] = true
 
+	for _, p := range ir.Proxies {
+		if p.Disabled && strings.TrimSpace(p.Name) != "" {
+			disabledNodes[strings.TrimSpace(p.Name)] = true
+		}
+	}
+
 	validOutbounds["REJECT"] = true
 
 	compiledProxyTags := make([]string, 0, len(outbounds))
@@ -2613,7 +2621,7 @@ func BuildSingBoxWithResolvConfAndSlot(ir *schema.ConfigIR, resolvConfPath strin
 			})
 		} else if dev.Mode == "node" && strings.TrimSpace(dev.BoundNode) != "" {
 			target := strings.TrimSpace(dev.BoundNode)
-			if hasRealProxy && !validOutbounds[target] {
+			if disabledNodes[target] || ((hasRealProxy || hadOrigProxies) && !validOutbounds[target]) || schema.IsInformationalOrInvalidNode(target) {
 				if foreignDetour != "" && validOutbounds[foreignDetour] {
 					target = foreignDetour
 				} else {

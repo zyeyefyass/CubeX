@@ -26,13 +26,24 @@ import (
 
 // HostConfig stores the SSH credentials for communicating with the host OS (e.g., fnOS, PVE, Debian, Ubuntu, iKuai).
 type HostConfig struct {
-	Enabled      bool   `json:"enabled"`
-	Host         string `json:"host"`
-	Port         int    `json:"port"`
-	User         string `json:"user"`
-	Password     string `json:"password"`
-	PrivateKey   string `json:"private_key"`
-	PlatformType string `json:"platform_type,omitempty"` // "auto", "routeros", "ikuai", "openwrt", "linux"
+	Enabled          bool   `json:"enabled"`
+	Host             string `json:"host"`
+	Port             int    `json:"port"`
+	User             string `json:"user"`
+	Password         string `json:"password"`
+	PrivateKey       string `json:"private_key"`
+	PlatformType     string `json:"platform_type,omitempty"` // "auto", "routeros", "ikuai", "openwrt", "linux"
+	PreserveHostDHCP bool   `json:"preserve_host_dhcp,omitempty"`
+}
+
+// HostRouterClient represents a sanitized LAN/VLAN device discovered from a companion main router.
+type HostRouterClient struct {
+	IP        string
+	MAC       string
+	HostName  string
+	Interface string
+	Source    string
+	Online    bool
 }
 
 // HostInfo represents status and telemetry probed from the host system.
@@ -1255,10 +1266,11 @@ func (m *Manager) ApplyFirewall(mode string, enablePenetration bool) (*FirewallR
 	// 1.1 If currently connected host is iKuai, execute iKuai bypass orchestration
 	if ((cached != nil && cached.PlatformID == "ikuai") || cfg.PlatformType == "ikuai") && cfg.Host != "" {
 		client := ikuai.NewClient(ikuai.Config{
-			Host:     cfg.Host,
-			Port:     cfg.Port,
-			User:     cfg.User,
-			Password: cfg.Password,
+			Host:             cfg.Host,
+			Port:             cfg.Port,
+			User:             cfg.User,
+			Password:         cfg.Password,
+			PreserveHostDHCP: cfg.PreserveHostDHCP,
 		})
 		cubexIP := m.GetOutboundIP(cfg.Host)
 		logs, err := client.ApplyBypass(cubexIP)
@@ -1267,17 +1279,18 @@ func (m *Manager) ApplyFirewall(mode string, enablePenetration bool) (*FirewallR
 		}
 		return &FirewallResult{
 			Success: true,
-			Logs:    append([]string{"[IKUAI] 成功连接爱快主路由 Web-RPC", fmt.Sprintf("[IKUAI] 探测到 CubeX 宿主直连 IP 为: %s", cubexIP), "[IKUAI] 下发 Fake-IP 回指与 DHCP DNS 联动配置"}, logs...),
+			Logs:    append([]string{"[IKUAI] 成功连接爱快主路由 Web-RPC", fmt.Sprintf("[IKUAI] 探测到 CubeX 宿主直连 IP 为: %s", cubexIP), "[IKUAI] 下发 Fake-IP 回指与策略联动配置"}, logs...),
 		}, nil
 	}
 
 	// 1.2 If currently connected host is OpenWrt, execute OpenWrt bypass orchestration
 	if ((cached != nil && cached.PlatformID == "openwrt") || cfg.PlatformType == "openwrt") && cfg.Host != "" {
 		client := openwrt.NewClient(openwrt.Config{
-			Host:     cfg.Host,
-			Port:     cfg.Port,
-			User:     cfg.User,
-			Password: cfg.Password,
+			Host:             cfg.Host,
+			Port:             cfg.Port,
+			User:             cfg.User,
+			Password:         cfg.Password,
+			PreserveHostDHCP: cfg.PreserveHostDHCP,
 		})
 		cubexIP := m.GetOutboundIP(cfg.Host)
 		logs, err := client.ApplyBypass(cubexIP)
@@ -1539,10 +1552,11 @@ func (m *Manager) SetIKuaiDataplaneEscape(escape bool) (acted bool, notice strin
 	}
 
 	client := ikuai.NewClient(ikuai.Config{
-		Host:     cfg.Host,
-		Port:     cfg.Port,
-		User:     cfg.User,
-		Password: cfg.Password,
+		Host:             cfg.Host,
+		Port:             cfg.Port,
+		User:             cfg.User,
+		Password:         cfg.Password,
+		PreserveHostDHCP: cfg.PreserveHostDHCP,
 	})
 	opLogs, opErr := client.SetBypassEscape(cubexIP, "223.5.5.5", escape)
 	if opErr != nil {
@@ -1596,10 +1610,11 @@ func (m *Manager) SyncHostBypass() ([]string, error) {
 	// 1. iKuai Host
 	if (cached != nil && cached.PlatformID == "ikuai") || cfg.PlatformType == "ikuai" {
 		client := ikuai.NewClient(ikuai.Config{
-			Host:     cfg.Host,
-			Port:     cfg.Port,
-			User:     cfg.User,
-			Password: cfg.Password,
+			Host:             cfg.Host,
+			Port:             cfg.Port,
+			User:             cfg.User,
+			Password:         cfg.Password,
+			PreserveHostDHCP: cfg.PreserveHostDHCP,
 		})
 		return client.SyncSelfHealing(cubexIP)
 	}
@@ -1607,14 +1622,15 @@ func (m *Manager) SyncHostBypass() ([]string, error) {
 	// 2. OpenWrt Host
 	if (cached != nil && cached.PlatformID == "openwrt") || cfg.PlatformType == "openwrt" {
 		client := openwrt.NewClient(openwrt.Config{
-			Host:     cfg.Host,
-			Port:     cfg.Port,
-			User:     cfg.User,
-			Password: cfg.Password,
+			Host:             cfg.Host,
+			Port:             cfg.Port,
+			User:             cfg.User,
+			Password:         cfg.Password,
+			PreserveHostDHCP: cfg.PreserveHostDHCP,
 		})
 		hasRoute, hasDNS, details, err := client.InspectRouting(cubexIP)
-		if err == nil && hasRoute && hasDNS && !strings.Contains(details, "待自愈") {
-			return []string{"✓ OpenWrt 静态回指路由、DHCP Option 6 及 Flow Offloading 豁免状态健康"}, nil
+		if err == nil && hasRoute && (hasDNS || cfg.PreserveHostDHCP) && !strings.Contains(details, "待自愈") {
+			return []string{"✓ OpenWrt 静态回指路由、策略放行及 Flow Offloading 豁免状态健康"}, nil
 		}
 		logs, err := client.ApplyBypass(cubexIP)
 		if err == nil {
@@ -1659,18 +1675,20 @@ func (m *Manager) RemoveHostBypass(backupDNS string) ([]string, error) {
 	switch plat {
 	case "ikuai":
 		client := ikuai.NewClient(ikuai.Config{
-			Host:     cfg.Host,
-			Port:     cfg.Port,
-			User:     cfg.User,
-			Password: cfg.Password,
+			Host:             cfg.Host,
+			Port:             cfg.Port,
+			User:             cfg.User,
+			Password:         cfg.Password,
+			PreserveHostDHCP: cfg.PreserveHostDHCP,
 		})
 		return client.RemoveBypass(cubexIP, backupDNS)
 	case "openwrt":
 		client := openwrt.NewClient(openwrt.Config{
-			Host:     cfg.Host,
-			Port:     cfg.Port,
-			User:     cfg.User,
-			Password: cfg.Password,
+			Host:             cfg.Host,
+			Port:             cfg.Port,
+			User:             cfg.User,
+			Password:         cfg.Password,
+			PreserveHostDHCP: cfg.PreserveHostDHCP,
 		})
 		return client.RemoveBypass(backupDNS)
 	case "generic_router", "generic":
@@ -2059,6 +2077,78 @@ func (m *Manager) ExecuteHostUpgrade() (string, error) {
 }
 
 // GenerateFirewallScript creates a zero-SSH 1-click firewall script for either permissive or strict mode.
+// FetchHostRouterClients fetches LAN & cross-VLAN devices from a configured iKuai or OpenWrt main router (2s bounded, <= 512).
+// Returns nil immediately when operating in pure credential-free bypass mode.
+func (m *Manager) FetchHostRouterClients(maxLimit int) []HostRouterClient {
+	if maxLimit <= 0 || maxLimit > 512 {
+		maxLimit = 512
+	}
+	m.mu.RLock()
+	cfg := m.config
+	cached := m.cachedInfo
+	m.mu.RUnlock()
+
+	if !cfg.Enabled || strings.TrimSpace(cfg.Host) == "" {
+		return nil
+	}
+
+	plat := strings.ToLower(strings.TrimSpace(cfg.PlatformType))
+	if (plat == "" || plat == "auto") && cached != nil {
+		plat = strings.ToLower(strings.TrimSpace(cached.PlatformID))
+	}
+
+	switch plat {
+	case "ikuai":
+		client := ikuai.NewClient(ikuai.Config{
+			Host:     cfg.Host,
+			Port:     cfg.Port,
+			User:     cfg.User,
+			Password: cfg.Password,
+		})
+		rows, err := client.FetchLANClients(maxLimit)
+		if err != nil || len(rows) == 0 {
+			return nil
+		}
+		out := make([]HostRouterClient, 0, len(rows))
+		for _, r := range rows {
+			out = append(out, HostRouterClient{
+				IP:        r.IP,
+				MAC:       r.MAC,
+				HostName:  r.HostName,
+				Interface: r.Interface,
+				Source:    "iKuai 主路由",
+				Online:    r.Online,
+			})
+		}
+		return out
+	case "openwrt", "istoreos":
+		client := openwrt.NewClient(openwrt.Config{
+			Host:     cfg.Host,
+			Port:     cfg.Port,
+			User:     cfg.User,
+			Password: cfg.Password,
+		})
+		rows, err := client.FetchLANClients(maxLimit)
+		if err != nil || len(rows) == 0 {
+			return nil
+		}
+		out := make([]HostRouterClient, 0, len(rows))
+		for _, r := range rows {
+			out = append(out, HostRouterClient{
+				IP:        r.IP,
+				MAC:       r.MAC,
+				HostName:  r.HostName,
+				Interface: r.Interface,
+				Source:    "OpenWrt 主路由",
+				Online:    r.Online,
+			})
+		}
+		return out
+	default:
+		return nil
+	}
+}
+
 // SetupOpenWrtIPv6 locks odhcpd to prevent operator IPv6 DNS leakage on OpenWrt.
 func (m *Manager) SetupOpenWrtIPv6() ([]string, error) {
 	m.mu.RLock()

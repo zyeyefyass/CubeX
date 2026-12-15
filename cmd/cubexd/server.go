@@ -168,6 +168,24 @@ func NewServer(dir string, listenAddr string) (*Server, error) {
 	// LAN Device Discovery & Alias Manager
 
 	devMgr := device.NewManager(dir, rosMgr, config.ResolveClashAPIBase(cfgIR.Network.ClashAPIPort))
+	devMgr.SetHostClientFetcher(func() []device.HostRouterDevice {
+		rows := hostMgr.FetchHostRouterClients(512)
+		if len(rows) == 0 {
+			return nil
+		}
+		out := make([]device.HostRouterDevice, 0, len(rows))
+		for _, r := range rows {
+			out = append(out, device.HostRouterDevice{
+				IP:        r.IP,
+				MAC:       r.MAC,
+				HostName:  r.HostName,
+				Interface: r.Interface,
+				Source:    r.Source,
+				Online:    r.Online,
+			})
+		}
+		return out
+	})
 
 	// Ring Log Buffer (Fixed-size true circular buffer calibrated by host RAM)
 	ringCap := 350
@@ -476,6 +494,13 @@ func NewServer(dir string, listenAddr string) (*Server, error) {
 		},
 		func(active schema.EngineType, detail string) {
 			srv.logBuffer.Add("WARN", "WATCHDOG", fmt.Sprintf("⚠️ 引擎 %s 上游节点链路异常（内核与国内直连正常），交由 EWMA/熔断调度处理: %s", active, detail))
+			if srv.ewmaSched != nil {
+				SafeGo("WatchdogRegionEscape", func() {
+					escCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+					defer cancel()
+					srv.ewmaSched.EvaluateAllDeadRegionEscape(escCtx)
+				})
+			}
 		},
 	)
 	stopCtx, stopCancel := context.WithCancel(context.Background())

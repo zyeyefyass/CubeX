@@ -39,6 +39,8 @@ func BuildMihomoWithSlot(ir *schema.ConfigIR, slot *SlotCompileOptions) ([]byte,
 
 	ir = ir.Clone()
 
+	hadOrigProxies, disabledNodes := collectPreSanitizeDeviceTargetState(ir)
+
 	SanitizeIR(ir)
 
 	portableActive := slot != nil && slot.PortableMode
@@ -1380,6 +1382,12 @@ func BuildMihomoWithSlot(ir *schema.ConfigIR, slot *SlotCompileOptions) ([]byte,
 
 	validTargets["PASS"] = true
 
+	for _, p := range ir.Proxies {
+		if p.Disabled && strings.TrimSpace(p.Name) != "" {
+			disabledNodes[strings.TrimSpace(p.Name)] = true
+		}
+	}
+
 	for _, p := range proxiesList {
 
 		if name, ok := p["name"].(string); ok {
@@ -1802,7 +1810,7 @@ func BuildMihomoWithSlot(ir *schema.ConfigIR, slot *SlotCompileOptions) ([]byte,
 			rulesList = append(rulesList, fmt.Sprintf("SRC-IP-CIDR,%s,DIRECT", cidr))
 		} else if dev.Mode == "node" && strings.TrimSpace(dev.BoundNode) != "" {
 			target := strings.TrimSpace(dev.BoundNode)
-			if hasRealProxy && !validTargets[target] {
+			if disabledNodes[target] || ((hasRealProxy || hadOrigProxies) && !validTargets[target]) || schema.IsInformationalOrInvalidNode(target) {
 				if foreignGroup != "" && validTargets[foreignGroup] {
 					target = foreignGroup
 				} else {

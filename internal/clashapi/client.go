@@ -20,6 +20,7 @@ type ProxyEntry struct {
 	Type    string   `json:"type"`
 	Now     string   `json:"now"`
 	All     []string `json:"all"`
+	Alive   *bool    `json:"alive,omitempty"`
 	History []struct {
 		Delay int `json:"delay"`
 	} `json:"history"`

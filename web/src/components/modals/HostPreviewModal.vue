@@ -49,6 +49,11 @@
           <span>当前为 <strong>100% 只读预览</strong>，尚未向主路由下发任何写入请求。仅当您点击「保存凭据并立即联动」时，才会按下列明细原子执行。</span>
         </div>
 
+        <div v-if="app.hostPreviewModal.preserve_host_dhcp" class="p-3 rounded-xl cbx-badge-warn border text-xs leading-relaxed flex items-start gap-2">
+          <CbxIcon name="info" :size="15" class="shrink-0 mt-0.5" />
+          <span>已启用<strong>「跳过修改主路由 DHCP」</strong>：本次联动与后续撤回均不修改主路由 DHCP DNS / Option 6，仅注入或清理 198.18.0.0/15 回指规则。</span>
+        </div>
+
         <div class="space-y-2">
           <div class="text-xs font-bold cbx-text-main flex items-center justify-between">
             <span>预计下发的变更明细 ({{ (app.hostPreviewModal.items || []).length }} 项)</span>

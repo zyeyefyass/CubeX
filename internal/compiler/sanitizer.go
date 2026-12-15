@@ -179,6 +179,35 @@ func SanitizeIR(ir *schema.ConfigIR) {
 	SanitizeDNS(&ir.DNS)
 }
 
+// collectPreSanitizeDeviceTargetState captures original proxy presence and disabled node names
+// before SanitizeIR strips disabled/filtered nodes, so DevicePolicy.BoundNode cannot dangle.
+func collectPreSanitizeDeviceTargetState(ir *schema.ConfigIR) (bool, map[string]bool) {
+	disabled := make(map[string]bool)
+	if ir == nil {
+		return false, disabled
+	}
+	hadOrig := false
+	for _, p := range ir.Proxies {
+		name := strings.TrimSpace(p.Name)
+		if p.Disabled {
+			hadOrig = true
+			if name != "" {
+				disabled[name] = true
+				if strings.HasPrefix(name, "[") {
+					if idx := strings.Index(name, "] "); idx > 0 && idx+2 < len(name) {
+						disabled[strings.TrimSpace(name[idx+2:])] = true
+					}
+				}
+			}
+			continue
+		}
+		if strings.TrimSpace(p.Server) != "" || p.Port > 0 {
+			hadOrig = true
+		}
+	}
+	return hadOrig, disabled
+}
+
 // ReconcilePolicyGroups 联动清洗所有策略组中的节点引用：
 // 1. 移除已被 SanitizeAndDeduplicateNodes 剔除的脏节点/伪节点名称悬空引用
 // 2. 剔除单个策略组内部的重复节点引用

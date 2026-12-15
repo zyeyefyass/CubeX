@@ -17,10 +17,20 @@ import (
 
 // Config represents connection parameters for OpenWrt router (UBUS JSON-RPC or Dropbear SSH).
 type Config struct {
-	Host     string `json:"host"`
-	Port     int    `json:"port"` // Default 80 / 443 (HTTP/UBUS) or 22 (SSH)
-	User     string `json:"user"` // Default "root"
-	Password string `json:"password"`
+	Host             string `json:"host"`
+	Port             int    `json:"port"` // Default 80 / 443 (HTTP/UBUS) or 22 (SSH)
+	User             string `json:"user"` // Default "root"
+	Password         string `json:"password"`
+	PreserveHostDHCP bool   `json:"preserve_host_dhcp,omitempty"`
+}
+
+// LANClient represents a discovered LAN/VLAN device on OpenWrt (/tmp/dhcp.leases & /proc/net/arp).
+type LANClient struct {
+	IP        string
+	MAC       string
+	HostName  string
+	Interface string
+	Online    bool
 }
 
 // Client interacts with OpenWrt via UBUS JSON-RPC (/ubus) with seamless Dropbear SSH fallback.
@@ -294,9 +304,24 @@ func (c *Client) callUbus(obj, method string, params map[string]any) ([]byte, er
 
 // runSSHCommand executes a shell command over Dropbear/OpenSSH with standard credentials and a strict timeout.
 func (c *Client) runSSHCommand(cmd string) (string, error) {
+	return c.runSSHCommandWithTimeout(cmd, 15*time.Second)
+}
+
+func (c *Client) runSSHCommandWithTimeout(cmd string, execTimeout time.Duration) (string, error) {
+	if execTimeout <= 0 {
+		execTimeout = 15 * time.Second
+	}
+	if c.cfg.Host == "" {
+		return "", fmt.Errorf("openwrt host is empty")
+	}
 	sshPort := 22
 	if c.cfg.Port > 0 && c.cfg.Port != 80 && c.cfg.Port != 443 {
 		sshPort = c.cfg.Port
+	}
+
+	dialTimeout := 5 * time.Second
+	if execTimeout < dialTimeout {
+		dialTimeout = execTimeout
 	}
 
 	kiAttempts := 0
@@ -320,7 +345,7 @@ func (c *Client) runSSHCommand(cmd string) (string, error) {
 			}),
 		},
 		HostKeyCallback: ssh.InsecureIgnoreHostKey(),
-		Timeout:         5 * time.Second,
+		Timeout:         dialTimeout,
 	}
 
 	addr := net.JoinHostPort(c.cfg.Host, fmt.Sprintf("%d", sshPort))
@@ -352,10 +377,10 @@ func (c *Client) runSSHCommand(cmd string) (string, error) {
 			return strings.TrimSpace(string(res.out)), fmt.Errorf("command execution error: %w (%s)", res.err, strings.TrimSpace(string(res.out)))
 		}
 		return strings.TrimSpace(string(res.out)), nil
-	case <-time.After(15 * time.Second):
+	case <-time.After(execTimeout):
 		_ = session.Signal(ssh.SIGKILL)
 		_ = session.Close()
-		return "", fmt.Errorf("ssh command execution timed out after 15s")
+		return "", fmt.Errorf("ssh command execution timed out after %v", execTimeout)
 	}
 }
 
@@ -540,6 +565,40 @@ func (c *Client) ApplyBypass(cubexIP string) ([]string, error) {
 		return nil, fmt.Errorf("invalid cubexIP: %q", cubexIP)
 	}
 
+	dhcpInjectScript := fmt.Sprintf(`# 2. DHCP Option 6 (DNS) Injection to point directly to CubeX (Safe non-blocking clean)
+for opt in $(uci -q get dhcp.lan.dhcp_option 2>/dev/null); do
+    case "$opt" in
+        6,*) uci -q del_list dhcp.lan.dhcp_option="$opt" ;;
+    esac
+done
+uci add_list dhcp.lan.dhcp_option='6,%[1]s'
+uci commit dhcp
+/etc/init.d/dnsmasq reload >/dev/null 2>&1 || /etc/init.d/dnsmasq restart >/dev/null 2>&1 || true`, cubexIP)
+	watchdogUpDHCP := `            for opt in $(uci -q get dhcp.lan.dhcp_option 2>/dev/null); do
+                case "$opt" in 6,*) uci -q del_list dhcp.lan.dhcp_option="$opt" ;; esac
+            done
+            uci add_list dhcp.lan.dhcp_option="6,${CUBEX_IP}"
+            uci -q delete dhcp.@dnsmasq[0].server 2>/dev/null || true
+            uci add_list dhcp.@dnsmasq[0].server="${CUBEX_IP}"
+            uci set dhcp.@dnsmasq[0].noresolv='1'
+            uci commit dhcp
+            /etc/init.d/dnsmasq reload >/dev/null 2>&1`
+	watchdogDownDHCP := `            for opt in $(uci -q get dhcp.lan.dhcp_option 2>/dev/null); do
+                case "$opt" in 6,*) uci -q del_list dhcp.lan.dhcp_option="$opt" ;; esac
+            done
+            uci add_list dhcp.lan.dhcp_option="6,${BACKUP_DNS}"
+            uci -q delete dhcp.@dnsmasq[0].server 2>/dev/null || true
+            uci add_list dhcp.@dnsmasq[0].server="${BACKUP_DNS}"
+            uci set dhcp.@dnsmasq[0].noresolv='0'
+            uci commit dhcp
+            /etc/init.d/dnsmasq reload >/dev/null 2>&1`
+
+	if c.cfg.PreserveHostDHCP {
+		dhcpInjectScript = "# 2. PreserveHostDHCP enabled: skip modifying dhcp.lan.dhcp_option / dnsmasq"
+		watchdogUpDHCP = "            # PreserveHostDHCP enabled: route-only restore"
+		watchdogDownDHCP = "            # PreserveHostDHCP enabled: route-only escape"
+	}
+
 	script := fmt.Sprintf(`
 set -e
 # 1. Fake-IP 198.18.0.0/15 Return Route via CubeX Gateway (Instant Kernel Route + UCI Boot Persist)
@@ -598,7 +657,7 @@ iptables -t nat -I POSTROUTING 1 -p tcp -d %[1]s --dport 2026 -j MASQUERADE 2>/d
 iptables -C FORWARD -p tcp -d %[1]s --dport 2026 -j ACCEPT 2>/dev/null || \
 iptables -I FORWARD 1 -p tcp -d %[1]s --dport 2026 -j ACCEPT 2>/dev/null || true
 
-# 1.2 mwan3 Multi-WAN Anti-Hijack Exemption & Main Table Precedence (🛡️ 师父防雷补丁 3)
+# 1.2 mwan3 Multi-WAN Anti-Hijack Exemption & Main Table Precedence
 ip rule del to 198.18.0.0/15 lookup main pref 100 2>/dev/null || true
 ip rule add to 198.18.0.0/15 lookup main pref 100 2>/dev/null || true
 ip rule del to %[1]s lookup main pref 100 2>/dev/null || true
@@ -623,15 +682,7 @@ if [ -f /etc/config/mwan3 ]; then
     /usr/sbin/mwan3 restart >/dev/null 2>&1 || true
 fi
 
-# 2. DHCP Option 6 (DNS) Injection to point directly to CubeX (Safe non-blocking clean)
-for opt in $(uci -q get dhcp.lan.dhcp_option 2>/dev/null); do
-    case "$opt" in
-        6,*) uci -q del_list dhcp.lan.dhcp_option="$opt" ;;
-    esac
-done
-uci add_list dhcp.lan.dhcp_option='6,%[1]s'
-uci commit dhcp
-/etc/init.d/dnsmasq reload >/dev/null 2>&1 || /etc/init.d/dnsmasq restart >/dev/null 2>&1 || true
+%[2]s
 
 # 3. Deploy Industrial 0-Second Failover Procd Watchdog in OpenWrt
 cat << 'EOF' > /usr/bin/cubex-watchdog.sh
@@ -663,34 +714,18 @@ while true; do
         fail_streak=0
         ok_streak=$((ok_streak + 1))
         if [ "$is_down" -eq 1 ] && [ "$ok_streak" -ge 3 ]; then
-            logger -t cubex-watchdog "🛡️ CubeX dataplane & DNS sentinel revived! Restoring Fake-IP route and DHCP DNS to ${CUBEX_IP}"
+            logger -t cubex-watchdog "🛡️ CubeX dataplane & DNS sentinel revived! Restoring Fake-IP route to ${CUBEX_IP}"
             ip route replace 198.18.0.0/15 via "${CUBEX_IP}" 2>/dev/null || true
-            for opt in $(uci -q get dhcp.lan.dhcp_option 2>/dev/null); do
-                case "$opt" in 6,*) uci -q del_list dhcp.lan.dhcp_option="$opt" ;; esac
-            done
-            uci add_list dhcp.lan.dhcp_option="6,${CUBEX_IP}"
-            uci -q delete dhcp.@dnsmasq[0].server 2>/dev/null || true
-            uci add_list dhcp.@dnsmasq[0].server="${CUBEX_IP}"
-            uci set dhcp.@dnsmasq[0].noresolv='1'
-            uci commit dhcp
-            /etc/init.d/dnsmasq reload >/dev/null 2>&1
+%[3]s
             is_down=0
         fi
     else
         ok_streak=0
         fail_streak=$((fail_streak + 1))
         if [ "$is_down" -eq 0 ] && [ "$fail_streak" -ge 2 ]; then
-            logger -t cubex-watchdog "🚨 CubeX dataplane/DNS sentinel DOWN! Fail-Open escape: cutting return route and switching to ${BACKUP_DNS}"
+            logger -t cubex-watchdog "🚨 CubeX dataplane/DNS sentinel DOWN! Fail-Open escape: cutting return route"
             ip route replace blackhole 198.18.0.0/15 2>/dev/null || true
-            for opt in $(uci -q get dhcp.lan.dhcp_option 2>/dev/null); do
-                case "$opt" in 6,*) uci -q del_list dhcp.lan.dhcp_option="$opt" ;; esac
-            done
-            uci add_list dhcp.lan.dhcp_option="6,${BACKUP_DNS}"
-            uci -q delete dhcp.@dnsmasq[0].server 2>/dev/null || true
-            uci add_list dhcp.@dnsmasq[0].server="${BACKUP_DNS}"
-            uci set dhcp.@dnsmasq[0].noresolv='0'
-            uci commit dhcp
-            /etc/init.d/dnsmasq reload >/dev/null 2>&1
+%[4]s
             is_down=1
         fi
     fi
@@ -718,13 +753,20 @@ EOF
 chmod +x /etc/init.d/cubex-watchdog
 /etc/init.d/cubex-watchdog enable >/dev/null 2>&1 || true
 /etc/init.d/cubex-watchdog restart >/dev/null 2>&1 || true
-`, cubexIP)
+`, cubexIP, dhcpInjectScript, watchdogUpDHCP, watchdogDownDHCP)
 
 	out, err := c.runSSHCommand(script)
 	if err != nil {
 		return nil, fmt.Errorf("ApplyBypass failed on OpenWrt: %w (%s)", err, out)
 	}
 
+	if c.cfg.PreserveHostDHCP {
+		return []string{
+			fmt.Sprintf("✓ [OpenWrt] 已在 UCI network 写入 Fake-IP 回指路由: 198.18.0.0/15 via %s (dev lan)", cubexIP),
+			"✓ [OpenWrt] 已启用「跳过主路由 DHCP 修改」：保留主路由原生 Option 6 与 dnsmasq 设置",
+			fmt.Sprintf("✓ [OpenWrt] 已植入仅回指逃生看门狗 (/usr/bin/cubex-watchdog.sh -> %s)", cubexIP),
+		}, nil
+	}
 	logs := []string{
 		fmt.Sprintf("✓ [OpenWrt] 已在 UCI network 写入 Fake-IP 回指路由: 198.18.0.0/15 via %s (dev lan)", cubexIP),
 		fmt.Sprintf("✓ [OpenWrt] 已在 UCI dhcp 注入 DHCP Option 6: 全局 DNS 引导至 %s", cubexIP),
@@ -926,6 +968,44 @@ func (c *Client) RemoveBypass(backupDNS string) ([]string, error) {
 		restoreDNS = fmt.Sprintf("uci add_list dhcp.lan.dhcp_option='6,%s'", trimmed)
 	}
 
+	dhcpRestoreBlock := fmt.Sprintf(`# 4. Restore DHCP Option 6, dnsmasq upstream (preserving user's custom upstream servers), and odhcpd DNS
+for opt in $(uci -q get dhcp.lan.dhcp_option 2>/dev/null); do
+    case "$opt" in
+        6,*) uci -q del_list dhcp.lan.dhcp_option="$opt" ;;
+    esac
+done
+%s
+EXISTING_SERVERS=$(uci -q get dhcp.@dnsmasq[0].server 2>/dev/null || true)
+KEPT_SERVERS=0
+for srv in $EXISTING_SERVERS; do
+    if [ "$srv" = "223.5.5.5" ] || { [ -n "$OLD_CUBEX_IP" ] && [ "$srv" = "$OLD_CUBEX_IP" ]; }; then
+        uci -q del_list dhcp.@dnsmasq[0].server="$srv" 2>/dev/null || true
+    else
+        KEPT_SERVERS=$((KEPT_SERVERS + 1))
+    fi
+done
+if [ "$KEPT_SERVERS" -eq 0 ]; then
+    uci set dhcp.@dnsmasq[0].noresolv='0' 2>/dev/null || true
+fi
+uci -q delete dhcp.lan.ra_dns || true
+uci -q delete dhcp.lan.dns_service || true
+uci commit dhcp 2>/dev/null || true
+/etc/init.d/dnsmasq reload >/dev/null 2>&1 || /etc/init.d/dnsmasq restart >/dev/null 2>&1 || true
+/etc/init.d/odhcpd restart >/dev/null 2>&1 || true`, restoreDNS)
+	if c.cfg.PreserveHostDHCP {
+		dhcpRestoreBlock = `# 4. PreserveHostDHCP enabled: only remove exact CubeX IP entries if present, never overwrite user's DHCP Option 6 or dnsmasq
+if [ -n "$OLD_CUBEX_IP" ]; then
+    for opt in $(uci -q get dhcp.lan.dhcp_option 2>/dev/null); do
+        if [ "$opt" = "6,${OLD_CUBEX_IP}" ]; then
+            uci -q del_list dhcp.lan.dhcp_option="$opt" 2>/dev/null || true
+        fi
+    done
+    uci -q del_list dhcp.@dnsmasq[0].server="$OLD_CUBEX_IP" 2>/dev/null || true
+    uci commit dhcp 2>/dev/null || true
+    /etc/init.d/dnsmasq reload >/dev/null 2>&1 || true
+fi`
+	}
+
 	script := fmt.Sprintf(`
 set -e
 # 1. Stop & remove procd watchdog
@@ -994,41 +1074,89 @@ if [ -f /etc/config/mwan3 ]; then
     /usr/sbin/mwan3 restart >/dev/null 2>&1 || true
 fi
 
-# 4. Restore DHCP Option 6, dnsmasq upstream (preserving user's custom upstream servers), and odhcpd DNS
-for opt in $(uci -q get dhcp.lan.dhcp_option 2>/dev/null); do
-    case "$opt" in
-        6,*) uci -q del_list dhcp.lan.dhcp_option="$opt" ;;
-    esac
-done
 %s
-EXISTING_SERVERS=$(uci -q get dhcp.@dnsmasq[0].server 2>/dev/null || true)
-KEPT_SERVERS=0
-for srv in $EXISTING_SERVERS; do
-    if [ "$srv" = "223.5.5.5" ] || { [ -n "$OLD_CUBEX_IP" ] && [ "$srv" = "$OLD_CUBEX_IP" ]; }; then
-        uci -q del_list dhcp.@dnsmasq[0].server="$srv" 2>/dev/null || true
-    else
-        KEPT_SERVERS=$((KEPT_SERVERS + 1))
-    fi
-done
-if [ "$KEPT_SERVERS" -eq 0 ]; then
-    uci set dhcp.@dnsmasq[0].noresolv='0' 2>/dev/null || true
-fi
-uci -q delete dhcp.lan.ra_dns || true
-uci -q delete dhcp.lan.dns_service || true
-uci commit dhcp 2>/dev/null || true
-/etc/init.d/dnsmasq reload >/dev/null 2>&1 || /etc/init.d/dnsmasq restart >/dev/null 2>&1 || true
-/etc/init.d/odhcpd restart >/dev/null 2>&1 || true
 /etc/init.d/firewall reload >/dev/null 2>&1 || true
-`, restoreDNS)
+`, dhcpRestoreBlock)
 
 	out, err := c.runSSHCommand(script)
 	if err != nil {
 		return nil, fmt.Errorf("RemoveBypass failed on OpenWrt: %w (%s)", err, out)
 	}
 
+	if c.cfg.PreserveHostDHCP {
+		return []string{
+			"✓ [OpenWrt] 已停止并卸载 cubex-watchdog 守护脚本与 procd 服务",
+			"✓ [OpenWrt] 已清理 UCI network/firewall/mwan3 与 198.18.0.0/15 路由（跳过未托管的 DHCP Option 6 改动）",
+		}, nil
+	}
 	return []string{
 		"✓ [OpenWrt] 已停止并卸载 cubex-watchdog 守护脚本与 procd 服务",
 		"✓ [OpenWrt] 已清理 UCI network/firewall/mwan3 全部 CubeX 策略与 nftables 豁免文件",
 		"✓ [OpenWrt] 已移除内核 198.18.0.0/15 路由与 DHCP Option 6 劫持并重载 dnsmasq，无任何残留",
 	}, nil
+}
+
+// FetchLANClients collects LAN & cross-VLAN DHCP leases and ARP neighbors from OpenWrt (2s timeout, <= maxLimit).
+func (c *Client) FetchLANClients(maxLimit int) ([]LANClient, error) {
+	if maxLimit <= 0 || maxLimit > 512 {
+		maxLimit = 512
+	}
+	cmd := "cat /tmp/dhcp.leases 2>/dev/null || true; echo '---ARP---'; cat /proc/net/arp 2>/dev/null || true"
+	out, err := c.runSSHCommandWithTimeout(cmd, 2*time.Second)
+	if err != nil {
+		return nil, err
+	}
+	byIP := make(map[string]LANClient)
+	sections := strings.SplitN(out, "---ARP---", 2)
+	if len(sections) >= 1 {
+		for _, line := range strings.Split(sections[0], "\n") {
+			fields := strings.Fields(strings.TrimSpace(line))
+			if len(fields) < 4 {
+				continue
+			}
+			mac := strings.ToUpper(fields[1])
+			ip := fields[2]
+			host := fields[3]
+			if host == "*" {
+				host = ""
+			}
+			if net.ParseIP(ip) == nil || net.ParseIP(ip).To4() == nil {
+				continue
+			}
+			if len(byIP) >= maxLimit {
+				break
+			}
+			byIP[ip] = LANClient{IP: ip, MAC: mac, HostName: host, Online: true}
+		}
+	}
+	if len(sections) == 2 {
+		for _, line := range strings.Split(sections[1], "\n") {
+			fields := strings.Fields(strings.TrimSpace(line))
+			if len(fields) < 6 || fields[0] == "IP" {
+				continue
+			}
+			ip := fields[0]
+			mac := strings.ToUpper(fields[3])
+			iface := fields[5]
+			if mac == "00:00:00:00:00:00" || net.ParseIP(ip) == nil || net.ParseIP(ip).To4() == nil {
+				continue
+			}
+			if prev, ok := byIP[ip]; ok {
+				if prev.MAC == "" {
+					prev.MAC = mac
+				}
+				if prev.Interface == "" {
+					prev.Interface = iface
+				}
+				byIP[ip] = prev
+			} else if len(byIP) < maxLimit {
+				byIP[ip] = LANClient{IP: ip, MAC: mac, Interface: iface, Online: true}
+			}
+		}
+	}
+	clients := make([]LANClient, 0, len(byIP))
+	for _, c := range byIP {
+		clients = append(clients, c)
+	}
+	return clients, nil
 }

@@ -279,11 +279,19 @@
 
               <div
                 v-if="sub.last_status === 'error' || sub.last_status === 'circuit_broken'"
-                class="px-2.5 py-1.5 rounded-lg border text-[11px] leading-relaxed break-words"
+                class="px-2.5 py-1.5 rounded-lg border text-[11px] leading-relaxed break-words flex flex-wrap items-center gap-1.5"
                 :class="sub.last_status === 'circuit_broken' ? 'cbx-badge-warn' : 'cbx-badge-danger'"
               >
                 <span class="font-bold">{{ app.SUB_ERR_LABELS[sub.last_error_category] || '拉取异常' }}：</span>
                 <span>{{ sub.last_error_hint || sub.last_error_message }}</span>
+                <button
+                  v-if="sub.last_error_http === 403 || sub.last_error_category === 'http_403' || sub.last_error_category === 'waf_blocked'"
+                  type="button"
+                  @click="app.subModalTab = 'node'"
+                  class="px-2 py-0.5 rounded-md cbx-btn-ghost border text-[11px] font-bold cursor-pointer whitespace-nowrap"
+                >
+                  改用手动/本地节点导入 ↗
+                </button>
               </div>
 
               <!-- Telemetry Progress Bar & Data -->

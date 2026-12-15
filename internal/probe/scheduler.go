@@ -27,6 +27,7 @@ type SchedulerConfig struct {
 	SwitchMarginRatio float64       // proactive relative improvement ratio, default 0.18 (18%)
 	SwitchCooldown    time.Duration // per-group proactive switch cooldown, default 60s
 	ManagedGroups     []string      // explicit groups to manage (empty = auto-detect non-excluded URLTest/Fallback groups only)
+	EscapeCooldown    time.Duration // cooldown between all-dead region escapes per top-level Selector (default 5m)
 	ReadinessCheck    func() bool   // optional startup readiness gate; skips probing cleanly until true
 	StartupGrace      time.Duration // grace period suppressing transient startup connection errors (default 30s)
 }
@@ -43,14 +44,16 @@ type SwitchEvent struct {
 
 // EWMAScheduler provides microsecond-precision adaptive closed-loop route optimization.
 type EWMAScheduler struct {
-	cfg            SchedulerConfig
-	ewma           *EWMAManager
-	api            *clashapi.Client
-	sem            chan struct{}
-	mu            sync.Mutex
-	coldCursors   map[string]int       // tracks ring cursor position per policy group
-	groupSwitchAt map[string]time.Time // tracks last switch timestamp per policy group
-	penalizedUntil map[string]time.Time // tracks temporary blackhole penalty expiration per node (default 300s)
+	cfg              SchedulerConfig
+	ewma             *EWMAManager
+	api              *clashapi.Client
+	sem              chan struct{}
+	mu               sync.Mutex
+	coldCursors      map[string]int       // tracks ring cursor position per policy group
+	groupSwitchAt    map[string]time.Time // tracks last switch timestamp per policy group
+	escapeCooldownAt map[string]time.Time // tracks last all-dead region escape timestamp per top-level Selector
+	regionDeadStreak map[string]int       // consecutive cycles each regional sub-group was confirmed all-dead
+	penalizedUntil   map[string]time.Time // tracks temporary blackhole penalty expiration per node (default 300s)
 	pausedUntil      atomic.Int64         // kernel switchover silence barrier timestamp (UnixNano)
 	startedAt        time.Time
 	consecutiveFails int
@@ -116,6 +119,9 @@ func NewEWMAScheduler(cfg SchedulerConfig, ewma *EWMAManager, onSwitch func(Swit
 	if cfg.StartupGrace <= 0 {
 		cfg.StartupGrace = 30 * time.Second
 	}
+	if cfg.EscapeCooldown <= 0 {
+		cfg.EscapeCooldown = 5 * time.Minute
+	}
 
 	tr := &http.Transport{
 		MaxIdleConns:        8,
@@ -130,15 +136,17 @@ func NewEWMAScheduler(cfg SchedulerConfig, ewma *EWMAManager, onSwitch func(Swit
 	cfg.ClashAPIBase = apiClient.BaseURL
 
 	return &EWMAScheduler{
-		cfg:            cfg,
-		ewma:           ewma,
-		api:            apiClient,
-		sem:            make(chan struct{}, cfg.MaxConcurrency),
-		coldCursors:    make(map[string]int),
-		groupSwitchAt:  make(map[string]time.Time),
-		penalizedUntil: make(map[string]time.Time),
-		startedAt:      time.Now(),
-		onSwitch:       onSwitch,
+		cfg:              cfg,
+		ewma:             ewma,
+		api:              apiClient,
+		sem:              make(chan struct{}, cfg.MaxConcurrency),
+		coldCursors:      make(map[string]int),
+		groupSwitchAt:    make(map[string]time.Time),
+		escapeCooldownAt: make(map[string]time.Time),
+		regionDeadStreak: make(map[string]int),
+		penalizedUntil:   make(map[string]time.Time),
+		startedAt:        time.Now(),
+		onSwitch:         onSwitch,
 	}
 }
 
@@ -286,16 +294,27 @@ func (s *EWMAScheduler) runSingleCycle(ctx context.Context) {
 	}
 	wg.Wait()
 
-	// Step 3: Evaluate dual-mode failover and optimization per group
+	// Step 3: Evaluate dual-mode failover and optimization per switchable group
+	// Note: Read-only URLTest / Fallback groups are still sampled in Step 2 above,
+	// but Clash API PUT switching is strictly restricted to Selector groups to eliminate HTTP 400 log spam.
 	for _, grp := range targetGroups {
 		if time.Now().UnixNano() < s.pausedUntil.Load() {
 			return
+		}
+		if !isManualSwitchableGroupType(grp.Type) {
+			continue
 		}
 		candidates := filterRealNodes(grp.All, proxies)
 		if len(candidates) <= 1 {
 			continue
 		}
 		s.EvaluateAndSwitchGroup(ctx, grp.Name, grp.Now, candidates)
+	}
+
+	// Step 4: Detect regional sub-groups confirmed all-dead for >= 2 consecutive cycles
+	// and temporarily fail over affected top-level Selector groups via Clash API runtime state only.
+	if time.Now().UnixNano() >= s.pausedUntil.Load() {
+		s.evaluateAllDeadRegionEscapeFromSnapshot(ctx, proxies)
 	}
 }
 
@@ -526,6 +545,211 @@ func filterRealNodes(all []string, proxies map[string]clashProxyItem) []string {
 	return out
 }
 
+func isManualSwitchableGroupType(t string) bool {
+	return strings.EqualFold(strings.TrimSpace(t), "Selector")
+}
+
+func isRegionPolicySubGroupName(name string) bool {
+	return strings.HasSuffix(name, "自动") || strings.HasSuffix(name, "故转")
+}
+
+// EvaluateAllDeadRegionEscape fetches a fresh Clash API snapshot and switches top-level Selector groups
+// whose currently active regional sub-group is confirmed all-dead for >= 2 consecutive cycles.
+func (s *EWMAScheduler) EvaluateAllDeadRegionEscape(ctx context.Context) int {
+	if s == nil || time.Now().UnixNano() < s.pausedUntil.Load() {
+		return 0
+	}
+	if s.cfg.ReadinessCheck != nil && !s.cfg.ReadinessCheck() {
+		return 0
+	}
+	proxies, err := s.fetchProxiesSnapshot(ctx)
+	if err != nil || len(proxies) == 0 {
+		return 0
+	}
+	return s.evaluateAllDeadRegionEscapeFromSnapshot(ctx, proxies)
+}
+
+func (s *EWMAScheduler) isNodeHealthyInSnapshot(nodeName string, entry clashProxyItem) (healthy bool, dead bool) {
+	var ewmaHealthy, ewmaDead bool
+	if s.ewma != nil {
+		if snap, hasSnap := s.ewma.GetNodeSnapshot(nodeName); hasSnap {
+			if snap.ConsecutiveFails == 0 {
+				ewmaHealthy = true
+			} else if snap.ConsecutiveFails >= 1 {
+				ewmaDead = true
+			}
+		}
+	}
+	apiHealthy := (entry.Alive != nil && *entry.Alive) || (len(entry.History) > 0 && entry.History[len(entry.History)-1].Delay > 0)
+	apiDead := (entry.Alive != nil && !*entry.Alive) || (len(entry.History) > 0 && entry.History[len(entry.History)-1].Delay <= 0)
+	if ewmaHealthy || apiHealthy {
+		return true, false
+	}
+	if ewmaDead || apiDead {
+		return false, true
+	}
+	return false, false
+}
+
+func (s *EWMAScheduler) isRegionGroupAllDead(sub clashProxyItem, proxies map[string]clashProxyItem) bool {
+	realMembers := filterRealNodes(sub.All, proxies)
+	if len(realMembers) == 0 {
+		return false
+	}
+	for _, member := range realMembers {
+		healthy, dead := s.isNodeHealthyInSnapshot(member, proxies[member])
+		if healthy || !dead {
+			return false
+		}
+	}
+	return true
+}
+
+func (s *EWMAScheduler) isEscapeGroupHealthy(grpName string, proxies map[string]clashProxyItem) bool {
+	grp, ok := proxies[grpName]
+	if !ok {
+		return false
+	}
+	if grp.Alive != nil && !*grp.Alive {
+		return false
+	}
+	realMembers := filterRealNodes(grp.All, proxies)
+	if len(realMembers) == 0 {
+		return false
+	}
+	for _, member := range realMembers {
+		if healthy, _ := s.isNodeHealthyInSnapshot(member, proxies[member]); healthy {
+			return true
+		}
+	}
+	return false
+}
+
+func (s *EWMAScheduler) pickHealthyRegionEscapeTarget(currentSub string, allowed []string, proxies map[string]clashProxyItem) string {
+	allowedSet := make(map[string]struct{}, len(allowed))
+	for _, cand := range allowed {
+		allowedSet[cand] = struct{}{}
+	}
+	// 1. Prefer the matching region disaster group if present and healthy
+	prefix := strings.TrimSuffix(strings.TrimSuffix(currentSub, "自动"), "故转")
+	if prefix != "" {
+		disasterName := prefix + "容灾"
+		if _, ok := allowedSet[disasterName]; ok && s.isEscapeGroupHealthy(disasterName, proxies) {
+			return disasterName
+		}
+	}
+	// 2. Otherwise select best healthy regional auto group according to preference priority
+	priorityTokens := [][]string{
+		{"🇯🇵", "日本"},
+		{"🇸🇬", "新加坡"},
+		{"🇺🇸", "美国"},
+		{"🏠", "自建"},
+	}
+	for _, tokens := range priorityTokens {
+		for _, cand := range allowed {
+			if cand == currentSub || isExcludedFromEWMA(cand) || !strings.HasSuffix(cand, "自动") {
+				continue
+			}
+			for _, tok := range tokens {
+				if strings.Contains(cand, tok) && s.isEscapeGroupHealthy(cand, proxies) {
+					return cand
+				}
+			}
+		}
+	}
+	for _, cand := range allowed {
+		if cand == currentSub || isExcludedFromEWMA(cand) || !strings.HasSuffix(cand, "自动") {
+			continue
+		}
+		if s.isEscapeGroupHealthy(cand, proxies) {
+			return cand
+		}
+	}
+	return ""
+}
+
+func (s *EWMAScheduler) evaluateAllDeadRegionEscapeFromSnapshot(ctx context.Context, proxies map[string]clashProxyItem) int {
+	allDeadReady := make(map[string]bool)
+	s.mu.Lock()
+	if s.regionDeadStreak == nil {
+		s.regionDeadStreak = make(map[string]int)
+	}
+	if s.escapeCooldownAt == nil {
+		s.escapeCooldownAt = make(map[string]time.Time)
+	}
+	seenSub := make(map[string]struct{})
+	for name, item := range proxies {
+		if !isPolicyGroupType(item.Type) || !isRegionPolicySubGroupName(name) || isExcludedFromEWMA(name) {
+			continue
+		}
+		seenSub[name] = struct{}{}
+		if s.isRegionGroupAllDead(item, proxies) {
+			if s.regionDeadStreak[name] < 100 {
+				s.regionDeadStreak[name]++
+			}
+			if s.regionDeadStreak[name] >= 2 {
+				allDeadReady[name] = true
+			}
+		} else {
+			s.regionDeadStreak[name] = 0
+		}
+	}
+	for k := range s.regionDeadStreak {
+		if _, ok := seenSub[k]; !ok {
+			delete(s.regionDeadStreak, k)
+		}
+	}
+	s.mu.Unlock()
+
+	if len(allDeadReady) == 0 {
+		return 0
+	}
+
+	escapeCooldown := s.cfg.EscapeCooldown
+	if escapeCooldown <= 0 {
+		escapeCooldown = 5 * time.Minute
+	}
+
+	escaped := 0
+	for name, item := range proxies {
+		if ctx.Err() != nil {
+			break
+		}
+		if !strings.EqualFold(item.Type, "Selector") || isExcludedFromEWMA(name) || isRegionPolicySubGroupName(name) {
+			continue
+		}
+		currentSub := item.Now
+		if currentSub == "" || !allDeadReady[currentSub] {
+			continue
+		}
+
+		s.mu.Lock()
+		lastEsc := s.escapeCooldownAt[name]
+		s.mu.Unlock()
+		if !lastEsc.IsZero() && time.Since(lastEsc) < escapeCooldown {
+			continue
+		}
+
+		target := s.pickHealthyRegionEscapeTarget(currentSub, item.All, proxies)
+		if target == "" || target == currentSub {
+			continue
+		}
+
+		reason := fmt.Sprintf("所选地区组「%s」全部节点连续不可达，已临时跨区切换至健康备选「%s」（不覆盖已保存的默认地区偏好）", currentSub, target)
+		if err := s.switchClashGroup(ctx, name, target); err != nil {
+			s.logErrorThrottled(fmt.Sprintf("地区全灭跨区逃生 [%s: %s -> %s] 失败", name, currentSub, target), err)
+			continue
+		}
+
+		s.mu.Lock()
+		s.escapeCooldownAt[name] = time.Now()
+		s.mu.Unlock()
+		s.recordSwitch(name, currentSub, target, reason, true)
+		escaped++
+	}
+	return escaped
+}
+
 func isPolicyGroupType(t string) bool {
 	switch strings.ToLower(t) {
 	case "selector", "urltest", "fallback", "loadbalance", "relay":
@@ -632,6 +856,9 @@ func (s *EWMAScheduler) PenalizeAndRotateNode(nodeName, reason string, cooldown 
 	}
 
 	for _, g := range groups {
+		if !isManualSwitchableGroupType(g.Type) {
+			continue
+		}
 		if g.Now != nodeName || len(g.All) <= 1 {
 			continue
 		}
@@ -698,6 +925,9 @@ func (s *EWMAScheduler) PenalizeAndRotateActive(reason string) (prevNode, nextNo
 	s.mu.Unlock()
 
 	for _, g := range groups {
+		if !isManualSwitchableGroupType(g.Type) {
+			continue
+		}
 		if g.Now == "" || len(g.All) <= 1 {
 			continue
 		}

@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"encoding/binary"
 	"encoding/json"
+	"fmt"
 	"net"
 	"net/http"
 	"os"
@@ -14,10 +15,26 @@ import (
 	"time"
 
 	"github.com/zyeyefyass/CubeX/internal/config"
+	"github.com/zyeyefyass/CubeX/internal/netenv"
 	"github.com/zyeyefyass/CubeX/internal/netutil"
 	"github.com/zyeyefyass/CubeX/internal/ros"
 	"github.com/zyeyefyass/CubeX/internal/schema"
 )
+
+const (
+	hostClientCacheTTL = 20 * time.Second
+	maxDiscoveredHosts = 512
+)
+
+// HostRouterDevice represents a sanitized LAN/VLAN device fetched from a companion router.
+type HostRouterDevice struct {
+	IP        string
+	MAC       string
+	HostName  string
+	Interface string
+	Source    string
+	Online    bool
+}
 
 // DevicePolicy defines the routing strategy for a device.
 type DevicePolicy struct {
@@ -28,19 +45,20 @@ type DevicePolicy struct {
 
 // Device represents an identified LAN endpoint.
 type Device struct {
-	IP        string `json:"ip"`
-	MAC       string `json:"mac"`
-	HostName  string `json:"hostname"`
-	Name      string `json:"name"` // User custom alias or fallback
-	IsCustom  bool   `json:"is_custom"`
-	Interface string `json:"interface"`
-	Source    string `json:"source"`
-	Online    bool   `json:"online"`
-	LastSeen  int64  `json:"last_seen"`
-	Mode      string `json:"mode"`       // "proxy" (走旁路加速) | "media" (🎬 影音NAS专属) | "direct" (主路由直连) | "rule" | "bypass" | "node"
-	IsProxied bool   `json:"is_proxied"`  // true: in cubex-clients or proxy active; false: direct
-	IsMedia   bool   `json:"is_media"`    // true: 🎬 影音/NAS专属模式 (海报刮削加速 + PT物理直通)
-	BoundNode string `json:"bound_node"` // specific node or proxy group when mode == "node"
+	IP          string `json:"ip"`
+	MAC         string `json:"mac"`
+	HostName    string `json:"hostname"`
+	Name        string `json:"name"` // User custom alias or fallback
+	IsCustom    bool   `json:"is_custom"`
+	Interface   string `json:"interface"`
+	SubnetLabel string `json:"subnet_label,omitempty"` // Cross-VLAN / interface segment badge
+	Source      string `json:"source"`
+	Online      bool   `json:"online"`
+	LastSeen    int64  `json:"last_seen"`
+	Mode        string `json:"mode"`       // "proxy" (走旁路加速) | "media" (🎬 影音NAS专属) | "direct" (主路由直连) | "rule" | "bypass" | "node"
+	IsProxied   bool   `json:"is_proxied"` // true: in cubex-clients or proxy active; false: direct
+	IsMedia     bool   `json:"is_media"`   // true: 🎬 影音/NAS专属模式 (海报刮削加速 + PT物理直通)
+	BoundNode   string `json:"bound_node"` // specific node or proxy group when mode == "node"
 }
 
 // DeviceStore stores the persistent aliases and routing policies mapping.
@@ -51,14 +69,51 @@ type DeviceStore struct {
 
 // Manager manages LAN device discovery, alias persistence, and RouterOS sync.
 type Manager struct {
-	rootDir         string
-	storeFile       string
-	legacyStoreFile string
-	rosMgr          *ros.Manager
-	clashURL        string
-	mu              sync.RWMutex
-	store           DeviceStore
-	httpClient      *http.Client
+	rootDir           string
+	storeFile         string
+	legacyStoreFile   string
+	rosMgr            *ros.Manager
+	clashURL          string
+	mu                sync.RWMutex
+	store             DeviceStore
+	httpClient        *http.Client
+	hostCacheMu       sync.Mutex
+	hostClientFetcher func() []HostRouterDevice
+	cachedHostClients []HostRouterDevice
+	hostCacheAt       time.Time
+}
+
+// SetHostClientFetcher registers a companion-router LAN/VLAN client fetcher (cached for 20s under mutex).
+func (m *Manager) SetHostClientFetcher(fn func() []HostRouterDevice) {
+	if m == nil {
+		return
+	}
+	m.hostCacheMu.Lock()
+	m.hostClientFetcher = fn
+	m.cachedHostClients = nil
+	m.hostCacheAt = time.Time{}
+	m.hostCacheMu.Unlock()
+}
+
+func (m *Manager) getCachedHostRouterClients() []HostRouterDevice {
+	if m == nil {
+		return nil
+	}
+	m.hostCacheMu.Lock()
+	defer m.hostCacheMu.Unlock()
+	if m.hostClientFetcher == nil {
+		return nil
+	}
+	if !m.hostCacheAt.IsZero() && time.Since(m.hostCacheAt) < hostClientCacheTTL {
+		return append([]HostRouterDevice(nil), m.cachedHostClients...)
+	}
+	fetched := m.hostClientFetcher()
+	if len(fetched) > maxDiscoveredHosts {
+		fetched = fetched[:maxDiscoveredHosts]
+	}
+	m.cachedHostClients = append([]HostRouterDevice(nil), fetched...)
+	m.hostCacheAt = time.Now()
+	return fetched
 }
 
 // NewManager creates a new device Manager aligned with the unified storage layout (store/data or legacy data).
@@ -481,7 +536,7 @@ func (m *Manager) GetDevices() []Device {
 							existing.Name = comment
 							existing.IsCustom = true
 						}
-					} else {
+					} else if len(deviceMap) < maxDiscoveredHosts {
 						d := &Device{
 							IP:        ip,
 							MAC:       macUpper,
@@ -500,6 +555,44 @@ func (m *Manager) GetDevices() []Device {
 						}
 					}
 				}
+			}
+		}
+	}
+
+	// 2b. Merge companion iKuai / OpenWrt LAN & cross-VLAN router clients (cached 20s, bounded <= 512)
+	for _, hc := range m.getCachedHostRouterClients() {
+		ip := strings.TrimSpace(hc.IP)
+		if ip == "" {
+			continue
+		}
+		macUpper := strings.ToUpper(strings.TrimSpace(hc.MAC))
+		if existing, ok := deviceMap[ip]; ok {
+			if existing.MAC == "" && macUpper != "" {
+				existing.MAC = macUpper
+			}
+			if existing.HostName == "" && hc.HostName != "" {
+				existing.HostName = hc.HostName
+			}
+			if existing.Interface == "" && hc.Interface != "" {
+				existing.Interface = hc.Interface
+			}
+			existing.Online = existing.Online || hc.Online
+		} else if len(deviceMap) < maxDiscoveredHosts {
+			src := hc.Source
+			if src == "" {
+				src = "主路由拓扑"
+			}
+			deviceMap[ip] = &Device{
+				IP:        ip,
+				MAC:       macUpper,
+				HostName:  strings.TrimSpace(hc.HostName),
+				Interface: strings.TrimSpace(hc.Interface),
+				Source:    src,
+				Online:    hc.Online,
+				LastSeen:  now,
+			}
+			if macUpper != "" {
+				macToIP[macUpper] = ip
 			}
 		}
 	}
@@ -583,9 +676,12 @@ func (m *Manager) GetDevices() []Device {
 		}
 	}
 
+	localPrefix24 := ipv4Slash24Prefix(netenv.DetectHostTopology("", "").LocalIP)
+
 	// 5. Apply user custom aliases from local store
 	var result []Device
 	for ip, d := range deviceMap {
+		d.SubnetLabel = formatDeviceSubnetLabel(ip, d.Interface, localPrefix24)
 		// Priority 1: Check alias by MAC (permanent and authoritative)
 		if d.MAC != "" && d.MAC != "-" {
 			if alias, ok := m.store.Aliases[d.MAC]; ok && alias != "" {
@@ -745,6 +841,36 @@ func (m *Manager) GetDevices() []Device {
 	sortDevicesDeterministically(result)
 
 	return result
+}
+
+func ipv4Slash24Prefix(ipStr string) string {
+	ip := net.ParseIP(strings.TrimSpace(ipStr))
+	if ip == nil {
+		return ""
+	}
+	v4 := ip.To4()
+	if v4 == nil {
+		return ""
+	}
+	return fmt.Sprintf("%d.%d.%d", v4[0], v4[1], v4[2])
+}
+
+func formatDeviceSubnetLabel(ipStr, iface, localPrefix24 string) string {
+	devPrefix := ipv4Slash24Prefix(ipStr)
+	ifaceClean := strings.TrimSpace(iface)
+	isCrossSubnet := localPrefix24 != "" && devPrefix != "" && devPrefix != localPrefix24
+	lowerIf := strings.ToLower(ifaceClean)
+	hasVlanIf := strings.Contains(lowerIf, "vlan") || strings.Contains(lowerIf, ".")
+	if isCrossSubnet {
+		if ifaceClean != "" {
+			return fmt.Sprintf("跨网段 %s.0/24 (%s)", devPrefix, ifaceClean)
+		}
+		return fmt.Sprintf("跨网段 %s.0/24", devPrefix)
+	}
+	if hasVlanIf {
+		return "VLAN · " + ifaceClean
+	}
+	return ""
 }
 
 func isCustomOrNonDefaultMode(d Device) bool {

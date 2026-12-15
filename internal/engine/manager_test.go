@@ -962,5 +962,23 @@ func TestConcurrentSwitchEngineAndReload_SerializedWithoutRaceOrPostStopLeak(t *
 	}
 }
 
+func TestWatchdogDecision_SuppressesUpstreamAllDeadAndSwitchesOnDeadCore(t *testing.T) {
+	if got := decideWatchdogTimeoutAction(2, true, true); got != "none" {
+		t.Fatalf("failCount=2 should do nothing, got %q", got)
+	}
+	if got := decideWatchdogTimeoutAction(3, true, true); got != "upstream_stall" {
+		t.Fatalf("failCount=3 with coreAlive & domesticOK should notify upstream_stall, got %q", got)
+	}
+	if got := decideWatchdogTimeoutAction(6, true, true); got != "suppress_switch" {
+		t.Fatalf("failCount=6 with coreAlive & domesticOK must suppress engine ping-pong, got %q", got)
+	}
+	if got := decideWatchdogTimeoutAction(3, false, true); got != "switch_engine" {
+		t.Fatalf("coreAlive=false must switch engine immediately at failCount=3, got %q", got)
+	}
+	if got := decideWatchdogTimeoutAction(6, false, false); got != "switch_engine" {
+		t.Fatalf("coreAlive=false must switch engine immediately at failCount=6, got %q", got)
+	}
+}
+
 
 

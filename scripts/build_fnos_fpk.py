@@ -66,7 +66,17 @@ def ensure_fnpack_cli():
 
     return fnpack_path
 
-def prepare_fnos_project_tree(arch="x86_64"):
+def resolve_fnos_platform(arch: str, platform: str = "") -> str:
+    p = str(platform or "").strip().lower()
+    if p:
+        return p
+    a = str(arch or "").strip().lower()
+    if a in ("aarch64", "arm64", "arm"):
+        return "arm"
+    return "x86"
+
+
+def prepare_fnos_project_tree(arch="x86_64", platform=""):
     """
     按照飞牛官方 docker 模板标准生成项目树:
     pkg_dir/
@@ -96,6 +106,7 @@ def prepare_fnos_project_tree(arch="x86_64"):
     os.makedirs(os.path.join(pkg_dir, "wizard"), exist_ok=True)
 
     # 2. manifest 文件生成 (遵循 key = value 格式)
+    resolved_platform = resolve_fnos_platform(arch, platform)
     manifest_content = f"""appname               = {APP_NAME}
 version               = {VERSION}
 display_name          = {DISPLAY_NAME}
@@ -106,7 +117,7 @@ maintainer            = {MAINTAINER}
 distributor           = {DISTRIBUTOR}
 desktop_uidir         = ui
 desktop_applaunchname = {APP_NAME}.Application
-platform              = 
+platform              = {resolved_platform}
 """
     with open(os.path.join(pkg_dir, "manifest"), "w", encoding="utf-8") as f:
         f.write(manifest_content)
@@ -316,14 +327,14 @@ def build_with_python_fallback(pkg_dir, target_fpk):
     if os.path.exists(app_tgz):
         os.remove(app_tgz)
 
-def build_fpk_package(arch_name, fnos_arch):
+def build_fpk_package(arch_name, fnos_arch, fnos_platform=""):
     """构建指定架构的 .fpk 安装包"""
     dist_dir = os.path.abspath("dist-fpk")
     os.makedirs(dist_dir, exist_ok=True)
     fpk_name = f"cubex_fnos_v{VERSION}_{arch_name}.fpk"
     final_fpk_path = os.path.join(dist_dir, fpk_name)
 
-    pkg_dir = prepare_fnos_project_tree(arch=fnos_arch)
+    pkg_dir = prepare_fnos_project_tree(arch=fnos_arch, platform=fnos_platform)
     fnpack = ensure_fnpack_cli()
 
     packed = False
@@ -370,12 +381,13 @@ def main():
         shutil.rmtree(dist_fpk_dir, ignore_errors=True)
     os.makedirs(dist_fpk_dir, exist_ok=True)
 
-    # 依次构建 amd64 (x86_64) 与 arm64 (aarch64) 套件包
-    build_fpk_package("amd64", "x86_64")
-    build_fpk_package("arm64", "aarch64")
-
-    # 保持官方规范模板目录在 packaging/fnos
-    prepare_fnos_project_tree(arch="x86_64")
+    # 依次构建 amd64 (x86_64 / platform=x86) 与 arm64 (aarch64 / platform=arm) 套件包
+    try:
+        build_fpk_package("amd64", "x86_64", "x86")
+        build_fpk_package("arm64", "aarch64", "arm")
+    finally:
+        # 始终恢复默认规范模板目录在 packaging/fnos
+        prepare_fnos_project_tree(arch="x86_64", platform="x86")
     print("\n✓ 所有 FPK 制品已输出至 dist-fpk/ 目录！格式 100% 符合飞牛应用中心校验。")
 
 if __name__ == "__main__":

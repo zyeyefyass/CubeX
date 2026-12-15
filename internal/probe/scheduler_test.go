@@ -320,13 +320,161 @@ func TestEWMAScheduler_NeverTouchesDomesticOrManualSelectorOrDisasterGroups(t *t
 			t.Fatalf("EWMA must NEVER switch forbidden group %q, but observed %d PUT(s)", g, putCount[g])
 		}
 	}
-	if putCount["🇭🇰 香港自动"] == 0 {
-		t.Errorf("expected URLTest group 🇭🇰 香港自动 to be optimized by EWMA, got 0 PUTs")
+	if putCount["🇭🇰 香港自动"] != 0 {
+		t.Errorf("expected read-only URLTest group 🇭🇰 香港自动 to receive 0 PUTs (prevents HTTP 400), got %d", putCount["🇭🇰 香港自动"])
 	}
-	if putCount["🇭🇰 香港故转"] == 0 {
-		t.Errorf("expected Fallback group 🇭🇰 香港故转 to be optimized by EWMA, got 0 PUTs")
+	if putCount["🇭🇰 香港故转"] != 0 {
+		t.Errorf("expected read-only Fallback group 🇭🇰 香港故转 to receive 0 PUTs (prevents HTTP 400), got %d", putCount["🇭🇰 香港故转"])
 	}
 	if putCount["🇸🇬 新加坡故转"] == 0 {
 		t.Errorf("expected sing-box Selector-backed 🇸🇬 新加坡故转 to be optimized by EWMA, got 0 PUTs")
+	}
+}
+
+func TestEWMAScheduler_AllDeadRegionEscapeAndRespectHealthyUserPreference(t *testing.T) {
+	var mu sync.Mutex
+	putCount := make(map[string]int)
+	latestSelection := map[string]string{
+		"🌐 国外流量": "🇭🇰 香港自动",
+		"🎯 国内流量": "DIRECT",
+	}
+	hkAlive := false
+	jpAlive := true
+	hkDelay := 0
+	jpDelay := 45
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet && r.URL.Path == "/proxies" {
+			mu.Lock()
+			snap := map[string]any{
+				"HK-01": map[string]any{
+					"name": "HK-01", "type": "Shadowsocks", "alive": hkAlive,
+					"history": []map[string]int{{"delay": hkDelay}},
+				},
+				"HK-02": map[string]any{
+					"name": "HK-02", "type": "Shadowsocks", "alive": hkAlive,
+					"history": []map[string]int{{"delay": hkDelay}},
+				},
+				"JP-01": map[string]any{
+					"name": "JP-01", "type": "Shadowsocks", "alive": jpAlive,
+					"history": []map[string]int{{"delay": jpDelay}},
+				},
+				"🇭🇰 香港自动": map[string]any{
+					"name": "🇭🇰 香港自动", "type": "URLTest", "alive": hkAlive,
+					"now": "HK-01", "all": []string{"HK-01", "HK-02"},
+				},
+				"🇯🇵 日本自动": map[string]any{
+					"name": "🇯🇵 日本自动", "type": "URLTest", "alive": jpAlive,
+					"now": "JP-01", "all": []string{"JP-01"},
+				},
+				"🇭🇰 香港容灾": map[string]any{
+					"name": "🇭🇰 香港容灾", "type": "Fallback", "alive": false,
+					"now": "HK-01", "all": []string{"HK-01", "HK-02"},
+				},
+				"🌐 国外流量": map[string]any{
+					"name": "🌐 国外流量", "type": "Selector",
+					"now": latestSelection["🌐 国外流量"],
+					"all": []string{"🇭🇰 香港自动", "🇭🇰 香港容灾", "🇯🇵 日本自动", "DIRECT"},
+				},
+				"🎯 国内流量": map[string]any{
+					"name": "🎯 国内流量", "type": "Selector",
+					"now": "DIRECT", "all": []string{"DIRECT", "🇭🇰 香港自动"},
+				},
+			}
+			mu.Unlock()
+			_ = json.NewEncoder(w).Encode(map[string]any{"proxies": snap})
+			return
+		}
+		if r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, "/proxies/") && strings.HasSuffix(r.URL.Path, "/delay") {
+			w.WriteHeader(http.StatusGatewayTimeout)
+			return
+		}
+		if r.Method == http.MethodPut && strings.HasPrefix(r.URL.Path, "/proxies/") {
+			grp := strings.TrimPrefix(r.URL.Path, "/proxies/")
+			var body struct {
+				Name string `json:"name"`
+			}
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			mu.Lock()
+			putCount[grp]++
+			if body.Name != "" {
+				latestSelection[grp] = body.Name
+			}
+			mu.Unlock()
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		w.WriteHeader(http.StatusNotFound)
+	}))
+	defer srv.Close()
+
+	var events []SwitchEvent
+	sched := NewEWMAScheduler(SchedulerConfig{
+		ClashAPIBase:   srv.URL,
+		SwitchCooldown: time.Millisecond,
+		EscapeCooldown: time.Hour,
+		ManagedGroups:  []string{"🇭🇰 香港自动", "🇯🇵 日本自动"},
+	}, NewEWMAManager(), func(ev SwitchEvent) {
+		events = append(events, ev)
+	})
+
+	// Cycle 1: HK all-dead detected once -> MUST NOT escape yet (needs >= 2 consecutive cycles)
+	sched.RunSingleCycle(context.Background())
+	mu.Lock()
+	if latestSelection["🌐 国外流量"] != "🇭🇰 香港自动" {
+		mu.Unlock()
+		t.Fatalf("expected 1st all-dead cycle NOT to escape prematurely, got %q", latestSelection["🌐 国外流量"])
+	}
+	mu.Unlock()
+
+	// Cycle 2: HK confirmed all-dead for 2 consecutive cycles -> escape 🌐 国外流量 -> 🇯🇵 日本自动, 0 URLTest PUTs
+	sched.RunSingleCycle(context.Background())
+	mu.Lock()
+	selAfterEscape := latestSelection["🌐 国外流量"]
+	hkPut := putCount["🇭🇰 香港自动"]
+	domPut := putCount["🎯 国内流量"]
+	mu.Unlock()
+
+	if selAfterEscape != "🇯🇵 日本自动" {
+		t.Fatalf("expected all-dead escape to switch 🌐 国外流量 to 🇯🇵 日本自动, got %q", selAfterEscape)
+	}
+	if hkPut != 0 || domPut != 0 {
+		t.Fatalf("expected 0 PUTs on URLTest & domestic groups, got hkPut=%d domPut=%d", hkPut, domPut)
+	}
+	if len(events) == 0 || !strings.Contains(events[0].Reason, "不覆盖已保存的默认地区偏好") {
+		t.Fatalf("expected plain Chinese switch reason without IR mutation, got %+v", events)
+	}
+
+	// Guard: If 1 HK node is still alive, top-level user preference must NEVER be moved even after many cycles
+	srvMixed := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet && r.URL.Path == "/proxies" {
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"proxies": map[string]any{
+					"HK-Dead":  map[string]any{"name": "HK-Dead", "type": "Shadowsocks", "alive": false, "history": []map[string]int{{"delay": 0}}},
+					"HK-Slow":  map[string]any{"name": "HK-Slow", "type": "Shadowsocks", "alive": true, "history": []map[string]int{{"delay": 320}}},
+					"JP-Fast":  map[string]any{"name": "JP-Fast", "type": "Shadowsocks", "alive": true, "history": []map[string]int{{"delay": 45}}},
+					"🇭🇰 香港自动": map[string]any{"name": "🇭🇰 香港自动", "type": "URLTest", "alive": true, "now": "HK-Slow", "all": []string{"HK-Dead", "HK-Slow"}},
+					"🇯🇵 日本自动": map[string]any{"name": "🇯🇵 日本自动", "type": "URLTest", "alive": true, "now": "JP-Fast", "all": []string{"JP-Fast"}},
+					"🌐 国外流量":  map[string]any{"name": "🌐 国外流量", "type": "Selector", "now": "🇭🇰 香港自动", "all": []string{"🇭🇰 香港自动", "🇯🇵 日本自动"}},
+				},
+			})
+			return
+		}
+		if r.Method == http.MethodPut {
+			t.Errorf("unexpected PUT on %s when user's selected region still has 1 healthy node", r.URL.Path)
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		w.WriteHeader(http.StatusGatewayTimeout)
+	}))
+	defer srvMixed.Close()
+
+	schedKeep := NewEWMAScheduler(SchedulerConfig{
+		ClashAPIBase:   srvMixed.URL,
+		SwitchCooldown: time.Millisecond,
+		EscapeCooldown: time.Millisecond,
+	}, NewEWMAManager(), nil)
+	for i := 0; i < 4; i++ {
+		schedKeep.RunSingleCycle(context.Background())
 	}
 }
