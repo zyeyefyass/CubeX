@@ -233,6 +233,8 @@ type ROSConfig struct {
 
 	Port string `json:"port"`
 
+	Scheme string `json:"scheme,omitempty"`
+
 	User string `json:"user"`
 
 	Password string `json:"password"`
@@ -1348,98 +1350,34 @@ func (m *Manager) CheckROSFirmwareUpgradeDetails() (*ROSFirmwareCheckResult, err
 
 	}
 
-	checkURL, urlErr := buildROSURLFrom(cfg.Host, cfg.Port, "system/package/update/check-for-updates")
-	if urlErr != nil {
-		return nil, urlErr
-	}
-	getURL, _ := buildROSURLFrom(cfg.Host, cfg.Port, "system/package/update")
-
-	tr := &http.Transport{
-		TLSClientConfig:   &tls.Config{InsecureSkipVerify: true},
-		DisableKeepAlives: true,
-	}
-	defer tr.CloseIdleConnections()
-	client := &http.Client{Transport: tr, Timeout: 15 * time.Second}
-
-	checkReq, reqErr := http.NewRequest(http.MethodPost, checkURL, bytes.NewBuffer([]byte("{}")))
-	if reqErr != nil {
-		return nil, reqErr
-	}
-
-	checkReq.SetBasicAuth(cfg.User, cfg.Password)
-
-	checkReq.Header.Set("Content-Type", "application/json")
-
+	checkBody, err := m.PostROS("system/package/update/check-for-updates", map[string]any{})
 	var installed, latest, channel, status string
-
-	if resp, err := client.Do(checkReq); err == nil {
-
-		postBody, _ := io.ReadAll(resp.Body)
-
-		resp.Body.Close()
-
-		installed, latest, channel, status = parseROSUpdateJSON(postBody)
-
+	if err == nil {
+		installed, latest, channel, status = parseROSUpdateJSON(checkBody)
 	}
 
 	// Poll GET if status is still searching
-
 	for i := 0; i < 5; i++ {
-
 		lowerStatus := strings.ToLower(status)
-
 		if latest != "" && !strings.Contains(lowerStatus, "finding") && !strings.Contains(lowerStatus, "checking") {
-
 			break
-
 		}
-
 		time.Sleep(800 * time.Millisecond)
-
-		getReq, err := http.NewRequest(http.MethodGet, getURL, nil)
-
-		if err != nil {
-
-			break
-
-		}
-
-		getReq.SetBasicAuth(cfg.User, cfg.Password)
-
-		if resp, err := client.Do(getReq); err == nil {
-
-			getBody, _ := io.ReadAll(resp.Body)
-
-			resp.Body.Close()
-
+		if getBody, gErr := m.GetROS("system/package/update"); gErr == nil {
 			inst, lat, ch, st := parseROSUpdateJSON(getBody)
-
 			if inst != "" {
-
 				installed = inst
-
 			}
-
 			if lat != "" {
-
 				latest = lat
-
 			}
-
 			if ch != "" {
-
 				channel = ch
-
 			}
-
 			if st != "" {
-
 				status = st
-
 			}
-
 		}
-
 	}
 
 	return buildROSFirmwareCheckResult(installed, latest, channel, status), nil
@@ -1492,75 +1430,36 @@ func (m *Manager) TriggerROSFirmwareUpgrade() error {
 
 	}
 
-	statusUrl, urlErr := buildROSURLFrom(cfg.Host, cfg.Port, "system/package/update")
-	if urlErr != nil {
-		return urlErr
-	}
-
-	tr := &http.Transport{
-		TLSClientConfig:   &tls.Config{InsecureSkipVerify: true},
-		DisableKeepAlives: true,
-	}
-	defer tr.CloseIdleConnections()
-	client := &http.Client{
-		Transport: tr,
-		Timeout:   120 * time.Second,
-	}
-
 	// 1. Check if firmware is already downloaded
-	stReq, stReqErr := http.NewRequest(http.MethodGet, statusUrl, nil)
 	alreadyDownloaded := false
-	if stReqErr == nil {
-		stReq.SetBasicAuth(cfg.User, cfg.Password)
-		if stResp, stErr := client.Do(stReq); stErr == nil {
-			var stObj struct {
-				Status string `json:"status"`
+	if stBody, stErr := m.GetROS("system/package/update"); stErr == nil {
+		var stObj struct {
+			Status string `json:"status"`
+		}
+		if json.Unmarshal(stBody, &stObj) == nil {
+			if strings.Contains(strings.ToLower(stObj.Status), "downloaded") || strings.Contains(strings.ToLower(stObj.Status), "reboot") {
+				alreadyDownloaded = true
 			}
-			if json.NewDecoder(stResp.Body).Decode(&stObj) == nil {
-				if strings.Contains(strings.ToLower(stObj.Status), "downloaded") || strings.Contains(strings.ToLower(stObj.Status), "reboot") {
-					alreadyDownloaded = true
-				}
-			}
-			stResp.Body.Close()
 		}
 	}
 
 	// 2. If not downloaded yet, trigger download first
 	if !alreadyDownloaded {
-		dlUrl, dlUrlErr := buildROSURLFrom(cfg.Host, cfg.Port, "system/package/update/download")
-		if dlUrlErr == nil {
-			if dlReq, dlReqErr := http.NewRequest(http.MethodPost, dlUrl, bytes.NewBuffer([]byte("{}"))); dlReqErr == nil {
-				dlReq.SetBasicAuth(cfg.User, cfg.Password)
-				dlReq.Header.Set("Content-Type", "application/json")
-				if dlResp, dlErr := client.Do(dlReq); dlErr == nil {
-					dlResp.Body.Close()
-				}
-			}
-		}
+		_, _ = m.doROSRequestWithTimeout(http.MethodPost, "system/package/update/download", map[string]any{}, 120*time.Second)
 	}
 
 	// 3. Trigger install/reboot
-	url, _ := buildROSURLFrom(cfg.Host, cfg.Port, "system/package/update/install")
-	req, err := http.NewRequest(http.MethodPost, url, bytes.NewBuffer([]byte("{}")))
-	if err != nil {
-		return err
-	}
-	req.SetBasicAuth(cfg.User, cfg.Password)
-	req.Header.Set("Content-Type", "application/json")
-
-	resp, err := client.Do(req)
+	_, err = m.doROSRequestWithTimeout(http.MethodPost, "system/package/update/install", map[string]any{}, 120*time.Second)
 	if err != nil {
 		errStr := strings.ToLower(err.Error())
 		if strings.Contains(errStr, "reset") || strings.Contains(errStr, "eof") || strings.Contains(errStr, "broken pipe") {
 			log.Printf("[ROS] Firmware installation triggered and RouterOS is rebooting: %v", err)
 			return nil
 		}
+		if strings.HasPrefix(errStr, "ros status") || strings.HasPrefix(errStr, "ros returned") || strings.Contains(errStr, "鉴权失败") {
+			return err
+		}
 		return fmt.Errorf("RouterOS connection failed: %w", err)
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode >= 400 {
-		body, _ := io.ReadAll(resp.Body)
-		return fmt.Errorf("RouterOS returned %d: %s", resp.StatusCode, string(body))
 	}
 	log.Printf("[ROS] Firmware upgrade triggered on %s", cfg.Host)
 	return nil
@@ -1574,7 +1473,7 @@ func (m *Manager) TriggerROSFirmwareUpgrade() error {
 // ──────────────────────────────────────────────
 
 func (m *Manager) getLocalPanelVersion() string {
-	return "v10.2.7"
+	return "v10.2.8"
 
 }
 
@@ -2301,6 +2200,7 @@ func (m *Manager) checkROSConnection() (connected bool, version string) {
 	m.mu.RLock()
 	host := m.config.Host
 	port := m.config.Port
+	scheme := m.config.Scheme
 	user := m.config.User
 	pass := m.config.Password
 	m.mu.RUnlock()
@@ -2330,127 +2230,126 @@ func (m *Manager) checkROSConnection() (connected bool, version string) {
 	}
 
 	for _, p := range ports {
-
-		url, urlErr := buildROSURLFrom(host, p, "system/resource")
-		if urlErr != nil {
-			continue
+		prefScheme := ""
+		if p == port {
+			prefScheme = scheme
 		}
-
-		req, err := http.NewRequest(http.MethodGet, url, nil)
-
-		if err != nil {
-
-			continue
-
-		}
-
-		req.SetBasicAuth(user, pass)
-
-		resp, err := client.Do(req)
-
-		if err != nil || resp.StatusCode != http.StatusOK {
-
-			if resp != nil {
-
-				_ = resp.Body.Close()
-
+		for _, sch := range ResolveROSSchemeCandidates(p, prefScheme) {
+			url, urlErr := BuildROSURLWithScheme(host, p, sch, "system/resource")
+			if urlErr != nil {
+				continue
 			}
 
-			time.Sleep(200 * time.Millisecond)
+			req, err := http.NewRequest(http.MethodGet, url, nil)
+			if err != nil {
+				continue
+			}
 
-			resp, err = client.Do(req)
+			req.SetBasicAuth(user, pass)
 
-			if err != nil || resp.StatusCode != http.StatusOK {
+			resp, err := client.Do(req)
+			if err != nil {
+				if IsROSProtocolMismatchErr(err) {
+					continue
+				}
+				time.Sleep(200 * time.Millisecond)
+				resp, err = client.Do(req)
+				if err != nil {
+					if resp != nil {
+						_ = resp.Body.Close()
+					}
+					continue
+				}
+			}
+			if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden {
+				_ = resp.Body.Close()
+				m.rememberROSScheme(host, port, sch, false)
+				return false, ""
+			}
+			if resp.StatusCode != http.StatusOK {
+				_ = resp.Body.Close()
+				continue
+			}
 
-				if resp != nil {
+			var resource struct {
+				Version string `json:"version"`
 
-					_ = resp.Body.Close()
+				BoardName string `json:"board-name"`
+
+				FreeHddSpace any `json:"free-hdd-space"`
+
+				TotalHddSpace any `json:"total-hdd-space"`
+			}
+
+			decErr := json.NewDecoder(resp.Body).Decode(&resource)
+			_ = resp.Body.Close()
+			if decErr == nil && resource.Version != "" {
+
+				ver := strings.TrimSpace(resource.Version)
+
+				if !strings.HasPrefix(strings.ToLower(ver), "v") {
+
+					ver = "v" + ver
 
 				}
 
-				continue
+				if resource.BoardName != "" && !strings.EqualFold(resource.BoardName, "x86") {
 
-			}
+					ver = fmt.Sprintf("%s · %s", ver, resource.BoardName)
 
-		}
+				}
 
-		var resource struct {
-			Version string `json:"version"`
+				parseSpace := func(val any) int64 {
 
-			BoardName string `json:"board-name"`
+					if val == nil {
 
-			FreeHddSpace any `json:"free-hdd-space"`
+						return 0
 
-			TotalHddSpace any `json:"total-hdd-space"`
-		}
+					}
 
-		decErr := json.NewDecoder(resp.Body).Decode(&resource)
-		_ = resp.Body.Close()
-		if decErr == nil && resource.Version != "" {
+					switch v := val.(type) {
 
-			ver := strings.TrimSpace(resource.Version)
+					case float64:
 
-			if !strings.HasPrefix(strings.ToLower(ver), "v") {
+						return int64(v)
 
-				ver = "v" + ver
+					case string:
 
-			}
+						n, _ := strconv.ParseInt(v, 10, 64)
 
-			if resource.BoardName != "" && !strings.EqualFold(resource.BoardName, "x86") {
+						return n
 
-				ver = fmt.Sprintf("%s · %s", ver, resource.BoardName)
-
-			}
-
-			parseSpace := func(val any) int64 {
-
-				if val == nil {
+					}
 
 					return 0
 
 				}
 
-				switch v := val.(type) {
+				free := parseSpace(resource.FreeHddSpace)
+				total := parseSpace(resource.TotalHddSpace)
 
-				case float64:
-
-					return int64(v)
-
-				case string:
-
-					n, _ := strconv.ParseInt(v, 10, 64)
-
-					return n
-
+				m.mu.Lock()
+				m.lastConnected = true
+				m.lastConnectedAt = time.Now()
+				m.lastVersion = ver
+				if free > 0 {
+					m.lastFreeHddSpace = free
 				}
+				if total > 0 {
+					m.lastTotalHddSpace = total
+				}
+				if strings.EqualFold(m.config.Host, host) && m.config.User == user && (m.config.Port != p || m.config.Scheme != sch) {
+					m.config.Port = p
+					m.config.Scheme = sch
+					if strings.TrimSpace(m.configFile) != "" {
+						_ = m.saveConfigLocked()
+					}
+				}
+				m.mu.Unlock()
 
-				return 0
-
+				return true, ver
 			}
-
-			free := parseSpace(resource.FreeHddSpace)
-			total := parseSpace(resource.TotalHddSpace)
-
-			m.mu.Lock()
-			m.lastConnected = true
-			m.lastConnectedAt = time.Now()
-			m.lastVersion = ver
-			if free > 0 {
-				m.lastFreeHddSpace = free
-			}
-			if total > 0 {
-				m.lastTotalHddSpace = total
-			}
-			if m.config.Host == host && m.config.User == user && m.config.Port != p {
-				m.config.Port = p
-				_ = m.saveConfigLocked()
-			}
-			m.mu.Unlock()
-
-			return true, ver
-
 		}
-
 	}
 
 	m.mu.Lock()
@@ -3320,6 +3219,8 @@ func (m *Manager) GetConfig() map[string]string {
 
 		"port": m.config.Port,
 
+		"scheme": NormalizeROSScheme(m.config.Scheme),
+
 		"user": m.config.User,
 
 		"password": m.config.Password,
@@ -3352,24 +3253,49 @@ func (m *Manager) SaveConfig(v any) error {
 
 	}
 
+	nextPort := m.config.Port
 	if p := strings.TrimSpace(cfg.Port); p != "" {
 		pNum, pErr := strconv.Atoi(p)
 		if pErr != nil || pNum < 0 || pNum > 65535 {
 			return fmt.Errorf("无效 RouterOS 端口号: %s", p)
 		}
 		if p == "22" || pNum == 0 {
-			m.config.Port = "80"
+			nextPort = "80"
 		} else {
-			m.config.Port = p
+			nextPort = strconv.Itoa(pNum)
 		}
-	} else if m.config.Port == "" || m.config.Port == "22" || m.config.Port == "0" {
-		m.config.Port = "80"
+	} else if nextPort == "" || nextPort == "22" || nextPort == "0" {
+		nextPort = "80"
 	}
 
+	nextHost := m.config.Host
 	if _, hasHost := rawMap["host"]; hasHost {
-		m.config.Host = strings.TrimSpace(cfg.Host)
+		nextHost = strings.TrimSpace(cfg.Host)
 	} else if cfg.Host != "" {
-		m.config.Host = strings.TrimSpace(cfg.Host)
+		nextHost = strings.TrimSpace(cfg.Host)
+	}
+
+	endpointChanged := !strings.EqualFold(nextHost, m.config.Host) || nextPort != m.config.Port
+	m.config.Host = nextHost
+	m.config.Port = nextPort
+
+	if _, hasScheme := rawMap["scheme"]; hasScheme {
+		m.config.Scheme = NormalizeROSScheme(cfg.Scheme)
+	} else if rawTLS, hasTLS := rawMap["tls"]; hasTLS {
+		isTLS := false
+		switch tv := rawTLS.(type) {
+		case bool:
+			isTLS = tv
+		case string:
+			isTLS = strings.EqualFold(strings.TrimSpace(tv), "true") || strings.TrimSpace(tv) == "1"
+		}
+		if isTLS && nextPort != "80" {
+			m.config.Scheme = "https"
+		} else if endpointChanged {
+			m.config.Scheme = ""
+		}
+	} else if endpointChanged {
+		m.config.Scheme = ""
 	}
 
 	if cfg.User != "" {
@@ -3417,6 +3343,7 @@ func NormalizeROSConfigDefaults(cfg ROSConfig) ROSConfig {
 	cfg.Host = strings.TrimSpace(cfg.Host)
 	cfg.User = strings.TrimSpace(cfg.User)
 	cfg.Port = sanitizeROSPort(cfg.Port)
+	cfg.Scheme = NormalizeROSScheme(cfg.Scheme)
 	return cfg
 }
 
@@ -3485,37 +3412,38 @@ func sanitizeROSPort(port string) string {
 }
 
 func buildROSURLFrom(host, port, apiPath string) (string, error) {
-	h := strings.TrimSpace(host)
-	if h == "" {
-		return "", fmt.Errorf("RouterOS not configured")
-	}
-	p := strings.TrimSpace(port)
-	if p == "22" {
-		return "", fmt.Errorf("RouterOS REST API 不能使用 SSH 端口 22，请填写 80 (www) 或 443 (www-ssl)")
-	}
-	if p == "" || p == "0" {
-		p = "80"
-	}
-	if pNum, err := strconv.Atoi(p); err != nil || pNum < 1 || pNum > 65535 {
-		return "", fmt.Errorf("无效 RouterOS 端口: %s", p)
-	}
-	scheme := "https"
-	if p == "80" {
-		scheme = "http"
-	}
-	return fmt.Sprintf("%s://%s/rest/%s", scheme, net.JoinHostPort(h, p), strings.TrimPrefix(apiPath, "/")), nil
+	return BuildROSURLWithScheme(host, port, "", apiPath)
 }
 
 func (m *Manager) buildROSURL(apiPath string) (user, pass, reqURL string, err error) {
 	m.mu.RLock()
 	host := m.config.Host
 	port := m.config.Port
+	scheme := m.config.Scheme
 	user = m.config.User
 	pass = m.config.Password
 	m.mu.RUnlock()
 
-	reqURL, err = buildROSURLFrom(host, port, apiPath)
+	reqURL, err = BuildROSURLWithScheme(host, port, scheme, apiPath)
 	return user, pass, reqURL, err
+}
+
+func (m *Manager) rememberROSScheme(expectedHost, expectedPort, workingScheme string, persist bool) {
+	sch := NormalizeROSScheme(workingScheme)
+	if sch == "" {
+		return
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if !strings.EqualFold(strings.TrimSpace(m.config.Host), strings.TrimSpace(expectedHost)) ||
+		sanitizeROSPort(m.config.Port) != sanitizeROSPort(expectedPort) {
+		return
+	}
+	changed := m.config.Scheme != sch
+	m.config.Scheme = sch
+	if persist && changed && strings.TrimSpace(m.configFile) != "" && strings.TrimSpace(m.config.Host) != "" {
+		_ = m.saveConfigLocked()
+	}
 }
 
 func formatROSHTTPError(status int, detail string) error {
@@ -3529,264 +3457,125 @@ func formatROSHTTPError(status int, detail string) error {
 	return fmt.Errorf("ROS returned status %d", status)
 }
 
-// QueryROS executes an authenticated GET request against RouterOS REST API.
+func (m *Manager) doROSRequest(method, apiPath string, body any) ([]byte, error) {
+	return m.doROSRequestWithTimeout(method, apiPath, body, 0)
+}
 
-func (m *Manager) QueryROS(path string) ([]byte, error) {
+func (m *Manager) doROSRequestWithTimeout(method, apiPath string, body any, timeoutOverride time.Duration) ([]byte, error) {
+	m.mu.RLock()
+	host := m.config.Host
+	port := m.config.Port
+	scheme := m.config.Scheme
+	user := m.config.User
+	pass := m.config.Password
+	m.mu.RUnlock()
 
-	user, pass, url, err := m.buildROSURL(path)
-	if err != nil {
-		return nil, err
+	var payloadBytes []byte
+	if body != nil {
+		var mErr error
+		payloadBytes, mErr = json.Marshal(body)
+		if mErr != nil {
+			return nil, mErr
+		}
 	}
 
-	req, err := http.NewRequest(http.MethodGet, url, nil)
-
-	if err != nil {
-
-		return nil, err
-
-	}
-
-	req.SetBasicAuth(user, pass)
-
+	schemes := ResolveROSSchemeCandidates(port, scheme)
 	client := m.getHTTPClient()
+	var lastErr error
+	for i, sch := range schemes {
+		reqURL, uErr := BuildROSURLWithScheme(host, port, sch, apiPath)
+		if uErr != nil {
+			return nil, uErr
+		}
 
-	resp, err := client.Do(req)
+		var reader io.Reader
+		if body != nil {
+			reader = bytes.NewReader(payloadBytes)
+		}
+		req, rErr := http.NewRequest(method, reqURL, reader)
+		if rErr != nil {
+			return nil, rErr
+		}
+		if body != nil {
+			req.Header.Set("Content-Type", "application/json")
+		}
+		req.SetBasicAuth(user, pass)
 
-	if err != nil {
+		doTimeout := timeoutOverride
+		if len(schemes) > 1 && i == 0 && NormalizeROSScheme(scheme) == "" {
+			if doTimeout == 0 || doTimeout > 3*time.Second {
+				doTimeout = 3 * time.Second
+			}
+		}
+		var cancel context.CancelFunc
+		if doTimeout > 0 {
+			var ctx context.Context
+			ctx, cancel = context.WithTimeout(req.Context(), doTimeout)
+			req = req.WithContext(ctx)
+		}
 
-		return nil, err
+		resp, err := client.Do(req)
+		if cancel != nil {
+			cancel()
+		}
+		if err != nil {
+			lastErr = err
+			if i+1 < len(schemes) && IsROSProtocolMismatchErr(err) {
+				continue
+			}
+			return nil, err
+		}
 
+		bodyBytes, _ := io.ReadAll(resp.Body)
+		_ = resp.Body.Close()
+
+		if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden {
+			m.rememberROSScheme(host, port, sch, false)
+			return nil, formatROSHTTPError(resp.StatusCode, string(bodyBytes))
+		}
+		if resp.StatusCode >= 400 {
+			if i+1 < len(schemes) && IsROSHTTPMismatchResponse(resp.StatusCode, bodyBytes) {
+				lastErr = formatROSHTTPError(resp.StatusCode, string(bodyBytes))
+				continue
+			}
+			m.rememberROSScheme(host, port, sch, false)
+			return nil, formatROSHTTPError(resp.StatusCode, string(bodyBytes))
+		}
+
+		m.rememberROSScheme(host, port, sch, true)
+		return bodyBytes, nil
 	}
 
-	defer resp.Body.Close()
+	return nil, lastErr
+}
 
-	if resp.StatusCode >= 400 {
-		b, _ := io.ReadAll(io.LimitReader(resp.Body, 1024))
-		return nil, formatROSHTTPError(resp.StatusCode, string(b))
-	}
-
-	return io.ReadAll(resp.Body)
-
+// QueryROS executes an authenticated GET request against RouterOS REST API.
+func (m *Manager) QueryROS(path string) ([]byte, error) {
+	return m.doROSRequest(http.MethodGet, path, nil)
 }
 
 // PatchROS executes an authenticated PATCH request against RouterOS REST API.
-
 func (m *Manager) PatchROS(path string, body any) error {
-
-	user, pass, url, err := m.buildROSURL(path)
-	if err != nil {
-		return err
-	}
-
-	data, err := json.Marshal(body)
-
-	if err != nil {
-
-		return err
-
-	}
-
-	req, err := http.NewRequest(http.MethodPatch, url, bytes.NewReader(data))
-
-	if err != nil {
-
-		return err
-
-	}
-
-	req.Header.Set("Content-Type", "application/json")
-
-	req.SetBasicAuth(user, pass)
-
-	client := m.getHTTPClient()
-
-	resp, err := client.Do(req)
-
-	if err != nil {
-
-		return err
-
-	}
-
-	defer resp.Body.Close()
-
-	if resp.StatusCode >= 400 {
-		b, _ := io.ReadAll(io.LimitReader(resp.Body, 1024))
-		return formatROSHTTPError(resp.StatusCode, string(b))
-	}
-
-	return nil
-
+	_, err := m.doROSRequest(http.MethodPatch, path, body)
+	return err
 }
 
 // PutROS executes an authenticated PUT request against RouterOS REST API.
-
 // In RouterOS REST API, PUT maps directly to the CLI "add" command to create a new item.
-
 func (m *Manager) PutROS(path string, body any) ([]byte, error) {
-
-	user, pass, url, err := m.buildROSURL(path)
-	if err != nil {
-		return nil, err
-	}
-
-	var reader io.Reader
-
-	if body != nil {
-
-		data, err := json.Marshal(body)
-
-		if err != nil {
-
-			return nil, err
-
-		}
-
-		reader = bytes.NewReader(data)
-
-	}
-
-	req, err := http.NewRequest(http.MethodPut, url, reader)
-
-	if err != nil {
-
-		return nil, err
-
-	}
-
-	req.Header.Set("Content-Type", "application/json")
-
-	req.SetBasicAuth(user, pass)
-
-	client := m.getHTTPClient()
-
-	resp, err := client.Do(req)
-
-	if err != nil {
-
-		return nil, err
-
-	}
-
-	defer resp.Body.Close()
-
-	bodyBytes, _ := io.ReadAll(resp.Body)
-
-	if resp.StatusCode >= 400 {
-
-		return nil, formatROSHTTPError(resp.StatusCode, string(bodyBytes))
-
-	}
-
-	return bodyBytes, nil
-
+	return m.doROSRequest(http.MethodPut, path, body)
 }
 
 // DeleteROS executes an authenticated DELETE request against RouterOS REST API.
-
 func (m *Manager) DeleteROS(path string) error {
-
-	user, pass, url, err := m.buildROSURL(path)
-	if err != nil {
-		return err
-	}
-
-	req, err := http.NewRequest(http.MethodDelete, url, nil)
-
-	if err != nil {
-
-		return err
-
-	}
-
-	req.SetBasicAuth(user, pass)
-
-	client := m.getHTTPClient()
-
-	resp, err := client.Do(req)
-
-	if err != nil {
-
-		return err
-
-	}
-
-	defer resp.Body.Close()
-
-	if resp.StatusCode >= 400 {
-
-		b, _ := io.ReadAll(io.LimitReader(resp.Body, 1024))
-
-		return formatROSHTTPError(resp.StatusCode, string(b))
-
-	}
-
-	return nil
-
+	_, err := m.doROSRequest(http.MethodDelete, path, nil)
+	return err
 }
 
 // PostROS executes an authenticated POST command request against RouterOS REST API.
-
 func (m *Manager) PostROS(path string, body any) ([]byte, error) {
-
-	user, pass, url, err := m.buildROSURL(path)
-	if err != nil {
-		return nil, err
-	}
-
-	var reader io.Reader
-
-	if body != nil {
-
-		data, err := json.Marshal(body)
-
-		if err != nil {
-
-			return nil, err
-
-		}
-
-		reader = bytes.NewReader(data)
-
-	}
-
-	req, err := http.NewRequest(http.MethodPost, url, reader)
-
-	if err != nil {
-
-		return nil, err
-
-	}
-
-	req.Header.Set("Content-Type", "application/json")
-
-	req.SetBasicAuth(user, pass)
-
-	client := m.getHTTPClient()
-
-	resp, err := client.Do(req)
-
-	if err != nil {
-
-		return nil, err
-
-	}
-
-	defer resp.Body.Close()
-
-	bodyBytes, _ := io.ReadAll(resp.Body)
-
-	if resp.StatusCode >= 400 {
-
-		return nil, formatROSHTTPError(resp.StatusCode, string(bodyBytes))
-
-	}
-
-	return bodyBytes, nil
-
+	return m.doROSRequest(http.MethodPost, path, body)
 }
-
-// GetROS executes an authenticated GET request against RouterOS REST API.
 
 // GetContainerMemoryCurrent returns the live memory-current (in MB) of the CubeX container as reported by RouterOS.
 
@@ -3896,45 +3685,9 @@ func (m *Manager) GetContainerMemoryCurrent() (float64, error) {
 
 }
 
+// GetROS executes an authenticated GET request against RouterOS REST API.
 func (m *Manager) GetROS(path string) ([]byte, error) {
-
-	user, pass, url, err := m.buildROSURL(path)
-	if err != nil {
-		return nil, err
-	}
-
-	req, err := http.NewRequest(http.MethodGet, url, nil)
-
-	if err != nil {
-
-		return nil, err
-
-	}
-
-	req.SetBasicAuth(user, pass)
-
-	client := m.getHTTPClient()
-
-	resp, err := client.Do(req)
-
-	if err != nil {
-
-		return nil, err
-
-	}
-
-	defer resp.Body.Close()
-
-	bodyBytes, _ := io.ReadAll(resp.Body)
-
-	if resp.StatusCode >= 400 {
-
-		return nil, formatROSHTTPError(resp.StatusCode, string(bodyBytes))
-
-	}
-
-	return bodyBytes, nil
-
+	return m.doROSRequest(http.MethodGet, path, nil)
 }
 
 // GetOutboundIP attempts to discover the local IP of the container/host used to reach RouterOS.

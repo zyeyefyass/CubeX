@@ -332,6 +332,13 @@ func (m *Manager) switchEngineMBBLocked(
 	if tunOK, tunReason := CheckTunDevice(); !tunOK {
 		return abortLiveSafe(tunReason, fmt.Errorf("%s", tunReason))
 	}
+	resolvedBin, binErr := ResolveCoreBinaryPath(m.workDir, binName)
+	if binErr != nil {
+		m.setLastCoreError(binErr.Error())
+		m.log("ERROR", "ENGINE", fmt.Sprintf("❌ Make-Before-Break 预检拦截 (%s)，保持当前运行槽位零中断: %v", target, binErr))
+		return abortLiveSafe(binErr.Error(), binErr)
+	}
+	binPath = resolvedBin
 
 	// Step 2.5: Dry-run 预检
 	m.setLifecycleState(LifecycleValidating, fmt.Sprintf("校验 %s slot-%s 配置语法", target, targetSlotName))

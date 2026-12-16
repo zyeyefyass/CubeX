@@ -678,14 +678,22 @@ func (m *Manager) InspectRouting() (*InspectionReport, error) {
 				name := strings.ToLower(fmt.Sprintf("%v", c["name"]))
 				if strings.Contains(comment, "cubex") || strings.Contains(name, "cubex") || len(containers) == 1 {
 					containerFound = true
-					policy := fmt.Sprintf("%v", c["restart-policy"])
-					memHigh := fmt.Sprintf("%v", c["memory-high"])
+					policyVal, _ := c["restart-policy"]
+					policy := strings.TrimSpace(fmt.Sprintf("%v", policyVal))
+					if policyVal == nil {
+						policy = ""
+					}
+					memVal, hasMemHigh := c["memory-high"]
+					memHigh := strings.TrimSpace(fmt.Sprintf("%v", memVal))
+					if !hasMemHigh || memVal == nil {
+						memHigh = ""
+					}
 					if policy == "on-failure" || policy == "always" {
 						containerRestartOK = true
 					} else {
 						containerRestartOK = false
 					}
-					if memHigh != "" && memHigh != "unlimited" {
+					if !hasMemHigh || (memHigh != "" && memHigh != "unlimited") {
 						containerMemLimitOK = true
 					} else {
 						containerMemLimitOK = false
@@ -1762,17 +1770,61 @@ func (m *Manager) applyRoutingLocked(targetIP string) (*ApplyResult, error) {
 				name := strings.ToLower(fmt.Sprintf("%v", c["name"]))
 				if strings.Contains(comment, "cubex") || strings.Contains(name, "cubex") || len(containers) == 1 {
 					cid := fmt.Sprintf("%v", c[".id"])
-					policy := fmt.Sprintf("%v", c["restart-policy"])
-					memHigh := fmt.Sprintf("%v", c["memory-high"])
-					memMax := fmt.Sprintf("%v", c["memory-max"])
-					if policy != "on-failure" && policy != "always" || memHigh == "" || memHigh == "unlimited" || memMax == "" || memMax == "unlimited" {
-						patchBody := map[string]string{
-							"restart-policy": "on-failure",
-							"memory-high":    "256M",
-							"memory-max":     "384M",
+					policyVal, hasPolicy := c["restart-policy"]
+					policy := strings.TrimSpace(fmt.Sprintf("%v", policyVal))
+					if !hasPolicy || policyVal == nil {
+						policy = ""
+					}
+					memHighVal, hasMemHigh := c["memory-high"]
+					memHigh := strings.TrimSpace(fmt.Sprintf("%v", memHighVal))
+					if !hasMemHigh || memHighVal == nil {
+						memHigh = ""
+					}
+					memMaxVal, hasMemMax := c["memory-max"]
+					memMax := strings.TrimSpace(fmt.Sprintf("%v", memMaxVal))
+					if !hasMemMax || memMaxVal == nil {
+						memMax = ""
+					}
+					needPolicy := policy != "on-failure" && policy != "always"
+					needMemHigh := hasMemHigh && (memHigh == "" || memHigh == "unlimited")
+					needMemMax := hasMemMax && (memMax == "" || memMax == "unlimited")
+					if needPolicy || needMemHigh || needMemMax {
+						patchBody := map[string]string{}
+						if needPolicy {
+							patchBody["restart-policy"] = "on-failure"
+						}
+						if needMemHigh {
+							patchBody["memory-high"] = "256M"
+						}
+						if needMemMax {
+							patchBody["memory-max"] = "384M"
 						}
 						if err := m.PatchROS("/container/"+cid, patchBody); err == nil {
 							res.Actions = append(res.Actions, "加固 RouterOS 容器: 锁定 restart-policy=on-failure 故障自愈及 memory-high=256M 内存防爆")
+						} else {
+							// Older or restricted RouterOS builds may reject memory-high / memory-max fields on /container;
+							// apply supported attributes independently so routing setup never blocks.
+							var appliedParts []string
+							if needPolicy {
+								if pErr := m.PatchROS("/container/"+cid, map[string]string{"restart-policy": "on-failure"}); pErr == nil {
+									appliedParts = append(appliedParts, "restart-policy=on-failure")
+								}
+							}
+							if needMemHigh {
+								if hErr := m.PatchROS("/container/"+cid, map[string]string{"memory-high": "256M"}); hErr == nil {
+									appliedParts = append(appliedParts, "memory-high=256M")
+								}
+							}
+							if needMemMax {
+								if mErr := m.PatchROS("/container/"+cid, map[string]string{"memory-max": "384M"}); mErr == nil {
+									appliedParts = append(appliedParts, "memory-max=384M")
+								}
+							}
+							if len(appliedParts) > 0 {
+								res.Actions = append(res.Actions, "加固 RouterOS 容器 (兼容降级): 已应用 "+strings.Join(appliedParts, ", "))
+							} else {
+								res.Actions = append(res.Actions, "RouterOS 容器限额字段当前固件不支持写回（已优雅跳过，不阻断路由联动）")
+							}
 						}
 					}
 					break

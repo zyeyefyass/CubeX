@@ -123,6 +123,7 @@ func (s *Server) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/status", s.handleSystemStatus)
 	mux.HandleFunc("/api/v1/status", s.handleSystemStatus)
 	mux.HandleFunc("/api/v1/system/status", s.handleSystemStatus)
+	mux.HandleFunc("/api/v1/system/capabilities", s.handleSystemCapabilities)
 
 
 	// v9.9.5 Theme Engine API routes
@@ -803,19 +804,11 @@ func parseMihomoBinaryVer(raw string) string {
 }
 
 func (s *Server) probeCachedCoreBinaryVersion(binName string, args []string, parseFn func(string) string) string {
-	if strings.TrimSpace(s.workDir) == "" {
+	binPath, err := engine.ResolveCoreBinaryPath(s.workDir, binName)
+	if err != nil || binPath == "" {
 		return ""
 	}
-	binPath := filepath.Join(s.workDir, "bin", binName)
 	st, err := os.Stat(binPath)
-	if (err != nil || st.IsDir()) && runtime.GOOS == "windows" {
-		exePath := binPath + ".exe"
-		if stExe, errExe := os.Stat(exePath); errExe == nil && !stExe.IsDir() {
-			binPath = exePath
-			st = stExe
-			err = nil
-		}
-	}
 	if err != nil || st == nil || st.IsDir() {
 		return ""
 	}
@@ -900,23 +893,59 @@ func (s *Server) buildCapabilitiesPayload(ir *schema.ConfigIR) map[string]any {
 	if ir != nil {
 		ipv6Enabled = ir.Network.IPv6
 	}
+	sbPath, sbErr := engine.ResolveCoreBinaryPath(s.workDir, "sing-box")
+	mhPath, mhErr := engine.ResolveCoreBinaryPath(s.workDir, "mihomo")
+	sbErrMsg, mhErrMsg := "", ""
+	if sbErr != nil {
+		sbErrMsg = sbErr.Error()
+	}
+	if mhErr != nil {
+		mhErrMsg = mhErr.Error()
+	}
 	return map[string]any{
 		"version": version,
 		"core_versions": map[string]string{
 			"sing_box": sbVer,
 			"mihomo":   mhVer,
 		},
+		"core_binaries": map[string]any{
+			"sing_box": map[string]any{
+				"ready": sbErr == nil,
+				"path":  sbPath,
+				"error": sbErrMsg,
+			},
+			"mihomo": map[string]any{
+				"ready": mhErr == nil,
+				"path":  mhPath,
+				"error": mhErrMsg,
+			},
+		},
 		"platform_id":    platformID,
 		"container_type": containerType,
 		"capabilities": map[string]bool{
-			"tun_ready":       faultStatus.TunReady,
-			"ipv6":            ipv6Enabled,
-			"ros_configured":  rosConfigured,
-			"host_configured": hostConfigured,
-			"store_mode":      s.isStoreSafeMode(),
-			"in_docker":       isSupervisedContainerEnv(),
+			"tun_ready":           faultStatus.TunReady,
+			"ipv6":                ipv6Enabled,
+			"ros_configured":      rosConfigured,
+			"host_configured":     hostConfigured,
+			"store_mode":          s.isStoreSafeMode(),
+			"in_docker":           isSupervisedContainerEnv(),
+			"core_binaries_ready": sbErr == nil && mhErr == nil,
+			"singbox_binary_ready": sbErr == nil,
+			"mihomo_binary_ready":  mhErr == nil,
 		},
 	}
+}
+
+func (s *Server) handleSystemCapabilities(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	ir := s.engMgr.GetIR()
+	payload := s.buildCapabilitiesPayload(ir)
+	payload["ok"] = true
+	payload["status"] = "ok"
+	sendJSON(w, payload)
 }
 
 func (s *Server) handleSystemStatus(w http.ResponseWriter, r *http.Request) {
@@ -960,6 +989,7 @@ func (s *Server) handleSystemStatus(w http.ResponseWriter, r *http.Request) {
 
 		"version":         version,
 		"core_versions":   caps["core_versions"],
+		"core_binaries":   caps["core_binaries"],
 		"platform_id":     caps["platform_id"],
 		"container_type":  caps["container_type"],
 		"capabilities":    caps["capabilities"],

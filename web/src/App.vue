@@ -13501,7 +13501,9 @@ async function switchEngine(target) {
 
       const errMsg = data?.error || data?.message || `HTTP ${res.status}`
 
-      showToast(`⚠️ 双核切换失败（已自动回退保护核）: ${errMsg}`, 'error')
+      const keptHealthy = errMsg.includes('已保持原内核') || errMsg.includes('未在运行目录') || errMsg.includes('缺失') || errMsg.includes('不兼容')
+
+      showToast(keptHealthy ? `⚠️ 无法切换内核（当前健康内核零中断保持运行）: ${errMsg}` : `⚠️ 双核切换失败（已自动回退保护核）: ${errMsg}`, 'error')
 
       frameScheduler.exitSwitchSilenceEarly(() => {
 
@@ -14310,17 +14312,25 @@ async function saveCredentialsAndLinkHost() {
 
     if (detectedPlat === 'routeros' && Number(hostConfig.value.port) !== 22) {
 
+      if (testData.scheme) {
+
+        hostConfig.value.scheme = testData.scheme
+
+      }
+
       const creds = {
 
         host: hostConfig.value.host,
 
         port: String(hostConfig.value.port),
 
+        scheme: testData.scheme || hostConfig.value.scheme || '',
+
         user: hostConfig.value.user,
 
         password: hostConfig.value.password,
 
-        tls: hostConfig.value.tls ? 'true' : 'false'
+        tls: (testData.scheme === 'https' || hostConfig.value.tls) ? 'true' : 'false'
 
       }
 
@@ -22702,9 +22712,11 @@ async function runAuthorizedMountLoad() {
 
   try {
 
-    const [stRes, adRes, hostRes, secRes, ovRes] = await Promise.allSettled([
+    const [stRes, capRes, adRes, hostRes, secRes, ovRes] = await Promise.allSettled([
 
       apiFetch('/api/v1/system/status').then(r => r.json()),
+
+      apiFetch('/api/v1/system/capabilities').then(r => r.json()),
 
       apiFetch('/api/v1/adblock/stats').then(r => r.json()),
 
@@ -22715,6 +22727,20 @@ async function runAuthorizedMountLoad() {
       apiFetch('/api/v1/system/overview').then(r => r.json())
 
     ])
+
+    if (capRes.status === 'fulfilled' && capRes.value && capRes.value.capabilities) {
+
+      systemStatus.value = {
+
+        ...systemStatus.value,
+
+        capabilities: capRes.value.capabilities,
+
+        core_binaries: capRes.value.core_binaries || systemStatus.value.core_binaries,
+
+      }
+
+    }
 
     if (ovRes.status === 'fulfilled' && ovRes.value) {
 

@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/zyeyefyass/CubeX/internal/config"
+	"github.com/zyeyefyass/CubeX/internal/engine"
 	"github.com/zyeyefyass/CubeX/internal/netenv"
 )
 
@@ -111,25 +112,15 @@ func checkCoreBinariesIntegrity(workDir string) CheckItemStatus {
 	}
 	found := make([]string, 0, 2)
 	missing := make([]string, 0, 2)
+	incompat := make([]string, 0, 2)
 	for _, binName := range []string{"sing-box", "mihomo"} {
-		candidates := []string{
-			filepath.Join(base, "bin", binName),
-			filepath.Join(base, "bin", binName+".exe"),
-		}
-		ok := false
-		for _, c := range candidates {
-			if fi, err := os.Stat(c); err == nil && !fi.IsDir() && fi.Size() > 0 {
-				ok = true
-				break
-			}
-		}
-		if !ok {
-			if _, pErr := exec.LookPath(binName); pErr == nil {
-				ok = true
-			}
-		}
-		if ok {
+		resolved, err := engine.ResolveCoreBinaryPath(base, binName)
+		if err == nil && resolved != "" {
 			found = append(found, binName)
+			continue
+		}
+		if bErr, ok := err.(*engine.CoreBinaryError); ok && bErr.Incompatible {
+			incompat = append(incompat, fmt.Sprintf("%s (%s)", binName, bErr.Reason))
 		} else {
 			missing = append(missing, binName)
 		}
@@ -140,8 +131,15 @@ func checkCoreBinariesIntegrity(workDir string) CheckItemStatus {
 		return item
 	}
 	item.Passed = false
-	item.Detail = fmt.Sprintf("缺失内核二进制: %s", strings.Join(missing, ", "))
-	item.Remediation = "请确认安装目录 bin/ 下包含对应 CPU 架构的 sing-box 与 mihomo 可执行文件，或重新执行部署向导。"
+	switch {
+	case len(incompat) > 0 && len(missing) > 0:
+		item.Detail = fmt.Sprintf("内核二进制异常 — 缺失: %s；不兼容: %s", strings.Join(missing, ", "), strings.Join(incompat, "; "))
+	case len(incompat) > 0:
+		item.Detail = fmt.Sprintf("内核二进制架构或系统不兼容: %s", strings.Join(incompat, "; "))
+	default:
+		item.Detail = fmt.Sprintf("缺失内核二进制: %s", strings.Join(missing, ", "))
+	}
+	item.Remediation = "请确认安装目录 bin/（或运行程序同级 bin/）下包含匹配当前 CPU 架构的 sing-box 与 mihomo 可执行文件。"
 	return item
 }
 

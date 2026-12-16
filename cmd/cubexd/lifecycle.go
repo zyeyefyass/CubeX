@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"github.com/zyeyefyass/CubeX/internal/dataplane"
 	"github.com/zyeyefyass/CubeX/internal/engine"
@@ -646,7 +647,12 @@ func summarizeTimelineErr(err error) string {
 	detail := engine.ExtractDryRunErrorLine(raw)
 	low := strings.ToLower(raw)
 	var prefix string
+	var binErr *engine.CoreBinaryError
 	switch {
+	case (errors.As(err, &binErr) && binErr.Incompatible) || strings.Contains(low, "exec format error") || strings.Contains(low, "架构不兼容") || strings.Contains(low, "操作系统/架构") || strings.Contains(low, "可执行文件，当前运行环境"):
+		prefix = "目标内核架构或系统不兼容，已保持原内核继续运行"
+	case (errors.As(err, &binErr) && binErr.Missing) || strings.Contains(low, "executable file not found") || strings.Contains(low, "目标内核二进制缺失") || strings.Contains(low, "core binary missing"):
+		prefix = "目标内核二进制缺失，已保持原内核继续运行"
 	case strings.Contains(low, "timeout") || strings.Contains(low, "deadline exceeded"):
 		prefix = "内核启动超时，已自动回退原内核保底"
 	case strings.Contains(low, "address already in use") || strings.Contains(low, "bind"):

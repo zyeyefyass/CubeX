@@ -21,6 +21,7 @@ import (
 	"github.com/zyeyefyass/CubeX/internal/ikuai"
 	"github.com/zyeyefyass/CubeX/internal/netenv"
 	"github.com/zyeyefyass/CubeX/internal/openwrt"
+	"github.com/zyeyefyass/CubeX/internal/ros"
 	"github.com/zyeyefyass/CubeX/internal/schema"
 )
 
@@ -29,6 +30,7 @@ type HostConfig struct {
 	Enabled          bool   `json:"enabled"`
 	Host             string `json:"host"`
 	Port             int    `json:"port"`
+	Scheme           string `json:"scheme,omitempty"` // "", "http", "https"
 	User             string `json:"user"`
 	Password         string `json:"password"`
 	PrivateKey       string `json:"private_key"`
@@ -245,7 +247,11 @@ func (m *Manager) SaveConfig(cfg HostConfig) error {
 	if cfg.User == "" {
 		cfg.User = "root"
 	}
-	sameTarget := cfg.Host == m.config.Host && (cfg.PlatformType == "" || m.config.PlatformType == "" || cfg.PlatformType == m.config.PlatformType)
+	sameTarget := cfg.Host == m.config.Host && cfg.Port == m.config.Port && (cfg.PlatformType == "" || m.config.PlatformType == "" || cfg.PlatformType == m.config.PlatformType)
+	cfg.Scheme = ros.NormalizeROSScheme(cfg.Scheme)
+	if cfg.Scheme == "" && sameTarget && m.config.Scheme != "" {
+		cfg.Scheme = ros.NormalizeROSScheme(m.config.Scheme)
+	}
 	if cfg.Password == "******" || (cfg.Password == "" && sameTarget) {
 		cfg.Password = m.config.Password
 	}
@@ -434,155 +440,171 @@ func (m *Manager) testRouterOSRest(cfg HostConfig) (map[string]any, error) {
 	}
 	defer transport.CloseIdleConnections()
 	client := &http.Client{
-		Timeout:   4 * time.Second,
+		Timeout:   3 * time.Second,
 		Transport: transport,
 	}
 
 	var lastErr error
 	for _, p := range ports {
-		scheme := "http"
-		if p == "443" {
-			scheme = "https"
+		prefScheme := ""
+		if p == strconv.Itoa(cfg.Port) {
+			prefScheme = cfg.Scheme
 		}
-		baseURL := fmt.Sprintf("%s://%s", scheme, net.JoinHostPort(cfg.Host, p))
-		url := fmt.Sprintf("%s/rest/system/resource", baseURL)
-		req, err := http.NewRequest(http.MethodGet, url, nil)
-		if err != nil {
-			lastErr = err
-			continue
-		}
-		req.SetBasicAuth(cfg.User, cfg.Password)
-		resp, err := client.Do(req)
-		if err != nil {
-			lastErr = fmt.Errorf("无法连接至 RouterOS REST API (端口 %s): %w", p, err)
-			continue
-		}
-		if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden {
+		for _, scheme := range ros.ResolveROSSchemeCandidates(p, prefScheme) {
+			baseURL := fmt.Sprintf("%s://%s", scheme, net.JoinHostPort(cfg.Host, p))
+			url := fmt.Sprintf("%s/rest/system/resource", baseURL)
+			req, err := http.NewRequest(http.MethodGet, url, nil)
+			if err != nil {
+				lastErr = err
+				continue
+			}
+			req.SetBasicAuth(cfg.User, cfg.Password)
+			resp, err := client.Do(req)
+			if err != nil {
+				lastErr = fmt.Errorf("无法连接至 RouterOS REST API (端口 %s/%s): %w", p, scheme, err)
+				if ros.IsROSProtocolMismatchErr(err) {
+					continue
+				}
+				break
+			}
+			if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden {
+				_ = resp.Body.Close()
+				return nil, fmt.Errorf("RouterOS 鉴权失败: 用户名或密码错误 (HTTP %d Unauthorized)", resp.StatusCode)
+			}
+			if resp.StatusCode >= 400 {
+				_ = resp.Body.Close()
+				lastErr = fmt.Errorf("RouterOS 返回错误状态 (HTTP %d)", resp.StatusCode)
+				continue
+			}
+
+			var res struct {
+				Platform         string `json:"platform"`
+				ArchitectureName string `json:"architecture-name"`
+				BoardName        string `json:"board-name"`
+				Version          string `json:"version"`
+				CpuCount         string `json:"cpu-count"`
+				CpuLoad          string `json:"cpu-load"`
+				TotalMemory      string `json:"total-memory"`
+				FreeMemory       string `json:"free-memory"`
+				Uptime           string `json:"uptime"`
+			}
+			decErr := json.NewDecoder(resp.Body).Decode(&res)
 			_ = resp.Body.Close()
-			return nil, fmt.Errorf("RouterOS 鉴权失败: 用户名或密码错误 (HTTP %d Unauthorized)", resp.StatusCode)
-		}
-		if resp.StatusCode >= 400 {
-			_ = resp.Body.Close()
-			lastErr = fmt.Errorf("RouterOS 返回错误状态 (HTTP %d)", resp.StatusCode)
-			continue
-		}
-		defer resp.Body.Close()
+			if decErr == nil && (res.Platform == "MikroTik" || res.Version != "") {
+				cores, _ := strconv.Atoi(res.CpuCount)
+				if cores <= 0 {
+					cores = 1
+				}
+				var totalMB, freeMB float64
+				memTotalStr := ""
+				if totalBytes, err := strconv.ParseFloat(res.TotalMemory, 64); err == nil {
+					if totalBytes > 1000000 {
+						totalMB = totalBytes / 1024 / 1024
+					} else {
+						totalMB = totalBytes
+					}
+					memTotalStr = fmt.Sprintf("%.0fMiB", totalMB)
+				}
+				if freeBytes, err := strconv.ParseFloat(res.FreeMemory, 64); err == nil {
+					if freeBytes > 1000000 {
+						freeMB = freeBytes / 1024 / 1024
+					} else {
+						freeMB = freeBytes
+					}
+				}
+				memUsedStr := ""
+				if totalMB > 0 && freeMB > 0 {
+					used := totalMB - freeMB
+					if used < 0 {
+						used = 0
+					}
+					memUsedStr = fmt.Sprintf("%.0fMiB", used)
+				}
 
-		var res struct {
-			Platform         string `json:"platform"`
-			ArchitectureName string `json:"architecture-name"`
-			BoardName        string `json:"board-name"`
-			Version          string `json:"version"`
-			CpuCount         string `json:"cpu-count"`
-			CpuLoad          string `json:"cpu-load"`
-			TotalMemory      string `json:"total-memory"`
-			FreeMemory       string `json:"free-memory"`
-			Uptime           string `json:"uptime"`
-		}
-		if err := json.NewDecoder(resp.Body).Decode(&res); err == nil && (res.Platform == "MikroTik" || res.Version != "") {
-			cores, _ := strconv.Atoi(res.CpuCount)
-			if cores <= 0 {
-				cores = 1
-			}
-			var totalMB, freeMB float64
-			memTotalStr := ""
-			if totalBytes, err := strconv.ParseFloat(res.TotalMemory, 64); err == nil {
-				if totalBytes > 1000000 {
-					totalMB = totalBytes / 1024 / 1024
+				loadStr := ""
+				if res.CpuLoad != "" {
+					loadStr = res.CpuLoad + "%"
+				}
+
+				result := map[string]any{
+					"ok":                  true,
+					"connected":           true,
+					"os_pretty":           fmt.Sprintf("MikroTik RouterOS %s", res.Version),
+					"os_name":             "MikroTik RouterOS",
+					"arch":                res.ArchitectureName,
+					"platform_id":         "routeros",
+					"scheme":              scheme,
+					"ip_forward":          true,
+					"kernel":              res.Version,
+					"cpu_cores":           cores,
+					"cpu_load":            loadStr,
+					"memory_used":         memUsedStr,
+					"memory_total":        memTotalStr,
+					"uptime":              res.Uptime,
+					"firewall_configured": true,
+				}
+
+				isCt, ctType, locOS, locCores, locLoad, locMemUsed, locMemTotal, locKernel := probeLocalMetrics()
+				hInfo := &HostInfo{
+					Connected:          true,
+					OSName:             fmt.Sprintf("MikroTik RouterOS %s", res.Version),
+					PlatformID:         "routeros",
+					KernelVersion:      res.Version,
+					Arch:               res.ArchitectureName,
+					HostName:           res.BoardName,
+					Uptime:             res.Uptime,
+					IPForward:          true,
+					FirewallConfigured: true,
+					LinkedGateway:      fmt.Sprintf("MikroTik RouterOS %s", res.Version),
+					GatewayMemoryUsed:  memUsedStr,
+					GatewayMemoryTotal: memTotalStr,
+					IsContainer:        isCt,
+					ContainerType:      ctType,
+					LocalOSName:        locOS,
+					CPUCores:           cores,
+					CPULoad:            loadStr,
+					MemoryUsed:         memUsedStr,
+					MemoryTotal:        memTotalStr,
+				}
+				if isCt {
+					if memUsedStr != "" && memTotalStr != "" {
+						// Propagate true physical host gateway telemetry
+						hInfo.MemoryUsed = memUsedStr
+						hInfo.MemoryTotal = memTotalStr
+						hInfo.CPUCores = cores
+						hInfo.CPULoad = loadStr
+					} else {
+						hInfo.CPUCores = locCores
+						hInfo.CPULoad = locLoad
+						hInfo.MemoryUsed = locMemUsed
+						hInfo.MemoryTotal = locMemTotal
+					}
+					if locKernel != "" {
+						hInfo.KernelVersion = locKernel
+					}
 				} else {
-					totalMB = totalBytes
+					hInfo.KernelVersion = fmt.Sprintf("RouterOS v%s", res.Version)
 				}
-				memTotalStr = fmt.Sprintf("%.0fMiB", totalMB)
-			}
-			if freeBytes, err := strconv.ParseFloat(res.FreeMemory, 64); err == nil {
-				if freeBytes > 1000000 {
-					freeMB = freeBytes / 1024 / 1024
-				} else {
-					freeMB = freeBytes
+
+				wanList := probeRouterOSWANList(client, baseURL, cfg.User, cfg.Password)
+				hInfo.WANList = wanList
+				hInfo.MultiWANEnabled = len(wanList) >= 2
+
+				m.mu.Lock()
+				m.cachedInfo = hInfo
+				if strings.EqualFold(strings.TrimSpace(m.config.Host), strings.TrimSpace(cfg.Host)) &&
+					strconv.Itoa(m.config.Port) == p &&
+					m.config.Enabled &&
+					m.config.Scheme != scheme {
+					m.config.Scheme = scheme
+					if data, jErr := json.MarshalIndent(m.config, "", "  "); jErr == nil && strings.TrimSpace(m.configFile) != "" {
+						_ = schema.WriteFileAtomicSecure(m.configFile, data)
+					}
 				}
-			}
-			memUsedStr := ""
-			if totalMB > 0 && freeMB > 0 {
-				used := totalMB - freeMB
-				if used < 0 {
-					used = 0
-				}
-				memUsedStr = fmt.Sprintf("%.0fMiB", used)
-			}
+				m.mu.Unlock()
 
-			loadStr := ""
-			if res.CpuLoad != "" {
-				loadStr = res.CpuLoad + "%"
+				return result, nil
 			}
-
-			result := map[string]any{
-				"ok":                  true,
-				"connected":           true,
-				"os_pretty":           fmt.Sprintf("MikroTik RouterOS %s", res.Version),
-				"os_name":             "MikroTik RouterOS",
-				"arch":                res.ArchitectureName,
-				"platform_id":         "routeros",
-				"ip_forward":          true,
-				"kernel":              res.Version,
-				"cpu_cores":           cores,
-				"cpu_load":            loadStr,
-				"memory_used":         memUsedStr,
-				"memory_total":        memTotalStr,
-				"uptime":              res.Uptime,
-				"firewall_configured": true,
-			}
-
-			isCt, ctType, locOS, locCores, locLoad, locMemUsed, locMemTotal, locKernel := probeLocalMetrics()
-			hInfo := &HostInfo{
-				Connected:          true,
-				OSName:             fmt.Sprintf("MikroTik RouterOS %s", res.Version),
-				PlatformID:         "routeros",
-				KernelVersion:      res.Version,
-				Arch:               res.ArchitectureName,
-				HostName:           res.BoardName,
-				Uptime:             res.Uptime,
-				IPForward:          true,
-				FirewallConfigured: true,
-				LinkedGateway:      fmt.Sprintf("MikroTik RouterOS %s", res.Version),
-				GatewayMemoryUsed:  memUsedStr,
-				GatewayMemoryTotal: memTotalStr,
-				IsContainer:        isCt,
-				ContainerType:      ctType,
-				LocalOSName:        locOS,
-				CPUCores:           cores,
-				CPULoad:            loadStr,
-				MemoryUsed:         memUsedStr,
-				MemoryTotal:        memTotalStr,
-			}
-			if isCt {
-				if memUsedStr != "" && memTotalStr != "" {
-					// Propagate true physical host gateway telemetry
-					hInfo.MemoryUsed = memUsedStr
-					hInfo.MemoryTotal = memTotalStr
-					hInfo.CPUCores = cores
-					hInfo.CPULoad = loadStr
-				} else {
-					hInfo.CPUCores = locCores
-					hInfo.CPULoad = locLoad
-					hInfo.MemoryUsed = locMemUsed
-					hInfo.MemoryTotal = locMemTotal
-				}
-				if locKernel != "" {
-					hInfo.KernelVersion = locKernel
-				}
-			} else {
-				hInfo.KernelVersion = fmt.Sprintf("RouterOS v%s", res.Version)
-			}
-
-			wanList := probeRouterOSWANList(client, baseURL, cfg.User, cfg.Password)
-			hInfo.WANList = wanList
-			hInfo.MultiWANEnabled = len(wanList) >= 2
-
-			m.mu.Lock()
-			m.cachedInfo = hInfo
-			m.mu.Unlock()
-
-			return result, nil
 		}
 	}
 	if lastErr != nil {

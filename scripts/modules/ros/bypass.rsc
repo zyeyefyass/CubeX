@@ -392,18 +392,50 @@ $printMsg ("✅ [3/5 网段与IP分配] 主路由IP: " . $bridgeIP . " | 局域�
     }
 } on-error={};
 
+# 检测 RouterOS v7 小版本号以双轨兼容 7.12~7.20 与 7.21+ 容器挂载/限额语法 (通过 :parse 规避 /import 静态参数预解析报错)
+:local rosVerStr [/system resource get version];
+:local rosMajor 7;
+:local rosMinor 0;
+:local dotPos [:find $rosVerStr "."];
+:if ([:typeof $dotPos] != "nil") do={
+    :set rosMajor [:tonum [:pick $rosVerStr 0 $dotPos]];
+    :local verRest [:pick $rosVerStr ($dotPos + 1) [:len $rosVerStr]];
+    :local vi 0;
+    :local minorDigits "";
+    :while ($vi < [:len $verRest]) do={
+        :local vch [:pick $verRest $vi ($vi + 1)];
+        :if ($vch >= "0" and $vch <= "9") do={
+            :set minorDigits ($minorDigits . $vch);
+            :set vi ($vi + 1);
+        } else={
+            :set vi [:len $verRest];
+        }
+    }
+    :if ([:len $minorDigits] > 0) do={ :set rosMinor [:tonum $minorDigits]; }
+}
+:local rosVerCode (($rosMajor * 100) + $rosMinor);
+
 # 统一 v10.0 容器持久化单卷挂载 (/app/store)
 :local dataStoreDir ($storeDir . "-store");
-/container mounts
-:if ([:len [find name="cubex-store"]] = 0) do={
-    :do { add name=cubex-store src=$dataStoreDir dst="/app/store" comment="CubeX-Single-Store"; } on-error={};
-} else={
-    :do { set [find name="cubex-store"] src=$dataStoreDir dst="/app/store"; } on-error={};
-}
+:do {
+    :if ($rosVerCode >= 721) do={
+        :local mntCmd721 ("/container mounts; :if ([:len [find list=\"cubex-store\"]] = 0) do={ add list=\"cubex-store\" src=\"" . $dataStoreDir . "\" dst=\"/app/store\" comment=\"CubeX-Single-Store\"; } else={ set [find list=\"cubex-store\"] src=\"" . $dataStoreDir . "\" dst=\"/app/store\"; }");
+        :local mntFn721 [:parse $mntCmd721];
+        $mntFn721;
+    } else={
+        :local mntCmdLegacy ("/container mounts; :if ([:len [find name=\"cubex-store\"]] = 0) do={ add name=cubex-store src=\"" . $dataStoreDir . "\" dst=\"/app/store\" comment=\"CubeX-Single-Store\"; } else={ set [find name=\"cubex-store\"] src=\"" . $dataStoreDir . "\" dst=\"/app/store\"; }");
+        :local mntFnLegacy [:parse $mntCmdLegacy];
+        $mntFnLegacy;
+    }
+} on-error={};
 
 /container config
 # 纯国内无代理环境如拉取 registry-1.docker.io 受阻，强烈推荐先从 Releases 下载 CubeX-*-ros-<arch>.tar 上传至 ROS Files 后重导入（0 秒离线装载），或在上方按需调整 registry-url 为国内镜像源
-:do { set ram-high=256M registry-url="https://registry-1.docker.io"; :if ($pullDir != "") do={ set tmpdir=$pullDir }; } on-error={ :do { set registry-url="https://registry-1.docker.io" } on-error={} };
+:do { set registry-url="https://registry-1.docker.io"; :if ($pullDir != "") do={ set tmpdir=$pullDir }; } on-error={};
+:do {
+    :local cfgMemFn [:parse ("/container config set ram-high=256M")];
+    $cfgMemFn;
+} on-error={};
 
 # 创建隔离策略路由表 cubex (防死锁，并平滑清理存量 table-cubex-8228)
 :do {
@@ -494,24 +526,48 @@ $printMsg ("✅ [3/5 网段与IP分配] 主路由IP: " . $bridgeIP . " | 局域�
             }
         }
     }
-    :local hasStoreMount false;
-    :if ([:len [/container mounts find name="cubex-store"]] > 0) do={
-        :set hasStoreMount true;
-    }
     :if ($foundTar != "") do={
         $printMsg ("📦 [CubeX] 发现本地离线包: " . $foundTar . "，正在快速部署...");
-        :if ($hasStoreMount = true) do={
-            add file=$foundTar interface=veth-cubex root-dir=$storeDir mounts=cubex-store start-on-boot=yes comment="CubeX-Gateway"
+        :if ($rosVerCode >= 721) do={
+            :local addCmd721 ("/container add file=\"" . $foundTar . "\" interface=veth-cubex root-dir=\"" . $storeDir . "\" mountlists=\"cubex-store\" start-on-boot=yes restart-policy=on-failure memory-high=256M memory-max=384M comment=\"CubeX-Gateway\"");
+            :do {
+                :local addFn721 [:parse $addCmd721];
+                $addFn721;
+            } on-error={
+                :local addFb721 [:parse ("/container add file=\"" . $foundTar . "\" interface=veth-cubex root-dir=\"" . $storeDir . "\" start-on-boot=yes comment=\"CubeX-Gateway\"")];
+                $addFb721;
+            };
         } else={
-            add file=$foundTar interface=veth-cubex root-dir=$storeDir start-on-boot=yes comment="CubeX-Gateway"
+            :local addCmdLeg ("/container add file=\"" . $foundTar . "\" interface=veth-cubex root-dir=\"" . $storeDir . "\" mounts=cubex-store start-on-boot=yes comment=\"CubeX-Gateway\"");
+            :do {
+                :local addFnLeg [:parse $addCmdLeg];
+                $addFnLeg;
+            } on-error={
+                :local addFbLeg [:parse ("/container add file=\"" . $foundTar . "\" interface=veth-cubex root-dir=\"" . $storeDir . "\" start-on-boot=yes comment=\"CubeX-Gateway\"")];
+                $addFbLeg;
+            };
         }
     } else={
         $printWarn ("⚠️ [CubeX] 未检测到本地离线 .tar 包，正在尝试在线拉取: " . $imageTag);
         $printMsg "💡 若纯国内无代理网络拉取超时，请上传 CubeX-*-ros-<arch>.tar 至路由器 Files 目录后重新执行 /import setup-routeros-v7.rsc";
-        :if ($hasStoreMount = true) do={
-            add remote-image=$imageTag interface=veth-cubex root-dir=$storeDir mounts=cubex-store start-on-boot=yes comment="CubeX-Gateway"
+        :if ($rosVerCode >= 721) do={
+            :local pullCmd721 ("/container add remote-image=\"" . $imageTag . "\" interface=veth-cubex root-dir=\"" . $storeDir . "\" mountlists=\"cubex-store\" start-on-boot=yes restart-policy=on-failure memory-high=256M memory-max=384M comment=\"CubeX-Gateway\"");
+            :do {
+                :local pullFn721 [:parse $pullCmd721];
+                $pullFn721;
+            } on-error={
+                :local pullFb721 [:parse ("/container add remote-image=\"" . $imageTag . "\" interface=veth-cubex root-dir=\"" . $storeDir . "\" start-on-boot=yes comment=\"CubeX-Gateway\"")];
+                $pullFb721;
+            };
         } else={
-            add remote-image=$imageTag interface=veth-cubex root-dir=$storeDir start-on-boot=yes comment="CubeX-Gateway"
+            :local pullCmdLeg ("/container add remote-image=\"" . $imageTag . "\" interface=veth-cubex root-dir=\"" . $storeDir . "\" mounts=cubex-store start-on-boot=yes comment=\"CubeX-Gateway\"");
+            :do {
+                :local pullFnLeg [:parse $pullCmdLeg];
+                $pullFnLeg;
+            } on-error={
+                :local pullFbLeg [:parse ("/container add remote-image=\"" . $imageTag . "\" interface=veth-cubex root-dir=\"" . $storeDir . "\" start-on-boot=yes comment=\"CubeX-Gateway\"")];
+                $pullFbLeg;
+            };
         }
     }
     $printMsg "⏳ 容器部署指令已下发，正在等待 RouterOS 解压并自动启动 (约 5~10 秒)...";
@@ -548,8 +604,25 @@ $printMsg ("✅ [3/5 网段与IP分配] 主路由IP: " . $bridgeIP . " | 局域�
 } else={
     $printMsg "ℹ️ [CubeX] 检测到已存在 CubeX 容器，已确保其处于开机自启状态并加固故障自愈";
     set [find comment~"CubeX"] start-on-boot=yes
-    :if ([:len [/container mounts find name="cubex-store"]] > 0) do={
-        :do { set [find comment~"CubeX" and !running] mounts=cubex-store; } on-error={};
+    :if ($rosVerCode >= 721) do={
+        :do {
+            :local updFn721 [:parse ("/container set [find comment~\"CubeX\" and !running] mountlists=\"cubex-store\"")];
+            $updFn721;
+        } on-error={};
+        :do {
+            :local memFn721 [:parse ("/container set [find comment~\"CubeX\"] restart-policy=on-failure memory-high=256M memory-max=384M")];
+            $memFn721;
+        } on-error={
+            :do {
+                :local polFn721 [:parse ("/container set [find comment~\"CubeX\"] restart-policy=on-failure")];
+                $polFn721;
+            } on-error={};
+        };
+    } else={
+        :do {
+            :local updFnLeg [:parse ("/container set [find comment~\"CubeX\" and !running] mounts=cubex-store")];
+            $updFnLeg;
+        } on-error={};
     }
 }
 

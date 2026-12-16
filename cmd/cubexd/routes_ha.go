@@ -1105,6 +1105,8 @@ func (s *Server) handleHostConfig(w http.ResponseWriter, r *http.Request) {
 
 					"port": strconv.Itoa(portVal),
 
+					"scheme": cfg.Scheme,
+
 					"user": cfg.User,
 
 					"password": cfg.Password,

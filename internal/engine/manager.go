@@ -997,55 +997,13 @@ func (m *Manager) restoreClashStateWithMeta(clashAPI, clashSecret string, snapsh
 }
 
 func (m *Manager) findBinary(binName string) string {
-
+	if resolved, err := ResolveCoreBinaryPath(m.workDir, binName); err == nil && resolved != "" {
+		return resolved
+	}
 	if runtime.GOOS == "windows" {
-
-		candidates := []string{
-
-			filepath.Join(m.workDir, "bin", binName+".exe"),
-
-			filepath.Join(m.workDir, "bin", "windows", binName+".exe"),
-
-			filepath.Join(m.workDir, binName+".exe"),
-		}
-
-		for _, c := range candidates {
-
-			if _, err := os.Stat(c); err == nil {
-
-				return c
-
-			}
-
-		}
-
-		return binName + ".exe"
-
+		return NormalizeCoreBinName(binName) + ".exe"
 	}
-
-	candidates := []string{
-
-		filepath.Join(m.workDir, "bin", binName),
-
-		filepath.Join(m.workDir, "bin", runtime.GOARCH, binName),
-
-		filepath.Join(m.workDir, binName),
-
-		filepath.Join("/app/bin", binName),
-	}
-
-	for _, c := range candidates {
-
-		if _, err := os.Stat(c); err == nil {
-
-			return c
-
-		}
-
-	}
-
-	return binName
-
+	return NormalizeCoreBinName(binName)
 }
 
 func getAdaptiveEngineMemoryLimits() (gomemlimit string, gogc string) {
@@ -2182,6 +2140,15 @@ func (m *Manager) SwitchEngine(target schema.EngineType) (*SwitchResult, error) 
 		m.log("ERROR", "ENGINE", fmt.Sprintf("❌ 启动前 TUN 设备预检失败 (%s): %s", target, tunReason))
 		return abortBeforeStop(tunReason, fmt.Errorf("%s", tunReason))
 	}
+
+	resolvedBin, binErr := ResolveCoreBinaryPath(m.workDir, binName)
+	if binErr != nil {
+		restoreTargetConfigFile()
+		m.setLastCoreError(binErr.Error())
+		m.log("ERROR", "ENGINE", fmt.Sprintf("❌ 启动前内核二进制预检失败 (%s)，已保持当前健康内核零中断运行: %v", target, binErr))
+		return abortBeforeStop(binErr.Error(), binErr)
+	}
+	binPath = resolvedBin
 
 	// Step 2.5: Mandatory Pre-Switch Dry-Run Guard across all platforms whenever core binary is present
 	tDryStart := time.Now()

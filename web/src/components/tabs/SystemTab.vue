@@ -173,9 +173,9 @@
             <div>
               <label class="block text-[11px] cbx-text-main font-bold mb-1">
                 管理端口
-                <span class="text-[11px] font-normal cbx-text-muted">({{ (app.hostConfig.platform_type === 'openwrt' || app.hostConfig.platform_type === 'generic_router') ? 'SSH:22' : 'Web:80/443' }})</span>
+                <span class="text-[11px] font-normal cbx-text-muted">({{ (app.hostConfig.platform_type === 'openwrt' || app.hostConfig.platform_type === 'generic_router') ? 'SSH:22' : 'REST:80/443/自定义' }})</span>
               </label>
-              <input v-model.number="app.hostConfig.port" type="number" min="1" max="65535" placeholder="80 / 443 / 22"
+              <input v-model.number="app.hostConfig.port" type="number" min="1" max="65535" placeholder="80 / 443 / 自定义 / 22"
                 class="w-full px-3 py-2 rounded-xl text-xs font-mono focus:outline-none transition-all font-medium tabular-nums" />
             </div>
             <div>
@@ -530,6 +530,10 @@
             <div class="h-[72px] p-3 cbx-status-bar text-xs font-mono leading-relaxed overflow-y-auto custom-scrollbar flex items-center"
               :style="(app.systemOverview.mihomo_update_avail || app.systemOverview.singbox_update_avail) ? 'border-color: var(--cbx-warn-border);' : ''">
               <div v-if="app.coreUpgradeLog" class="w-full break-words cbx-status-bar-tag">{{ app.coreUpgradeLog }}</div>
+              <div v-else-if="app.systemStatus.core_binaries && (app.systemStatus.core_binaries.mihomo?.ready === false || app.systemStatus.core_binaries.sing_box?.ready === false)" class="text-xs flex items-center gap-2 min-w-0" style="color: var(--cbx-warn-fg);">
+                <span class="cbx-status-bar-tag shrink-0">[CORE]</span>
+                <span class="truncate">{{ app.systemStatus.core_binaries.mihomo?.ready === false ? (app.systemStatus.core_binaries.mihomo?.error || 'Mihomo 内核二进制未就绪（切换前将被保护性拦截）') : (app.systemStatus.core_binaries.sing_box?.error || 'sing-box 内核二进制未就绪（切换前将被保护性拦截）') }}</span>
+              </div>
               <div v-else-if="app.coreUpgradeFrozen" class="w-full flex items-center justify-between gap-2">
                 <div class="flex items-center gap-2 truncate">
                   <span class="cbx-status-bar-tag shrink-0">[LOCKED]</span>
