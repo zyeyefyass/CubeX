@@ -70,6 +70,15 @@ jobs:
           curl -fsSLo etc/geosite.dat https://github.com/MetaCubeX/meta-rules-dat/releases/download/latest/geosite.dat
           curl -fsSLo etc/GeoIP.dat https://github.com/MetaCubeX/meta-rules-dat/releases/download/latest/geoip.dat
 
+      - name: Log in to Docker Hub (Optional)
+        if: env.DOCKERHUB_USERNAME != ''
+        uses: docker/login-action@v3
+        env:
+          DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
       - name: Pull Base OCI Layers from Docker Hub
         env:
           TAG: ${{ inputs.tag }}
@@ -105,11 +114,12 @@ jobs:
                       break
                   raise RuntimeError(f"manifest missing amd64/arm64 (got {sorted(a for a in arches if a)})")
               except Exception as exc:
+                  err_detail = getattr(exc, "output", "") or str(exc)
                   remaining = deadline - time.monotonic()
                   if remaining <= 0:
-                      raise RuntimeError(f"Timed out waiting for {image} manifest: {exc}") from exc
+                      raise RuntimeError(f"Timed out waiting for {image} manifest: {err_detail}") from exc
                   wait_s = min(delay_sec, max(1, int(remaining)))
-                  print(f"Waiting for {image} manifest (attempt {attempt}, retry in {wait_s}s): {exc}")
+                  print(f"Waiting for {image} manifest (attempt {attempt}, retry in {wait_s}s): {err_detail.strip()}")
                   time.sleep(wait_s)
                   delay_sec = min(delay_sec * 2, 45)
           index = json.loads(raw)
