@@ -8,6 +8,8 @@ import (
 	"runtime/debug"
 	"strconv"
 	"strings"
+
+	"github.com/zyeyefyass/CubeX/internal/schema"
 )
 
 // matchROSGateway compares gateway against targetIP exactly, supporting comma-separated gateway lists or interface suffix (%bridge).
@@ -1091,6 +1093,9 @@ func (m *Manager) applyRoutingLocked(targetIP string) (*ApplyResult, error) {
 		}
 	}
 
+	// 2b-4. Telegram Official Direct-IP CIDR Bypass Routes (defaults to true)
+	m.syncROSTelegramCIDRs(targetIP, existingRoutes, res)
+
 	// 2c. Ensure /ip/settings: send-redirects=no (消除同网段旁路二层三角路由 TCP 停顿与卡顿重传)
 	_, _ = m.PostROS("/ip/settings/set", map[string]any{
 		"send-redirects": "no",
@@ -2136,7 +2141,7 @@ func (m *Manager) RemoveBypass(targetIP, backupDNS string) ([]string, error) {
 			if id == "" {
 				continue
 			}
-			isCubexList := listName == "CUBEX_BYPASS" || listName == "MICUBE_BYPASS" || listName == "cubex-clients"
+			isCubexList := listName == "CUBEX_BYPASS" || listName == "MICUBE_BYPASS" || listName == "cubex-clients" || listName == "CUBEX_TG_BYPASS"
 			isCubexLAN := listName == "LAN_SUBNET" && (comm == "Local LAN Subnet" || strings.Contains(comm, "CubeX"))
 			if isCubexList || isCubexLAN || strings.Contains(comm, "CubeX") || strings.Contains(comm, "MiCube") {
 				if m.DeleteROS("/ip/firewall/address-list/"+id) == nil {
@@ -3436,4 +3441,175 @@ func (m *Manager) NotifyEngineReady(ctx context.Context) error {
 		recordErr(fErr)
 	}
 	return firstErr
+}
+
+func (m *Manager) syncROSTelegramCIDRs(targetIP string, existingRoutes []map[string]any, res *ApplyResult) {
+	enableTG := m.ShouldRouteTelegramCIDRs()
+	tgSet := make(map[string]bool, len(schema.TelegramOfficialIPv4CIDRs))
+	for _, c := range schema.TelegramOfficialIPv4CIDRs {
+		tgSet[c] = true
+	}
+
+	if !enableTG {
+		removedTG := 0
+		for _, r := range existingRoutes {
+			id, _ := r[".id"].(string)
+			comm, _ := r["comment"].(string)
+			dst := fmt.Sprintf("%v", r["dst-address"])
+			if id != "" && (strings.Contains(comm, "CubeX-TG") || tgSet[dst]) {
+				if m.DeleteROS("/ip/route/"+id) == nil {
+					removedTG++
+				}
+			}
+		}
+		if data, err := m.QueryROS("/ip/firewall/address-list"); err == nil {
+			var lists []map[string]any
+			_ = json.Unmarshal(data, &lists)
+			for _, item := range lists {
+				id, _ := item[".id"].(string)
+				listName, _ := item["list"].(string)
+				comm, _ := item["comment"].(string)
+				if id != "" && (listName == "CUBEX_TG_BYPASS" || strings.Contains(comm, "CubeX-TG")) {
+					_ = m.DeleteROS("/ip/firewall/address-list/" + id)
+				}
+			}
+		}
+		if data, err := m.QueryROS("/ip/firewall/mangle"); err == nil {
+			var mangles []map[string]any
+			_ = json.Unmarshal(data, &mangles)
+			for _, mg := range mangles {
+				id, _ := mg[".id"].(string)
+				comm, _ := mg["comment"].(string)
+				if id != "" && strings.Contains(comm, "CubeX-TG") {
+					_ = m.DeleteROS("/ip/firewall/mangle/" + id)
+				}
+			}
+		}
+		if data, err := m.QueryROS("/routing/rule"); err == nil {
+			var rRules []map[string]any
+			_ = json.Unmarshal(data, &rRules)
+			for _, rr := range rRules {
+				id, _ := rr[".id"].(string)
+				comm, _ := rr["comment"].(string)
+				if id != "" && strings.Contains(comm, "CubeX-TG") {
+					_ = m.DeleteROS("/routing/rule/" + id)
+				}
+			}
+		}
+		if removedTG > 0 && res != nil {
+			res.Actions = append(res.Actions, fmt.Sprintf("✓ [RouterOS] 已关闭并清理 %d 条 Telegram 裸 IP 静态回指路由", removedTG))
+		}
+		return
+	}
+
+	existingTG := make(map[string]map[string]any, len(schema.TelegramOfficialIPv4CIDRs))
+	for _, r := range existingRoutes {
+		table, _ := r["routing-table"].(string)
+		dst := fmt.Sprintf("%v", r["dst-address"])
+		if (table == "" || table == "main") && tgSet[dst] {
+			existingTG[dst] = r
+		}
+	}
+	createdTG, updatedTG := 0, 0
+	for _, cidr := range schema.TelegramOfficialIPv4CIDRs {
+		if ex, ok := existingTG[cidr]; ok {
+			gw := fmt.Sprintf("%v", ex["gateway"])
+			id, _ := ex[".id"].(string)
+			cg, _ := ex["check-gateway"].(string)
+			if !matchROSGateway(gw, targetIP) && id != "" {
+				if m.PatchROS("/ip/route/"+id, map[string]any{
+					"gateway":       targetIP,
+					"check-gateway": "ping",
+					"distance":      "1",
+					"comment":       "CubeX-TG-Bypass",
+				}) == nil {
+					updatedTG++
+				}
+			} else if cg != "ping" && id != "" {
+				_ = m.PatchROS("/ip/route/"+id, map[string]any{"check-gateway": "ping", "comment": "CubeX-TG-Bypass"})
+			}
+		} else {
+			if _, err := m.PutROS("/ip/route", map[string]any{
+				"dst-address":   cidr,
+				"gateway":       targetIP,
+				"check-gateway": "ping",
+				"distance":      "1",
+				"comment":       "CubeX-TG-Bypass",
+			}); err == nil {
+				createdTG++
+			}
+		}
+	}
+
+	if data, err := m.QueryROS("/ip/firewall/address-list"); err == nil {
+		var lists []map[string]any
+		_ = json.Unmarshal(data, &lists)
+		haveAddr := make(map[string]bool)
+		for _, item := range lists {
+			listName, _ := item["list"].(string)
+			addr, _ := item["address"].(string)
+			if listName == "CUBEX_TG_BYPASS" {
+				haveAddr[addr] = true
+			}
+		}
+		for _, cidr := range schema.TelegramOfficialIPv4CIDRs {
+			if !haveAddr[cidr] {
+				_, _ = m.PutROS("/ip/firewall/address-list", map[string]any{
+					"list":    "CUBEX_TG_BYPASS",
+					"address": cidr,
+					"comment": "CubeX-TG-Bypass",
+				})
+			}
+		}
+	}
+	if data, err := m.QueryROS("/ip/firewall/mangle"); err == nil {
+		var mangles []map[string]any
+		_ = json.Unmarshal(data, &mangles)
+		hasTGMangle := false
+		for _, mg := range mangles {
+			comm, _ := mg["comment"].(string)
+			if strings.Contains(comm, "CubeX-TG-PCC-Exempt") {
+				hasTGMangle = true
+				break
+			}
+		}
+		if !hasTGMangle {
+			_, _ = m.PutROS("/ip/firewall/mangle", map[string]any{
+				"chain":            "prerouting",
+				"action":           "accept",
+				"dst-address-list": "CUBEX_TG_BYPASS",
+				"place-before":     "0",
+				"comment":          "CubeX-TG-PCC-Exempt",
+			})
+		}
+	}
+	if data, err := m.QueryROS("/routing/rule"); err == nil {
+		var rRules []map[string]any
+		_ = json.Unmarshal(data, &rRules)
+		haveRule := make(map[string]bool)
+		for _, rr := range rRules {
+			dstAddr := fmt.Sprintf("%v", rr["dst-address"])
+			tbl := fmt.Sprintf("%v", rr["table"])
+			if tbl == "main" && tgSet[dstAddr] {
+				haveRule[dstAddr] = true
+			}
+		}
+		for _, cidr := range schema.TelegramOfficialIPv4CIDRs {
+			if !haveRule[cidr] {
+				_, _ = m.PutROS("/routing/rule", map[string]any{
+					"dst-address": cidr,
+					"action":      "lookup-only-in-table",
+					"table":       "main",
+					"comment":     "CubeX-TG-MultiWAN",
+				})
+			}
+		}
+	}
+	if res != nil {
+		if createdTG > 0 || updatedTG > 0 {
+			res.Actions = append(res.Actions, fmt.Sprintf("✓ [RouterOS] 已协同下发 Telegram 裸 IP 静态回指路由 (新增 %d / 校准 %d，共 %d 段 -> %s)", createdTG, updatedTG, len(schema.TelegramOfficialIPv4CIDRs), targetIP))
+		} else {
+			res.Actions = append(res.Actions, fmt.Sprintf("Telegram 裸 IP 静态回指路由 (%d 段 -> %s) 正常就绪", len(schema.TelegramOfficialIPv4CIDRs), targetIP))
+		}
+	}
 }

@@ -16,15 +16,24 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/zyeyefyass/CubeX/internal/schema"
 )
 
 // Config represents connection parameters for iKuai router Web-RPC.
 type Config struct {
-	Host             string `json:"host"`
-	Port             int    `json:"port"`
-	User             string `json:"user"`
-	Password         string `json:"password"`
-	PreserveHostDHCP bool   `json:"preserve_host_dhcp,omitempty"`
+	Host               string `json:"host"`
+	Port               int    `json:"port"`
+	User               string `json:"user"`
+	Password           string `json:"password"`
+	PreserveHostDHCP   bool   `json:"preserve_host_dhcp,omitempty"`
+	RouteTelegramCIDRs *bool  `json:"route_telegram_cidrs,omitempty"`
+}
+
+// ShouldRouteTelegramCIDRs reports whether iKuai sync should inject static return routes
+// for Telegram official direct-IP CIDRs (default true).
+func (c Config) ShouldRouteTelegramCIDRs() bool {
+	return c.RouteTelegramCIDRs == nil || *c.RouteTelegramCIDRs
 }
 
 // LANClient represents a discovered LAN/VLAN client from iKuai DHCP leases or ARP tables.
@@ -1359,6 +1368,9 @@ func (c *Client) ApplyBypass(cubexIP string) ([]string, error) {
 		}
 	}
 
+	tgLogs := c.syncIKuaiTelegramRoutes(cubexIP, routeLanIf, routeHandledV4)
+	logs = append(logs, tgLogs...)
+
 	// 3. Multi-WAN policy anti-hijack exemption (both iKuai 4.0+ and 3.x)
 	mwLogs, mwErr := c.ApplyMultiWANExemption(cubexIP, routeLanIf)
 	if len(mwLogs) > 0 {
@@ -1410,7 +1422,182 @@ func isCubeXMultiWANRecord(r map[string]any) bool {
 	return matchIKuaiMultiWANAddr(r["dst_ip"], "198.18.0.0") ||
 		matchIKuaiMultiWANAddr(r["dst_addr"], "198.18.0.0") ||
 		strings.Contains(comment, "CubeX-MultiWAN") ||
-		strings.Contains(tagname, "CubeX-MultiWAN")
+		strings.Contains(tagname, "CubeX-MultiWAN") ||
+		strings.Contains(comment, "CubeX-TG") ||
+		strings.Contains(tagname, "CubeX-TG")
+}
+
+func cidrToIPv4AndMask(cidr string) (string, string, bool) {
+	ip, ipNet, err := net.ParseCIDR(strings.TrimSpace(cidr))
+	if err != nil || ip == nil || ip.To4() == nil || ipNet == nil {
+		return "", "", false
+	}
+	maskIP := net.IP(ipNet.Mask).To4()
+	if maskIP == nil {
+		return "", "", false
+	}
+	return ipNet.IP.To4().String(), maskIP.String(), true
+}
+
+func (c *Client) syncIKuaiTelegramRoutes(cubexIP, routeLanIf string, useV4 bool) []string {
+	var logs []string
+	enableTG := c.cfg.ShouldRouteTelegramCIDRs()
+	tgIPMask := make(map[string]string, len(schema.TelegramOfficialIPv4CIDRs))
+	for _, cidr := range schema.TelegramOfficialIPv4CIDRs {
+		if ip, mask, ok := cidrToIPv4AndMask(cidr); ok {
+			tgIPMask[ip] = mask
+		}
+	}
+
+	if !enableTG {
+		removed := 0
+		if useV4 {
+			if r4, e4 := c.Call("static_rt", "show", map[string]string{"TYPE": "data,total", "limit": "0,100"}); e4 == nil && r4.IsSuccess() {
+				var rData struct {
+					Data []struct {
+						ID      any    `json:"id"`
+						RowID   any    `json:"rowid"`
+						DstAddr string `json:"dst_addr"`
+						TagName string `json:"tagname"`
+					} `json:"data"`
+				}
+				if json.Unmarshal(r4.Payload(), &rData) == nil {
+					for _, r := range rData.Data {
+						if strings.HasPrefix(r.TagName, "CubeX-TG") {
+							param := map[string]any{"id": r.ID}
+							if r.ID == nil {
+								param = map[string]any{"rowid": fmt.Sprintf("%v", r.RowID)}
+							}
+							if dr, de := c.Call("static_rt", "del", param); de == nil && dr.IsSuccess() {
+								removed++
+							}
+						}
+					}
+				}
+			}
+		} else {
+			if r3, e3 := c.Call("route_static", "show", map[string]string{"TYPE": "data,total", "limit": "0,100"}); e3 == nil && r3.IsSuccess() {
+				var rData struct {
+					Data []struct {
+						ID      any    `json:"id"`
+						Comment string `json:"comment"`
+					} `json:"data"`
+				}
+				if json.Unmarshal(r3.Payload(), &rData) == nil {
+					for _, r := range rData.Data {
+						if strings.Contains(r.Comment, "CubeX-TG") && r.ID != nil {
+							if dr, de := c.Call("route_static", "del", map[string]string{"id": fmt.Sprintf("%v", r.ID)}); de == nil && dr.IsSuccess() {
+								removed++
+							}
+						}
+					}
+				}
+			}
+		}
+		if removed > 0 {
+			logs = append(logs, fmt.Sprintf("✓ [爱快] 已清理 %d 条 Telegram 裸 IP 静态回指路由", removed))
+		}
+		return logs
+	}
+
+	created := 0
+	if useV4 {
+		existing := make(map[string]bool)
+		if r4, e4 := c.Call("static_rt", "show", map[string]string{"TYPE": "data,total", "limit": "0,100"}); e4 == nil && r4.IsSuccess() {
+			var rData struct {
+				Data []struct {
+					ID      any    `json:"id"`
+					RowID   any    `json:"rowid"`
+					DstAddr string `json:"dst_addr"`
+					Netmask string `json:"netmask"`
+					Gateway string `json:"gateway"`
+					TagName string `json:"tagname"`
+				} `json:"data"`
+			}
+			if json.Unmarshal(r4.Payload(), &rData) == nil {
+				for _, r := range rData.Data {
+					if wantMask, ok := tgIPMask[r.DstAddr]; ok && (r.Netmask == wantMask || strings.HasPrefix(r.TagName, "CubeX-TG")) {
+						if r.Gateway == cubexIP {
+							existing[r.DstAddr] = true
+						} else {
+							param := map[string]any{"id": r.ID}
+							if r.ID == nil {
+								param = map[string]any{"rowid": fmt.Sprintf("%v", r.RowID)}
+							}
+							_, _ = c.Call("static_rt", "del", param)
+						}
+					}
+				}
+			}
+		}
+		for idx, cidr := range schema.TelegramOfficialIPv4CIDRs {
+			ip, mask, ok := cidrToIPv4AndMask(cidr)
+			if !ok || existing[ip] {
+				continue
+			}
+			resp, err := c.Call("static_rt", "add", map[string]any{
+				"enabled":   "yes",
+				"ip_type":   "4",
+				"tagname":   fmt.Sprintf("CubeX-TG-%d", idx),
+				"comment":   "CubeX-TG-Bypass",
+				"prio":      1,
+				"dst_addr":  ip,
+				"netmask":   mask,
+				"gateway":   cubexIP,
+				"interface": routeLanIf,
+			})
+			if err == nil && resp.IsSuccess() {
+				created++
+			}
+		}
+	} else {
+		existing := make(map[string]bool)
+		if r3, e3 := c.Call("route_static", "show", map[string]string{"TYPE": "data,total", "limit": "0,100"}); e3 == nil && r3.IsSuccess() {
+			var rData struct {
+				Data []struct {
+					ID      any    `json:"id"`
+					IP      string `json:"ip"`
+					Netmask string `json:"netmask"`
+					Gateway string `json:"gateway"`
+					Comment string `json:"comment"`
+				} `json:"data"`
+			}
+			if json.Unmarshal(r3.Payload(), &rData) == nil {
+				for _, r := range rData.Data {
+					if wantMask, ok := tgIPMask[r.IP]; ok && (r.Netmask == wantMask || strings.Contains(r.Comment, "CubeX-TG")) {
+						if r.Gateway == cubexIP {
+							existing[r.IP] = true
+						} else if r.ID != nil {
+							_, _ = c.Call("route_static", "del", map[string]string{"id": fmt.Sprintf("%v", r.ID)})
+						}
+					}
+				}
+			}
+		}
+		for _, cidr := range schema.TelegramOfficialIPv4CIDRs {
+			ip, mask, ok := cidrToIPv4AndMask(cidr)
+			if !ok || existing[ip] {
+				continue
+			}
+			resp, err := c.Call("route_static", "add", map[string]string{
+				"ip":        ip,
+				"netmask":   mask,
+				"gateway":   cubexIP,
+				"interface": routeLanIf,
+				"comment":   "CubeX-TG-Bypass",
+				"enabled":   "yes",
+			})
+			if err == nil && resp.IsSuccess() {
+				created++
+			}
+		}
+	}
+	if created > 0 {
+		logs = append(logs, fmt.Sprintf("✓ [爱快] 已协同注入 %d 条 Telegram 官方裸 IP 静态回指路由 -> %s", created, cubexIP))
+	} else {
+		logs = append(logs, fmt.Sprintf("爱快 Telegram 官方裸 IP 静态回指路由 (%d 段 -> %s) 已就绪", len(schema.TelegramOfficialIPv4CIDRs), cubexIP))
+	}
+	return logs
 }
 
 // InspectMultiWANPolicy queries iKuai multi-WAN stream rules (stream_ip, stream_port, stream_ipport).

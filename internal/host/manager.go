@@ -27,15 +27,22 @@ import (
 
 // HostConfig stores the SSH credentials for communicating with the host OS (e.g., fnOS, PVE, Debian, Ubuntu, iKuai).
 type HostConfig struct {
-	Enabled          bool   `json:"enabled"`
-	Host             string `json:"host"`
-	Port             int    `json:"port"`
-	Scheme           string `json:"scheme,omitempty"` // "", "http", "https"
-	User             string `json:"user"`
-	Password         string `json:"password"`
-	PrivateKey       string `json:"private_key"`
-	PlatformType     string `json:"platform_type,omitempty"` // "auto", "routeros", "ikuai", "openwrt", "linux"
-	PreserveHostDHCP bool   `json:"preserve_host_dhcp,omitempty"`
+	Enabled            bool   `json:"enabled"`
+	Host               string `json:"host"`
+	Port               int    `json:"port"`
+	Scheme             string `json:"scheme,omitempty"` // "", "http", "https"
+	User               string `json:"user"`
+	Password           string `json:"password"`
+	PrivateKey         string `json:"private_key"`
+	PlatformType       string `json:"platform_type,omitempty"` // "auto", "routeros", "ikuai", "openwrt", "linux"
+	PreserveHostDHCP   bool   `json:"preserve_host_dhcp,omitempty"`
+	RouteTelegramCIDRs *bool  `json:"route_telegram_cidrs,omitempty"`
+}
+
+// ShouldRouteTelegramCIDRs reports whether companion main-router sync should inject static routes
+// for Telegram official direct-IP CIDRs (defaults to true when unset).
+func (c HostConfig) ShouldRouteTelegramCIDRs() bool {
+	return c.RouteTelegramCIDRs == nil || *c.RouteTelegramCIDRs
 }
 
 // HostRouterClient represents a sanitized LAN/VLAN device discovered from a companion main router.
@@ -1288,11 +1295,12 @@ func (m *Manager) ApplyFirewall(mode string, enablePenetration bool) (*FirewallR
 	// 1.1 If currently connected host is iKuai, execute iKuai bypass orchestration
 	if ((cached != nil && cached.PlatformID == "ikuai") || cfg.PlatformType == "ikuai") && cfg.Host != "" {
 		client := ikuai.NewClient(ikuai.Config{
-			Host:             cfg.Host,
-			Port:             cfg.Port,
-			User:             cfg.User,
-			Password:         cfg.Password,
-			PreserveHostDHCP: cfg.PreserveHostDHCP,
+			Host:               cfg.Host,
+			Port:               cfg.Port,
+			User:               cfg.User,
+			Password:           cfg.Password,
+			PreserveHostDHCP:   cfg.PreserveHostDHCP,
+			RouteTelegramCIDRs: cfg.RouteTelegramCIDRs,
 		})
 		cubexIP := m.GetOutboundIP(cfg.Host)
 		logs, err := client.ApplyBypass(cubexIP)
@@ -1308,11 +1316,12 @@ func (m *Manager) ApplyFirewall(mode string, enablePenetration bool) (*FirewallR
 	// 1.2 If currently connected host is OpenWrt, execute OpenWrt bypass orchestration
 	if ((cached != nil && cached.PlatformID == "openwrt") || cfg.PlatformType == "openwrt") && cfg.Host != "" {
 		client := openwrt.NewClient(openwrt.Config{
-			Host:             cfg.Host,
-			Port:             cfg.Port,
-			User:             cfg.User,
-			Password:         cfg.Password,
-			PreserveHostDHCP: cfg.PreserveHostDHCP,
+			Host:               cfg.Host,
+			Port:               cfg.Port,
+			User:               cfg.User,
+			Password:           cfg.Password,
+			PreserveHostDHCP:   cfg.PreserveHostDHCP,
+			RouteTelegramCIDRs: cfg.RouteTelegramCIDRs,
 		})
 		cubexIP := m.GetOutboundIP(cfg.Host)
 		logs, err := client.ApplyBypass(cubexIP)
@@ -1632,11 +1641,12 @@ func (m *Manager) SyncHostBypass() ([]string, error) {
 	// 1. iKuai Host
 	if (cached != nil && cached.PlatformID == "ikuai") || cfg.PlatformType == "ikuai" {
 		client := ikuai.NewClient(ikuai.Config{
-			Host:             cfg.Host,
-			Port:             cfg.Port,
-			User:             cfg.User,
-			Password:         cfg.Password,
-			PreserveHostDHCP: cfg.PreserveHostDHCP,
+			Host:               cfg.Host,
+			Port:               cfg.Port,
+			User:               cfg.User,
+			Password:           cfg.Password,
+			PreserveHostDHCP:   cfg.PreserveHostDHCP,
+			RouteTelegramCIDRs: cfg.RouteTelegramCIDRs,
 		})
 		return client.SyncSelfHealing(cubexIP)
 	}
@@ -1644,11 +1654,12 @@ func (m *Manager) SyncHostBypass() ([]string, error) {
 	// 2. OpenWrt Host
 	if (cached != nil && cached.PlatformID == "openwrt") || cfg.PlatformType == "openwrt" {
 		client := openwrt.NewClient(openwrt.Config{
-			Host:             cfg.Host,
-			Port:             cfg.Port,
-			User:             cfg.User,
-			Password:         cfg.Password,
-			PreserveHostDHCP: cfg.PreserveHostDHCP,
+			Host:               cfg.Host,
+			Port:               cfg.Port,
+			User:               cfg.User,
+			Password:           cfg.Password,
+			PreserveHostDHCP:   cfg.PreserveHostDHCP,
+			RouteTelegramCIDRs: cfg.RouteTelegramCIDRs,
 		})
 		hasRoute, hasDNS, details, err := client.InspectRouting(cubexIP)
 		if err == nil && hasRoute && (hasDNS || cfg.PreserveHostDHCP) && !strings.Contains(details, "待自愈") {
@@ -1697,20 +1708,22 @@ func (m *Manager) RemoveHostBypass(backupDNS string) ([]string, error) {
 	switch plat {
 	case "ikuai":
 		client := ikuai.NewClient(ikuai.Config{
-			Host:             cfg.Host,
-			Port:             cfg.Port,
-			User:             cfg.User,
-			Password:         cfg.Password,
-			PreserveHostDHCP: cfg.PreserveHostDHCP,
+			Host:               cfg.Host,
+			Port:               cfg.Port,
+			User:               cfg.User,
+			Password:           cfg.Password,
+			PreserveHostDHCP:   cfg.PreserveHostDHCP,
+			RouteTelegramCIDRs: cfg.RouteTelegramCIDRs,
 		})
 		return client.RemoveBypass(cubexIP, backupDNS)
 	case "openwrt":
 		client := openwrt.NewClient(openwrt.Config{
-			Host:             cfg.Host,
-			Port:             cfg.Port,
-			User:             cfg.User,
-			Password:         cfg.Password,
-			PreserveHostDHCP: cfg.PreserveHostDHCP,
+			Host:               cfg.Host,
+			Port:               cfg.Port,
+			User:               cfg.User,
+			Password:           cfg.Password,
+			PreserveHostDHCP:   cfg.PreserveHostDHCP,
+			RouteTelegramCIDRs: cfg.RouteTelegramCIDRs,
 		})
 		return client.RemoveBypass(backupDNS)
 	case "generic_router", "generic":

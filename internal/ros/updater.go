@@ -239,7 +239,18 @@ type ROSConfig struct {
 
 	Password string `json:"password"`
 
-	PreserveHostDHCP bool `json:"preserve_host_dhcp,omitempty"`
+	PreserveHostDHCP   bool  `json:"preserve_host_dhcp,omitempty"`
+	RouteTelegramCIDRs *bool `json:"route_telegram_cidrs,omitempty"`
+}
+
+// ShouldRouteTelegramCIDRs reports whether RouterOS sync should inject static routes for Telegram official direct-IP CIDRs (default true).
+func (m *Manager) ShouldRouteTelegramCIDRs() bool {
+	if m == nil {
+		return true
+	}
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	return m.config.RouteTelegramCIDRs == nil || *m.config.RouteTelegramCIDRs
 }
 
 func (m *Manager) ShouldPreserveHostDHCP() bool {
@@ -1473,7 +1484,7 @@ func (m *Manager) TriggerROSFirmwareUpgrade() error {
 // ──────────────────────────────────────────────
 
 func (m *Manager) getLocalPanelVersion() string {
-	return "v10.2.8"
+	return "v10.2.9"
 
 }
 
@@ -3316,6 +3327,16 @@ func (m *Manager) SaveConfig(v any) error {
 			m.config.PreserveHostDHCP = v
 		case string:
 			m.config.PreserveHostDHCP = strings.EqualFold(strings.TrimSpace(v), "true") || strings.TrimSpace(v) == "1"
+		}
+	}
+	if rawTG, hasTG := rawMap["route_telegram_cidrs"]; hasTG {
+		switch v := rawTG.(type) {
+		case bool:
+			val := v
+			m.config.RouteTelegramCIDRs = &val
+		case string:
+			val := strings.EqualFold(strings.TrimSpace(v), "true") || strings.TrimSpace(v) == "1"
+			m.config.RouteTelegramCIDRs = &val
 		}
 	}
 

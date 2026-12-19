@@ -6,3 +6,8 @@ package perf
 func DetectDiskFreeMB(path string) int64 {
 	return 10240
 }
+
+// DetectDiskStatsMB 在 Windows 宿主环境返回安全占位盘容统计。
+func DetectDiskStatsMB(path string) (int64, int64, float64) {
+	return 20480, 10240, 50.0
+}

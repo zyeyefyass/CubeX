@@ -12,16 +12,24 @@ import (
 	"sync"
 	"time"
 
+	"github.com/zyeyefyass/CubeX/internal/schema"
 	"golang.org/x/crypto/ssh"
 )
 
 // Config represents connection parameters for OpenWrt router (UBUS JSON-RPC or Dropbear SSH).
 type Config struct {
-	Host             string `json:"host"`
-	Port             int    `json:"port"` // Default 80 / 443 (HTTP/UBUS) or 22 (SSH)
-	User             string `json:"user"` // Default "root"
-	Password         string `json:"password"`
-	PreserveHostDHCP bool   `json:"preserve_host_dhcp,omitempty"`
+	Host               string `json:"host"`
+	Port               int    `json:"port"` // Default 80 / 443 (HTTP/UBUS) or 22 (SSH)
+	User               string `json:"user"` // Default "root"
+	Password           string `json:"password"`
+	PreserveHostDHCP   bool   `json:"preserve_host_dhcp,omitempty"`
+	RouteTelegramCIDRs *bool  `json:"route_telegram_cidrs,omitempty"`
+}
+
+// ShouldRouteTelegramCIDRs reports whether OpenWrt sync should inject static routes & fw4 exemptions
+// for Telegram official direct-IP CIDRs (default true).
+func (c Config) ShouldRouteTelegramCIDRs() bool {
+	return c.RouteTelegramCIDRs == nil || *c.RouteTelegramCIDRs
 }
 
 // LANClient represents a discovered LAN/VLAN device on OpenWrt (/tmp/dhcp.leases & /proc/net/arp).
@@ -599,6 +607,8 @@ uci commit dhcp
 		watchdogDownDHCP = "            # PreserveHostDHCP enabled: route-only escape"
 	}
 
+	tgApplyScript, tgWatchdogUp, tgWatchdogDown := buildOpenWrtTelegramRouteSnippets(cubexIP, c.cfg.ShouldRouteTelegramCIDRs())
+
 	script := fmt.Sprintf(`
 set -e
 # 1. Fake-IP 198.18.0.0/15 Return Route via CubeX Gateway (Instant Kernel Route + UCI Boot Persist)
@@ -624,6 +634,8 @@ if ip link show macvlan-shim >/dev/null 2>&1; then
     uci set network.cubex_shim_route.netmask='255.255.255.255'
 fi
 uci commit network
+
+%[5]s
 
 # 1.1 Seamless 2026 Port Forwarding (UCI Redirect + Hairpin NAT + Immediate Kernel DNAT)
 uci -q delete firewall.cubex_dnat || true
@@ -716,6 +728,7 @@ while true; do
         if [ "$is_down" -eq 1 ] && [ "$ok_streak" -ge 3 ]; then
             logger -t cubex-watchdog "🛡️ CubeX dataplane & DNS sentinel revived! Restoring Fake-IP route to ${CUBEX_IP}"
             ip route replace 198.18.0.0/15 via "${CUBEX_IP}" 2>/dev/null || true
+%[6]s
 %[3]s
             is_down=0
         fi
@@ -725,6 +738,7 @@ while true; do
         if [ "$is_down" -eq 0 ] && [ "$fail_streak" -ge 2 ]; then
             logger -t cubex-watchdog "🚨 CubeX dataplane/DNS sentinel DOWN! Fail-Open escape: cutting return route"
             ip route replace blackhole 198.18.0.0/15 2>/dev/null || true
+%[7]s
 %[4]s
             is_down=1
         fi
@@ -753,7 +767,7 @@ EOF
 chmod +x /etc/init.d/cubex-watchdog
 /etc/init.d/cubex-watchdog enable >/dev/null 2>&1 || true
 /etc/init.d/cubex-watchdog restart >/dev/null 2>&1 || true
-`, cubexIP, dhcpInjectScript, watchdogUpDHCP, watchdogDownDHCP)
+`, cubexIP, dhcpInjectScript, watchdogUpDHCP, watchdogDownDHCP, tgApplyScript, tgWatchdogUp, tgWatchdogDown)
 
 	out, err := c.runSSHCommand(script)
 	if err != nil {
@@ -778,6 +792,7 @@ chmod +x /etc/init.d/cubex-watchdog
 
 // ApplyFirewall configures kernel forwarding, disables asymmetric rp_filter, and unlocks firewall4 (nftables) / firewall3 (iptables).
 func (c *Client) ApplyFirewall() ([]string, error) {
+	tgFwSnippet := buildOpenWrtTelegramFirewallSnippet(c.cfg.ShouldRouteTelegramCIDRs())
 	script := `
 set -e
 # 1. Kernel Forwarding & Asymmetric Route Bypass Protection
@@ -847,6 +862,8 @@ else
 fi
 uci commit firewall
 
+__CUBEX_TG_FW__
+
 # Suppress ICMP Redirects on LAN so clients do not cache broken asymmetric paths
 sysctl -w net.ipv4.conf.all.send_redirects=0 2>/dev/null || true
 sysctl -w net.ipv4.conf.default.send_redirects=0 2>/dev/null || true
@@ -879,6 +896,7 @@ else
     echo "FW_MODE:firewall3"
 fi
 `
+	script = strings.Replace(script, "__CUBEX_TG_FW__", tgFwSnippet, 1)
 	out, err := c.runSSHCommand(script)
 	if err != nil {
 		return nil, fmt.Errorf("ApplyFirewall failed on OpenWrt: %w (%s)", err, out)
@@ -1042,13 +1060,14 @@ fi
 rm -f /etc/nftables.d/10-cubex-offload-exempt.nft /etc/nftables.d/20-cubex-dns-intercept.nft 2>/dev/null || true
 if command -v nft >/dev/null 2>&1; then
     for chain in forward mwan3_hook; do
-        nft -a list chain inet fw4 "$chain" 2>/dev/null | grep -E "198\.18\.0\.0/15|cubex_exempt" | sed -n 's/.*# handle \([0-9][0-9]*\).*/\1/p' | while read -r h; do
+        nft -a list chain inet fw4 "$chain" 2>/dev/null | grep -E "198\.18\.0\.0/15|cubex_exempt|cubex_tg_exempt" | sed -n 's/.*# handle \([0-9][0-9]*\).*/\1/p' | while read -r h; do
             nft delete rule inet fw4 "$chain" handle "$h" 2>/dev/null || true
         done
     done
     nft delete chain inet fw4 cubex_flow_exempt 2>/dev/null || true
     nft delete chain inet fw4 cubex_dns_fix 2>/dev/null || true
 fi
+rm -f /etc/nftables.d/15-cubex-tg-exempt.nft 2>/dev/null || true
 if command -v conntrack >/dev/null 2>&1; then
     for cidr in 198.18.0.0/15 198.18.0.0/16 198.19.0.0/16; do
         conntrack -D -d "$cidr" >/dev/null 2>&1 || true
@@ -1056,15 +1075,28 @@ if command -v conntrack >/dev/null 2>&1; then
     done
 fi
 
-# 3. Clean UCI network, firewall, mwan3 entries
+# 3. Clean UCI network, firewall, mwan3 entries (including Telegram static routes & fw4 rules)
 uci -q delete network.cubex_fakeip || true
 uci -q delete network.cubex_shim_route || true
+for _i in 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do
+    uci -q delete "network.cubex_tg_${_i}" || true
+    uci -q delete "mwan3.cubex_tg_${_i}" || true
+done
+for _tg_cidr in %[2]s; do
+    ip route del "${_tg_cidr}" 2>/dev/null || true
+    ip rule del to "${_tg_cidr}" lookup main pref 100 2>/dev/null || true
+    iptables -D FORWARD -d "${_tg_cidr}" -j ACCEPT 2>/dev/null || true
+    iptables -t nat -D POSTROUTING -d "${_tg_cidr}" -j MASQUERADE 2>/dev/null || true
+    iptables -t mangle -D PREROUTING -d "${_tg_cidr}" -j ACCEPT 2>/dev/null || true
+done
 uci commit network 2>/dev/null || true
 
 uci -q delete firewall.cubex_dnat || true
 uci -q delete firewall.cubex_hairpin || true
 uci -q delete firewall.cubex_fakeip_hairpin || true
 uci -q delete firewall.cubex_bypass || true
+uci -q delete firewall.cubex_tg_bypass || true
+uci -q delete firewall.cubex_tg_hairpin || true
 uci commit firewall 2>/dev/null || true
 
 if [ -f /etc/config/mwan3 ]; then
@@ -1074,9 +1106,9 @@ if [ -f /etc/config/mwan3 ]; then
     /usr/sbin/mwan3 restart >/dev/null 2>&1 || true
 fi
 
-%s
+%[1]s
 /etc/init.d/firewall reload >/dev/null 2>&1 || true
-`, dhcpRestoreBlock)
+`, dhcpRestoreBlock, strings.Join(schema.TelegramOfficialIPv4CIDRs, " "))
 
 	out, err := c.runSSHCommand(script)
 	if err != nil {
@@ -1159,4 +1191,126 @@ func (c *Client) FetchLANClients(maxLimit int) ([]LANClient, error) {
 		clients = append(clients, c)
 	}
 	return clients, nil
+}
+
+func buildOpenWrtTelegramRouteSnippets(cubexIP string, enabled bool) (applyScript, watchdogUp, watchdogDown string) {
+	if !enabled {
+		applyScript = fmt.Sprintf(`# Telegram CIDR static return routes disabled: clean previous cubex_tg_* entries if present
+for _i in 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do
+    uci -q delete "network.cubex_tg_${_i}" || true
+    uci -q delete "mwan3.cubex_tg_${_i}" || true
+done
+for _tg_cidr in %s; do
+    ip route del "${_tg_cidr}" 2>/dev/null || true
+    ip rule del to "${_tg_cidr}" lookup main pref 100 2>/dev/null || true
+done
+uci commit network 2>/dev/null || true
+[ -f /etc/config/mwan3 ] && uci commit mwan3 2>/dev/null || true`, strings.Join(schema.TelegramOfficialIPv4CIDRs, " "))
+		return applyScript, "            # RouteTelegramCIDRs disabled", "            # RouteTelegramCIDRs disabled"
+	}
+
+	var b strings.Builder
+	b.WriteString("# 1.3 Telegram Official Direct-IP CIDR Static Routes (cubex_tg_*)\n")
+	for idx, cidr := range schema.TelegramOfficialIPv4CIDRs {
+		ip, ipNet, err := net.ParseCIDR(cidr)
+		if err != nil || ip == nil || ip.To4() == nil || ipNet == nil {
+			continue
+		}
+		maskStr := net.IP(ipNet.Mask).To4().String()
+		dstIP := ipNet.IP.To4().String()
+		fmt.Fprintf(&b, "ip route replace %s via %s 2>/dev/null || true\n", cidr, cubexIP)
+		fmt.Fprintf(&b, "ip rule del to %s lookup main pref 100 2>/dev/null || true\n", cidr)
+		fmt.Fprintf(&b, "ip rule add to %s lookup main pref 100 2>/dev/null || true\n", cidr)
+		fmt.Fprintf(&b, "uci -q delete network.cubex_tg_%d || true\n", idx)
+		fmt.Fprintf(&b, "uci set network.cubex_tg_%d=route\n", idx)
+		fmt.Fprintf(&b, "uci set network.cubex_tg_%d.interface='lan'\n", idx)
+		fmt.Fprintf(&b, "uci set network.cubex_tg_%d.target='%s'\n", idx, dstIP)
+		fmt.Fprintf(&b, "uci set network.cubex_tg_%d.netmask='%s'\n", idx, maskStr)
+		fmt.Fprintf(&b, "uci set network.cubex_tg_%d.gateway='%s'\n", idx, cubexIP)
+	}
+	b.WriteString("uci commit network 2>/dev/null || true\n")
+	b.WriteString("if [ -f /etc/config/mwan3 ]; then\n")
+	for idx, cidr := range schema.TelegramOfficialIPv4CIDRs {
+		fmt.Fprintf(&b, "    uci -q delete mwan3.cubex_tg_%d || true\n", idx)
+		fmt.Fprintf(&b, "    uci set mwan3.cubex_tg_%d=rule\n", idx)
+		fmt.Fprintf(&b, "    uci set mwan3.cubex_tg_%d.dest_ip='%s'\n", idx, cidr)
+		fmt.Fprintf(&b, "    uci set mwan3.cubex_tg_%d.proto='all'\n", idx)
+		fmt.Fprintf(&b, "    uci set mwan3.cubex_tg_%d.use_policy='default'\n", idx)
+	}
+	b.WriteString("    uci commit mwan3 2>/dev/null || true\n")
+	b.WriteString("fi")
+
+	cidrList := strings.Join(schema.TelegramOfficialIPv4CIDRs, " ")
+	watchdogUp = fmt.Sprintf(`            for _tg_cidr in %s; do
+                ip route replace "${_tg_cidr}" via "${CUBEX_IP}" 2>/dev/null || true
+            done`, cidrList)
+	watchdogDown = fmt.Sprintf(`            for _tg_cidr in %s; do
+                ip route del "${_tg_cidr}" 2>/dev/null || true
+            done`, cidrList)
+	return b.String(), watchdogUp, watchdogDown
+}
+
+func buildOpenWrtTelegramFirewallSnippet(enabled bool) string {
+	cidrList := strings.Join(schema.TelegramOfficialIPv4CIDRs, " ")
+	if !enabled {
+		return fmt.Sprintf(`# Telegram fw4/fw3 rules disabled: clean cubex_tg_* entries precisely
+uci -q delete firewall.cubex_tg_bypass || true
+uci -q delete firewall.cubex_tg_hairpin || true
+uci commit firewall 2>/dev/null || true
+rm -f /etc/nftables.d/15-cubex-tg-exempt.nft 2>/dev/null || true
+if command -v nft >/dev/null 2>&1; then
+    for chain in forward mwan3_hook; do
+        nft -a list chain inet fw4 "$chain" 2>/dev/null | grep -F "cubex_tg_exempt" | sed -n 's/.*# handle \([0-9][0-9]*\).*/\1/p' | while read -r h; do
+            nft delete rule inet fw4 "$chain" handle "$h" 2>/dev/null || true
+        done
+    done
+fi
+for _tg_cidr in %s; do
+    iptables -D FORWARD -d "${_tg_cidr}" -j ACCEPT 2>/dev/null || true
+    iptables -t nat -D POSTROUTING -d "${_tg_cidr}" -j MASQUERADE 2>/dev/null || true
+    iptables -t mangle -D PREROUTING -d "${_tg_cidr}" -j ACCEPT 2>/dev/null || true
+done`, cidrList)
+	}
+
+	var b strings.Builder
+	b.WriteString("# Telegram Official CIDRs fw4/fw3 Forwarding & Flow Offload Exemption (cubex_tg_*)\n")
+	b.WriteString("uci -q delete firewall.cubex_tg_bypass || true\n")
+	b.WriteString("uci set firewall.cubex_tg_bypass=rule\n")
+	b.WriteString("uci set firewall.cubex_tg_bypass.name='CubeX-TG-Bypass-Forward'\n")
+	b.WriteString("uci set firewall.cubex_tg_bypass.src='lan'\n")
+	b.WriteString("uci set firewall.cubex_tg_bypass.dest='*'\n")
+	for _, cidr := range schema.TelegramOfficialIPv4CIDRs {
+		fmt.Fprintf(&b, "uci add_list firewall.cubex_tg_bypass.dest_ip='%s'\n", cidr)
+	}
+	b.WriteString("uci set firewall.cubex_tg_bypass.proto='all'\n")
+	b.WriteString("uci set firewall.cubex_tg_bypass.target='ACCEPT'\n")
+	b.WriteString("if [ \"$IS_FW4\" = \"1\" ]; then\n")
+	b.WriteString("    uci set firewall.cubex_tg_bypass.no_flow_offload='1'\n")
+	b.WriteString("    uci -q delete firewall.cubex_tg_hairpin || true\n")
+	b.WriteString("    uci set firewall.cubex_tg_hairpin=nat\n")
+	b.WriteString("    uci set firewall.cubex_tg_hairpin.name='CubeX-TG-Hairpin'\n")
+	b.WriteString("    uci set firewall.cubex_tg_hairpin.src='lan'\n")
+	for _, cidr := range schema.TelegramOfficialIPv4CIDRs {
+		fmt.Fprintf(&b, "    uci add_list firewall.cubex_tg_hairpin.dest_ip='%s'\n", cidr)
+	}
+	b.WriteString("    uci set firewall.cubex_tg_hairpin.proto='all'\n")
+	b.WriteString("    uci set firewall.cubex_tg_hairpin.target='MASQUERADE'\n")
+	b.WriteString("else\n")
+	b.WriteString("    uci -q delete firewall.cubex_tg_hairpin || true\n")
+	b.WriteString("fi\n")
+	b.WriteString("uci commit firewall\n")
+	fmt.Fprintf(&b, `if [ "$IS_FW4" = "1" ] && command -v nft >/dev/null 2>&1; then
+    for _tg_cidr in %s; do
+        nft insert rule inet fw4 forward ip daddr "${_tg_cidr}" counter return comment \"cubex_tg_exempt\" 2>/dev/null || true
+        nft insert rule inet fw4 mwan3_hook ip daddr "${_tg_cidr}" counter accept comment \"cubex_tg_exempt\" 2>/dev/null || true
+    done
+fi
+for _tg_cidr in %s; do
+    iptables -C FORWARD -d "${_tg_cidr}" -j ACCEPT 2>/dev/null || iptables -I FORWARD 1 -d "${_tg_cidr}" -j ACCEPT 2>/dev/null || true
+    iptables -t mangle -C PREROUTING -d "${_tg_cidr}" -j ACCEPT 2>/dev/null || iptables -t mangle -I PREROUTING 1 -d "${_tg_cidr}" -j ACCEPT 2>/dev/null || true
+    if [ "$IS_FW4" != "1" ]; then
+        iptables -t nat -C POSTROUTING -d "${_tg_cidr}" -j MASQUERADE 2>/dev/null || iptables -t nat -I POSTROUTING 1 -d "${_tg_cidr}" -j MASQUERADE 2>/dev/null || true
+    fi
+done`, cidrList, cidrList)
+	return b.String()
 }

@@ -1416,6 +1416,86 @@ func (s *Server) handleMinimalGroupsToggle(w http.ResponseWriter, r *http.Reques
 	sendJSON(w, resp)
 }
 
+func (s *Server) handleGroupRuleToggle(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	var req struct {
+		GroupName string `json:"group_name"`
+		Disabled  bool   `json:"disabled"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, "invalid json: "+err.Error(), http.StatusBadRequest)
+		return
+	}
+	groupName := strings.TrimSpace(req.GroupName)
+	if groupName == "" {
+		sendJSON(w, map[string]any{"ok": false, "error": "group_name 不能为空"})
+		return
+	}
+
+	s.subSyncMu.Lock()
+	defer s.subSyncMu.Unlock()
+
+	ir := s.engMgr.GetIR()
+	if ir == nil {
+		sendJSON(w, map[string]any{"ok": false, "error": "IR 尚未初始化"})
+		return
+	}
+	idx := -1
+	for i := range ir.Groups {
+		if ir.Groups[i].Name == groupName {
+			idx = i
+			break
+		}
+	}
+	if idx < 0 && groupName != "🛑 广告拦截" {
+		sendJSON(w, map[string]any{"ok": false, "error": fmt.Sprintf("策略分组「%s」不存在", groupName)})
+		return
+	}
+	if groupName == "DIRECT" || groupName == "REJECT" || groupName == "🎯 国内流量" || groupName == "🎯 全球直连" {
+		sendJSON(w, map[string]any{"ok": false, "error": fmt.Sprintf("基础底座分组「%s」不允许停用内置直连/放行规则", groupName)})
+		return
+	}
+
+	prevIR := ir.Clone()
+	if idx >= 0 {
+		ir.Groups[idx].RuleDisabled = req.Disabled
+	}
+	if groupName == "🛑 广告拦截" {
+		ir.AdBlockEnabled = !req.Disabled
+		if s.adblockMgr != nil {
+			_ = s.adblockMgr.SetFilterEnabled(!req.Disabled)
+		}
+	}
+	if err := s.engMgr.UpdateIRWithErr(ir); err != nil {
+		_ = s.engMgr.UpdateIRWithErr(prevIR)
+		sendJSON(w, map[string]any{"ok": false, "error": "持久化规则分组开关失败: " + err.Error()})
+		return
+	}
+
+	notice := fmt.Sprintf("已恢复「%s」独立分流规则匹配", groupName)
+	if req.Disabled {
+		if groupName == "🛑 广告拦截" {
+			notice = "已停用「🛑 广告拦截」拦截规则（不再拦截广告域名）"
+		} else {
+			notice = fmt.Sprintf("已旁路「%s」专属分流规则（相关流量顺延进入默认分流）", groupName)
+		}
+	}
+	if s.logBuffer != nil {
+		s.logBuffer.Add("INFO", "GROUP_RULE", notice)
+	}
+	resp := map[string]any{
+		"ok":              true,
+		"group_name":      groupName,
+		"rule_disabled":   req.Disabled,
+		"adblock_enabled": ir.AdBlockEnabled,
+	}
+	s.reloadActiveEngineWithNotice(notice, resp)
+	sendJSON(w, resp)
+}
+
 func (s *Server) handleCustomGroupAdd(w http.ResponseWriter, r *http.Request) {
 
 	if r.Method != http.MethodPost {

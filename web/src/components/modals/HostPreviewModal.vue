@@ -54,6 +54,11 @@
           <span>已启用<strong>「跳过修改主路由 DHCP」</strong>：本次联动与后续撤回均不修改主路由 DHCP DNS / Option 6，仅注入或清理 198.18.0.0/15 回指规则。</span>
         </div>
 
+        <div v-if="app.hostPreviewModal.route_telegram_cidrs !== false" class="p-3 rounded-xl cbx-badge-info border text-xs leading-relaxed flex items-start gap-2">
+          <CbxIcon name="shield" :size="15" class="shrink-0 mt-0.5" />
+          <span>已启用<strong>「同步下发 Telegram 官方裸 IP 段回指路由」</strong>：联动时自动为主路由注入 9 段官方 CIDR 回指与转发放行（关闭或撤回时按标识精准回收）。</span>
+        </div>
+
         <div class="space-y-2">
           <div class="text-xs font-bold cbx-text-main flex items-center justify-between">
             <span>预计下发的变更明细 ({{ (app.hostPreviewModal.items || []).length }} 项)</span>

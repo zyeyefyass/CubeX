@@ -452,9 +452,10 @@ func (s *Server) handleEngineMode(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var req struct {
-		Mode        string `json:"mode"`
-		ConfirmMode string `json:"confirm_mode"`
-		TTLSeconds  int    `json:"ttl_seconds"`
+		Mode         string `json:"mode"`
+		GlobalTarget string `json:"global_target"`
+		ConfirmMode  string `json:"confirm_mode"`
+		TTLSeconds   int    `json:"ttl_seconds"`
 	}
 
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
@@ -470,12 +471,48 @@ func (s *Server) handleEngineMode(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	s.subSyncMu.Lock()
+	defer s.subSyncMu.Unlock()
+
 	ir := s.engMgr.GetIR()
 	if ir == nil {
 		http.Error(w, "IR not initialized", http.StatusInternalServerError)
 		return
 	}
 	prevIRJSON := s.snapshotCurrentIRJSON()
+
+	gt := strings.TrimSpace(req.GlobalTarget)
+	if gt != "" {
+		if gt == schema.ProbeSlotGroupName || strings.EqualFold(gt, "REJECT") || strings.EqualFold(gt, "block") {
+			sendJSON(w, map[string]any{"status": "error", "ok": false, "error": "非法全局出站目标"})
+			return
+		}
+		validTarget := strings.EqualFold(gt, "DIRECT")
+		if !validTarget {
+			for _, g := range ir.Groups {
+				if g.Name == gt && !g.Disabled {
+					validTarget = true
+					break
+				}
+			}
+		}
+		if !validTarget {
+			for _, p := range ir.Proxies {
+				if p.Name == gt && !p.Disabled {
+					validTarget = true
+					break
+				}
+			}
+		}
+		if !validTarget {
+			sendJSON(w, map[string]any{"status": "error", "ok": false, "error": fmt.Sprintf("指定的全局出站目标「%s」不存在或已禁用", gt)})
+			return
+		}
+		if strings.EqualFold(gt, "DIRECT") {
+			gt = "DIRECT"
+		}
+		ir.Meta.GlobalTarget = gt
+	}
 
 	ir.Meta.ProxyMode = schema.ProxyMode(mode)
 	if ir.Meta.ProxyMode == schema.ModeDirect {
@@ -493,13 +530,26 @@ func (s *Server) handleEngineMode(w http.ResponseWriter, r *http.Request) {
 	active := s.engMgr.GetActiveEngine()
 	if active != "" {
 		if _, err := s.engMgr.SwitchEngine(active); err != nil {
-			sendJSON(w, map[string]any{"status": "saved_with_warning", "mode": ir.Meta.ProxyMode, "proxy_paused": ir.Meta.ProxyPaused, "warning": err.Error()})
+			sendJSON(w, map[string]any{
+				"ok":            true,
+				"status":        "saved_with_warning",
+				"mode":          ir.Meta.ProxyMode,
+				"global_target": ir.Meta.GlobalTarget,
+				"proxy_paused":  ir.Meta.ProxyPaused,
+				"warning":       err.Error(),
+			})
 			return
 		}
 	}
 
 	cc := s.armCommitConfirm(r, req.ConfirmMode, "代理模式切换 ("+mode+")", "ir_only", "", prevIRJSON, req.TTLSeconds)
-	resp := map[string]any{"status": "ok", "mode": ir.Meta.ProxyMode, "proxy_paused": ir.Meta.ProxyPaused}
+	resp := map[string]any{
+		"ok":            true,
+		"status":        "ok",
+		"mode":          ir.Meta.ProxyMode,
+		"global_target": ir.Meta.GlobalTarget,
+		"proxy_paused":  ir.Meta.ProxyPaused,
+	}
 	if cc != nil {
 		w.Header().Set("X-CubeX-Commit-Tx", cc.TxID)
 		resp["commit_confirm"] = cc
@@ -567,6 +617,7 @@ func (s *Server) handleEnginePause(w http.ResponseWriter, r *http.Request) {
 				"status":         "saved_with_warning",
 				"proxy_paused":   ir.Meta.ProxyPaused,
 				"proxy_mode":     ir.Meta.ProxyMode,
+				"global_target":  ir.Meta.GlobalTarget,
 				"pre_pause_mode": ir.Meta.PrePauseMode,
 				"warning":        err.Error(),
 			})
@@ -587,6 +638,7 @@ func (s *Server) handleEnginePause(w http.ResponseWriter, r *http.Request) {
 		"status":         "ok",
 		"proxy_paused":   ir.Meta.ProxyPaused,
 		"proxy_mode":     ir.Meta.ProxyMode,
+		"global_target":  ir.Meta.GlobalTarget,
 		"pre_pause_mode": ir.Meta.PrePauseMode,
 	})
 }

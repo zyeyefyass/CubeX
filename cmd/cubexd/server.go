@@ -533,6 +533,7 @@ func NewServer(dir string, listenAddr string) (*Server, error) {
 	srv.memGuard.SetPeriodicHook(func() {
 		perf.CleanupOrphanTempFiles(5*time.Minute, orphanTempDirs...)
 		perf.GuardManagedLogsAndDisk(dir, managedLogPaths, perf.DefaultLogTruncateBytes, perf.DefaultMinDiskFreeMB)
+		perf.MaybeAutoCleanOnLowDisk(dir, dataDir, managedLogPaths)
 	})
 	SafeGo("IdleMemoryScavenger", func() {
 		srv.memGuard.StartIdleScavenger(stopCtx, 3*time.Minute)
@@ -1451,6 +1452,12 @@ func (s *Server) syncAdblockToEngines() {
 		ir.AdBlockEnabled = cfg.Enabled
 
 		ir.AdBlockWhitelist = cfg.WhitelistDomains
+		for i := range ir.Groups {
+			if ir.Groups[i].Name == "🛑 广告拦截" {
+				ir.Groups[i].RuleDisabled = !cfg.Enabled
+				break
+			}
+		}
 
 		_ = s.engMgr.UpdateIRWithErr(ir)
 
@@ -1540,6 +1547,18 @@ func maskROSConfigResponse(raw map[string]string) map[string]string {
 		out["password"] = schema.MaskSecret(p)
 	}
 	return out
+}
+
+func (s *Server) storageInspectionArgs() (workDir, dataDir string, managedLogs []string) {
+	workDir = s.workDir
+	dataDir = filepath.Join(workDir, "data")
+	managedLogs = []string{
+		"/var/log/cubex.log",
+		"/var/log/cubex.err",
+		filepath.Join(dataDir, "cubexd.log"),
+		filepath.Join(workDir, "cubexd.log"),
+	}
+	return workDir, dataDir, managedLogs
 }
 
 

@@ -146,6 +146,7 @@
               <span class="cbx-text-sub">账号: {{ app.hostConfig.user || 'admin' }}</span>
               <span class="text-[11px] px-2 py-0.5 rounded-md cbx-badge-ok font-bold">✓ 密码已加密脱敏保存</span>
               <span v-if="app.hostConfig.preserve_host_dhcp" class="text-[11px] px-2 py-0.5 rounded-md cbx-badge-warn border font-bold">跳过修改主路由 DHCP</span>
+              <span v-if="app.hostConfig.route_telegram_cidrs !== false" class="text-[11px] px-2 py-0.5 rounded-md cbx-badge-info border font-bold">协同 Telegram 裸 IP 回指</span>
             </div>
             <button type="button" @click="hostCredsExpanded = true"
               class="px-3 py-1 rounded-lg cbx-btn-ghost text-[11px] font-bold cursor-pointer whitespace-nowrap shrink-0">
@@ -191,31 +192,49 @@
           </div>
 
           <!-- PreserveHostDHCP：跳过修改主路由 DHCP -->
-          <label for="preserve-host-dhcp-toggle"
-            class="p-3 rounded-xl border flex items-start gap-2.5 cursor-pointer select-none transition"
-            style="border-color: var(--cbx-border-soft); background: var(--cbx-surface-card);">
-            <input id="preserve-host-dhcp-toggle" type="checkbox" v-model="app.hostConfig.preserve_host_dhcp"
-              class="mt-0.5 rounded accent-cyan-500 cursor-pointer shrink-0" />
-            <div class="min-w-0 space-y-0.5">
-              <div class="text-xs font-bold cbx-text-main">
-                跳过修改主路由 DHCP（仅注入 198.18.0.0/15 回指与防泄露）
+          <div class="grid grid-cols-1 lg:grid-cols-2 gap-3">
+            <label for="preserve-host-dhcp-toggle"
+              class="p-3 rounded-xl border flex items-start gap-2.5 cursor-pointer select-none transition"
+              style="border-color: var(--cbx-border-soft); background: var(--cbx-surface-card);">
+              <input id="preserve-host-dhcp-toggle" type="checkbox" v-model="app.hostConfig.preserve_host_dhcp"
+                class="mt-0.5 rounded accent-cyan-500 cursor-pointer shrink-0" />
+              <div class="min-w-0 space-y-0.5">
+                <div class="text-xs font-bold cbx-text-main">
+                  跳过修改主路由 DHCP（仅注入 198.18.0.0/15 回指与防泄露）
+                </div>
+                <div class="text-[11px] cbx-text-muted leading-relaxed">
+                  适合主路由已由 AdGuard Home / 上游 DNS 或特定终端自管理场景：联动与撤回均不触碰主路由 DHCP Option 6 与 DNS，分流终端请手动将 DNS 指向本机。
+                </div>
               </div>
-              <div class="text-[11px] cbx-text-muted leading-relaxed">
-                适合主路由已由 AdGuard Home / 上游 DNS 或特定终端自管理场景：联动与撤回均不触碰主路由 DHCP Option 6 与 DNS，分流终端请手动将 DNS 指向本机。
+            </label>
+
+            <!-- RouteTelegramCIDRs：同步下发 Telegram 裸 IP 段回指 -->
+            <label for="route-telegram-cidrs-toggle"
+              class="p-3 rounded-xl border flex items-start gap-2.5 cursor-pointer select-none transition"
+              style="border-color: var(--cbx-border-soft); background: var(--cbx-surface-card);">
+              <input id="route-telegram-cidrs-toggle" type="checkbox" v-model="app.hostConfig.route_telegram_cidrs"
+                class="mt-0.5 rounded accent-cyan-500 cursor-pointer shrink-0" />
+              <div class="min-w-0 space-y-0.5">
+                <div class="text-xs font-bold cbx-text-main">
+                  同步下发 Telegram 官方裸 IP 段回指路由（默认开启）
+                </div>
+                <div class="text-[11px] cbx-text-muted leading-relaxed">
+                  解决 Telegram 客户端直连官方 DC 裸 IP 绕过 Fake-IP 导致转圈连不上的问题，OpenWrt 同步放行 fw4 转发，关闭或撤回可 100% 精准清理。
+                </div>
               </div>
-            </div>
-          </label>
+            </label>
+          </div>
 
           <div class="flex flex-wrap items-center justify-between gap-3 pt-1">
             <p v-if="app.hostConfig.password === '******'" class="text-[11px] font-bold font-mono" style="color: var(--cbx-ok-fg);">
-              ✓ 密码已加密脱敏保存（不修改将沿用已存凭据）
+              ✓ 密码已加密脱敏保存（不修改将沿用已存凭据；纯旁路由模式默认开放 Mixed :7890，留空备用 DNS 且遇 IPv6 异常请先跑环境体检）
             </p>
             <p v-else-if="app.hostConfig.platform_type === 'generic_router'" class="text-[11px] cbx-text-muted leading-relaxed">
               通用硬路由 SSH 模式仅写入 / 撤回 198.18.0.0/15 静态回指与 UCI 路由项，绝不修改 dnsmasq、防火墙或重启无线；DHCP 首选 DNS 仍需在路由器管理页手动指向本机。
               <a href="/deploy?platform=generic" class="underline font-semibold ml-1 whitespace-nowrap" style="color: var(--cbx-accent-fg);">查看硬路由 2 步引导 ↗</a>
             </p>
             <p v-else class="text-[11px] cbx-text-muted leading-relaxed">
-              <strong class="cbx-text-main">未填写主路由凭据时，CubeX 仅以纯旁路由独立运行，绝不触碰或修改主路由任何配置。</strong>如需全自动写入 198.18.0.0/15 回指与逃生，可在此填写 RouterOS / 爱快 / OpenWrt / SSH 硬路由凭据；也可选择手工 2 步配置。
+              <strong class="cbx-text-main">未填写主路由凭据时，CubeX 仅以纯旁路由独立运行（开放 Mixed :7890 混合端口，绝不触碰主路由）。</strong>推荐备用 DNS 留空以免回流宿主，遇 IPv6 异常请先跑环境体检。
               <a href="/deploy?platform=generic" class="underline font-semibold ml-1 whitespace-nowrap" style="color: var(--cbx-accent-fg);">查看硬路由 2 步引导 ↗</a>
             </p>
             <div class="flex items-center gap-2 flex-wrap shrink-0">
@@ -811,6 +830,88 @@
         </fieldset>
       </form>
 
+      <!-- 引导磁盘占用诊断与白名单安全瘦身卡片 -->
+      <section class="p-4 sm:p-5 cbx-card space-y-3" aria-label="引导磁盘占用与安全瘦身">
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <div class="flex items-center gap-3 min-w-0">
+            <div class="w-10 h-10 cbx-sub-card flex items-center justify-center shrink-0 cbx-text-sub">
+              <CbxIcon name="archive" :size="20" />
+            </div>
+            <div class="min-w-0">
+              <h4 class="text-sm sm:text-base font-extrabold cbx-text-main tracking-wide flex items-center gap-2 flex-wrap">
+                <span>引导磁盘空间审计与安全瘦身</span>
+                <span v-if="app.storageReport?.low_disk_warning || (app.storageReport?.used_percent >= 85)"
+                  class="text-[11px] px-2 py-0.5 rounded-full cbx-badge-danger border font-bold tabular-nums">
+                  空间紧张 ({{ Math.round(app.storageReport?.used_percent || 0) }}%)
+                </span>
+                <span v-else-if="app.storageReport"
+                  class="text-[11px] px-2 py-0.5 rounded-full cbx-badge-ok border font-bold tabular-nums">
+                  可用 {{ Math.round(app.storageReport?.disk_avail_mb || 0) }} MiB
+                </span>
+              </h4>
+              <p class="text-[11px] cbx-text-sub font-mono tabular-nums mt-0.5">
+                仅清理超额旧备份、残余安装包、APK 缓存并原地截断大日志，绝不删除运行数据库与 WAL 事务日志
+              </p>
+            </div>
+          </div>
+
+          <div class="flex items-center gap-2 shrink-0 flex-wrap">
+            <button type="button" @click="app.fetchStorageReport()" :disabled="app.storageLoading"
+              class="px-3 py-1.5 rounded-lg cbx-btn-ghost text-xs font-semibold flex items-center gap-1.5 cursor-pointer disabled:opacity-50 whitespace-nowrap">
+              <CbxIcon name="refresh" :size="13" :class="{ 'animate-spin': app.storageLoading }" />
+              <span>刷新占用</span>
+            </button>
+            <button type="button" @click="app.cleanSafeStorage()" :disabled="app.cleaningStorage"
+              class="px-3.5 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-50 whitespace-nowrap"
+              :class="(app.storageReport?.low_disk_warning || (app.storageReport?.used_percent >= 85)) ? 'cbx-btn-primary' : 'cbx-btn-ghost'">
+              <CbxIcon v-if="app.cleaningStorage" name="refresh" :size="13" class="animate-spin" />
+              <CbxIcon v-else name="wrench" :size="13" />
+              <span>{{ app.cleaningStorage ? '正在安全瘦身...' : '一键安全瘦身' }}</span>
+            </button>
+          </div>
+        </div>
+
+        <div v-if="app.storageReport" class="space-y-2.5">
+          <div class="flex items-center justify-between text-xs font-mono tabular-nums">
+            <span class="cbx-text-sub">
+              磁盘已用 <strong class="cbx-text-main">{{ (app.storageReport.used_percent || 0).toFixed(1) }}%</strong>
+              (总量 {{ app.storageReport.disk_total_mb || 0 }} MiB / 剩余 {{ app.storageReport.disk_avail_mb || 0 }} MiB)
+            </span>
+            <span class="cbx-text-main font-bold">
+              安全可回收约 {{ ((app.storageReport.reclaimable_bytes || 0) / (1024 * 1024)).toFixed(2) }} MiB
+            </span>
+          </div>
+          <progress
+            class="cbx-disk-progress w-full h-2.5 block"
+            max="100"
+            :value="Math.min(100, Math.max(0, Number(app.storageReport.used_percent || 0)))"
+            :style="{ '--cbx-progress-fill': (app.storageReport.used_percent >= 85 || app.storageReport.low_disk_warning) ? '#ef4444' : 'var(--cubex-primary, #0284c7)' }"
+            aria-label="引导磁盘已用空间百分比"
+          ></progress>
+          <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px] font-mono tabular-nums">
+            <div class="p-2 rounded-lg cbx-sub-card">
+              <div class="cbx-text-muted">日志文件</div>
+              <div class="cbx-text-main font-bold mt-0.5">{{ ((app.storageReport.logs_bytes || 0) / (1024 * 1024)).toFixed(2) }} MiB</div>
+            </div>
+            <div class="p-2 rounded-lg cbx-sub-card">
+              <div class="cbx-text-muted">历史配置备份 ({{ app.storageReport.backup_count || 0 }})</div>
+              <div class="cbx-text-main font-bold mt-0.5">{{ ((app.storageReport.backup_bytes || 0) / (1024 * 1024)).toFixed(2) }} MiB</div>
+            </div>
+            <div class="p-2 rounded-lg cbx-sub-card">
+              <div class="cbx-text-muted">旧版内核/升级包/APK 缓存</div>
+              <div class="cbx-text-main font-bold mt-0.5">{{ (((app.storageReport.stale_core_bytes || 0) + (app.storageReport.upgrade_cache_bytes || 0) + (app.storageReport.apk_cache_bytes || 0)) / (1024 * 1024)).toFixed(2) }} MiB</div>
+            </div>
+            <div class="p-2 rounded-lg cbx-sub-card">
+              <div class="cbx-text-muted">运行数据库 (受保护)</div>
+              <div class="cbx-text-main font-bold mt-0.5">{{ ((app.storageReport.protected_db_bytes || 0) / (1024 * 1024)).toFixed(2) }} MiB</div>
+            </div>
+          </div>
+          <div role="status" aria-live="polite" v-if="app.storageLastResult" class="text-xs cbx-badge-ok border rounded-lg px-3 py-2 font-mono tabular-nums">
+            {{ app.storageLastResult }}
+          </div>
+        </div>
+      </section>
+
       <!-- 第二层：日常运维与安全（等高双栏 Bento，零底栏红字重置区） -->
       <div class="grid grid-cols-1 lg:grid-cols-2 gap-5 items-stretch pt-2">
         <!-- 左栏：配置备份与维保 -->
@@ -927,10 +1028,15 @@
 </template>
 
 <script setup>
-import { computed, inject, ref, watch } from 'vue'
+import { computed, inject, onMounted, ref, watch } from 'vue'
 import CbxIcon from '../CbxIcon.vue'
 
 const app = inject('cubexApp')
+onMounted(() => {
+  if (app && typeof app.fetchStorageReport === 'function' && !app.storageReport) {
+    app.fetchStorageReport()
+  }
+})
 const refreshingHW = ref(false)
 const hostCredsExpanded = ref(false)
 const hasSavedHostCredentials = computed(() => Boolean(app?.hostConfig?.host && app?.hostConfig?.password === '******'))

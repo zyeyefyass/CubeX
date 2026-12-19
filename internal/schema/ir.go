@@ -89,6 +89,7 @@ type MetaConfig struct {
 	Version       string     `json:"version" yaml:"version"`
 	ActiveEngine  EngineType `json:"active_engine" yaml:"active_engine"`
 	ProxyMode     ProxyMode  `json:"proxy_mode" yaml:"proxy_mode"`
+	GlobalTarget  string     `json:"global_target,omitempty" yaml:"global_target,omitempty"`
 	ProxyPaused   bool       `json:"proxy_paused,omitempty" yaml:"proxy_paused,omitempty"`
 	PrePauseMode  ProxyMode  `json:"pre_pause_mode,omitempty" yaml:"pre_pause_mode,omitempty"`
 	ActiveProfile string     `json:"active_profile" yaml:"active_profile"`
@@ -516,8 +517,9 @@ type StrategyGroup struct {
 	Region         string   `json:"region,omitempty" yaml:"region,omitempty"`                   // HK, TW, SG, JPKR, US, OTHERS
 	Policy         string   `json:"policy,omitempty" yaml:"policy,omitempty"`                   // auto, fallback, disaster
 	IsCustom       bool     `json:"is_custom,omitempty" yaml:"is_custom,omitempty"`             // whether user manually added this
-	Disabled        bool     `json:"disabled,omitempty" yaml:"disabled,omitempty"`                 // whether rule routing for this group is temporarily bypassed
-	FilterKeywords  []string `json:"filter_keywords,omitempty" yaml:"filter_keywords,omitempty"`   // dynamic node filtering keywords
+	Disabled       bool     `json:"disabled,omitempty" yaml:"disabled,omitempty"`                 // whether group is hidden/disabled
+	RuleDisabled   bool     `json:"rule_disabled,omitempty" yaml:"rule_disabled,omitempty"`       // whether rule routing for this group is temporarily bypassed
+	FilterKeywords []string `json:"filter_keywords,omitempty" yaml:"filter_keywords,omitempty"`   // dynamic node filtering keywords
 	ExcludeKeywords []string `json:"exclude_keywords,omitempty" yaml:"exclude_keywords,omitempty"` // dynamic node exclusion keywords
 	FilterLogic     string   `json:"filter_logic,omitempty" yaml:"filter_logic,omitempty"`         // 'OR' (default), 'AND', or 'ALL'
 	FilterRegex     string   `json:"filter_regex,omitempty" yaml:"filter_regex,omitempty"`         // optional regex filter
@@ -925,4 +927,25 @@ func (ir *ConfigIR) Clone() *ConfigIR {
 	}
 
 	return &cp
+}
+
+// IsGroupRuleRoutingDisabled reports whether dedicated rule routing for the given strategy group
+// has been bypassed by the user. For "🛑 广告拦截", AdBlockEnabled == false also disables rule emission.
+func (ir *ConfigIR) IsGroupRuleRoutingDisabled(groupName string) bool {
+	if ir == nil {
+		return false
+	}
+	target := strings.TrimSpace(groupName)
+	if target == "" {
+		return false
+	}
+	if target == "🛑 广告拦截" && !ir.AdBlockEnabled {
+		return true
+	}
+	for _, g := range ir.Groups {
+		if g.Name == target {
+			return g.RuleDisabled || g.Disabled
+		}
+	}
+	return false
 }

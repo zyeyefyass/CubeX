@@ -945,6 +945,13 @@ func (s *Server) handleHostPreview(w http.ResponseWriter, r *http.Request) {
 	} else if ph == "false" || ph == "0" {
 		cfg.PreserveHostDHCP = false
 	}
+	if tg := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("route_telegram_cidrs"))); tg == "true" || tg == "1" {
+		tVal := true
+		cfg.RouteTelegramCIDRs = &tVal
+	} else if tg == "false" || tg == "0" {
+		fVal := false
+		cfg.RouteTelegramCIDRs = &fVal
+	}
 	if plat == "" || plat == "auto" {
 		if cached != nil && cached.Connected && strings.TrimSpace(cached.PlatformID) != "" {
 			plat = strings.ToLower(strings.TrimSpace(cached.PlatformID))
@@ -971,7 +978,10 @@ func (s *Server) handleHostPreview(w http.ResponseWriter, r *http.Request) {
 		} else {
 			items = append(items, fmt.Sprintf("配置 DHCP / DNS 指向 %s 并注册 Netwatch 探针，容器离线毫秒级无缝切回直连", localIP))
 		}
-		rollbackNote = "随时可点击「撤回主路由规则」一键零残留清除全部回指与 Netwatch 联动。"
+		if cfg.ShouldRouteTelegramCIDRs() {
+			items = append(items, fmt.Sprintf("协同下发 %d 条 Telegram 官方裸 IP 段静态回指 -> %s（标记 CubeX-TG-Bypass + Mangle/MultiWAN 放行，解决原生客户端直连转圈）", len(schema.TelegramOfficialIPv4CIDRs), localIP))
+		}
+		rollbackNote = "随时可点击「撤回主路由规则」一键零残留清除全部回指、TG 静态路由与 Netwatch 联动。"
 	case "ikuai":
 		title = "爱快 iKuai 主路由 Web-RPC 联动预览"
 		items = []string{
@@ -981,6 +991,9 @@ func (s *Server) handleHostPreview(w http.ResponseWriter, r *http.Request) {
 			items = append(items, fmt.Sprintf("已开启「跳过修改主路由 DHCP」：保留爱快原有 DHCP 首选/备选 DNS 与 Option 6，仅注入 198.18.0.0/15 静态回指路由（手动分流终端请将 DNS 指向 %s）", localIP))
 		} else {
 			items = append(items, fmt.Sprintf("校准 LAN DHCP 首选 DNS 指向 %s（并清空备选 DNS 防抢答绕过 Fake-IP），保留默认网关为爱快主路由本身", localIP))
+		}
+		if cfg.ShouldRouteTelegramCIDRs() {
+			items = append(items, fmt.Sprintf("协同注入 %d 条 Telegram 官方裸 IP 段静态回指 -> %s（标记 CubeX-TG，撤回时自动清除）", len(schema.TelegramOfficialIPv4CIDRs), localIP))
 		}
 		rollbackNote = "随时可点击「撤回主路由规则」自动删除爱快静态路由并恢复原 DHCP DNS。"
 	case "openwrt", "istoreos":
@@ -993,7 +1006,10 @@ func (s *Server) handleHostPreview(w http.ResponseWriter, r *http.Request) {
 		} else {
 			items = append(items, fmt.Sprintf("配置 dnsmasq 上游转发与 DHCP Option 6 指向 %s（跳过 127.0.0.1 环路），并豁免 nftables Flow Offloading 防断流", localIP))
 		}
-		rollbackNote = "随时可点击「撤回主路由规则」自动恢复原始 dnsmasq 与防火墙配置。"
+		if cfg.ShouldRouteTelegramCIDRs() {
+			items = append(items, fmt.Sprintf("写入 %d 条 Telegram 官方裸 IP 段静态回指 (network.cubex_tg_*) 并按 name='lan' 同步配置 fw4 转发与 Flow Offload 豁免", len(schema.TelegramOfficialIPv4CIDRs)))
+		}
+		rollbackNote = "随时可点击「撤回主路由规则」自动恢复原始 dnsmasq 与防火墙配置并精准清除 cubex_tg_* 条目。"
 	case "generic_router":
 		title = "通用硬路由 SSH 静态回指预览"
 		items = []string{
@@ -1010,15 +1026,16 @@ func (s *Server) handleHostPreview(w http.ResponseWriter, r *http.Request) {
 		rollbackNote = "纯旁路由停用服务即恢复直连，零残留。"
 	}
 	sendJSON(w, map[string]any{
-		"ok":                 true,
-		"platform":           plat,
-		"configured":         hasCreds,
-		"local_ip":           localIP,
-		"router_host":        cfg.Host,
-		"preserve_host_dhcp": cfg.PreserveHostDHCP,
-		"title":              title,
-		"items":              items,
-		"rollback_note":      rollbackNote,
+		"ok":                  true,
+		"platform":            plat,
+		"configured":          hasCreds,
+		"local_ip":            localIP,
+		"router_host":         cfg.Host,
+		"preserve_host_dhcp":  cfg.PreserveHostDHCP,
+		"route_telegram_cidrs": cfg.ShouldRouteTelegramCIDRs(),
+		"title":               title,
+		"items":               items,
+		"rollback_note":       rollbackNote,
 	})
 }
 
@@ -1111,7 +1128,8 @@ func (s *Server) handleHostConfig(w http.ResponseWriter, r *http.Request) {
 
 					"password": cfg.Password,
 
-					"preserve_host_dhcp": cfg.PreserveHostDHCP,
+					"preserve_host_dhcp":   cfg.PreserveHostDHCP,
+					"route_telegram_cidrs": cfg.ShouldRouteTelegramCIDRs(),
 				})
 			} else if plat != "" && plat != "auto" && s.rosMgr != nil && s.rosMgr.IsConfigured() {
 				// Switching explicitly to another platform (iKuai/OpenWrt/Linux/fnOS/PVE) clears stale ros-config.json

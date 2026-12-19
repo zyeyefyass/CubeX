@@ -438,18 +438,38 @@
                   <span>一键测快慢</span>
                 </button>
 
-                <button @click="toggleSafePauseProxy()" :disabled="togglingProxyPause"
-                  :class="[
-                    'px-3 py-1.5 rounded-lg border text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer disabled:opacity-50',
-                    isProxyPaused
-                      ? 'cbx-badge-warn'
-                      : 'cbx-btn-ghost'
-                  ]"
-                  :title="isProxyPaused ? '恢复原代理分流模式并重新启用 Fake-IP 分流' : '临时安全直通：保持 53 端口 DNS 与控制台在线，关闭 Fake-IP 返回真实 IP，全家直连上网'">
-                  <CbxIcon v-if="togglingProxyPause" name="refresh" :size="14" class="animate-spin" />
-                  <CbxIcon v-else :name="isProxyPaused ? 'play' : 'pause'" :size="14" />
-                  <span>{{ togglingProxyPause ? '切换中...' : (isProxyPaused ? '恢复运行' : '暂停代理') }}</span>
-                </button>
+                <div role="group" aria-label="代理运行模式"
+                  class="inline-flex items-center rounded-lg border p-0.5 gap-0.5 flex-wrap"
+                  style="border-color: var(--cbx-border); background: var(--cbx-surface-sub);">
+                  <button type="button" @click="switchProxyMode('rule')" :disabled="switchingProxyMode"
+                    :aria-pressed="currentProxyMode === 'rule' ? 'true' : 'false'"
+                    :class="['px-2.5 py-1 rounded-md text-xs font-semibold transition cursor-pointer disabled:opacity-50 whitespace-nowrap', currentProxyMode === 'rule' ? 'cbx-btn-primary' : 'cbx-btn-ghost']"
+                    title="按业务规则与地区组智能分流">
+                    智能分流
+                  </button>
+                  <button type="button" @click="switchProxyMode('global')" :disabled="switchingProxyMode"
+                    :aria-pressed="currentProxyMode === 'global' ? 'true' : 'false'"
+                    :class="['px-2.5 py-1 rounded-md text-xs font-semibold transition cursor-pointer disabled:opacity-50 whitespace-nowrap', currentProxyMode === 'global' ? 'cbx-btn-primary' : 'cbx-btn-ghost']"
+                    title="保留内网/DNS安全直连，其余全部走指定全局出站目标">
+                    全局出站
+                  </button>
+                  <button type="button" @click="switchProxyMode('direct')" :disabled="switchingProxyMode"
+                    :aria-pressed="currentProxyMode === 'direct' ? 'true' : 'false'"
+                    :class="['px-2.5 py-1 rounded-md text-xs font-semibold transition cursor-pointer disabled:opacity-50 whitespace-nowrap', currentProxyMode === 'direct' ? 'cbx-badge-warn border font-bold' : 'cbx-btn-ghost']"
+                    title="临时安全直通：保持 53 DNS 与控制台在线，关闭 Fake-IP 返回真实 IP">
+                    临时直通
+                  </button>
+                </div>
+
+                <select v-if="currentProxyMode === 'global'"
+                  aria-label="选择全局出站目标"
+                  :value="selectedGlobalTarget"
+                  :disabled="switchingProxyMode"
+                  @change="switchProxyMode('global', $event.target.value)"
+                  class="px-2.5 py-1.5 rounded-lg border text-xs font-mono font-semibold cbx-text-main max-w-[180px] cursor-pointer disabled:opacity-50"
+                  style="border-color: var(--cbx-border); background: var(--cbx-surface-card);">
+                  <option v-for="opt in globalTargetOptions" :key="opt" :value="opt">{{ opt }}</option>
+                </select>
 
                 <button @click="triggerFastSelfHeal" :disabled="switchingEngine"
                   class="px-3 py-1.5 rounded-lg cbx-btn-ghost text-xs font-semibold flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
@@ -521,6 +541,32 @@
                 <button type="button" @click="showGuideModal = true" class="px-2.5 py-1 rounded-lg cbx-btn-ghost border text-xs font-medium cursor-pointer whitespace-nowrap">30秒自查</button>
                 <button type="button" @click="activeMasterTab = 'system'" class="px-2.5 py-1 rounded-lg cbx-btn-ghost border text-xs font-medium cursor-pointer whitespace-nowrap">环境体检</button>
                 <button type="button" @click="lastSpeedTestErrorSummary = ''" class="px-2 py-1 rounded-lg cbx-btn-ghost text-xs cursor-pointer" aria-label="关闭测速异常提示">✕</button>
+              </div>
+            </div>
+
+            <!-- 引导磁盘空间紧张告警条 (当可用低于阈值或已用 >= 85% 时常驻提示) -->
+            <div v-if="storageReport && (storageReport.low_disk_warning || storageReport.used_percent >= 85)"
+              class="mt-4 p-3.5 rounded-lg cbx-badge-danger border flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div class="flex items-start gap-2.5 min-w-0 text-xs">
+                <CbxIcon name="alert" :size="17" class="shrink-0 mt-0.5" />
+                <div class="space-y-0.5 min-w-0">
+                  <div class="font-bold cbx-text-main tabular-nums">
+                    引导磁盘占用已达 {{ (storageReport.used_percent || 0).toFixed(1) }}%（仅剩 {{ storageReport.disk_avail_mb || 0 }} MiB）
+                  </div>
+                  <p class="cbx-text-sub leading-relaxed">
+                    磁盘写满会导致配置与数据库异常。可一键截断大日志并清理旧备份与残余升级包（可安全回收约 {{ ((storageReport.reclaimable_bytes || 0) / (1024 * 1024)).toFixed(2) }} MiB，绝不删除数据库与 WAL）。
+                  </p>
+                </div>
+              </div>
+              <div class="flex items-center gap-2 shrink-0 flex-wrap">
+                <button type="button" @click="cleanSafeStorage()" :disabled="cleaningStorage"
+                  class="px-3 py-1.5 rounded-lg cbx-btn-primary text-xs font-semibold cursor-pointer disabled:opacity-50 whitespace-nowrap">
+                  {{ cleaningStorage ? '清理中...' : '一键安全瘦身' }}
+                </button>
+                <button type="button" @click="activeMasterTab = 'system'"
+                  class="px-2.5 py-1.5 rounded-lg cbx-btn-ghost border text-xs font-semibold cursor-pointer whitespace-nowrap">
+                  磁盘详情
+                </button>
               </div>
             </div>
 
@@ -1513,6 +1559,12 @@
 
                         </span>
 
+                        <span v-if="grp.rule_disabled" class="text-[11px] px-1.5 py-0.2 rounded font-mono cbx-badge-warn border font-bold">
+
+                          规则已旁路
+
+                        </span>
+
                       </div>
 
                       <div class="text-xs font-mono cbx-text-sub flex items-center gap-1.5 truncate">
@@ -1546,6 +1598,25 @@
                   </div>
 
                   <div class="shrink-0 flex items-center gap-2 flex-wrap justify-end max-w-full">
+
+                    <label
+                      v-if="canToggleGroupRule(grp)"
+                      class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl border text-xs font-semibold cursor-pointer select-none whitespace-nowrap"
+                      :class="grp.rule_disabled ? 'cbx-badge-warn' : 'cbx-btn-ghost'"
+                      :title="grp.rule_disabled ? '当前已旁路该分组专属规则，点击恢复匹配' : '停用该分组专属分流规则，流量顺延进入默认分流'"
+                    >
+                      <input
+                        type="checkbox"
+                        switch
+                        role="switch"
+                        :checked="!grp.rule_disabled"
+                        :aria-checked="!grp.rule_disabled ? 'true' : 'false'"
+                        :aria-label="`开关 ${cleanGroupNameMap[grp.name] || grp.name} 分流规则`"
+                        :disabled="Boolean(togglingGroupRuleMap[grp.name])"
+                        @change="toggleGroupRule(grp, !$event.target.checked)"
+                      />
+                      <span>{{ togglingGroupRuleMap[grp.name] ? '切换中...' : (grp.rule_disabled ? '规则已旁路' : '规则生效') }}</span>
+                    </label>
 
                     <select
 
@@ -2208,10 +2279,10 @@
 
                           ]">
 
-                          <div class="text-[11px] truncate font-semibold flex items-center justify-between gap-1">
+                          <div class="flex items-start justify-between gap-2">
 
-                            <div class="flex items-center gap-1 min-w-0">
-                              <span class="truncate" :class="[manualSelectedNodeName === node.name && !node.disabled ? 'text-white' : 'cbx-text-main', node.disabled ? 'line-through opacity-80' : '']">{{ node.name }}</span>
+                            <div class="flex items-center gap-1.5 min-w-0 flex-wrap">
+                              <span class="text-xs font-semibold truncate max-w-full" :class="[manualSelectedNodeName === node.name && !node.disabled ? 'text-white' : 'cbx-text-main', node.disabled ? 'line-through opacity-80' : '']">{{ node.name }}</span>
                               <span v-if="reg.winner === node.name && !node.disabled"
                                 class="text-[11px] px-1.5 py-0.2 rounded font-bold border shrink-0 whitespace-nowrap"
                                 :class="manualSelectedNodeName === node.name && !node.disabled ? 'bg-white/20 text-white border-white/30' : 'cbx-badge-ok'"
@@ -2242,35 +2313,15 @@
                               <span v-else-if="nodeScores[node.name]" class="text-[11px] px-1 py-0.2 rounded border font-mono font-bold shrink-0" :class="nodeScores[node.name].grade.startsWith('S') ? 'cbx-badge-warn' : (nodeScores[node.name].grade.startsWith('A') ? 'cbx-badge-info' : 'cbx-btn-ghost')">
                                 {{ nodeScores[node.name].grade.split(' ')[0] }}
                               </span>
-                              <button type="button" @click.stop="openIPPerspective(node.name)"
-                                class="cbx-touch-extend text-[11px] px-1.5 py-0.5 rounded cbx-btn-ghost font-semibold transition active:scale-95 cursor-pointer inline-flex items-center justify-center"
-                                title="点击打开 IP 透视四宫格详情"
-                                aria-label="查看节点透视详情">
-                                <CbxIcon name="search" :size="12" />
-                              </button>
-                              <button type="button" @click.stop="triggerBurstSpeedtest(node.name)"
-                                class="cbx-touch-extend text-[11px] px-1.5 py-0.5 rounded cbx-badge-warn border font-bold transition active:scale-95 cursor-pointer inline-flex items-center justify-center"
-                                title="触发单节点 ≤2MB 闪电测速"
-                                aria-label="触发单节点闪电测速">
-                                <CbxIcon name="bolt" :size="12" />
-                              </button>
-                              <button type="button" @click.stop="setNodeAsPrimaryOutbound(node.name)"
-                                class="cbx-touch-extend text-[11px] px-1.5 py-0.5 rounded cbx-badge-info border font-semibold transition active:scale-95 cursor-pointer whitespace-nowrap"
-                                title="立即设为当前分流主力节点">
-                                主力
-                              </button>
-                              <button type="button" @click.stop="toggleNodeDisabled(node)"
-                                class="cbx-touch-extend text-[11px] px-1.5 py-0.5 rounded border font-semibold transition active:scale-95 cursor-pointer whitespace-nowrap"
-                                :class="node.disabled ? 'cbx-badge-ok' : 'cbx-btn-ghost'"
-                                :title="node.disabled ? '恢复启用该节点并重新参与路由编排' : '禁用该节点（保留在订阅中，但从路由/测速/随身导出中剔除）'">
-                                {{ node.disabled ? '启用' : '禁用' }}
-                              </button>
-                              <button type="button" @click.stop="deleteNode(node.name)"
-                                class="cbx-touch-extend text-[11px] px-1.5 py-0.5 rounded cbx-badge-danger border font-semibold transition active:scale-95 cursor-pointer"
-                                title="移除此节点"
-                                aria-label="移除此节点">
-                                ✕
-                              </button>
+                              <span
+                                :class="['text-[11px] px-1.5 py-0.2 rounded font-bold font-tabular inline-flex items-center whitespace-nowrap', getNodePillClass(node.delay, manualSelectedNodeName === node.name && !node.disabled, node.delay_status)]"
+                                :title="getNodeDelayTooltip(node.delay, node.delay_status, node.delay_text)"
+                              >
+                                <span v-if="node.delay > 0">{{ formatNodeDelayLabel(node.delay, node.delay_status) }}</span>
+                                <span v-else-if="node.delay_status === 'ipv6_only'">仅 IPv6</span>
+                                <span v-else-if="node.delay_text">{{ node.delay_text }}</span>
+                                <CbxIcon v-else name="bolt" :size="11" />
+                              </span>
                             </div>
 
                           </div>
@@ -2301,18 +2352,45 @@
 
                             </div>
 
-                            <span
-                              :class="['px-1.5 py-0.2 rounded font-bold font-tabular inline-flex items-center', getNodePillClass(node.delay, manualSelectedNodeName === node.name && !node.disabled, node.delay_status)]"
-                              :title="getNodeDelayTooltip(node.delay, node.delay_status, node.delay_text)"
-                            >
+                          </div>
 
-                              <span v-if="node.delay > 0">{{ formatNodeDelayLabel(node.delay, node.delay_status) }}</span>
-                              <span v-else-if="node.delay_status === 'ipv6_only'">仅 IPv6</span>
-                              <span v-else-if="node.delay_text">{{ node.delay_text }}</span>
-                              <CbxIcon v-else name="bolt" :size="11" />
-
-                            </span>
-
+                          <div class="flex items-center justify-between gap-1.5 flex-wrap pt-1.5 mt-0.5 border-t"
+                            :style="{ borderColor: manualSelectedNodeName === node.name && !node.disabled ? 'rgba(255,255,255,0.2)' : 'var(--cbx-border-soft)' }">
+                            <div class="flex items-center gap-1.5 flex-wrap">
+                              <button type="button" @click.stop="openIPPerspective(node.name)"
+                                class="text-[11px] px-2 py-0.5 rounded cbx-btn-ghost font-semibold transition active:scale-95 cursor-pointer inline-flex items-center gap-1 whitespace-nowrap"
+                                title="点击打开 IP 透视四宫格详情"
+                                aria-label="查看节点透视详情">
+                                <CbxIcon name="search" :size="11" />
+                                <span>透视</span>
+                              </button>
+                              <button type="button" @click.stop="triggerBurstSpeedtest(node.name)"
+                                class="text-[11px] px-2 py-0.5 rounded cbx-badge-warn border font-bold transition active:scale-95 cursor-pointer inline-flex items-center gap-1 whitespace-nowrap"
+                                title="触发单节点 ≤2MB 闪电测速"
+                                aria-label="触发单节点闪电测速">
+                                <CbxIcon name="bolt" :size="11" />
+                                <span>测速</span>
+                              </button>
+                              <button type="button" @click.stop="setNodeAsPrimaryOutbound(node.name)"
+                                class="text-[11px] px-2 py-0.5 rounded cbx-badge-info border font-semibold transition active:scale-95 cursor-pointer whitespace-nowrap"
+                                title="立即设为当前分流主力节点">
+                                主力
+                              </button>
+                            </div>
+                            <div class="flex items-center gap-1.5 shrink-0">
+                              <button type="button" @click.stop="toggleNodeDisabled(node)"
+                                class="text-[11px] px-2 py-0.5 rounded border font-semibold transition active:scale-95 cursor-pointer whitespace-nowrap"
+                                :class="node.disabled ? 'cbx-badge-ok' : 'cbx-btn-ghost'"
+                                :title="node.disabled ? '恢复启用该节点并重新参与路由编排' : '禁用该节点（保留在订阅中，但从路由/测速/随身导出中剔除）'">
+                                {{ node.disabled ? '启用' : '禁用' }}
+                              </button>
+                              <button type="button" @click.stop="deleteNode(node.name)"
+                                class="text-[11px] px-2 py-0.5 rounded cbx-badge-danger border font-semibold transition active:scale-95 cursor-pointer whitespace-nowrap"
+                                title="移除此节点"
+                                aria-label="移除此节点">
+                                ✕
+                              </button>
+                            </div>
                           </div>
 
                         </div>
@@ -2711,81 +2789,75 @@
                     class="p-2.5 rounded-xl text-left transition-all duration-200 flex flex-col justify-between gap-1.5 cbx-sub-card hover:border-sky-400/60 shadow-sm cursor-pointer group"
                     :class="node.disabled ? 'opacity-55 border-dashed' : ''">
 
-                    <div class="text-xs truncate font-semibold cbx-text-main group-hover:text-sky-600 dark:group-hover:text-cyan-300 flex items-center justify-between gap-1">
-
-                      <div class="flex items-center gap-1 min-w-0">
-                        <span class="truncate" :class="node.disabled ? 'line-through opacity-80' : ''">{{ node.name }}</span>
-                        <span v-if="node.disabled" class="text-[11px] px-1.5 py-0.2 rounded font-bold border shrink-0 whitespace-nowrap cbx-badge-danger">已禁用</span>
+                      <div class="flex items-start justify-between gap-2">
+                        <div class="flex items-center gap-1.5 min-w-0 flex-wrap">
+                          <span class="text-xs font-semibold cbx-text-main truncate max-w-full" :class="node.disabled ? 'line-through opacity-80' : ''">{{ node.name }}</span>
+                          <span v-if="node.disabled" class="text-[11px] px-1.5 py-0.2 rounded font-bold border shrink-0 whitespace-nowrap cbx-badge-danger">已禁用</span>
+                        </div>
+                        <div class="flex items-center gap-1 shrink-0">
+                          <span v-if="triangleScores[node.name]"
+                            @click.stop="openIPPerspective(node.name)"
+                            class="text-[11px] px-1.5 py-0.2 rounded font-mono font-black border cursor-pointer hover:scale-105 active:scale-95 transition font-tabular"
+                            :class="triangleScores[node.name].total_score < 60
+                              ? 'cbx-badge-danger animate-pulse'
+                              : (triangleScores[node.name].total_score >= 90
+                                ? 'cbx-badge-warn'
+                                : (triangleScores[node.name].total_score >= 80
+                                  ? 'cbx-badge-info'
+                                  : 'cbx-badge-ok'))"
+                            :title="'稳定三角综合评分: ' + Math.round(triangleScores[node.name].total_score) + '分 | 点击透视四宫格'">
+                            {{ Math.round(triangleScores[node.name].total_score) }}分
+                          </span>
+                          <span
+                            :class="['px-1.5 py-0.2 rounded font-bold text-[11px] font-tabular inline-flex items-center whitespace-nowrap', getNodePillClass(node.delay, false, node.delay_status)]"
+                            :title="getNodeDelayTooltip(node.delay, node.delay_status, node.delay_text)"
+                          >
+                            <span v-if="node.delay > 0">{{ formatNodeDelayLabel(node.delay, node.delay_status) }}</span>
+                            <span v-else-if="node.delay_status === 'ipv6_only'">仅 IPv6</span>
+                            <span v-else-if="node.delay_text">{{ node.delay_text }}</span>
+                            <CbxIcon v-else name="bolt" :size="11" />
+                          </span>
+                        </div>
                       </div>
 
-                      <div class="flex items-center gap-1 shrink-0">
-                        <span v-if="triangleScores[node.name]"
-                          @click.stop="openIPPerspective(node.name)"
-                          class="text-[11px] px-1.5 py-0.2 rounded font-mono font-black border cursor-pointer hover:scale-105 active:scale-95 transition font-tabular"
-                          :class="triangleScores[node.name].total_score < 60
-                            ? 'cbx-badge-danger animate-pulse'
-                            : (triangleScores[node.name].total_score >= 90
-                              ? 'cbx-badge-warn'
-                              : (triangleScores[node.name].total_score >= 80
-                                ? 'cbx-badge-info'
-                                : 'cbx-badge-ok'))"
-                          :title="'稳定三角综合评分: ' + Math.round(triangleScores[node.name].total_score) + '分 | 点击透视四宫格'">
-                          {{ Math.round(triangleScores[node.name].total_score) }}分
-                        </span>
-                        <button type="button" @click.stop="openIPPerspective(node.name)"
-                          class="cbx-touch-extend text-[11px] px-1.5 py-0.5 rounded cbx-btn-ghost font-semibold transition active:scale-95 cursor-pointer inline-flex items-center justify-center"
-                          title="点击打开 IP 透视四宫格详情"
-                          aria-label="查看节点透视详情">
-                          <CbxIcon name="search" :size="12" />
-                        </button>
-                        <button type="button" @click.stop="triggerBurstSpeedtest(node.name)"
-                          class="cbx-touch-extend text-[11px] px-1.5 py-0.5 rounded cbx-badge-warn border font-bold transition active:scale-95 cursor-pointer inline-flex items-center justify-center"
-                          title="触发单节点 ≤2MB 闪电测速"
-                          aria-label="触发单节点闪电测速">
-                          <CbxIcon name="bolt" :size="12" />
-                        </button>
+                      <div class="flex items-center justify-between gap-1.5 text-[11px] font-mono cbx-text-muted">
+                        <div class="flex items-center gap-1.5 flex-wrap min-w-0">
+                          <span>{{ node.type || 'vless' }}</span>
+                          <span v-if="node.ports || node.mport || (node.server_ports && node.server_ports.length)" class="px-1 py-0.2 rounded text-[11px] cbx-badge-info border font-mono inline-flex items-center gap-0.5" :title="'端口跳跃: ' + (node.ports || node.mport || node.server_ports)"><CbxIcon name="bolt" :size="11" /><span>跳跃</span></span>
+                          <span v-else>/ udp</span>
+                          <span v-if="nodeBandwidthBadgeMap[node.name]"
+                            class="px-1.5 py-0.2 rounded text-[11px] font-mono font-bold font-tabular border whitespace-nowrap shrink-0"
+                            :class="nodeBandwidthBadgeMap[node.name].cls"
+                            :title="nodeBandwidthBadgeMap[node.name].tip">
+                            {{ nodeBandwidthBadgeMap[node.name].label }}
+                          </span>
+                        </div>
+                      </div>
+
+                      <div class="flex items-center justify-between gap-1.5 flex-wrap pt-1.5 mt-0.5 border-t" style="border-color: var(--cbx-border-soft);">
+                        <div class="flex items-center gap-1.5 flex-wrap">
+                          <button type="button" @click.stop="openIPPerspective(node.name)"
+                            class="text-[11px] px-2 py-0.5 rounded cbx-btn-ghost font-semibold transition active:scale-95 cursor-pointer inline-flex items-center gap-1 whitespace-nowrap"
+                            title="点击打开 IP 透视四宫格详情"
+                            aria-label="查看节点透视详情">
+                            <CbxIcon name="search" :size="11" />
+                            <span>透视</span>
+                          </button>
+                          <button type="button" @click.stop="triggerBurstSpeedtest(node.name)"
+                            class="text-[11px] px-2 py-0.5 rounded cbx-badge-warn border font-bold transition active:scale-95 cursor-pointer inline-flex items-center gap-1 whitespace-nowrap"
+                            title="触发单节点 ≤2MB 闪电测速"
+                            aria-label="触发单节点闪电测速">
+                            <CbxIcon name="bolt" :size="11" />
+                            <span>测速</span>
+                          </button>
+                        </div>
                         <button type="button" @click.stop="toggleNodeDisabled(node)"
-                          class="cbx-touch-extend text-[11px] px-1.5 py-0.5 rounded border font-semibold transition active:scale-95 cursor-pointer whitespace-nowrap"
+                          class="text-[11px] px-2 py-0.5 rounded border font-semibold transition active:scale-95 cursor-pointer whitespace-nowrap"
                           :class="node.disabled ? 'cbx-badge-ok' : 'cbx-btn-ghost'"
                           :title="node.disabled ? '恢复启用该节点' : '禁用该节点'">
                           {{ node.disabled ? '启用' : '禁用' }}
                         </button>
                       </div>
-
-                    </div>
-
-                    <div class="flex items-center justify-between gap-1 text-[11px] font-mono cbx-text-muted">
-
-                      <div class="flex items-center gap-1 flex-wrap min-w-0">
-
-                        <span>{{ node.type || 'vless' }}</span>
-
-                        <span v-if="node.ports || node.mport || (node.server_ports && node.server_ports.length)" class="px-1 py-0.2 rounded text-[11px] cbx-badge-info border font-mono inline-flex items-center gap-0.5" :title="'端口跳跃: ' + (node.ports || node.mport || node.server_ports)"><CbxIcon name="bolt" :size="10" /><span>跳跃</span></span>
-
-                        <span v-else>/ udp</span>
-
-                        <span v-if="nodeBandwidthBadgeMap[node.name]"
-                          class="px-1.5 py-0.2 rounded text-[11px] font-mono font-bold font-tabular border whitespace-nowrap shrink-0"
-                          :class="nodeBandwidthBadgeMap[node.name].cls"
-                          :title="nodeBandwidthBadgeMap[node.name].tip">
-                          {{ nodeBandwidthBadgeMap[node.name].label }}
-                        </span>
-
-                      </div>
-
-                      <span
-                        :class="['px-1.5 py-0.2 rounded font-bold text-[11px] font-tabular inline-flex items-center', getNodePillClass(node.delay, false, node.delay_status)]"
-                        :title="getNodeDelayTooltip(node.delay, node.delay_status, node.delay_text)"
-                      >
-
-                        <span v-if="node.delay > 0">{{ formatNodeDelayLabel(node.delay, node.delay_status) }}</span>
-                        <span v-else-if="node.delay_status === 'ipv6_only'">仅 IPv6</span>
-                        <span v-else-if="node.delay_text">{{ node.delay_text }}</span>
-                        <CbxIcon v-else name="bolt" :size="11" />
-
-                      </span>
-
-                    </div>
 
                   </div>
 
@@ -6449,6 +6521,7 @@ const hostPreviewModal = ref({
   local_ip: '',
   router_host: '',
   preserve_host_dhcp: false,
+  route_telegram_cidrs: true,
   title: '',
   items: [],
   rollback_note: ''
@@ -6555,6 +6628,7 @@ async function openHostPreviewModal() {
     local_ip: '',
     router_host: hostConfig.value?.host || '',
     preserve_host_dhcp: Boolean(hostConfig.value?.preserve_host_dhcp),
+    route_telegram_cidrs: hostConfig.value?.route_telegram_cidrs !== false,
     title: '主路由联动只读更改预览',
     items: [],
     rollback_note: ''
@@ -6562,7 +6636,8 @@ async function openHostPreviewModal() {
   try {
     const plat = encodeURIComponent(hostConfig.value?.platform_type || '')
     const preserveParam = hostConfig.value?.preserve_host_dhcp ? 'true' : 'false'
-    const res = await apiFetch(`/api/v1/host/preview?preserve_host_dhcp=${preserveParam}${plat ? '&platform=' + plat : ''}`, { timeoutMs: 10000 })
+    const tgParam = hostConfig.value?.route_telegram_cidrs !== false ? 'true' : 'false'
+    const res = await apiFetch(`/api/v1/host/preview?preserve_host_dhcp=${preserveParam}&route_telegram_cidrs=${tgParam}${plat ? '&platform=' + plat : ''}`, { timeoutMs: 10000 })
     const data = await res.json().catch(() => ({}))
     if (res.ok && data?.ok) {
       hostPreviewModal.value = {
@@ -6573,6 +6648,7 @@ async function openHostPreviewModal() {
         local_ip: data.local_ip || '',
         router_host: data.router_host || hostConfig.value?.host || '',
         preserve_host_dhcp: Boolean(data.preserve_host_dhcp),
+        route_telegram_cidrs: data.route_telegram_cidrs !== false,
         title: data.title || '主路由联动只读更改预览',
         items: Array.isArray(data.items) ? data.items : [],
         rollback_note: data.rollback_note || ''
@@ -6584,6 +6660,53 @@ async function openHostPreviewModal() {
   } catch (e) {
     hostPreviewModal.value.loading = false
     hostPreviewModal.value.error = '读取主路由变更预览异常: ' + (e?.message || '网络异常')
+  }
+}
+
+const togglingGroupRuleMap = ref({})
+function canToggleGroupRule(grp) {
+  const n = String(grp?.name || '').trim()
+  return n !== '' && n !== 'DIRECT' && n !== 'REJECT' && n !== '🎯 国内流量' && n !== '🎯 全球直连' && n !== '🐟 漏网之鱼'
+}
+
+async function toggleGroupRule(grp, disabled) {
+  const name = String(grp?.name || '').trim()
+  if (!name || togglingGroupRuleMap.value[name]) return
+  togglingGroupRuleMap.value = { ...togglingGroupRuleMap.value, [name]: true }
+  try {
+    const res = await apiFetch('/api/v1/groups/rule-toggle', {
+      method: 'POST',
+      json: { group_name: name, disabled: Boolean(disabled) },
+      timeoutMs: 15000
+    })
+    const data = await res.json().catch(() => ({}))
+    if (!res.ok || data?.ok === false) {
+      showToast('⚠️ 切换分组规则状态失败: ' + (data?.error || data?.message || ('HTTP ' + res.status)), 'error')
+      return
+    }
+    if (ir.value?.groups) {
+      ir.value = {
+        ...ir.value,
+        adblock_enabled: typeof data.adblock_enabled === 'boolean' ? data.adblock_enabled : ir.value.adblock_enabled,
+        groups: ir.value.groups.map(g => g.name === name ? { ...g, rule_disabled: Boolean(data.rule_disabled) } : g)
+      }
+    }
+    if (name === '🛑 广告拦截' && typeof data.adblock_enabled === 'boolean') {
+      filterConfig.value.enabled = data.adblock_enabled
+    }
+    if (data.reload_error || data.warning) {
+      showToast('⚠️ ' + (data.warning || data.reload_error), 'error')
+    } else {
+      showToast(Boolean(data.rule_disabled)
+        ? `已旁路「${name}」专属规则（相关流量顺延默认分流）`
+        : `已恢复「${name}」专属分流规则匹配`)
+    }
+  } catch (e) {
+    showToast('⚠️ 切换分组规则异常: ' + (e?.message || '网络异常'), 'error')
+  } finally {
+    const nextMap = { ...togglingGroupRuleMap.value }
+    delete nextMap[name]
+    togglingGroupRuleMap.value = nextMap
   }
 }
 
@@ -10668,7 +10791,9 @@ const hostConfig = ref({
 
   platform_type: '',
 
-  preserve_host_dhcp: false
+  preserve_host_dhcp: false,
+
+  route_telegram_cidrs: true
 
 })
 
@@ -11720,6 +11845,129 @@ const isStoreSafeMode = computed(() => {
 const isProxyPaused = computed(() => {
   return Boolean(systemStatus.value?.proxy_paused) || String(systemStatus.value?.proxy_mode || '').toLowerCase() === 'direct'
 })
+
+const currentProxyMode = computed(() => {
+  const m = String(systemStatus.value?.proxy_mode || ir.value?.meta?.proxy_mode || '').toLowerCase()
+  if (m === 'global' || m === 'direct' || m === 'rule') return m
+  return isProxyPaused.value ? 'direct' : 'rule'
+})
+
+const selectedGlobalTarget = computed(() => {
+  return String(systemStatus.value?.global_target || ir.value?.meta?.global_target || '🌐 国外流量')
+})
+
+const globalTargetOptions = computed(() => {
+  const opts = ['🌐 国外流量']
+  const seen = new Set(opts)
+  for (const g of (ir.value?.groups || [])) {
+    const n = String(g?.name || '').trim()
+    if (!n || seen.has(n) || g.disabled || n === 'cubex-probe-slot' || n === '🛑 广告拦截' || n === '🎯 国内流量' || n === '🎯 全球直连') continue
+    if (g.type === 'url-test' || g.type === 'fallback' || g.category === 'region' || g.is_custom || n === '🚀 国外流量') {
+      seen.add(n)
+      opts.push(n)
+    }
+  }
+  for (const p of (ir.value?.proxies || [])) {
+    const n = String(p?.name || '').trim()
+    if (!n || p.disabled || seen.has(n) || p.type === 'direct' || p.type === 'block' || p.type === 'reject') continue
+    seen.add(n)
+    opts.push(n)
+  }
+  if (!seen.has('DIRECT')) opts.push('DIRECT')
+  return opts
+})
+
+const switchingProxyMode = ref(false)
+async function switchProxyMode(nextMode, explicitTarget = '') {
+  const mode = String(nextMode || '').trim().toLowerCase()
+  if (!['rule', 'global', 'direct'].includes(mode) || switchingProxyMode.value) return
+  switchingProxyMode.value = true
+  const payload = { mode }
+  if (mode === 'global') {
+    payload.global_target = explicitTarget || selectedGlobalTarget.value || '🌐 国外流量'
+  }
+  try {
+    const res = await apiFetch('/api/v1/engine/mode', {
+      method: 'POST',
+      json: payload,
+      timeoutMs: 18000
+    })
+    const data = await res.json().catch(() => ({}))
+    if (!res.ok || data?.ok === false) {
+      showToast('❌ 切换代理模式失败: ' + (data?.error || data?.message || res.status), true)
+      return
+    }
+    const resMode = String(data.mode || mode).toLowerCase()
+    const resTarget = data.global_target || payload.global_target || ''
+    const resPaused = typeof data.proxy_paused === 'boolean' ? data.proxy_paused : (resMode === 'direct')
+    systemStatus.value = {
+      ...systemStatus.value,
+      proxy_mode: resMode,
+      global_target: resTarget,
+      proxy_paused: resPaused
+    }
+    if (ir.value?.meta) {
+      ir.value.meta.proxy_mode = resMode
+      ir.value.meta.global_target = resTarget
+      ir.value.meta.proxy_paused = resPaused
+    }
+    if (data.warning) {
+      showToast('⚠️ 模式已保存，但热重载提示: ' + data.warning, true)
+    } else if (resMode === 'global') {
+      showToast(`🌐 已切至【全局出站】模式（当前目标: ${resTarget}，已保留内网与引导 DNS 安全直连）`)
+    } else if (resMode === 'direct') {
+      showToast('⏸️ 已切至【临时安全直通】模式（53 DNS 在线 · 关闭 Fake-IP 返回真实公网 IP）')
+    } else {
+      showToast('⚡ 已切回【智能分流】模式（按业务策略与规则集精准路由）')
+    }
+  } catch (e) {
+    showToast('❌ 切换代理模式异常: ' + (e?.message || '网络异常'), true)
+  } finally {
+    switchingProxyMode.value = false
+  }
+}
+
+const storageReport = ref(null)
+const storageLoading = ref(false)
+const cleaningStorage = ref(false)
+const storageLastResult = ref('')
+
+async function fetchStorageReport() {
+  if (storageLoading.value) return
+  storageLoading.value = true
+  try {
+    const res = await apiFetch('/api/v1/system/storage', { timeoutMs: 8000, skipWhenHidden: true })
+    const data = await res.json().catch(() => ({}))
+    if (res.ok && data?.ok && data.storage) {
+      storageReport.value = data.storage
+    }
+  } catch (_) {} finally {
+    storageLoading.value = false
+  }
+}
+
+async function cleanSafeStorage() {
+  if (cleaningStorage.value) return
+  cleaningStorage.value = true
+  storageLastResult.value = ''
+  try {
+    const res = await apiFetch('/api/v1/system/storage/clean', { method: 'POST', timeoutMs: 15000 })
+    const data = await res.json().catch(() => ({}))
+    if (res.ok && data?.ok && data.result) {
+      const r = data.result
+      if (r.after) storageReport.value = r.after
+      const msg = `✓ 已安全释放 ${(r.freed_mb || 0).toFixed(2)} MiB（原地截断日志 ${r.truncated_logs || 0} 个，清理过期备份/残余包 ${r.removed_files || 0} 个）`
+      storageLastResult.value = msg
+      showToast(msg)
+    } else {
+      showToast('⚠️ 安全瘦身失败: ' + (data?.error || data?.message || ('HTTP ' + res.status)), 'error')
+    }
+  } catch (e) {
+    showToast('⚠️ 安全瘦身异常: ' + (e?.message || '网络异常'), 'error')
+  } finally {
+    cleaningStorage.value = false
+  }
+}
 
 const togglingProxyPause = ref(false)
 const withdrawingHostBypass = ref(false)
@@ -14183,7 +14431,8 @@ async function fetchHostConfig() {
         user: data.user || '',
         password: data.password || '',
         platform_type: normalizedPlat,
-        preserve_host_dhcp: Boolean(data.preserve_host_dhcp)
+        preserve_host_dhcp: Boolean(data.preserve_host_dhcp),
+        route_telegram_cidrs: data.route_telegram_cidrs !== false
       }
 
 
@@ -14330,7 +14579,11 @@ async function saveCredentialsAndLinkHost() {
 
         password: hostConfig.value.password,
 
-        tls: (testData.scheme === 'https' || hostConfig.value.tls) ? 'true' : 'false'
+        tls: (testData.scheme === 'https' || hostConfig.value.tls) ? 'true' : 'false',
+
+        preserve_host_dhcp: Boolean(hostConfig.value.preserve_host_dhcp),
+
+        route_telegram_cidrs: hostConfig.value.route_telegram_cidrs !== false
 
       }
 
@@ -22797,6 +23050,7 @@ async function runAuthorizedMountLoad() {
   // Ensure initial Universal IR & Host Config settle cleanly
   await initialIRPromise
   await fetchHostConfig()
+  fetchStorageReport()
 
 
   // Initial Health Radar Probe & periodic sync
@@ -22851,7 +23105,8 @@ let handleHashChange = null
 let unbindGeekCommandPalette = null
 
 provide('cubexApp', reactive({
-  needsAuthUnlock, colorMode, toggleColorMode, showToast, isBackendOnline, checkBackendHeartbeat, activeEngine, adblockStats, addFakeIpFilter, addWhitelistItem, aiActionResult, aiActions, aiConfig, aiLoading, aiPresetQuestions, aiPrompt, aiProviders, aiReply, authState, batchAddingNodes, batchImportingSubs, batchNodeText, batchSubText, chaosDrillReport, chaosReportModal, checkHostUpgrade, checkingGeoUpgrade, checkingHostUpgrade, cleanActionLabelMap, cleaningRosFirewall, clearSystemLogs, closeHostPreviewModal, closePortableExportModal, confirmSystemReboot, copyDiagnosticMarkdown, copyText, coreUpgradeFrozen, coreUpgradeLog, creatingGithubIssue, customNodes, deleteDnsRewriteRule, deleteNode, deleteSourceItem, deleteSubscription, diagnosticModal, displayedLogs, dnsBlockedLastY, dnsBlockedPath, dnsFilterStats, dnsLatencyLastY, dnsLatencyPath, dnsQueryLastY, dnsQueryPath, dnsRewriteConfig, editingDnsRewriteRule, editingRuleSource, executeAIAction, executeHostUpgrade, executingAIActionId, executingHostUpgrade, executionModal, exportBackup, exportingBackup, fakeIpBuiltinCount, fakeIpBuiltinEnabled, fakeIpFilters, fakeIpLoading, fetchDnsFilterStats, fetchRouterHardware, fetchSystemLogs, filterConfig, filteredGeodataFiles, formatExpire, geoAutoUpdateEnabled, geoUpdateLog, geodataFilterCategory, geodataFilterEngine, geodataLastUpdateText, geodataSearchQuery, geodataStatus, formatNodeDelayLabel, getNodeDelayClass, getNodeDelayTooltip, getSubRegions, hasAnyUpdate, healingSteps, hostBadge, hostConfig, hostInfo, hostLastExecution, hostPreviewModal, portableExportModal, openPortableExportModal, rotatePortableSubToken, togglePortableSubEnabled, hostUpgradeDetails, hostUpgradeResult, localRuntimeDisplay, importBackup, importingBackup, inspectAndCleanReapplyRos, ir, isHotRestarting, isIKuai, isOpenWrt, isProbingAll, isRouterOS, isSubDrawerExpanded, isUpdatingSource, lockConsoleNow, logContainerRef, logFilterLevel, logFilterModule, logSearchQuery, minimalGroupsBusy, newFakeIpInput, newWhitelistDomain, openAddDnsRewriteModal, openAddSourceModal, openEditDnsRewriteModal, openEditSourceModal, openGitHubIssuePrompt, openHostPreviewModal, openProbeModal, openSourcePreview, openSubRollbackDialog, openUpgradeModal, onHostPlatformChange, panelUpgradeLog, parsedBatchNodes, parsedBatchSubs, previewingSource, probeAllFourDimensions, probeChecked, probeLastTime, refreshSourceItem, removeFakeIpFilter, removeWhitelistItem, resetDnsRewriteDefaults, routerHW, routerHWMemoryDisplay, runSecurityAudit, runSubSpeedTest, saveAIConfig, saveDnsRewriteRule, saveFilterAutoUpdate, saveRuleSource, savingAndLinkingHost, savingAndLinkingStage, securityAudit, selectAIProvider, sendAIChat, setNodeAsPrimaryOutbound, showAISettingsModal, showAuthManageModal, showDnsRewriteModal, showImportModal, showLogsModal, showGuideModal, lastSpeedTestErrorSummary, showProbeModal, showGeodataDetailModal, showRuleSourceModal, showSourcePreviewModal, saveCredentialsAndLinkHost, SUB_ERR_LABELS, subBatchFailures, subHealthMap, subMetaMap, subModalTab, subNodesMap, subQuotaMap, subSnapshotCounts, subSpeedTesting, submitBatchNodes, submitBatchSubs, systemOverview, systemStatus, toggleCoreUpgradeFreeze, toggleDnsRewriteMaster, toggleDnsRewriteRule, toggleFakeIpBuiltin, toggleFilterMaster, toggleGeoAutoUpdate, toggleMinimalGroups, toggleSourceItem, toggleSubAutoUpdate, toggleSubDrawer, toggleSubscription, triggerFastSelfHeal, triggerHotRestart, triggerWANHeal, triggerQuickAIPrompt, updateAllSubscriptions, updateDetailText, updateGeoData, updateSubscription, updateSummaryText, updatingGeo, upgradeCore, upgradePanel, upgradingCoreMihomo, upgradingCoreSingbox, upgradingPanel, uploadToGithubIssue, withdrawHostBypass, withdrawingHostBypass, manualSelectedNodeName, toggleNodeDisabled, savingTunStack, saveTunStackSetting
+  needsAuthUnlock, colorMode, toggleColorMode, showToast, isBackendOnline, checkBackendHeartbeat, activeEngine, adblockStats, addFakeIpFilter, addWhitelistItem, aiActionResult, aiActions, aiConfig, aiLoading, aiPresetQuestions, aiPrompt, aiProviders, aiReply, authState, batchAddingNodes, batchImportingSubs, batchNodeText, batchSubText, chaosDrillReport, chaosReportModal, checkHostUpgrade, checkingGeoUpgrade, checkingHostUpgrade, cleanActionLabelMap, cleaningRosFirewall, clearSystemLogs, closeHostPreviewModal, closePortableExportModal, confirmSystemReboot, copyDiagnosticMarkdown, copyText, coreUpgradeFrozen, coreUpgradeLog, creatingGithubIssue, customNodes, deleteDnsRewriteRule, deleteNode, deleteSourceItem, deleteSubscription, diagnosticModal, displayedLogs, dnsBlockedLastY, dnsBlockedPath, dnsFilterStats, dnsLatencyLastY, dnsLatencyPath, dnsQueryLastY, dnsQueryPath, dnsRewriteConfig, editingDnsRewriteRule, editingRuleSource, executeAIAction, executeHostUpgrade, executingAIActionId, executingHostUpgrade, executionModal, exportBackup, exportingBackup, fakeIpBuiltinCount, fakeIpBuiltinEnabled, fakeIpFilters, fakeIpLoading, fetchDnsFilterStats, fetchRouterHardware, fetchSystemLogs, filterConfig, filteredGeodataFiles, formatExpire, geoAutoUpdateEnabled, geoUpdateLog, geodataFilterCategory, geodataFilterEngine, geodataLastUpdateText, geodataSearchQuery, geodataStatus, formatNodeDelayLabel, getNodeDelayClass, getNodeDelayTooltip, getSubRegions, hasAnyUpdate, healingSteps, hostBadge, hostConfig, hostInfo, hostLastExecution, hostPreviewModal, portableExportModal, openPortableExportModal, rotatePortableSubToken, togglePortableSubEnabled, hostUpgradeDetails, hostUpgradeResult, localRuntimeDisplay, importBackup, importingBackup, inspectAndCleanReapplyRos, ir, isHotRestarting, isIKuai, isOpenWrt, isProbingAll, isRouterOS, isSubDrawerExpanded, isUpdatingSource, lockConsoleNow, logContainerRef, logFilterLevel, logFilterModule, logSearchQuery, minimalGroupsBusy, newFakeIpInput, newWhitelistDomain, openAddDnsRewriteModal, openAddSourceModal, openEditDnsRewriteModal, openEditSourceModal, openGitHubIssuePrompt, openHostPreviewModal, openProbeModal, openSourcePreview, openSubRollbackDialog, openUpgradeModal, onHostPlatformChange, panelUpgradeLog, parsedBatchNodes, parsedBatchSubs, previewingSource, probeAllFourDimensions, probeChecked, probeLastTime, refreshSourceItem, removeFakeIpFilter, removeWhitelistItem, resetDnsRewriteDefaults, routerHW, routerHWMemoryDisplay, runSecurityAudit, runSubSpeedTest, saveAIConfig, saveDnsRewriteRule, saveFilterAutoUpdate, saveRuleSource, savingAndLinkingHost, savingAndLinkingStage, securityAudit, selectAIProvider, sendAIChat, setNodeAsPrimaryOutbound, showAISettingsModal, showAuthManageModal, showDnsRewriteModal, showImportModal, showLogsModal, showGuideModal, lastSpeedTestErrorSummary, showProbeModal, showGeodataDetailModal, showRuleSourceModal, showSourcePreviewModal, saveCredentialsAndLinkHost, SUB_ERR_LABELS, subBatchFailures, subHealthMap, subMetaMap, subModalTab, subNodesMap, subQuotaMap, subSnapshotCounts, subSpeedTesting, submitBatchNodes, submitBatchSubs, systemOverview, systemStatus, toggleCoreUpgradeFreeze, toggleDnsRewriteMaster, toggleDnsRewriteRule, toggleFakeIpBuiltin, toggleFilterMaster, toggleGeoAutoUpdate, toggleMinimalGroups, toggleSourceItem, toggleSubAutoUpdate, toggleSubDrawer, toggleSubscription, triggerFastSelfHeal, triggerHotRestart, triggerWANHeal, triggerQuickAIPrompt, updateAllSubscriptions, updateDetailText, updateGeoData, updateSubscription, updateSummaryText, updatingGeo, upgradeCore, upgradePanel, upgradingCoreMihomo, upgradingCoreSingbox, upgradingPanel, uploadToGithubIssue, withdrawHostBypass, withdrawingHostBypass, manualSelectedNodeName, toggleNodeDisabled, savingTunStack, saveTunStackSetting,
+  storageReport, storageLoading, cleaningStorage, storageLastResult, fetchStorageReport, cleanSafeStorage
 }))
 
 const commitConfirmBanner = ref(null)

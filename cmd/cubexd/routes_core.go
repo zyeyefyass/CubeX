@@ -11,6 +11,7 @@ import (
 	"github.com/zyeyefyass/CubeX/internal/diagnostics"
 	"github.com/zyeyefyass/CubeX/internal/engine"
 	"github.com/zyeyefyass/CubeX/internal/host"
+	"github.com/zyeyefyass/CubeX/internal/perf"
 	"github.com/zyeyefyass/CubeX/internal/probe"
 	"github.com/zyeyefyass/CubeX/internal/profile"
 	"github.com/zyeyefyass/CubeX/internal/ros"
@@ -398,6 +399,7 @@ func (s *Server) RegisterRoutes(mux *http.ServeMux) {
 
 	mux.HandleFunc("/api/v1/config/routing/group/add", s.handleCustomGroupAdd)
 	mux.HandleFunc("/api/v1/config/routing/minimal-toggle", s.handleMinimalGroupsToggle)
+	mux.HandleFunc("/api/v1/groups/rule-toggle", s.handleGroupRuleToggle)
 
 
 	mux.HandleFunc("/api/v1/config/routing/group/delete", s.handleCustomGroupDelete)
@@ -438,6 +440,8 @@ func (s *Server) RegisterRoutes(mux *http.ServeMux) {
 	// 7. 4-Tier Version Overview & Upgrades (CubeX, Cores, GeoData, Host)
 
 	mux.HandleFunc("/api/v1/system/overview", s.handleSystemOverview)
+	mux.HandleFunc("/api/v1/system/storage", s.handleSystemStorage)
+	mux.HandleFunc("/api/v1/system/storage/clean", s.handleSystemStorageClean)
 
 	mux.HandleFunc("/api/v1/upgrade/core", s.handleUpgradeCore)
 
@@ -1019,6 +1023,8 @@ func (s *Server) handleSystemStatus(w http.ResponseWriter, r *http.Request) {
 		"edition": ir.Meta.Edition,
 
 		"proxy_mode": ir.Meta.ProxyMode,
+
+		"global_target": ir.Meta.GlobalTarget,
 
 		"proxy_paused": ir.Meta.ProxyPaused,
 
@@ -2493,6 +2499,36 @@ func (s *Server) handleTrafficMonthly(w http.ResponseWriter, r *http.Request) {
 		"downlink_human": summary.DownlinkHuman,
 		"total_human":    summary.TotalHuman,
 		"updated_at":     summary.UpdatedAt,
+	})
+}
+
+func (s *Server) handleSystemStorage(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	wDir, dDir, logs := s.storageInspectionArgs()
+	rep := perf.InspectStorageFootprint(wDir, dDir, logs)
+	sendJSON(w, map[string]any{
+		"ok":      true,
+		"storage": rep,
+	})
+}
+
+func (s *Server) handleSystemStorageClean(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	wDir, dDir, logs := s.storageInspectionArgs()
+	res := perf.CleanSafeStorageFootprint(wDir, dDir, logs)
+	if s.logBuffer != nil && res.FreedBytes > 0 {
+		s.logBuffer.Add("INFO", "STORAGE", fmt.Sprintf("手动安全瘦身完成: 释放 %.2f MiB（截断日志 %d 个，清理缓存/旧备份 %d 个）",
+			res.FreedMB, res.TruncatedLogs, res.RemovedFiles))
+	}
+	sendJSON(w, map[string]any{
+		"ok":     true,
+		"result": res,
 	})
 }
 
