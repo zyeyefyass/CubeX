@@ -219,7 +219,7 @@
                   同步下发 Telegram 官方裸 IP 段回指路由（默认开启）
                 </div>
                 <div class="text-[11px] cbx-text-muted leading-relaxed">
-                  解决 Telegram 客户端直连官方 DC 裸 IP 绕过 Fake-IP 导致转圈连不上的问题，OpenWrt 同步放行 fw4 转发，关闭或撤回可 100% 精准清理。
+                  解决 Telegram 客户端直连官方 DC 裸 IP 绕过 Fake-IP 导致转圈连不上的问题，OpenWrt 同步放行 fw4 转发，关闭或撤回可 100% 精准清理。若仍异常请依次排查：① 主路由是否已生效 9 段 IPv4 回指；② 终端是否走 IPv6 绕行；③ 客户端临时直指 Mixed :7890 自测。
                 </div>
               </div>
             </label>
@@ -829,6 +829,57 @@
           </label>
         </fieldset>
       </form>
+
+      <!-- 五段式极简体检摘要（原生 details 默认折叠，按需触发，零主动测速流量） -->
+      <details class="cbx-card overflow-hidden group" @toggle="(e) => { if (e.target.open && !app.doctorReport) app.fetchDoctorSummary() }">
+        <summary class="px-4 sm:px-5 py-3.5 cursor-pointer select-none flex flex-wrap items-center justify-between gap-2 list-none">
+          <div class="flex items-center gap-2.5 min-w-0">
+            <CbxIcon name="activity" :size="16" class="shrink-0 cbx-text-sub" />
+            <span class="text-sm font-extrabold cbx-text-main tracking-wide">五段式环境体检摘要</span>
+            <span v-if="app.doctorReport?.summary_stages?.length"
+              class="text-[11px] px-2 py-0.5 rounded-full border font-bold tabular-nums"
+              :class="app.doctorReport.summary_stages.every(s => s.passed) ? 'cbx-badge-ok' : 'cbx-badge-warn'">
+              {{ app.doctorReport.summary_stages.filter(s => s.passed).length }}/{{ app.doctorReport.summary_stages.length }} 通过
+            </span>
+            <span v-else class="text-[11px] cbx-text-muted">展开按需检查（不触发测速流量）</span>
+          </div>
+          <span class="text-[11px] font-semibold cbx-text-muted group-open:hidden whitespace-nowrap">点击展开 ▾</span>
+          <span class="text-[11px] font-semibold cbx-text-muted hidden group-open:inline whitespace-nowrap">收起 ▴</span>
+        </summary>
+        <div class="px-4 sm:px-5 pb-4 pt-2 border-t space-y-3" style="border-color: var(--cbx-border-soft);">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <span class="text-[11px] cbx-text-muted">顺序核查：主路由网关可达 → 本地 53 端口 → 双核存活 → DNS 零污染 → 出口延迟与缓存吞吐</span>
+            <div class="flex items-center gap-2 shrink-0 flex-wrap">
+              <button type="button" @click="app.fetchDoctorSummary()" :disabled="app.loadingDoctorSummary"
+                class="px-3 py-1.5 rounded-lg cbx-btn-ghost text-xs font-semibold flex items-center gap-1.5 cursor-pointer disabled:opacity-50 whitespace-nowrap">
+                <CbxIcon name="refresh" :size="12" :class="{ 'animate-spin': app.loadingDoctorSummary }" />
+                <span>{{ app.loadingDoctorSummary ? '体检中...' : '刷新五段体检' }}</span>
+              </button>
+              <button type="button" @click="app.copyDoctorCard()" :disabled="app.copyingDoctorCard"
+                class="px-3 py-1.5 rounded-lg cbx-btn-ghost text-xs font-semibold flex items-center gap-1.5 cursor-pointer disabled:opacity-50 whitespace-nowrap">
+                <CbxIcon name="clipboard" :size="12" />
+                <span>{{ app.copyingDoctorCard ? '生成中...' : '复制脱敏报告' }}</span>
+              </button>
+            </div>
+          </div>
+          <ol v-if="app.doctorReport?.summary_stages?.length" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2">
+            <li v-for="st in app.doctorReport.summary_stages" :key="st.id"
+              class="p-2.5 rounded-xl border min-w-0 space-y-1"
+              style="border-color: var(--cbx-border-soft); background: var(--cbx-surface-card);">
+              <div class="flex items-center justify-between gap-1.5">
+                <span class="text-[11px] font-bold cbx-text-main truncate">{{ st.stage }}. {{ st.title }}</span>
+                <span class="text-[11px] px-1.5 py-0.5 rounded-md border font-bold shrink-0 tabular-nums"
+                  :class="st.passed ? 'cbx-badge-ok' : 'cbx-badge-warn'">
+                  {{ st.passed ? 'OK' : 'WARN' }}
+                </span>
+              </div>
+              <p class="text-[11px] cbx-text-muted leading-relaxed break-words tabular-nums">{{ st.summary }}</p>
+            </li>
+          </ol>
+          <p v-else-if="app.loadingDoctorSummary" class="text-xs cbx-text-muted py-2">正在执行轻量五段式环境体检（短超时，不消耗代理测速流量）...</p>
+          <p v-else class="text-xs cbx-text-muted py-2">暂无体检结果，点击「刷新五段体检」即可快速检查。</p>
+        </div>
+      </details>
 
       <!-- 引导磁盘占用诊断与白名单安全瘦身卡片 -->
       <section class="p-4 sm:p-5 cbx-card space-y-3" aria-label="引导磁盘占用与安全瘦身">

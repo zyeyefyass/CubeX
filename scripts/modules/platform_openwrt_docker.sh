@@ -325,6 +325,39 @@ RCEOF
     uci set network.cubex_fakeip.gateway="$CUBEX_IP"
     uci commit network
 
+    _DNSMASQ_BAK="${OW_DATA_DIR}/dnsmasq_orig.cubex.bak"
+    if [ ! -f "$_DNSMASQ_BAK" ]; then
+        {
+            for _dk in rebind_protection noresolv; do
+                _dv=$(uci -q get "dhcp.@dnsmasq[0].${_dk}" 2>/dev/null || true)
+                if [ -n "$_dv" ]; then
+                    printf 'SCALAR=%s=%s\n' "$_dk" "$_dv"
+                else
+                    printf 'UNSET=%s\n' "$_dk"
+                fi
+            done
+            for _dl in rebind_domain server; do
+                _dvals=$(uci -q get "dhcp.@dnsmasq[0].${_dl}" 2>/dev/null || true)
+                if [ -n "$_dvals" ]; then
+                    printf '%s\n' "$_dvals" | tr ' ' '\n' | while IFS= read -r _di; do
+                        [ -n "$_di" ] && printf 'LIST=dhcp.@dnsmasq[0].%s=%s\n' "$_dl" "$_di"
+                    done
+                else
+                    printf 'UNSET_LIST=dhcp.@dnsmasq[0].%s\n' "$_dl"
+                fi
+            done
+            _dopts=$(uci -q get "dhcp.lan.dhcp_option" 2>/dev/null || true)
+            if [ -n "$_dopts" ]; then
+                printf '%s\n' "$_dopts" | tr ' ' '\n' | while IFS= read -r _do; do
+                    [ -n "$_do" ] && printf 'LIST=dhcp.lan.dhcp_option=%s\n' "$_do"
+                done
+            else
+                printf 'UNSET_LIST=dhcp.lan.dhcp_option\n'
+            fi
+        } > "$_DNSMASQ_BAK"
+        chmod 644 "$_DNSMASQ_BAK" 2>/dev/null || true
+    fi
+
     uci -q delete dhcp.@dnsmasq[0].rebind_domain 2>/dev/null || true
     uci add_list dhcp.@dnsmasq[0].rebind_domain='198.18.0.0/15'
     uci set dhcp.@dnsmasq[0].rebind_protection='0'
@@ -594,8 +627,10 @@ if [ -f /etc/rc.local ]; then
     sed -i '/^# BEGIN CUBEX$/,/^# END CUBEX$/d' /etc/rc.local 2>/dev/null || true
 fi
 _NFT_REMOVED=0
-[ -f /etc/nftables.d/10-cubex-offload-exempt.nft ] && _NFT_REMOVED=1
-rm -f /etc/nftables.d/10-cubex-offload-exempt.nft 2>/dev/null || true
+if [ -f /etc/nftables.d/10-cubex-offload-exempt.nft ] || [ -f /etc/nftables.d/15-cubex-tg-exempt.nft ]; then
+    _NFT_REMOVED=1
+fi
+rm -f /etc/nftables.d/10-cubex-offload-exempt.nft /etc/nftables.d/15-cubex-tg-exempt.nft 2>/dev/null || true
 if command -v uci >/dev/null 2>&1; then
     _FW_CHG=0
     for _fk in cubex_bypass cubex_fakeip_hairpin cubex_dnat cubex_hairpin cubex_dns_redir_udp cubex_dns_redir_tcp cubex_tproxy; do
@@ -603,6 +638,10 @@ if command -v uci >/dev/null 2>&1; then
             uci -q delete "firewall.${_fk}" || true
             _FW_CHG=1
         fi
+    done
+    for _fw_tg in $(uci -q show firewall 2>/dev/null | sed -n 's/^firewall\.\(cubex_tg_[^.=]*\)=.*/\1/p' | sort -u); do
+        uci -q delete "firewall.${_fw_tg}" || true
+        _FW_CHG=1
     done
     _U_ZIDX=0
     while uci -q get "firewall.@zone[${_U_ZIDX}]" >/dev/null 2>&1; do
@@ -630,14 +669,58 @@ if command -v uci >/dev/null 2>&1; then
     for _nk in cubex_fakeip cubex_shim cubex_shim_route; do
         uci -q delete "network.${_nk}" 2>/dev/null || true
     done
+    for _net_tg in $(uci -q show network 2>/dev/null | sed -n 's/^network\.\(cubex_tg_[^.=]*\)=.*/\1/p' | sort -u); do
+        uci -q delete "network.${_net_tg}" 2>/dev/null || true
+    done
     uci commit network >/dev/null 2>&1 || true
     /etc/init.d/network reload >/dev/null 2>&1 || true
-    uci -q del_list dhcp.@dnsmasq[0].rebind_domain='198.18.0.0/15' 2>/dev/null || true
-    uci -q delete dhcp.@dnsmasq[0].server 2>/dev/null || true
-    uci set dhcp.@dnsmasq[0].noresolv='0' 2>/dev/null || true
-    for _opt in $(uci -q get dhcp.lan.dhcp_option 2>/dev/null); do
-        case "$_opt" in 6,*) uci -q del_list dhcp.lan.dhcp_option="$_opt" || true ;; esac
+    _MW_CHG=0
+    for _mw_tg in $(uci -q show mwan3 2>/dev/null | sed -n 's/^mwan3\.\(cubex_tg_[^.=]*\)=.*/\1/p' | sort -u); do
+        uci -q delete "mwan3.${_mw_tg}" 2>/dev/null || true
+        _MW_CHG=1
     done
+    if [ "$_MW_CHG" -eq 1 ]; then
+        uci commit mwan3 >/dev/null 2>&1 || true
+        [ -x /usr/sbin/mwan3 ] && /usr/sbin/mwan3 restart >/dev/null 2>&1 || true
+    fi
+    _DNSMASQ_BAK="${OW_DATA_DIR}/dnsmasq_orig.cubex.bak"
+    if [ -f "$_DNSMASQ_BAK" ]; then
+        for _clr in dhcp.@dnsmasq[0].rebind_domain dhcp.@dnsmasq[0].server dhcp.lan.dhcp_option; do
+            uci -q delete "$_clr" 2>/dev/null || true
+        done
+        while IFS= read -r _bl || [ -n "$_bl" ]; do
+            case "$_bl" in
+                SCALAR=*=*)
+                    _bs="${_bl#SCALAR=}"
+                    _bk="${_bs%%=*}"
+                    _bv="${_bs#*=}"
+                    uci set "dhcp.@dnsmasq[0].${_bk}=${_bv}" 2>/dev/null || true
+                    ;;
+                UNSET=*)
+                    _bk="${_bl#UNSET=}"
+                    uci -q delete "dhcp.@dnsmasq[0].${_bk}" 2>/dev/null || true
+                    ;;
+                LIST=*=*)
+                    _bs="${_bl#LIST=}"
+                    _bk="${_bs%%=*}"
+                    _bv="${_bs#*=}"
+                    uci add_list "${_bk}=${_bv}" 2>/dev/null || true
+                    ;;
+                UNSET_LIST=*)
+                    _bk="${_bl#UNSET_LIST=}"
+                    uci -q delete "$_bk" 2>/dev/null || true
+                    ;;
+            esac
+        done < "$_DNSMASQ_BAK"
+        rm -f "$_DNSMASQ_BAK" 2>/dev/null || true
+    else
+        uci -q del_list dhcp.@dnsmasq[0].rebind_domain='198.18.0.0/15' 2>/dev/null || true
+        uci -q delete dhcp.@dnsmasq[0].server 2>/dev/null || true
+        uci set dhcp.@dnsmasq[0].noresolv='0' 2>/dev/null || true
+        for _opt in $(uci -q get dhcp.lan.dhcp_option 2>/dev/null); do
+            case "$_opt" in 6,*) uci -q del_list dhcp.lan.dhcp_option="$_opt" || true ;; esac
+        done
+    fi
     uci commit dhcp >/dev/null 2>&1 || true
     /etc/init.d/dnsmasq reload >/dev/null 2>&1 || true
 fi

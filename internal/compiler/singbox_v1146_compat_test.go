@@ -2,6 +2,7 @@ package compiler_test
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -90,11 +91,11 @@ func buildRichSampleNodes() []schema.ProxyNode {
 }
 
 func TestSingboxV1146_TwelveScenarioCheckAndBackCompat(t *testing.T) {
-	if got, _ := config.MetaCoreVersions(filepath.Join("..", "..", "meta.json")); got != "v1.14.9" {
-		t.Fatalf("MetaCoreVersions().sing_box = %q, want v1.14.9", got)
+	if got, _ := config.MetaCoreVersions(filepath.Join("..", "..", "meta.json")); got != "v1.14.10" {
+		t.Fatalf("MetaCoreVersions().sing_box = %q, want v1.14.10", got)
 	}
-	if config.DefaultSingBoxVersion != "v1.14.9" {
-		t.Fatalf("DefaultSingBoxVersion = %q, want v1.14.9", config.DefaultSingBoxVersion)
+	if config.DefaultSingBoxVersion != "v1.14.10" {
+		t.Fatalf("DefaultSingBoxVersion = %q, want v1.14.10", config.DefaultSingBoxVersion)
 	}
 
 	sbBin := filepath.Join("..", "..", "bin", "sing-box.exe")
@@ -240,12 +241,182 @@ func TestSingboxV1146_TwelveScenarioCheckAndBackCompat(t *testing.T) {
 			out, err := exec.Command(sbBin, "check", "-c", cfgPath, "-D", etcDir).CombinedOutput()
 			outStr := string(out)
 			if err != nil {
-				t.Fatalf("sing-box v1.14.9 check failed: %v\noutput: %s", err, outStr)
+				t.Fatalf("sing-box v1.14.10 check failed: %v\noutput: %s", err, outStr)
 			}
 			low := strings.ToLower(outStr)
 			for _, bad := range []string{"warn", "error", "deprecated"} {
 				if strings.Contains(low, bad) {
-					t.Errorf("sing-box v1.14.9 check emitted %q in output:\n%s", bad, outStr)
+					t.Errorf("sing-box v1.14.10 check emitted %q in output:\n%s", bad, outStr)
+				}
+			}
+		})
+	}
+}
+
+// TestSingboxV11410_RuleActionStrictKeys 校验 sing-box v1.14.10 commit 0504d72
+// (route/dns rule actions 启用 DisallowUnknownFields) 下所有输出规则零未知键。
+func TestSingboxV11410_RuleActionStrictKeys(t *testing.T) {
+	allowedRouteActionKeys := map[string]map[string]bool{
+		"route":            {"action": true, "outbound": true, "override_address": true, "override_port": true, "network_strategy": true, "network_type": true, "fallback_network_type": true, "fallback_delay": true, "udp_disable_domain_unmapping": true, "udp_connect": true, "udp_timeout": true, "tls_fragment": true, "tls_fragment_fallback_delay": true, "tls_record_fragment": true},
+		"route-options":    {"action": true, "override_address": true, "override_port": true, "network_strategy": true, "network_type": true, "fallback_network_type": true, "fallback_delay": true, "udp_disable_domain_unmapping": true, "udp_connect": true, "udp_timeout": true, "tls_fragment": true, "tls_fragment_fallback_delay": true, "tls_record_fragment": true},
+		"direct":           {"action": true, "override_address": true, "override_port": true, "network_strategy": true, "network_type": true, "fallback_network_type": true, "fallback_delay": true, "udp_disable_domain_unmapping": true, "udp_connect": true, "udp_timeout": true, "tls_fragment": true, "tls_fragment_fallback_delay": true, "tls_record_fragment": true},
+		"bypass":           {"action": true, "outbound": true, "override_address": true, "override_port": true, "network_strategy": true, "network_type": true, "fallback_network_type": true, "fallback_delay": true, "udp_disable_domain_unmapping": true, "udp_connect": true, "udp_timeout": true, "tls_fragment": true, "tls_fragment_fallback_delay": true, "tls_record_fragment": true},
+		"reject":           {"action": true, "method": true, "no_drop": true},
+		"hijack-dns":       {"action": true},
+		"sniff":            {"action": true, "sniffer": true, "timeout": true},
+		"resolve":          {"action": true, "server": true, "strategy": true, "disable_cache": true, "rewrite_ttl": true, "client_subnet": true},
+	}
+	allowedDNSActionKeys := map[string]map[string]bool{
+		"route":         {"action": true, "server": true, "strategy": true, "disable_cache": true, "rewrite_ttl": true, "client_subnet": true},
+		"route-options": {"action": true, "disable_cache": true, "rewrite_ttl": true, "client_subnet": true},
+		"reject":        {"action": true, "method": true, "no_drop": true},
+		"predefined":    {"action": true, "rcode": true, "answer": true, "ns": true, "extra": true},
+	}
+	// 非 action 自身的通用匹配字段白名单（排除 rule_set / domain 等匹配字段）
+	matchKeys := map[string]bool{
+		"inbound": true, "ip_version": true, "auth_user": true, "protocol": true, "client": true,
+		"domain": true, "domain_suffix": true, "domain_keyword": true, "domain_regex": true,
+		"source_ip_cidr": true, "source_ip_is_private": true, "ip_cidr": true, "ip_is_private": true,
+		"source_port": true, "source_port_range": true, "port": true, "port_range": true,
+		"process_name": true, "process_path": true, "process_path_regex": true, "package_name": true,
+		"user": true, "user_id": true, "clash_mode": true, "network": true, "network_type": true,
+		"network_is_expensive": true, "network_is_constrained": true, "interface_address": true,
+		"network_interface_address": true, "default_interface_address": true, "wifi_ssid": true,
+		"wifi_bssid": true, "rule_set": true, "rule_set_ip_cidr_match_source": true,
+		"rule_set_ip_cidr_accept_empty": true, "invert": true, "type": true, "mode": true, "rules": true,
+		"query_type": true, "ip_accept_any": true, "preferred_by": true, "outbound": true,
+		"source_mac_address": true, "source_hostname": true,
+	}
+
+	checkRules := func(t *testing.T, label string, rules []any, allowed map[string]map[string]bool) {
+		t.Helper()
+		for i, item := range rules {
+			rm, ok := item.(map[string]any)
+			if !ok {
+				continue
+			}
+			act, hasAct := rm["action"].(string)
+			if !hasAct || act == "" {
+				continue
+			}
+			actSet, ok := allowed[act]
+			if !ok {
+				t.Errorf("%s[%d]: unknown action %q", label, i, act)
+				continue
+			}
+			for k := range rm {
+				if matchKeys[k] || actSet[k] {
+					continue
+				}
+				t.Errorf("%s[%d] action=%q contains disallowed/unknown field %q", label, i, act, k)
+			}
+		}
+	}
+
+	// 构造 4 个全场景：默认分流、全局模式、分组规则切换、便携导出、以及 500+ 合成节点
+	cases := []struct {
+		name string
+		ir   *schema.ConfigIR
+	}{
+		{"rule_adblock", func() *schema.ConfigIR {
+			ir := schema.NewDefaultIR()
+			ir.AdBlockEnabled = true
+			ir.Proxies = buildRichSampleNodes()
+			schema.SyncAllStrategyGroups(ir)
+			return ir
+		}()},
+		{"global_mode", func() *schema.ConfigIR {
+			ir := schema.NewDefaultIR()
+			ir.Meta.ProxyMode = schema.ModeGlobal
+			ir.Proxies = buildRichSampleNodes()
+			schema.SyncAllStrategyGroups(ir)
+			return ir
+		}()},
+		{"group_rule_toggle", func() *schema.ConfigIR {
+			ir := schema.NewDefaultIR()
+			ir.AdBlockEnabled = false
+			ir.Proxies = buildRichSampleNodes()
+			schema.SyncAllStrategyGroups(ir)
+			for i := range ir.Groups {
+				if ir.Groups[i].Name == "Telegram" || ir.Groups[i].Name == "🛑 广告拦截" {
+					ir.Groups[i].RuleDisabled = true
+				}
+			}
+			return ir
+		}()},
+		{"portable_mode", func() *schema.ConfigIR {
+			ir := schema.NewDefaultIR()
+			ir.Proxies = buildRichSampleNodes()
+			schema.SyncAllStrategyGroups(ir)
+			return ir
+		}()},
+		{"nodes_520_stress", func() *schema.ConfigIR {
+			ir := schema.NewDefaultIR()
+			nodes := make([]schema.ProxyNode, 0, 520)
+			for i := 0; i < 520; i++ {
+				nodes = append(nodes, schema.ProxyNode{
+					Name:   fmt.Sprintf("NODE-RFC5737-%03d", i),
+					Type:   "ss",
+					Server: fmt.Sprintf("203.0.113.%d", (i%250)+1),
+					Port:   10000 + i,
+					Cipher: "aes-128-gcm",
+					Password: "test-password",
+				})
+			}
+			ir.Proxies = nodes
+			schema.SyncAllStrategyGroups(ir)
+			return ir
+		}()},
+	}
+
+	sbBin := filepath.Join("..", "..", "bin", "sing-box.exe")
+	etcDir := filepath.Join("..", "..", "etc")
+	tmp := t.TempDir()
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			var data []byte
+			var err error
+			if tc.name == "portable_mode" {
+				data, err = compiler.BuildSingBoxPortable(tc.ir, compiler.PortableCompileOptions{
+					RuleBaseURL: "https://example.invalid",
+					ExportToken: "tok123",
+				})
+			} else {
+				data, err = compiler.BuildSingBox(tc.ir)
+			}
+			if err != nil {
+				t.Fatalf("compile failed: %v", err)
+			}
+			var parsed map[string]any
+			if err := json.Unmarshal(data, &parsed); err != nil {
+				t.Fatalf("json unmarshal failed: %v", err)
+			}
+			if routeObj, ok := parsed["route"].(map[string]any); ok {
+				if rr, ok := routeObj["rules"].([]any); ok {
+					checkRules(t, tc.name+".route.rules", rr, allowedRouteActionKeys)
+				}
+			}
+			if dnsObj, ok := parsed["dns"].(map[string]any); ok {
+				if dr, ok := dnsObj["rules"].([]any); ok {
+					checkRules(t, tc.name+".dns.rules", dr, allowedDNSActionKeys)
+				}
+			}
+			if _, err := os.Stat(sbBin); err == nil {
+				cfgPath := filepath.Join(tmp, tc.name+".json")
+				if err := os.WriteFile(cfgPath, data, 0644); err != nil {
+					t.Fatal(err)
+				}
+				out, err := exec.Command(sbBin, "check", "-c", cfgPath, "-D", etcDir).CombinedOutput()
+				outStr := string(out)
+				if err != nil {
+					t.Fatalf("sing-box check failed: %v\noutput: %s", err, outStr)
+				}
+				low := strings.ToLower(outStr)
+				for _, bad := range []string{"warn", "error", "deprecated"} {
+					if strings.Contains(low, bad) {
+						t.Errorf("sing-box check emitted %q:\n%s", bad, outStr)
+					}
 				}
 			}
 		})

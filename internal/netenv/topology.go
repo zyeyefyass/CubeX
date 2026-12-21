@@ -26,7 +26,50 @@ type HostTopology struct {
 	LocalIP           string `json:"local_ip"`           // 真实本机 IPv4，未探到时严格为 ""
 	GatewayIP         string `json:"gateway_ip"`         // 真实上级主路由 IPv4，未探到时严格为 ""
 	FakeIPCIDR        string `json:"fake_ip_cidr"`       // 分流网段 "198.18.0.0/15"
+	CellularWAN       bool   `json:"cellular_wan,omitempty"` // Issue #28: OpenWrt 蜂窝/USB 上联且存在 br-lan 拓扑标记
+	LANBridgeIP       string `json:"lan_bridge_ip,omitempty"` // 检测到 OpenWrt 蜂窝上联时的 br-lan 管理 IPv4
 	DiagnosticWarning string `json:"diagnostic_warning"` // 当 Ready == false 时直接展示给前端用户的明确排障提示
+}
+
+// IsCellularWANInterface 判断默认路由出口网卡是否属于 USB 共享 / 蜂窝调制解调器 / PPPoE 上联。
+func IsCellularWANInterface(iface string) bool {
+	low := strings.ToLower(strings.TrimSpace(iface))
+	if low == "" {
+		return false
+	}
+	for _, prefix := range []string{"usb", "wwan", "rndis", "ecm", "ppp"} {
+		if strings.HasPrefix(low, prefix) {
+			return true
+		}
+	}
+	return false
+}
+
+// DetectOpenWrtCellularBridge 仅在「存在 openwrt_release + 默认路由网卡为 usb*/wwan*/rndis*/ecm*/ppp* + 存在 br-lan」时返回 true 及 br-lan IP。
+func DetectOpenWrtCellularBridge(defaultIface, openwrtReleasePath, sysClassNetPath string, brLANIPFn func() string) (bool, string) {
+	if !IsCellularWANInterface(defaultIface) {
+		return false, ""
+	}
+	if strings.TrimSpace(openwrtReleasePath) == "" {
+		openwrtReleasePath = "/etc/openwrt_release"
+	}
+	if _, err := os.Stat(openwrtReleasePath); err != nil {
+		return false, ""
+	}
+	if strings.TrimSpace(sysClassNetPath) == "" {
+		sysClassNetPath = "/sys/class/net"
+	}
+	brPath := sysClassNetPath + "/br-lan"
+	if _, err := os.Stat(brPath); err != nil {
+		return false, ""
+	}
+	lanIP := ""
+	if brLANIPFn != nil {
+		lanIP = strings.TrimSpace(brLANIPFn())
+	} else {
+		lanIP = resolveInterfaceIPv4("br-lan")
+	}
+	return true, lanIP
 }
 
 // DetectHostTopology 直接读取内核 /proc/net/route 与网卡地址表，0 外部命令依赖、0 假数据兜底
@@ -63,6 +106,15 @@ func DetectHostTopologyWithProcRoute(procPath, envHostIPOverride, envGatewayOver
 		topo.LocalIP = resolveInterfaceIPv4(topo.Interface)
 	}
 
+	// 2.5 Issue #28: OpenWrt 蜂窝/USB 上联拓扑防误判（绝不把蜂窝上联网卡误当 LAN 管理面）
+	if isCell, lanIP := DetectOpenWrtCellularBridge(topo.Interface, "/etc/openwrt_release", "/sys/class/net", nil); isCell {
+		topo.CellularWAN = true
+		topo.LANBridgeIP = lanIP
+		if strings.TrimSpace(envHostIPOverride) == "" && strings.TrimSpace(os.Getenv("CUBEX_HOST_IP")) == "" && lanIP != "" {
+			topo.LocalIP = lanIP
+		}
+	}
+
 	// 3. 若处于无 /proc 虚拟化环境（如开发宿主或测试），尝试 UDP 出站探针推断本机地址
 	if topo.LocalIP == "" {
 		if conn, err := net.Dial("udp", "223.5.5.5:80"); err == nil {
@@ -89,6 +141,12 @@ func DetectHostTopologyWithProcRoute(procPath, envHostIPOverride, envGatewayOver
 	case topo.LocalIP == topo.GatewayIP:
 		topo.Ready = false
 		topo.DiagnosticWarning = fmt.Sprintf("检测到本机 IP 与上级网关同为 %s，存在路由自环风险，请修正主路由网关地址！", topo.LocalIP)
+	case topo.CellularWAN && topo.LocalIP == "":
+		topo.Ready = false
+		topo.DiagnosticWarning = fmt.Sprintf("检测到 OpenWrt 蜂窝/USB 上联 (%s) 且存在 br-lan，但未获取 br-lan 管理 IPv4，请手动填写 br-lan LAN IP 或设置 CUBEX_HOST_IP。", topo.Interface)
+	case topo.CellularWAN:
+		topo.Ready = true
+		topo.DiagnosticWarning = fmt.Sprintf("检测到 OpenWrt 蜂窝/USB 上联 (%s)，已自动选用 br-lan 管理 IP (%s) 并保护避免误连上联网卡，无需手动配置环境变量。", topo.Interface, topo.LocalIP)
 	default:
 		topo.Ready = true
 	}

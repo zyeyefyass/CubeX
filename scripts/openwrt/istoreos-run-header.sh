@@ -5,7 +5,7 @@ set -e
 # CubeX iStoreOS / OpenWrt Self-Extracting .run Installer Module (Strict POSIX sh / ash)
 # Zero bashisms: no [[, no declare, no source, no local, no arrays, no &>, no <<<.
 
-CUBEX_RUN_VERSION="v10.2.9"
+CUBEX_RUN_VERSION="v10.3.0"
 CUBEX_RUN_ARCH="@@CUBEX_ARCH@@"
 CUBEX_PAYLOAD_SHA256="@@CUBEX_PAYLOAD_SHA256@@"
 CUBEX_PAYLOAD_SIZE="@@CUBEX_PAYLOAD_SIZE@@"
@@ -404,6 +404,21 @@ if [ -d /usr/local/bin ]; then
 fi
 
 istore_msg "[1/5] Tuning host kernel network forwarding and TUN device..."
+if command -v ip >/dev/null 2>&1; then
+    _IR_DEF_GW=$(ip route show default 2>/dev/null | head -n 1 || true)
+    if [ -z "$_IR_DEF_GW" ]; then
+        istore_msg "  [WARN] 未检测到默认网关 (default route)，后续规则下载或联网可能受阻（不阻塞离线安装）。"
+    fi
+fi
+_IR_P53_INFO=""
+if command -v ss >/dev/null 2>&1; then
+    _IR_P53_INFO=$(ss -lntup 2>/dev/null | awk '$5 ~ /:53$/ && $0 !~ /mihomo|sing-box|cubexd/ {print; exit}' || true)
+elif command -v netstat >/dev/null 2>&1; then
+    _IR_P53_INFO=$(netstat -lntup 2>/dev/null | awk '$4 ~ /:53$/ && $0 !~ /mihomo|sing-box|cubexd/ {print; exit}' || true)
+fi
+if [ -n "$_IR_P53_INFO" ]; then
+    istore_msg "  [WARN] 检测到宿主 :53 端口已被占用 (常见为 dnsmasq)，安装不会终止宿主进程；若启用本机 :53 监听，请在安装后于体检卡查看 UCI 可逆调整建议或使用 :1053 / 独立容器 IP。"
+fi
 if [ ! -c /dev/net/tun ]; then
     mkdir -p /dev/net 2>/dev/null || true
     mknod /dev/net/tun c 10 200 2>/dev/null || true
@@ -501,6 +516,18 @@ if [ -r /sys/fs/cgroup/memory.max ]; then
         *) _v=$((_cg2 / 1024)); [ "$_v" -gt 0 ] && _TOTAL_MEM_KB="$_v" ;;
     esac
 fi
+if [ -r /sys/fs/cgroup/memory/memory.limit_in_bytes ]; then
+    _cg1=$(cat /sys/fs/cgroup/memory/memory.limit_in_bytes 2>/dev/null | tr -d ' \r\n' || true)
+    case "$_cg1" in
+        ""|*[!0-9]*) ;;
+        *)
+            if [ "${#_cg1}" -lt 15 ]; then
+                _v=$((_cg1 / 1024))
+                [ "$_v" -gt 0 ] && { [ "$_TOTAL_MEM_KB" -eq 0 ] || [ "$_v" -lt "$_TOTAL_MEM_KB" ]; } && _TOTAL_MEM_KB="$_v"
+            fi
+            ;;
+    esac
+fi
 if [ -r /proc/meminfo ]; then
     _pm=$(awk '/^MemTotal:/{print $2; exit}' /proc/meminfo 2>/dev/null || true)
     case "$_pm" in
@@ -546,6 +573,18 @@ start_service() {
         case "$_cg2" in
             ""|max|*[!0-9]*) ;;
             *) _v=$((_cg2 / 1024)); [ "$_v" -gt 0 ] && _mem_kb="$_v" ;;
+        esac
+    fi
+    if [ -r /sys/fs/cgroup/memory/memory.limit_in_bytes ]; then
+        _cg1=$(cat /sys/fs/cgroup/memory/memory.limit_in_bytes 2>/dev/null | tr -d ' \r\n' || true)
+        case "$_cg1" in
+            ""|*[!0-9]*) ;;
+            *)
+                if [ "${#_cg1}" -lt 15 ]; then
+                    _v=$((_cg1 / 1024))
+                    [ "$_v" -gt 0 ] && { [ "$_mem_kb" -eq 0 ] || [ "$_v" -lt "$_mem_kb" ]; } && _mem_kb="$_v"
+                fi
+                ;;
         esac
     fi
     if [ -r /proc/meminfo ]; then
@@ -774,7 +813,32 @@ done
 
 istore_msg "========================================================================"
 if [ "$_WAIT_ALIVE" -eq 1 ]; then
+    _PANEL_IP=""
+    if command -v uci >/dev/null 2>&1; then
+        _UCI_LAN_IP=$(uci -q get network.lan.ipaddr 2>/dev/null | awk '{print $1}' | cut -d/ -f1 || true)
+        case "$_UCI_LAN_IP" in
+            [0-9]*.[0-9]*.[0-9]*.[0-9]*) _PANEL_IP="$_UCI_LAN_IP" ;;
+        esac
+    fi
+    if [ -z "$_PANEL_IP" ] && command -v ip >/dev/null 2>&1; then
+        _BRLAN_IP=$(ip -4 addr show br-lan 2>/dev/null | awk '/inet /{print $2}' | cut -d/ -f1 | head -n 1 || true)
+        case "$_BRLAN_IP" in
+            [0-9]*.[0-9]*.[0-9]*.[0-9]*) _PANEL_IP="$_BRLAN_IP" ;;
+        esac
+    fi
+    if [ -z "$_PANEL_IP" ] && command -v ip >/dev/null 2>&1; then
+        _DEF_IF=$(ip route show default 2>/dev/null | awk '{for(i=1;i<=NF;i++)if($i=="dev"){print $(i+1);exit}}' || true)
+        case "$_DEF_IF" in
+            ""|usb*|wwan*|rndis*|ecm*|ppp*) ;;
+            *) _PANEL_IP=$(ip -4 addr show "$_DEF_IF" 2>/dev/null | awk '/inet /{print $2}' | cut -d/ -f1 | head -n 1 || true) ;;
+        esac
+    fi
     istore_msg "CubeX ${CUBEX_RUN_VERSION} installed and running on :${APP_PORT}"
+    if [ -n "$_PANEL_IP" ]; then
+        istore_msg "  Console URL : http://${_PANEL_IP}:${APP_PORT}/"
+    else
+        istore_msg "  Console URL : http://<路由器LAN管理IP>:${APP_PORT}/"
+    fi
     istore_msg "  Install Dir : ${INSTALL_DIR}"
     istore_msg "  procd Init  : /etc/init.d/cubex (enabled, respawn active)"
     istore_msg "  LuCI Menu   : /usr/share/luci/menu.d/luci-app-cubex.json"

@@ -1153,6 +1153,16 @@ func (c *Client) ApplyBypass(cubexIP string) ([]string, error) {
 		"TYPE":  "data,total",
 		"limit": "0,100",
 	})
+	v4ErrDetail := ""
+	if err4 != nil {
+		v4ErrDetail = strings.TrimSpace(err4.Error())
+	} else if route4Resp == nil {
+		v4ErrDetail = "空响应"
+	} else if !route4Resp.IsSuccess() {
+		v4ErrDetail = strings.TrimSpace(route4Resp.ErrorMessage())
+	} else if len(route4Resp.Payload()) == 0 {
+		v4ErrDetail = "响应数据为空"
+	}
 
 	routeHandledV4 := false
 	if err4 == nil && route4Resp.IsSuccess() && len(route4Resp.Payload()) > 0 {
@@ -1267,7 +1277,18 @@ func (c *Client) ApplyBypass(cubexIP string) ([]string, error) {
 			"limit": "0,100",
 		})
 		if err != nil {
-			return nil, fmt.Errorf("查询爱快静态路由失败: %w", err)
+			v3ErrDetail := strings.TrimSpace(err.Error())
+			if v4ErrDetail != "" {
+				return nil, fmt.Errorf("查询爱快静态路由失败（static_rt: %s；route_static: %s）", v4ErrDetail, v3ErrDetail)
+			}
+			return nil, fmt.Errorf("查询爱快静态路由失败（route_static: %s）", v3ErrDetail)
+		}
+		if routeResp != nil && !routeResp.IsSuccess() {
+			v3ErrDetail := strings.TrimSpace(routeResp.ErrorMessage())
+			if v4ErrDetail != "" {
+				return nil, fmt.Errorf("查询爱快静态路由失败（static_rt: %s；route_static: %s）", v4ErrDetail, v3ErrDetail)
+			}
+			return nil, fmt.Errorf("查询爱快静态路由失败（route_static: %s）", v3ErrDetail)
 		}
 
 		var rData struct {

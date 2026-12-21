@@ -248,6 +248,30 @@ func (p *BandwidthProber) PeekCache(cacheKey string) (*BandwidthResult, bool) {
 	return nil, false
 }
 
+// LatestCachedSummary returns the most recent fresh cached bandwidth result without network I/O.
+func (p *BandwidthProber) LatestCachedSummary() (mbps float64, node string, ok bool) {
+	if p == nil {
+		return 0, "", false
+	}
+	p.mu.RLock()
+	defer p.mu.RUnlock()
+	var best *BandwidthResult
+	for k, v := range p.cache {
+		if time.Since(v.TestedAt) >= p.cfg.CacheTTL || v.ThroughputMbps <= 0 {
+			continue
+		}
+		if best == nil || v.TestedAt.After(best.TestedAt) {
+			cp := v
+			best = &cp
+			node = k
+		}
+	}
+	if best == nil {
+		return 0, "", false
+	}
+	return best.ThroughputMbps, node, true
+}
+
 // GetDailyUsage returns current usage and remaining quota in bytes.
 func (p *BandwidthProber) GetDailyUsage() (used int64, limit int64) {
 	p.mu.Lock()

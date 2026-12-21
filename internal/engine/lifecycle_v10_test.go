@@ -398,11 +398,11 @@ func TestPhase5_RealDualCoreFourRoundtripHotSwapAndLKGRollback(t *testing.T) {
 		prevPID = curPID
 	}
 	t.Logf("Verified real dual-core 2-roundtrip hot-swap: Mihomo=%s, sing-box=%s", mhVer, sbVer)
-	if config.DefaultSingBoxVersion != "v1.14.9" {
-		t.Fatalf("DefaultSingBoxVersion = %q, want v1.14.9", config.DefaultSingBoxVersion)
+	if config.DefaultSingBoxVersion != "v1.14.10" {
+		t.Fatalf("DefaultSingBoxVersion = %q, want v1.14.10", config.DefaultSingBoxVersion)
 	}
-	if !strings.Contains(sbVer, "1.14.9") {
-		t.Fatalf("expected real sing-box Clash API version to contain 1.14.9, got %q", sbVer)
+	if !strings.Contains(sbVer, "1.14.10") {
+		t.Fatalf("expected real sing-box Clash API version to contain 1.14.10, got %q", sbVer)
 	}
 
 	// 3A. Fault Injection #1 (Pre-flight dry-run on real mihomo.exe -t catches corrupt config & restores LKG IR without dropping active core)

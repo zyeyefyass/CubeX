@@ -81,8 +81,15 @@ func (s *Server) RegisterRoutes(mux *http.ServeMux) {
 				panelPort = p
 			}
 		}
-		doc := diagnostics.RunDoctorCardWithWorkDir(r.Context(), detectOutboundIP(), panelPort, "198.18.0.0/15", s.workDir)
 		activeCore := string(s.engMgr.GetActiveEngine())
+		mbps, nodeName, hasSpeed := s.ensureBandwidthProber().LatestCachedSummary()
+		doc := diagnostics.RunDoctorCardWithOptions(r.Context(), detectOutboundIP(), panelPort, "198.18.0.0/15", s.workDir, diagnostics.DoctorOptions{
+			ActiveCoreAlive: s.engMgr.IsCoreReady(),
+			ActiveCoreName:  activeCore,
+			CachedMbps:      mbps,
+			CachedNode:      nodeName,
+			HasCachedSpeed:  hasSpeed,
+		})
 		_ = json.NewEncoder(w).Encode(map[string]any{
 			"code": 0,
 			"data": map[string]any{

@@ -35,21 +35,45 @@ type CheckItemStatus struct {
 	AutoFixable bool   `json:"auto_fixable,omitempty"`
 }
 
+// DoctorStageSummary summarizes one stage of the 5-stage minimal diagnostic pipeline.
+type DoctorStageSummary struct {
+	Stage   int    `json:"stage"`
+	ID      string `json:"id"`
+	Title   string `json:"title"`
+	Passed  bool   `json:"passed"`
+	Summary string `json:"summary"`
+}
+
+// DoctorOptions supplies optional read-only runtime telemetry (never triggers active speed tests).
+type DoctorOptions struct {
+	ActiveCoreAlive bool
+	ActiveCoreName  string
+	CachedMbps      float64
+	CachedNode      string
+	HasCachedSpeed  bool
+}
+
 // DoctorCardReport aggregates environment diagnostics for desensitized export.
 type DoctorCardReport struct {
-	GeneratedAt  time.Time         `json:"generated_at"`
-	DetectedArch string            `json:"detected_arch"`
-	CubeXHostIP  string            `json:"cubex_host_ip"`
-	ControlPort  int               `json:"control_port"`
-	FakeIPSubnet string            `json:"fake_ip_subnet"`
-	AllReady     bool              `json:"all_ready"`
-	Checks       []CheckItemStatus `json:"checks"`
+	GeneratedAt   time.Time            `json:"generated_at"`
+	DetectedArch  string               `json:"detected_arch"`
+	CubeXHostIP   string               `json:"cubex_host_ip"`
+	ControlPort   int                  `json:"control_port"`
+	FakeIPSubnet  string               `json:"fake_ip_subnet"`
+	AllReady      bool                 `json:"all_ready"`
+	SummaryStages []DoctorStageSummary `json:"summary_stages,omitempty"`
+	Checks        []CheckItemStatus    `json:"checks"`
 }
 
 // RunDoctorCardWithWorkDir runs non-intrusive environment checks and builds a desensitized diagnostic report.
 func RunDoctorCardWithWorkDir(ctx context.Context, hostIP string, controlPort int, fakeIPSubnet, workDir string) *DoctorCardReport {
+	return RunDoctorCardWithOptions(ctx, hostIP, controlPort, fakeIPSubnet, workDir, DoctorOptions{})
+}
+
+// RunDoctorCardWithOptions builds a diagnostic report with optional read-only cached telemetry.
+func RunDoctorCardWithOptions(ctx context.Context, hostIP string, controlPort int, fakeIPSubnet, workDir string, opts DoctorOptions) *DoctorCardReport {
+	topo := netenv.DetectHostTopology("", "")
 	if hostIP == "" {
-		topo := netenv.DetectHostTopology("", "")
 		if topo.LocalIP != "" {
 			hostIP = topo.LocalIP
 		} else {
@@ -72,14 +96,17 @@ func RunDoctorCardWithWorkDir(ctx context.Context, hostIP string, controlPort in
 	checks = append(checks, coreCheck)
 	checks = append(checks, checkNftablesSupport())
 	checks = append(checks, checkIPv6PMTUClamp())
-	checks = append(checks, checkResolvConfSelfLoop(hostIP))
+	resolvCheck := checkResolvConfSelfLoop(hostIP)
+	checks = append(checks, resolvCheck)
 	persistCheck := checkPersistMount(workDir)
 	checks = append(checks, persistCheck)
-	checks = append(checks, checkDomesticVsProxyConnectivityWithWorkDir(ctx, workDir))
+	connCheck := checkDomesticVsProxyConnectivityWithWorkDir(ctx, workDir)
+	checks = append(checks, connCheck)
 	checks = append(checks, checkHostIPForward())
 	checks = append(checks, checkHostRPFilter(ctx))
 	checks = append(checks, checkHostNatPostroutingMasquerade(ctx))
-	checks = append(checks, checkPort53Listener(ctx))
+	port53Check := checkPort53Listener(ctx)
+	checks = append(checks, port53Check)
 	checks = append(checks, checkOpenWrtFW4ForwardWithDeps(ctx, currentOpenWrtFW4Deps()))
 	checks = append(checks, checkCARootCerts())
 	checks = append(checks, checkDiskFreeSpace(workDir))
@@ -89,15 +116,60 @@ func RunDoctorCardWithWorkDir(ctx context.Context, hostIP string, controlPort in
 		}
 	}
 
-	return &DoctorCardReport{
-		GeneratedAt:  time.Now(),
-		DetectedArch: runtime.GOARCH,
-		CubeXHostIP:  hostIP,
-		ControlPort:  controlPort,
-		FakeIPSubnet: fakeIPSubnet,
-		AllReady:     tunCheck.Passed && capCheck.Passed && persistCheck.Passed && coreCheck.Passed,
-		Checks:       checks,
+	gwCheckPassed, gwSummary := probeGatewayReachableShort(ctx, topo)
+	coreStagePassed := coreCheck.Passed
+	coreStageSummary := coreCheck.Detail
+	if opts.ActiveCoreName != "" {
+		if opts.ActiveCoreAlive {
+			coreStagePassed = true
+			coreStageSummary = fmt.Sprintf("活跃引擎 %s 运行正常", opts.ActiveCoreName)
+		} else {
+			coreStagePassed = false
+			coreStageSummary = fmt.Sprintf("活跃引擎 %s 未运行或失联", opts.ActiveCoreName)
+		}
 	}
+	stage5Summary := connCheck.Detail
+	if opts.HasCachedSpeed && opts.CachedMbps > 0 {
+		stage5Summary = fmt.Sprintf("%s | 最近缓存测速 %.1f Mbps", connCheck.Detail, opts.CachedMbps)
+	}
+	summaryStages := []DoctorStageSummary{
+		{Stage: 1, ID: "gateway_reachable", Title: "主路由网关可达性", Passed: gwCheckPassed, Summary: gwSummary},
+		{Stage: 2, ID: "port_53_ownership", Title: "本地 53 端口归属", Passed: port53Check.Passed, Summary: port53Check.Detail},
+		{Stage: 3, ID: "dual_core_alive", Title: "双核进程存活", Passed: coreStagePassed, Summary: coreStageSummary},
+		{Stage: 4, ID: "dns_zero_pollution", Title: "国内外 DNS 零污染", Passed: resolvCheck.Passed, Summary: resolvCheck.Detail},
+		{Stage: 5, ID: "proxy_latency_throughput", Title: "代理出口延迟与吞吐", Passed: connCheck.Passed, Summary: stage5Summary},
+	}
+
+	return &DoctorCardReport{
+		GeneratedAt:   time.Now(),
+		DetectedArch:  runtime.GOARCH,
+		CubeXHostIP:   hostIP,
+		ControlPort:   controlPort,
+		FakeIPSubnet:  fakeIPSubnet,
+		AllReady:      tunCheck.Passed && capCheck.Passed && persistCheck.Passed && coreCheck.Passed,
+		SummaryStages: summaryStages,
+		Checks:        checks,
+	}
+}
+
+func probeGatewayReachableShort(ctx context.Context, topo netenv.HostTopology) (bool, string) {
+	gw := strings.TrimSpace(topo.GatewayIP)
+	if gw == "" {
+		return false, "未探测到默认网关 (default route)"
+	}
+	if topo.CellularWAN {
+		return true, fmt.Sprintf("检测到蜂窝/USB 上联 (%s)，已保护避免误判上联网关", topo.Interface)
+	}
+	// 短超时 <= 800ms：仅探测常见管理/DNS 端口，不阻塞体检卡
+	for _, port := range []string{"53", "80", "443"} {
+		d := net.Dialer{Timeout: 800 * time.Millisecond}
+		conn, err := d.DialContext(ctx, "tcp", net.JoinHostPort(gw, port))
+		if err == nil {
+			_ = conn.Close()
+			return true, fmt.Sprintf("默认网关 %s 可达 (:%s)", gw, port)
+		}
+	}
+	return true, fmt.Sprintf("已识别默认网关 %s（未开放 53/80/443 TCP 或启用防探测）", gw)
 }
 
 func checkCoreBinariesIntegrity(workDir string) CheckItemStatus {
@@ -1056,7 +1128,11 @@ func checkPort53Listener(ctx context.Context) CheckItemStatus {
 			case strings.Contains(c, "systemd-resolved"):
 				rem = append(rem, "【systemd-resolved 冲突】在 /etc/systemd/resolved.conf 设置 DNSStubListener=no 后执行 systemctl restart systemd-resolved")
 			case strings.Contains(c, "dnsmasq"):
-				rem = append(rem, "【dnsmasq 冲突】若与主路由 dnsmasq 共宿主，请在 /etc/dnsmasq.conf 设置 port=0 或改用独立容器 IP")
+				if _, err := os.Stat("/etc/openwrt_release"); err == nil {
+					rem = append(rem, "【OpenWrt dnsmasq 冲突】请勿直接杀进程以免断网，可先查看 uci show dhcp.@dnsmasq[0]，如需让出 :53 请用可逆命令：uci set dhcp.@dnsmasq[0].port='0' && uci commit dhcp && /etc/init.d/dnsmasq restart（推荐优先为 CubeX 使用独立容器 IP）")
+				} else {
+					rem = append(rem, "【dnsmasq 冲突】若与主路由 dnsmasq 共宿主，请在 /etc/dnsmasq.conf 设置 port=0 或改用独立容器 IP")
+				}
 			}
 		}
 		if len(conflictPIDs) > 0 {
@@ -1178,6 +1254,13 @@ func (r *DoctorCardReport) DesensitizedCopy() *DoctorCardReport {
 	}
 	cp := *r
 	cp.CubeXHostIP = ScrubDiagnosticText(r.CubeXHostIP)
+	if len(r.SummaryStages) > 0 {
+		cp.SummaryStages = make([]DoctorStageSummary, len(r.SummaryStages))
+		for i, st := range r.SummaryStages {
+			st.Summary = ScrubDiagnosticText(st.Summary)
+			cp.SummaryStages[i] = st
+		}
+	}
 	if len(r.Checks) > 0 {
 		cp.Checks = make([]CheckItemStatus, len(r.Checks))
 		for i, c := range r.Checks {
@@ -1205,6 +1288,18 @@ func (r *DoctorCardReport) GenerateDesensitizedCard(version string, activeCore s
 	b.WriteString(fmt.Sprintf("| **网关控制端口** | `:%d` |\n", safe.ControlPort))
 	b.WriteString(fmt.Sprintf("| **Fake-IP 回指子网** | `%s` |\n", safe.FakeIPSubnet))
 	b.WriteString(fmt.Sprintf("| **基础环境就绪状态** | `%t` |\n\n", safe.AllReady))
+
+	if len(safe.SummaryStages) > 0 {
+		b.WriteString("#### 五段式极简体检摘要\n\n")
+		for _, st := range safe.SummaryStages {
+			mark := "[PASS]"
+			if !st.Passed {
+				mark = "[WARN]"
+			}
+			b.WriteString(fmt.Sprintf("%d. **%s %s**: %s\n", st.Stage, mark, st.Title, st.Summary))
+		}
+		b.WriteString("\n")
+	}
 
 	b.WriteString("#### 详细健康自检项清单\n\n")
 	for _, c := range safe.Checks {

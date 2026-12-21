@@ -19,6 +19,15 @@ EOF
         exit 1
     fi
     cubex_preflight_check_deps
+    _lin_p53=""
+    if command -v ss >/dev/null 2>&1; then
+        _lin_p53=$(ss -lntup 2>/dev/null | awk '$5 ~ /:53$/ && $0 !~ /mihomo|sing-box|cubexd/ {print; exit}' || true)
+    elif command -v netstat >/dev/null 2>&1; then
+        _lin_p53=$(netstat -lntup 2>/dev/null | awk '$4 ~ /:53$/ && $0 !~ /mihomo|sing-box|cubexd/ {print; exit}' || true)
+    fi
+    if [ -n "$_lin_p53" ]; then
+        msg "${YELLOW}⚠️ [预检提示] 检测到宿主机 :53 端口已被占用 (常见为 systemd-resolved / dnsmasq)，安装不会粗暴终止进程；部署后可在 Web 控制台【环境体检】一键安全切换或改用 :1053。${NC}"
+    fi
 
     detect_target_arch
     msg "${GREEN}🔍 检测到处理器架构: ${BOLD}${TARGET_ARCH}${NC}"

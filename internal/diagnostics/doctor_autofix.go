@@ -624,9 +624,39 @@ func autoFixPort53Listener(ctx context.Context, deps autoFixDeps, hostIP, backup
 		return res
 	}
 
-	// 1. 备份当前 /etc/resolv.conf 与现有 drop-in
+	// 1. 备份当前 /etc/resolv.conf（保留软链目标或原文件内容）与现有 drop-in
+	resolvWasSymlink := false
+	resolvOrigLink := ""
+	var resolvOrigContent []byte
+	if target, lErr := os.Readlink(deps.resolvConfPath); lErr == nil {
+		resolvWasSymlink = true
+		resolvOrigLink = target
+	} else if raw, rErr := os.ReadFile(deps.resolvConfPath); rErr == nil {
+		resolvOrigContent = raw
+	}
+	dropInExisted := false
+	var dropInOrigContent []byte
+	if raw, rErr := os.ReadFile(deps.resolvedDropIn); rErr == nil {
+		dropInExisted = true
+		dropInOrigContent = raw
+	}
 	res.BackupPath = backupFileIfPresent(deps.resolvConfPath, backupDir, "resolv.conf-before-resolved")
 	_ = backupFileIfPresent(deps.resolvedDropIn, backupDir, "99-cubex-resolved")
+
+	rollbackResolved := func() {
+		if dropInExisted {
+			_ = config.WriteFileAtomic(deps.resolvedDropIn, dropInOrigContent, 0644)
+		} else {
+			_ = os.Remove(deps.resolvedDropIn)
+		}
+		if resolvWasSymlink && resolvOrigLink != "" {
+			_ = os.Remove(deps.resolvConfPath)
+			_ = os.Symlink(resolvOrigLink, deps.resolvConfPath)
+		} else if len(resolvOrigContent) > 0 {
+			_ = os.Remove(deps.resolvConfPath)
+			_ = config.WriteFileAtomic(deps.resolvConfPath, resolvOrigContent, 0644)
+		}
+	}
 
 	// 2. 独立写入 /etc/systemd/resolved.conf.d/99-cubex.conf，不修改系统原文件，uninstall --purge 同步清理
 	dropInContent := "# cubex-managed: disable systemd-resolved local stub on 127.0.0.53:53\n[Resolve]\nDNSStubListener=no\n"
@@ -679,10 +709,11 @@ func autoFixPort53Listener(ctx context.Context, deps autoFixDeps, hostIP, backup
 		}
 	}
 
-	// 4. 重载 systemd-resolved 释放 127.0.0.53:53
+	// 4. 重载 systemd-resolved 释放 127.0.0.53:53；失败则立即自动回滚原配置防断网
 	if _, rErr := deps.runCmd(ctx, "systemctl", "restart", "systemd-resolved"); rErr != nil {
+		rollbackResolved()
 		res.Status = "manual_required"
-		res.Message = fmt.Sprintf("已写入 %s 并加固 /etc/resolv.conf，但重启 systemd-resolved 失败（%v），请在宿主机执行：systemctl restart systemd-resolved", deps.resolvedDropIn, rErr)
+		res.Message = fmt.Sprintf("重启 systemd-resolved 失败（%v），已自动回滚 %s 与 %s 原状态以防断网，请在宿主机手动检查后执行：systemctl restart systemd-resolved", rErr, deps.resolvedDropIn, deps.resolvConfPath)
 		res.ManualCommands = []string{"systemctl restart systemd-resolved"}
 		return res
 	}
@@ -690,4 +721,20 @@ func autoFixPort53Listener(ctx context.Context, deps autoFixDeps, hostIP, backup
 	res.Status = "fixed"
 	res.Message = "已写入 /etc/systemd/resolved.conf.d/99-cubex.conf 关闭本地 53 端口占坑，安全切换 /etc/resolv.conf 上游并重启 systemd-resolved（宿主机 DNS 零中断）。"
 	return res
+}
+
+// RestoreDoctorBackup restores a single backed-up configuration file safely (internal helper & tests).
+func RestoreDoctorBackup(backupPath, targetPath string) error {
+	if strings.TrimSpace(backupPath) == "" || strings.TrimSpace(targetPath) == "" {
+		return fmt.Errorf("backupPath and targetPath are required")
+	}
+	raw, err := os.ReadFile(backupPath)
+	if err != nil {
+		return fmt.Errorf("read backup failed: %w", err)
+	}
+	if err := os.MkdirAll(filepath.Dir(targetPath), 0755); err != nil {
+		return fmt.Errorf("ensure target dir failed: %w", err)
+	}
+	_ = os.Remove(targetPath)
+	return config.WriteFileAtomic(targetPath, raw, 0644)
 }

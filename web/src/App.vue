@@ -11117,12 +11117,27 @@ const filteredGeodataFiles = computed(() => {
 const doctorReport = ref(null)
 const doctorBannerDismissed = ref(false)
 const copyingDoctorCard = ref(false)
+const loadingDoctorSummary = ref(false)
 const requiredDoctorAlerts = computed(() => {
   const checks = doctorReport.value?.checks || []
   return checks.filter(c => !c.passed && c.severity === 'REQUIRED')
 })
 
-
+async function fetchDoctorSummary() {
+  if (loadingDoctorSummary.value) return
+  loadingDoctorSummary.value = true
+  try {
+    const res = await apiFetch('/api/v1/doctor/export-card', { timeoutMs: 10000 })
+    const data = await res.json()
+    if (data?.data?.report) {
+      doctorReport.value = data.data.report
+    }
+  } catch (e) {
+    showToast('❌ 获取五段式体检摘要失败: ' + (e?.message || '网络异常'), true)
+  } finally {
+    loadingDoctorSummary.value = false
+  }
+}
 
 async function copyDoctorCard() {
   if (copyingDoctorCard.value) return
@@ -11130,6 +11145,9 @@ async function copyDoctorCard() {
   try {
     const res = await apiFetch('/api/v1/doctor/export-card', { timeoutMs: 10000 })
     const data = await res.json()
+    if (data?.data?.report) {
+      doctorReport.value = data.data.report
+    }
     const md = data?.data?.markdown || JSON.stringify(data?.data?.report || doctorReport.value || {}, null, 2)
     const ok = await copyTextToClipboard(md)
     showToast(ok ? '📋 已复制脱敏诊断报告到剪贴板' : '⚠️ 复制失败，请手动复制', !ok)
@@ -23106,7 +23124,8 @@ let unbindGeekCommandPalette = null
 
 provide('cubexApp', reactive({
   needsAuthUnlock, colorMode, toggleColorMode, showToast, isBackendOnline, checkBackendHeartbeat, activeEngine, adblockStats, addFakeIpFilter, addWhitelistItem, aiActionResult, aiActions, aiConfig, aiLoading, aiPresetQuestions, aiPrompt, aiProviders, aiReply, authState, batchAddingNodes, batchImportingSubs, batchNodeText, batchSubText, chaosDrillReport, chaosReportModal, checkHostUpgrade, checkingGeoUpgrade, checkingHostUpgrade, cleanActionLabelMap, cleaningRosFirewall, clearSystemLogs, closeHostPreviewModal, closePortableExportModal, confirmSystemReboot, copyDiagnosticMarkdown, copyText, coreUpgradeFrozen, coreUpgradeLog, creatingGithubIssue, customNodes, deleteDnsRewriteRule, deleteNode, deleteSourceItem, deleteSubscription, diagnosticModal, displayedLogs, dnsBlockedLastY, dnsBlockedPath, dnsFilterStats, dnsLatencyLastY, dnsLatencyPath, dnsQueryLastY, dnsQueryPath, dnsRewriteConfig, editingDnsRewriteRule, editingRuleSource, executeAIAction, executeHostUpgrade, executingAIActionId, executingHostUpgrade, executionModal, exportBackup, exportingBackup, fakeIpBuiltinCount, fakeIpBuiltinEnabled, fakeIpFilters, fakeIpLoading, fetchDnsFilterStats, fetchRouterHardware, fetchSystemLogs, filterConfig, filteredGeodataFiles, formatExpire, geoAutoUpdateEnabled, geoUpdateLog, geodataFilterCategory, geodataFilterEngine, geodataLastUpdateText, geodataSearchQuery, geodataStatus, formatNodeDelayLabel, getNodeDelayClass, getNodeDelayTooltip, getSubRegions, hasAnyUpdate, healingSteps, hostBadge, hostConfig, hostInfo, hostLastExecution, hostPreviewModal, portableExportModal, openPortableExportModal, rotatePortableSubToken, togglePortableSubEnabled, hostUpgradeDetails, hostUpgradeResult, localRuntimeDisplay, importBackup, importingBackup, inspectAndCleanReapplyRos, ir, isHotRestarting, isIKuai, isOpenWrt, isProbingAll, isRouterOS, isSubDrawerExpanded, isUpdatingSource, lockConsoleNow, logContainerRef, logFilterLevel, logFilterModule, logSearchQuery, minimalGroupsBusy, newFakeIpInput, newWhitelistDomain, openAddDnsRewriteModal, openAddSourceModal, openEditDnsRewriteModal, openEditSourceModal, openGitHubIssuePrompt, openHostPreviewModal, openProbeModal, openSourcePreview, openSubRollbackDialog, openUpgradeModal, onHostPlatformChange, panelUpgradeLog, parsedBatchNodes, parsedBatchSubs, previewingSource, probeAllFourDimensions, probeChecked, probeLastTime, refreshSourceItem, removeFakeIpFilter, removeWhitelistItem, resetDnsRewriteDefaults, routerHW, routerHWMemoryDisplay, runSecurityAudit, runSubSpeedTest, saveAIConfig, saveDnsRewriteRule, saveFilterAutoUpdate, saveRuleSource, savingAndLinkingHost, savingAndLinkingStage, securityAudit, selectAIProvider, sendAIChat, setNodeAsPrimaryOutbound, showAISettingsModal, showAuthManageModal, showDnsRewriteModal, showImportModal, showLogsModal, showGuideModal, lastSpeedTestErrorSummary, showProbeModal, showGeodataDetailModal, showRuleSourceModal, showSourcePreviewModal, saveCredentialsAndLinkHost, SUB_ERR_LABELS, subBatchFailures, subHealthMap, subMetaMap, subModalTab, subNodesMap, subQuotaMap, subSnapshotCounts, subSpeedTesting, submitBatchNodes, submitBatchSubs, systemOverview, systemStatus, toggleCoreUpgradeFreeze, toggleDnsRewriteMaster, toggleDnsRewriteRule, toggleFakeIpBuiltin, toggleFilterMaster, toggleGeoAutoUpdate, toggleMinimalGroups, toggleSourceItem, toggleSubAutoUpdate, toggleSubDrawer, toggleSubscription, triggerFastSelfHeal, triggerHotRestart, triggerWANHeal, triggerQuickAIPrompt, updateAllSubscriptions, updateDetailText, updateGeoData, updateSubscription, updateSummaryText, updatingGeo, upgradeCore, upgradePanel, upgradingCoreMihomo, upgradingCoreSingbox, upgradingPanel, uploadToGithubIssue, withdrawHostBypass, withdrawingHostBypass, manualSelectedNodeName, toggleNodeDisabled, savingTunStack, saveTunStackSetting,
-  storageReport, storageLoading, cleaningStorage, storageLastResult, fetchStorageReport, cleanSafeStorage
+  storageReport, storageLoading, cleaningStorage, storageLastResult, fetchStorageReport, cleanSafeStorage,
+  doctorReport, loadingDoctorSummary, copyingDoctorCard, fetchDoctorSummary, copyDoctorCard
 }))
 
 const commitConfirmBanner = ref(null)

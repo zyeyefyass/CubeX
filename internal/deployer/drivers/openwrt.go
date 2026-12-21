@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strings"
 
 	"github.com/zyeyefyass/CubeX/internal/config"
 	"github.com/zyeyefyass/CubeX/internal/deployer"
@@ -79,7 +80,11 @@ func (d *OpenWrtDriver) Platform() deployer.PlatformType {
 
 func (d *OpenWrtDriver) resolveTargets(spec deployer.TargetSpec) (openwrt.Config, string) {
 	topo := netenv.DetectHostTopology("", "")
-	hostAddr := firstNonEmpty(spec.Host, spec.GatewayIP, topo.GatewayIP)
+	hostAddr := firstNonEmpty(spec.Host, spec.GatewayIP)
+	// Issue #28: OpenWrt 蜂窝/USB 上联拓扑下禁止把默认路由蜂窝网关误当成 SSH 主路由管理地址
+	if hostAddr == "" && !topo.CellularWAN {
+		hostAddr = topo.GatewayIP
+	}
 	port := spec.Port
 	if port <= 0 {
 		port = 22
@@ -90,7 +95,10 @@ func (d *OpenWrtDriver) resolveTargets(spec deployer.TargetSpec) (openwrt.Config
 		User:     firstNonEmpty(spec.Username, "root"),
 		Password: spec.Password,
 	}
-	cubexIP := firstNonEmpty(spec.ContainerIP, topo.LocalIP)
+	cubexIP := firstNonEmpty(spec.ContainerIP, topo.LANBridgeIP, topo.LocalIP)
+	if spec.ContainerIP == "" && topo.CellularWAN {
+		cubexIP = topo.LANBridgeIP
+	}
 	return cfg, cubexIP
 }
 
@@ -98,12 +106,23 @@ func (d *OpenWrtDriver) Preflight(ctx context.Context, spec deployer.TargetSpec)
 	report := &deployer.PreflightReport{Platform: deployer.PlatformOpenWrt}
 	cfg, cubexIP := d.resolveTargets(spec)
 	if cfg.Host == "" {
+		topo := netenv.DetectHostTopology("", "")
+		summary := "请输入 OpenWrt / iStoreOS 路由器的管理 IP"
+		rem := "支持 SSH (端口 22) 或 ubus HTTP (端口 80) 连接。"
+		if topo.CellularWAN {
+			summary = fmt.Sprintf("检测到 OpenWrt 蜂窝/USB 上联 (%s)，已拦截自动探测默认网关以免误连上联网卡", topo.Interface)
+			if topo.LANBridgeIP != "" {
+				rem = fmt.Sprintf("请手动填写 br-lan 管理 IP（检测到 %s）并确认 SSH 端口。", topo.LANBridgeIP)
+			} else {
+				rem = "请手动填写路由器 br-lan 管理 IP 并确认 SSH 端口。"
+			}
+		}
 		report.Checks = append(report.Checks, deployer.PreflightCheckItem{
 			ID:          "openwrt_host",
 			Title:       "OpenWrt / iStoreOS 地址",
 			Severity:    deployer.SeverityBlocker,
-			Summary:     "请输入 OpenWrt / iStoreOS 路由器的管理 IP",
-			Remediation: "支持 SSH (端口 22) 或 ubus HTTP (端口 80) 连接。",
+			Summary:     summary,
+			Remediation: rem,
 		})
 		return report, nil
 	}
@@ -232,6 +251,13 @@ func (d *OpenWrtDriver) Rollback(ctx context.Context, spec deployer.TargetSpec, 
 	}
 	if cfg.Host == "" {
 		return nil
+	}
+	// Issue #28: Rollback 安全护栏——未记录显式 openwrt_host 且当前处于蜂窝/USB 上联拓扑时拒绝盲退
+	if spec.Host == "" && spec.GatewayIP == "" && (receipt == nil || strings.TrimSpace(receipt.Metadata["openwrt_host"]) == "") {
+		if topo := netenv.DetectHostTopology("", ""); topo.CellularWAN {
+			sink.Logf("warn", "检测到 OpenWrt 蜂窝/USB 上联拓扑且无显式管理 IP 记录，已安全跳过自动回滚。")
+			return nil
+		}
 	}
 	fallbackDNS := "/"
 	parts := config.GlobalRuntimeSpec.FallbackDNS

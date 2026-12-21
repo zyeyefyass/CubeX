@@ -18,7 +18,7 @@ const (
 	DefaultFakeIPRange   = "198.18.0.0/15"
 	DefaultFakeIPv6Range = "fc00::/18"
 
-	DefaultSingBoxVersion = "v1.14.9"
+	DefaultSingBoxVersion = "v1.14.10"
 	DefaultMihomoVersion  = "v1.19.35"
 )
 

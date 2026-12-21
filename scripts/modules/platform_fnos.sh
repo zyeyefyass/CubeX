@@ -18,6 +18,17 @@ run_platform_fnos() {
     detect_target_arch
     cubex_preflight_check_deps
     _fnos_port="${PORT:-${CUBEX_PORT:-2026}}"
+    if ! docker ps -a --format '{{.Names}}' | grep -Eq '^cubex$'; then
+        _fnos_port_busy=0
+        if command -v ss >/dev/null 2>&1 && ss -ltn 2>/dev/null | awk '{print $4}' | grep -Eq ":${_fnos_port}$"; then
+            _fnos_port_busy=1
+        elif command -v netstat >/dev/null 2>&1 && netstat -ltn 2>/dev/null | awk '{print $4}' | grep -Eq ":${_fnos_port}$"; then
+            _fnos_port_busy=1
+        fi
+        if [ "$_fnos_port_busy" -eq 1 ]; then
+            msg "${YELLOW}⚠️ 检测到宿主端口 :${_fnos_port} 已被其他进程占用！可通过 PORT=<端口> 避让（例如 PORT=2028），避免与飞牛服务冲突。${NC}"
+        fi
+    fi
 
     _fnos_def_route=$(ip route show default 2>/dev/null | head -n 1 || true)
     _fnos_gw=$(printf '%s\n' "$_fnos_def_route" | awk '{print $3}' || true)

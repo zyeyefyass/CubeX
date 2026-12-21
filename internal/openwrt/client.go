@@ -611,6 +611,11 @@ uci commit dhcp
 
 	script := fmt.Sprintf(`
 set -e
+# 0. Mandatory OpenWrt capability pre-probe (prevents blind EOF on non-UCI firmware)
+if ! command -v uci >/dev/null 2>&1; then
+    echo "CUBEX_ERR_NO_UCI: 目标系统缺少 uci 命令，可能不是标准 OpenWrt / iStoreOS / ImmortalWrt 固件（例如老毛子 Padavan 或原厂闭源系统）" >&2
+    exit 127
+fi
 # 1. Fake-IP 198.18.0.0/15 Return Route via CubeX Gateway (Instant Kernel Route + UCI Boot Persist)
 ip route replace 198.18.0.0/15 via %[1]s 2>/dev/null || true
 if ip link show macvlan-shim >/dev/null 2>&1; then
@@ -771,6 +776,13 @@ chmod +x /etc/init.d/cubex-watchdog
 
 	out, err := c.runSSHCommand(script)
 	if err != nil {
+		lowOut := strings.TrimSpace(out)
+		if strings.Contains(lowOut, "CUBEX_ERR_NO_UCI") {
+			return nil, fmt.Errorf("目标系统缺少 uci 命令，非标准 OpenWrt / iStoreOS / ImmortalWrt 固件（如老毛子 Padavan / 原厂定制固件），已终止自动下发以防断网")
+		}
+		if strings.Contains(err.Error(), "EOF") && lowOut == "" {
+			return nil, fmt.Errorf("OpenWrt SSH 远程执行异常中断（EOF，无输出）：请确认目标为标准 OpenWrt / ImmortalWrt 固件且 Dropbear SSH 允许执行多行脚本，或改用纯旁路模式手动配置静态路由")
+		}
 		return nil, fmt.Errorf("ApplyBypass failed on OpenWrt: %w (%s)", err, out)
 	}
 

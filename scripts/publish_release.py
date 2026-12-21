@@ -66,15 +66,15 @@ TAG = get_tag()
 
 RELEASE_TITLE = f"CubeX {TAG}"
 
-RELEASE_BODY = f"""## CubeX {TAG} 双核对称全局出站、分组规则开关、Telegram 官方裸 IP 回指与安全磁盘瘦身
+RELEASE_BODY = f"""## CubeX {TAG} 双核对齐 sing-box v1.14.10、OpenWrt 蜂窝上联免手配识别、幂等 dnsmasq 备份与五段式环境体检
 
-本次更新重点打通双核对称「全局出站 (`global`)」三态模式切换与节点卡片防拥挤重构，新增分流规则分组独立启停开关，在 RouterOS / 爱快 / OpenWrt 三端原生接入 Telegram 官方 9 段裸 IP 回指与 `fw4` 跨区放行，并上线小磁盘安全白名单瘦身自愈与日志分级降噪，老用户可在控制台直接在线升级。
+本次更新同步对齐 `sing-box v1.14.10` × `Mihomo v1.19.35` 稳定双核并严检规则动作兼容，修复 OpenWrt 蜂窝/`usb0` 上联拓扑误判管理地址问题（Issue #28），加固 OpenWrt `dnsmasq` 首次幂等备份与多值列表卸载精确还原、`cubex_tg_*` 枚举清理与 `systemd-resolved` 失败事务回滚，并上线默认折叠五段式极简体检摘要及跨平台安装前置探针，老用户可在控制台直接在线升级。
 
 ### 本版更新重点
-* **双核对称「全局出站 (`global`)」三态模式切换与节点卡片三层防拥挤重构**：顶部支持 `智能分流 / 全局出站 / 临时直通` 三态切换与指定全局出口选择；`Mihomo` 与 `sing-box` 在全局模式下严格保持内网 CIDR、引导 DNS（含国内 DNS 冗余）与控制面直连防自环；节点卡片重构为三层解耦排版，多端窄屏操作零挤压。
-* **业务与内置分流规则分组独立启停开关**：应用分流页面为各规则分组新增一键启停开关（支持旁路特定分组规则顺延默认分流，自动剪裁未用规则集），并与广告拦截总开关双向同步。
-* **三大主路由原生支持 Telegram 官方 9 段裸 IP 静态回指与 `fw4` 跨区放行**：RouterOS / 爱快 iKuai / OpenWrt 对称默认下发 Telegram 官方 CIDR 静态回指，OpenWrt 同步按 `name='lan'` 精准放行 `fw4` 转发与流加速豁免（支持联动前只读预览与一键 100% 精准撤回），彻底解决旁路模式下 TG 原生客户端直连裸 IP 转圈卡死问题。
-* **小磁盘 LXC 安全白名单一键瘦身自愈、国内 DNS 冗余与日志降噪**：支持磁盘占用诊断条与白名单一键瘦身（仅清理超额旧备份、残余升级包、APK 缓存与原地截断大日志，绝不删除活跃数据库及 `-wal`）；补充国内引导 DNS 冗余抗丢包，并将后台 `urltest` 超时与启动过渡期瞬态 DNS 超时分级降噪为 `WARN`。
+* **双核稳定基线对齐 `sing-box v1.14.10` × `Mihomo v1.19.35`**：内置三架构 `sing-box` 升级至 `v1.14.10`（`Mihomo` 保持 `v1.19.35`，不包含任何 `v1.15` 实验字段），补齐 `route/dns rule actions` 严格键校验并覆盖 5 大场景零报错、零弃用告警。
+* **OpenWrt `usb0` / 蜂窝上联拓扑免手配自动识别 `br-lan`（修复 Issue #28）**：满足 OpenWrt 本机且默认路由为 `usb*/wwan*/rndis*/ecm*/ppp*` 兼存在 `br-lan` 时，免手配环境变量自动选用活跃 `br-lan` IPv4 作为管理地址并优先打印 LAN 控制台链接，拦截部署/回滚误连蜂窝上游网关。
+* **OpenWrt `:53` / `dnsmasq` 幂等备份还原、精确 TG 清理与五段式体检**：首次安装幂等备份 `dnsmasq` 原值防升级覆写，卸载时对多值列表（`rebind_domain`/`server`/`dhcp_option`）逐条 `uci add_list` 精确还原；`cubex_tg_*` 改用 `uci -q show` 精确枚举删除；`systemd-resolved` 重启失败自动回滚；控制面新增默认折叠「五段式极简环境体检摘要」（短超时探测、零主动拉流测速）。
+* **跨平台安装探针与报错透传加固**：非 OpenWrt 固件 `ApplyBypass` 前强制执行 `command -v uci` 探针消除晦涩 `EOF () ()`；爱快静态路由合并透传 `static_rt` 与 `route_static` 双轮真实报错；补齐飞牛/Linux/iStoreOS 安装期端口与默认路由预检、`cgroups v1` 兜底及 Telegram 旁路 3 点排查指引。
 
 ---
 
