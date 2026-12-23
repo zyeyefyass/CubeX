@@ -66,15 +66,15 @@ TAG = get_tag()
 
 RELEASE_TITLE = f"CubeX {TAG}"
 
-RELEASE_BODY = f"""## CubeX {TAG} 双核对齐 sing-box v1.14.10、OpenWrt 蜂窝上联免手配识别、幂等 dnsmasq 备份与五段式环境体检
+RELEASE_BODY = f"""## CubeX {TAG} RouterOS 防误删、12.25MB 无损瘦身、域名/连接反查显微镜与 sing-box v1.14.11
 
-本次更新同步对齐 `sing-box v1.14.10` × `Mihomo v1.19.35` 稳定双核并严检规则动作兼容，修复 OpenWrt 蜂窝/`usb0` 上联拓扑误判管理地址问题（Issue #28），加固 OpenWrt `dnsmasq` 首次幂等备份与多值列表卸载精确还原、`cubex_tg_*` 枚举清理与 `systemd-resolved` 失败事务回滚，并上线默认折叠五段式极简体检摘要及跨平台安装前置探针，老用户可在控制台直接在线升级。
+本次更新彻底收紧 RouterOS 清理归属逻辑以杜绝误删用户自建隧道接口/地址/防火墙（Issue #29）并内置 15 项 DDNS 真实 IP 白名单，通过无损瘦身将 `cubexd-linux-amd64` 体积压降至 `12.25 MiB`，上线应用分流「连接与域名反查」排障显微镜及一键纠偏，并同步对齐 `sing-box v1.14.11` × `Mihomo v1.19.35` 稳定双核与低配峰值内存优化，老用户可在控制台直接在线升级。
 
 ### 本版更新重点
-* **双核稳定基线对齐 `sing-box v1.14.10` × `Mihomo v1.19.35`**：内置三架构 `sing-box` 升级至 `v1.14.10`（`Mihomo` 保持 `v1.19.35`，不包含任何 `v1.15` 实验字段），补齐 `route/dns rule actions` 严格键校验并覆盖 5 大场景零报错、零弃用告警。
-* **OpenWrt `usb0` / 蜂窝上联拓扑免手配自动识别 `br-lan`（修复 Issue #28）**：满足 OpenWrt 本机且默认路由为 `usb*/wwan*/rndis*/ecm*/ppp*` 兼存在 `br-lan` 时，免手配环境变量自动选用活跃 `br-lan` IPv4 作为管理地址并优先打印 LAN 控制台链接，拦截部署/回滚误连蜂窝上游网关。
-* **OpenWrt `:53` / `dnsmasq` 幂等备份还原、精确 TG 清理与五段式体检**：首次安装幂等备份 `dnsmasq` 原值防升级覆写，卸载时对多值列表（`rebind_domain`/`server`/`dhcp_option`）逐条 `uci add_list` 精确还原；`cubex_tg_*` 改用 `uci -q show` 精确枚举删除；`systemd-resolved` 重启失败自动回滚；控制面新增默认折叠「五段式极简环境体检摘要」（短超时探测、零主动拉流测速）。
-* **跨平台安装探针与报错透传加固**：非 OpenWrt 固件 `ApplyBypass` 前强制执行 `command -v uci` 探针消除晦涩 `EOF () ()`；爱快静态路由合并透传 `static_rt` 与 `route_static` 双轮真实报错；补齐飞牛/Linux/iStoreOS 安装期端口与默认路由预检、`cgroups v1` 兜底及 Telegram 旁路 3 点排查指引。
+* **RouterOS 严格归属清理防误删与 15 项 DDNS Fake-IP 白名单（修复 Issue #29）**：彻底移除基于宽泛名称、端口或私网段的盲删清理逻辑，全量审计全部 RouterOS 清理操作并统一限定仅按 CubeX 专属标识注释精确维护自身规则，绝不触碰用户自建隧道接口、IP 地址与防火墙规则；同步内置 15 项主流 DDNS 真实 IP 白名单，保障内网远程解析稳定直出。
+* **二进制深度无损瘦身与体积扩容**：启用非内联瘦身编译与官方标准库精简构建标签，抽离双核重复业务规则表与精简冗长脚本模板，`cubexd-linux-amd64` 体积压降至 `12.25 MiB`（较上版净降 `856 KiB`，零第三方新增依赖、零加壳压缩），三架构同步大幅减重。
+* **域名与实时连接「一秒反查与一键纠偏」排障显微镜**：应用分流页新增原生 `<dialog>` 排障显微镜弹窗，支持实时查看活跃连接（含 Fake-IP 标识、命中规则与实际出口，可见态 3 秒轮询、关闭即停）与域名规则反查（明确区分显式规则/覆盖与内核内置规则集匹配），并提供「设为直连 / 设为走代理 / 移出广告拦截」带防注入校验的一键纠偏。
+* **双核对齐 `sing-box v1.14.11`、`.run` 缺核引导与低配稳态加固**：内置三架构 `sing-box` 升级至 `v1.14.11`（`Mihomo` 维持 `v1.19.35`，修复 Fake-IP `HTTPS/SVCB` DNS 兼容，不含 `v1.15` 实验字段）；补齐 `.run` 与控制台防首帧误闪的缺核提示及手动上传路径引导、Padavan 静态路由提示与 Debian 13 适配校验；优化低内存/多节点场景启动峰值内存（`520` 节点实测 `VmHWM` 降至 `47.38 MiB`）与并发单测稳定性。
 
 ---
 

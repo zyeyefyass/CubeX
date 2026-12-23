@@ -2394,40 +2394,7 @@ func BuildMihomoWithSlot(ir *schema.ConfigIR, slot *SlotCompileOptions) ([]byte,
 
 	// 2b. High-Speed Business Service Rules (Native Domain-Suffix + MRS-first with GEOSITE fallback only when MRS absent)
 
-	bizRules := []struct {
-		group string
-
-		suffixes []string
-
-		geosite string
-
-		mrsTag string
-	}{
-
-		{"AI", []string{"openai.com", "chatgpt.com", "anthropic.com", "claude.ai", "claude.com", "claudecdn.com", "claudecontent.com", "oaistatic.com", "oaiusercontent.com", "sora.com", "perplexity.ai", "x.ai", "grok.com", "copilot.microsoft.com", "sydney.bing.com", "mistral.ai", "poe.com", "midjourney.com", "huggingface.co", "civitai.com"}, "openai", "openai_mrs"},
-
-		{"Gemini & Antigravity", []string{"gemini.google.com", "gemini.google", "aistudio.google.com", "ai.studio", "deepmind.google", "deepmind.com", "antigravity.dev", "antigravity.google", "notebooklm.google"}, "google-gemini", ""},
-
-		{"YouTube", []string{"youtube.com", "ytimg.com", "googlevideo.com", "youtu.be", "youtubei.googleapis.com", "yt3.ggpht.com", "yt4.ggpht.com", "gvt1.com", "1e100.net", "googleusercontent.com"}, "youtube", "youtube_mrs"},
-
-		{"Google", []string{"google.com", "googleapis.com", "gstatic.com", "googleusercontent.com", "ggpht.com", "goog", "run.app", "1e100.net", "gvt1.com"}, "google", "google_mrs"},
-
-		{"GitHub & Docker", []string{"github.com", "githubusercontent.com", "docker.com", "docker.io", "ghcr.io"}, "github", "github_mrs"},
-
-		{"Telegram", []string{"telegram.org", "t.me", "telegram.me", "telegra.ph"}, "telegram", "telegram_mrs"},
-
-		{"Twitter (X)", []string{"twitter.com", "x.com", "twimg.com", "t.co"}, "twitter", "twitter_mrs"},
-
-		{"Netflix & 流媒体", []string{"netflix.com", "netflix.net", "nflximg.net", "nflxvideo.net", "nflxso.net", "nflxext.com", "disneyplus.com", "hbo.com"}, "netflix", "netflix_mrs"},
-
-		{"Spotify", []string{"spotify.com", "scdn.co", "spoti.fi"}, "spotify", "spotify_mrs"},
-
-		{"Steam 游戏", []string{"steampowered.com", "steamcommunity.com", "steamgames.com", "steamusercontent.com", "steamcontent.com"}, "steam", "steam_mrs"},
-
-		{"Apple 服务", []string{"apple.com", "icloud.com", "aaplimg.com", "itunes.com"}, "apple", "apple_mrs"},
-
-		{"Microsoft", []string{"microsoft.com", "windows.com", "live.com", "office.com", "azure.com", "msftconnecttest.com"}, "microsoft", "microsoft_mrs"},
-	}
+	bizRules := sharedMihomoBizRules
 
 	for _, br := range bizRules {
 

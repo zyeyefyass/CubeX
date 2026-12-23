@@ -291,7 +291,7 @@ func subscriptionUserAgents() []string {
 	singboxVer, _ := config.MetaCoreVersions()
 	cleanSB := strings.TrimPrefix(strings.TrimSpace(singboxVer), "v")
 	if cleanSB == "" {
-		cleanSB = "1.14.10"
+		cleanSB = "1.14.11"
 	}
 	// 克制 3 档生态标准 UA：首选高兼容通用标识，最多回退 2 个备选通用客户端 UA（严禁浏览器 UA 防登录页干扰）
 	return []string{

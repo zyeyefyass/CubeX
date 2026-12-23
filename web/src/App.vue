@@ -492,6 +492,61 @@
               </div>
             </div>
 
+            <!-- 缺核显式引导条（仅 capabilities 首次加载完成后判定，防止首帧误闪） -->
+            <div
+              v-if="capabilitiesLoaded && systemStatus.capabilities && systemStatus.capabilities.core_binaries_ready === false"
+              data-testid="missing-core-banner"
+              class="mt-4 p-3.5 rounded-xl border cbx-badge-warn space-y-2.5 text-xs"
+            >
+              <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-2.5">
+                <div class="flex items-start gap-2 min-w-0">
+                  <CbxIcon name="alert" :size="17" class="shrink-0 mt-0.5" />
+                  <div class="space-y-0.5 min-w-0">
+                    <div class="font-bold cbx-text-main">
+                      检测到缺少代理内核：
+                      <span v-if="!systemStatus.capabilities.mihomo_binary_ready && !systemStatus.capabilities.singbox_binary_ready">Mihomo 与 sing-box</span>
+                      <span v-else-if="!systemStatus.capabilities.mihomo_binary_ready">Mihomo</span>
+                      <span v-else>sing-box</span>
+                    </div>
+                    <p class="cbx-text-sub leading-relaxed">
+                      轻量 `.run` 安装包默认不含双核二进制，点击右侧按钮一键在线补齐；离线或拉取失败时可按下方路径手动上传。
+                    </p>
+                  </div>
+                </div>
+                <div class="flex items-center gap-2 shrink-0 flex-wrap">
+                  <button
+                    v-if="!systemStatus.capabilities.mihomo_binary_ready"
+                    type="button"
+                    @click="upgradeCore('mihomo')"
+                    :disabled="upgradingCoreMihomo"
+                    class="px-3 py-1.5 rounded-lg cbx-btn-primary text-xs font-bold cursor-pointer disabled:opacity-50 whitespace-nowrap"
+                  >
+                    {{ upgradingCoreMihomo ? '安装中...' : '一键安装 Mihomo' }}
+                  </button>
+                  <button
+                    v-if="!systemStatus.capabilities.singbox_binary_ready"
+                    type="button"
+                    @click="upgradeCore('singbox')"
+                    :disabled="upgradingCoreSingbox"
+                    class="px-3 py-1.5 rounded-lg cbx-btn-primary text-xs font-bold cursor-pointer disabled:opacity-50 whitespace-nowrap"
+                  >
+                    {{ upgradingCoreSingbox ? '安装中...' : '一键安装 sing-box' }}
+                  </button>
+                  <button
+                    type="button"
+                    @click="showManualCoreGuide = !showManualCoreGuide"
+                    class="px-2.5 py-1.5 rounded-lg cbx-btn-ghost border text-xs font-semibold cursor-pointer whitespace-nowrap"
+                  >
+                    {{ showManualCoreGuide ? '收起手动路径' : '手动放置引导' }}
+                  </button>
+                </div>
+              </div>
+              <div v-if="showManualCoreGuide" class="p-2.5 rounded-lg border text-[11px] font-mono cbx-text-sub space-y-1 break-all" style="border-color: var(--cbx-border-soft); background: var(--cbx-surface-sub);">
+                <div>手动上传目录：/opt/cubex/bin/mihomo 与 /opt/cubex/bin/sing-box</div>
+                <div>授权命令：chmod +x /opt/cubex/bin/mihomo /opt/cubex/bin/sing-box</div>
+              </div>
+            </div>
+
             <!-- 首次空状态开箱引导条 (仅 0 订阅且 0 非直连节点时展示) -->
             <div
               v-if="(ir.subscriptions || []).length === 0 && (ir.proxies || []).filter(p => p.type !== 'direct' && p.type !== 'block' && p.type !== 'reject').length === 0"
@@ -4049,6 +4104,7 @@
           <ProbeModal v-if="showProbeModal" />
           <GeodataDetailModal v-if="showGeodataDetailModal" />
           <HostPreviewModal v-if="hostPreviewModal.visible" />
+          <RuleTraceModal v-if="ruleTraceModal.visible" />
           <PortableExportModal v-if="portableExportModal.visible" />
           <DiagnosticOpsModals v-if="executionModal.visible || chaosReportModal || diagnosticModal.visible || showDnsRewriteModal || showRuleSourceModal || (showSourcePreviewModal && previewingSource)" />
 
@@ -4156,6 +4212,7 @@ const ImportModal = defineAsyncComponent(() => import('./components/modals/Impor
 const ProbeModal = defineAsyncComponent(() => import('./components/modals/ProbeModal.vue'))
 const GeodataDetailModal = defineAsyncComponent(() => import('./components/modals/GeodataDetailModal.vue'))
 const HostPreviewModal = defineAsyncComponent(() => import('./components/modals/HostPreviewModal.vue'))
+const RuleTraceModal = defineAsyncComponent(() => import('./components/modals/RuleTraceModal.vue'))
 const PortableExportModal = defineAsyncComponent(() => import('./components/modals/PortableExportModal.vue'))
 const DiagnosticOpsModals = defineAsyncComponent(() => import('./components/modals/DiagnosticOpsModals.vue'))
 const IPPerspectiveModal = defineAsyncComponent(() => import('./components/modals/IPPerspectiveModal.vue'))
@@ -15002,6 +15059,7 @@ async function upgradeCore(type) {
 
       const errText = data.error || '未知错误'
       coreUpgradeLog.value = `❌ [${timeStr}] ${type} 热更失败${data.rolled_back ? '（已自动回滚旧核）' : ''}: ${errText}`
+      showManualCoreGuide.value = true
 
       showToast(`❌ ${type} 热更失败: ${errText}`)
 
@@ -15011,6 +15069,7 @@ async function upgradeCore(type) {
 
     const msg = translateRequestError(e)
     coreUpgradeLog.value = `❌ [${new Date().toLocaleTimeString()}] ${type} 请求异常: ${msg}`
+    showManualCoreGuide.value = true
 
     showToast(`${type} 内核更新请求异常: ${msg}`)
 
@@ -23010,6 +23069,7 @@ async function runAuthorizedMountLoad() {
         core_binaries: capRes.value.core_binaries || systemStatus.value.core_binaries,
 
       }
+      capabilitiesLoaded.value = true
 
     }
 
@@ -23022,6 +23082,9 @@ async function runAuthorizedMountLoad() {
     if (stRes.status === 'fulfilled' && stRes.value) {
 
       systemStatus.value = { ...systemStatus.value, ...stRes.value }
+      if (stRes.value.capabilities) {
+        capabilitiesLoaded.value = true
+      }
 
       if (stRes.value.active_engine) {
 
@@ -23122,10 +23185,23 @@ let handleGlobalKeyDown = null
 let handleHashChange = null
 let unbindGeekCommandPalette = null
 
+const capabilitiesLoaded = ref(false)
+const showManualCoreGuide = ref(false)
+const ruleTraceModal = ref({ visible: false, initialTarget: '' })
+
+function openRuleTraceModal(initialTarget = '') {
+  ruleTraceModal.value = { visible: true, initialTarget: String(initialTarget || '') }
+}
+
+function closeRuleTraceModal() {
+  ruleTraceModal.value = { visible: false, initialTarget: '' }
+}
+
 provide('cubexApp', reactive({
   needsAuthUnlock, colorMode, toggleColorMode, showToast, isBackendOnline, checkBackendHeartbeat, activeEngine, adblockStats, addFakeIpFilter, addWhitelistItem, aiActionResult, aiActions, aiConfig, aiLoading, aiPresetQuestions, aiPrompt, aiProviders, aiReply, authState, batchAddingNodes, batchImportingSubs, batchNodeText, batchSubText, chaosDrillReport, chaosReportModal, checkHostUpgrade, checkingGeoUpgrade, checkingHostUpgrade, cleanActionLabelMap, cleaningRosFirewall, clearSystemLogs, closeHostPreviewModal, closePortableExportModal, confirmSystemReboot, copyDiagnosticMarkdown, copyText, coreUpgradeFrozen, coreUpgradeLog, creatingGithubIssue, customNodes, deleteDnsRewriteRule, deleteNode, deleteSourceItem, deleteSubscription, diagnosticModal, displayedLogs, dnsBlockedLastY, dnsBlockedPath, dnsFilterStats, dnsLatencyLastY, dnsLatencyPath, dnsQueryLastY, dnsQueryPath, dnsRewriteConfig, editingDnsRewriteRule, editingRuleSource, executeAIAction, executeHostUpgrade, executingAIActionId, executingHostUpgrade, executionModal, exportBackup, exportingBackup, fakeIpBuiltinCount, fakeIpBuiltinEnabled, fakeIpFilters, fakeIpLoading, fetchDnsFilterStats, fetchRouterHardware, fetchSystemLogs, filterConfig, filteredGeodataFiles, formatExpire, geoAutoUpdateEnabled, geoUpdateLog, geodataFilterCategory, geodataFilterEngine, geodataLastUpdateText, geodataSearchQuery, geodataStatus, formatNodeDelayLabel, getNodeDelayClass, getNodeDelayTooltip, getSubRegions, hasAnyUpdate, healingSteps, hostBadge, hostConfig, hostInfo, hostLastExecution, hostPreviewModal, portableExportModal, openPortableExportModal, rotatePortableSubToken, togglePortableSubEnabled, hostUpgradeDetails, hostUpgradeResult, localRuntimeDisplay, importBackup, importingBackup, inspectAndCleanReapplyRos, ir, isHotRestarting, isIKuai, isOpenWrt, isProbingAll, isRouterOS, isSubDrawerExpanded, isUpdatingSource, lockConsoleNow, logContainerRef, logFilterLevel, logFilterModule, logSearchQuery, minimalGroupsBusy, newFakeIpInput, newWhitelistDomain, openAddDnsRewriteModal, openAddSourceModal, openEditDnsRewriteModal, openEditSourceModal, openGitHubIssuePrompt, openHostPreviewModal, openProbeModal, openSourcePreview, openSubRollbackDialog, openUpgradeModal, onHostPlatformChange, panelUpgradeLog, parsedBatchNodes, parsedBatchSubs, previewingSource, probeAllFourDimensions, probeChecked, probeLastTime, refreshSourceItem, removeFakeIpFilter, removeWhitelistItem, resetDnsRewriteDefaults, routerHW, routerHWMemoryDisplay, runSecurityAudit, runSubSpeedTest, saveAIConfig, saveDnsRewriteRule, saveFilterAutoUpdate, saveRuleSource, savingAndLinkingHost, savingAndLinkingStage, securityAudit, selectAIProvider, sendAIChat, setNodeAsPrimaryOutbound, showAISettingsModal, showAuthManageModal, showDnsRewriteModal, showImportModal, showLogsModal, showGuideModal, lastSpeedTestErrorSummary, showProbeModal, showGeodataDetailModal, showRuleSourceModal, showSourcePreviewModal, saveCredentialsAndLinkHost, SUB_ERR_LABELS, subBatchFailures, subHealthMap, subMetaMap, subModalTab, subNodesMap, subQuotaMap, subSnapshotCounts, subSpeedTesting, submitBatchNodes, submitBatchSubs, systemOverview, systemStatus, toggleCoreUpgradeFreeze, toggleDnsRewriteMaster, toggleDnsRewriteRule, toggleFakeIpBuiltin, toggleFilterMaster, toggleGeoAutoUpdate, toggleMinimalGroups, toggleSourceItem, toggleSubAutoUpdate, toggleSubDrawer, toggleSubscription, triggerFastSelfHeal, triggerHotRestart, triggerWANHeal, triggerQuickAIPrompt, updateAllSubscriptions, updateDetailText, updateGeoData, updateSubscription, updateSummaryText, updatingGeo, upgradeCore, upgradePanel, upgradingCoreMihomo, upgradingCoreSingbox, upgradingPanel, uploadToGithubIssue, withdrawHostBypass, withdrawingHostBypass, manualSelectedNodeName, toggleNodeDisabled, savingTunStack, saveTunStackSetting,
   storageReport, storageLoading, cleaningStorage, storageLastResult, fetchStorageReport, cleanSafeStorage,
-  doctorReport, loadingDoctorSummary, copyingDoctorCard, fetchDoctorSummary, copyDoctorCard
+  doctorReport, loadingDoctorSummary, copyingDoctorCard, fetchDoctorSummary, copyDoctorCard,
+  capabilitiesLoaded, showManualCoreGuide, ruleTraceModal, openRuleTraceModal, closeRuleTraceModal
 }))
 
 const commitConfirmBanner = ref(null)

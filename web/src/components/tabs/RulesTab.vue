@@ -61,8 +61,19 @@
             </p>
           </div>
         </div>
-        <div class="text-xs font-mono cbx-text-sub self-start sm:self-center shrink-0">
-          已自定义: <strong class="font-black tabular-nums" style="color: var(--cbx-accent-fg);">{{ totalCustomDomainCount }}</strong> 个网址
+        <div class="flex items-center gap-2.5 self-start sm:self-center shrink-0 flex-wrap">
+          <button
+            type="button"
+            data-testid="open-rule-trace-btn"
+            @click="app.openRuleTraceModal()"
+            class="px-3 py-1.5 rounded-xl cbx-btn-ghost border text-xs font-bold cursor-pointer inline-flex items-center gap-1.5 whitespace-nowrap"
+          >
+            <CbxIcon name="radar" :size="14" />
+            <span>连接与域名反查</span>
+          </button>
+          <div class="text-xs font-mono cbx-text-sub">
+            已自定义: <strong class="font-black tabular-nums" style="color: var(--cbx-accent-fg);">{{ totalCustomDomainCount }}</strong> 个网址
+          </div>
         </div>
       </div>
 
@@ -652,7 +663,7 @@
             </span>
           </div>
           <p class="text-xs cbx-text-sub font-medium leading-relaxed">
-            名单内域名将跳过 198.18.0.0/15 假地址拦截，由本地运营商 DNS 直接返回物理真实 IP。彻底解决极空间 NAS (zspace.com)、本地网盘挂载、特殊企业服务、直连握手超时与 Apple TV 播放转圈问题。
+            名单内域名将跳过 198.18.0.0/15 假地址拦截，由本地运营商 DNS 直接返回物理真实 IP。彻底解决极空间 NAS (zspace.com)、本地网盘挂载、特殊企业服务、直连握手超时与 Apple TV 播放转圈问题。自建或小众 DDNS 域名可加入此列表获取真实 IP。
           </p>
         </div>
       </div>

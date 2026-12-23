@@ -1,0 +1,551 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net"
+	"net/http"
+	"net/url"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/zyeyefyass/CubeX/internal/compiler"
+	"github.com/zyeyefyass/CubeX/internal/config"
+	"github.com/zyeyefyass/CubeX/internal/netutil"
+	"github.com/zyeyefyass/CubeX/internal/schema"
+)
+
+const (
+	traceConnectionsMaxLimit = 100
+	traceClashTimeout        = 2 * time.Second
+	traceLiveMatchTimeout    = 800 * time.Millisecond
+	traceDNSTimeout          = 1 * time.Second
+)
+
+var (
+	fakeIPv4Net = mustParseCIDR("198.18.0.0/15")
+	fakeIPv6Net = mustParseCIDR("fc00::/18")
+)
+
+func mustParseCIDR(s string) *net.IPNet {
+	_, n, _ := net.ParseCIDR(s)
+	return n
+}
+
+func isFakeIPStr(ipStr string) bool {
+	ip := net.ParseIP(strings.TrimSpace(ipStr))
+	if ip == nil {
+		return false
+	}
+	if fakeIPv4Net != nil && fakeIPv4Net.Contains(ip) {
+		return true
+	}
+	if fakeIPv6Net != nil && fakeIPv6Net.Contains(ip) {
+		return true
+	}
+	return false
+}
+
+// normalizeAndValidateRuleTarget sanitizes a domain/URL/IP and rejects injection characters.
+func normalizeAndValidateRuleTarget(raw string) (string, error) {
+	s := strings.TrimSpace(raw)
+	if s == "" {
+		return "", fmt.Errorf("目标域名或 IP 不能为空")
+	}
+	for _, r := range s {
+		if r < 0x20 || r == 0x7f || r == ' ' || r == '\t' || r == '\r' || r == '\n' ||
+			r == ',' || r == ';' || r == '"' || r == '\'' || r == '`' {
+			return "", fmt.Errorf("目标包含非法字符（不允许空白、换行、逗号或引号）")
+		}
+	}
+	if strings.Contains(s, "://") {
+		u, err := url.Parse(s)
+		if err != nil || u.Hostname() == "" {
+			return "", fmt.Errorf("无法解析 URL 中的有效域名或 IP")
+		}
+		s = u.Hostname()
+	} else if idx := strings.IndexAny(s, "/?#"); idx >= 0 {
+		s = s[:idx]
+	}
+	s = strings.TrimSuffix(strings.ToLower(strings.TrimSpace(s)), ".")
+	if s == "" {
+		return "", fmt.Errorf("目标域名或 IP 不能为空")
+	}
+	if ip := net.ParseIP(s); ip != nil {
+		return ip.String(), nil
+	}
+	if len(s) > 253 {
+		return "", fmt.Errorf("域名长度超过 253 字符上限")
+	}
+	// Strip single wildcard prefix if provided for adblock/override compatibility check
+	check := strings.TrimPrefix(strings.TrimPrefix(s, "+."), "*.")
+	if check == "" || strings.Contains(check, "..") {
+		return "", fmt.Errorf("域名格式不合法")
+	}
+	for _, lbl := range strings.Split(check, ".") {
+		if len(lbl) == 0 || len(lbl) > 63 || strings.HasPrefix(lbl, "-") || strings.HasSuffix(lbl, "-") {
+			return "", fmt.Errorf("域名格式不合法")
+		}
+		for _, ch := range lbl {
+			if !((ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9') || ch == '-' || ch == '_') {
+				return "", fmt.Errorf("域名包含非法字符")
+			}
+		}
+	}
+	return s, nil
+}
+
+func domainMatchesPattern(domain, pattern string) bool {
+	d := strings.ToLower(strings.TrimSuffix(strings.TrimSpace(domain), "."))
+	p := strings.ToLower(strings.TrimSuffix(strings.TrimSpace(pattern), "."))
+	if d == "" || p == "" {
+		return false
+	}
+	if strings.HasPrefix(p, "+.") || strings.HasPrefix(p, "*.") {
+		base := p[2:]
+		return d == base || strings.HasSuffix(d, "."+base)
+	}
+	if strings.HasPrefix(p, ".") {
+		base := p[1:]
+		return d == base || strings.HasSuffix(d, "."+base)
+	}
+	if strings.Contains(p, "*") {
+		parts := strings.Split(p, "*")
+		pos := 0
+		for i, part := range parts {
+			if part == "" {
+				continue
+			}
+			idx := strings.Index(d[pos:], part)
+			if idx < 0 || (i == 0 && idx != 0) {
+				return false
+			}
+			pos += idx + len(part)
+		}
+		if last := parts[len(parts)-1]; last != "" && !strings.HasSuffix(d, last) {
+			return false
+		}
+		return true
+	}
+	return d == p || strings.HasSuffix(d, "."+p)
+}
+
+type engineConnItem struct {
+	ID          string   `json:"id"`
+	Host        string   `json:"host"`
+	DstIP       string   `json:"dst_ip"`
+	DstPort     string   `json:"dst_port"`
+	SrcIP       string   `json:"src_ip"`
+	Network     string   `json:"network"`
+	Rule        string   `json:"rule"`
+	RulePayload string   `json:"rule_payload"`
+	Outbound    string   `json:"outbound"`
+	Chains      []string `json:"chains"`
+	Upload      int64    `json:"upload"`
+	Download    int64    `json:"download"`
+	Start       string   `json:"start"`
+	IsFakeIP    bool     `json:"is_fakeip"`
+}
+
+func (s *Server) fetchClashConnectionsRaw(ctx context.Context, timeout time.Duration) ([]engineConnItem, error) {
+	clashPort := 9090
+	clashSecret := ""
+	if s.engMgr != nil {
+		if ir := s.engMgr.GetIR(); ir != nil {
+			if ir.Network.ClashAPIPort > 0 {
+				clashPort = ir.Network.ClashAPIPort
+			}
+			clashSecret = ir.Network.ClashSecret
+		}
+	}
+	reqCtx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	endpoint := fmt.Sprintf("%s/connections", config.ResolveClashAPIBase(clashPort))
+	req, err := http.NewRequestWithContext(reqCtx, http.MethodGet, endpoint, nil)
+	if err != nil {
+		return nil, fmt.Errorf("构造内核连接查询失败")
+	}
+	if clashSecret != "" {
+		req.Header.Set("Authorization", "Bearer "+clashSecret)
+	}
+	client := s.httpClient
+	if client == nil {
+		client = &http.Client{Timeout: timeout}
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("无法读取当前内核活跃连接（内核可能未就绪或已超时）")
+	}
+	defer netutil.DrainAndCloseBody(resp)
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("内核连接接口返回异常状态 HTTP %d", resp.StatusCode)
+	}
+	var cr struct {
+		Connections []struct {
+			ID       string `json:"id"`
+			Metadata struct {
+				Network         string `json:"network"`
+				SourceIP        string `json:"sourceIP"`
+				DestinationIP   string `json:"destinationIP"`
+				DestinationPort string `json:"destinationPort"`
+				Host            string `json:"host"`
+			} `json:"metadata"`
+			Upload      int64    `json:"upload"`
+			Download    int64    `json:"download"`
+			Start       string   `json:"start"`
+			Chains      []string `json:"chains"`
+			Rule        string   `json:"rule"`
+			RulePayload string   `json:"rulePayload"`
+		} `json:"connections"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&cr); err != nil {
+		return nil, fmt.Errorf("解析内核活跃连接数据失败")
+	}
+	items := make([]engineConnItem, 0, len(cr.Connections))
+	for _, c := range cr.Connections {
+		out := ""
+		if len(c.Chains) > 0 {
+			out = c.Chains[0]
+		}
+		items = append(items, engineConnItem{
+			ID:          c.ID,
+			Host:        c.Metadata.Host,
+			DstIP:       c.Metadata.DestinationIP,
+			DstPort:     c.Metadata.DestinationPort,
+			SrcIP:       c.Metadata.SourceIP,
+			Network:     c.Metadata.Network,
+			Rule:        c.Rule,
+			RulePayload: c.RulePayload,
+			Outbound:    out,
+			Chains:      c.Chains,
+			Upload:      c.Upload,
+			Download:    c.Download,
+			Start:       c.Start,
+			IsFakeIP:    isFakeIPStr(c.Metadata.DestinationIP),
+		})
+	}
+	return items, nil
+}
+
+func (s *Server) handleEngineConnections(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	limit := traceConnectionsMaxLimit
+	if raw := strings.TrimSpace(r.URL.Query().Get("limit")); raw != "" {
+		if n, err := strconv.Atoi(raw); err == nil && n > 0 {
+			if n < limit {
+				limit = n
+			}
+		}
+	}
+	q := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("q")))
+	activeEngine := ""
+	if s.engMgr != nil {
+		activeEngine = string(s.engMgr.GetActiveEngine())
+	}
+	all, err := s.fetchClashConnectionsRaw(r.Context(), traceClashTimeout)
+	if err != nil {
+		sendJSON(w, map[string]any{
+			"ok":            false,
+			"error":         err.Error(),
+			"active_engine": activeEngine,
+			"connections":   []engineConnItem{},
+		})
+		return
+	}
+	filtered := make([]engineConnItem, 0, min(len(all), limit))
+	for _, item := range all {
+		if q != "" {
+			hay := strings.ToLower(item.Host + " " + item.DstIP + " " + item.SrcIP + " " + item.Rule + " " + item.RulePayload + " " + item.Outbound)
+			if !strings.Contains(hay, q) {
+				continue
+			}
+		}
+		filtered = append(filtered, item)
+		if len(filtered) >= limit {
+			break
+		}
+	}
+	sendJSON(w, map[string]any{
+		"ok":            true,
+		"active_engine": activeEngine,
+		"total":         len(all),
+		"count":         len(filtered),
+		"connections":   filtered,
+	})
+}
+
+func (s *Server) handleRulesTrace(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	var req struct {
+		Target string `json:"target"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		w.WriteHeader(http.StatusBadRequest)
+		sendJSON(w, map[string]any{"ok": false, "error": "请求 JSON 格式无效"})
+		return
+	}
+	target, err := normalizeAndValidateRuleTarget(req.Target)
+	if err != nil {
+		w.WriteHeader(http.StatusBadRequest)
+		sendJSON(w, map[string]any{"ok": false, "error": err.Error()})
+		return
+	}
+
+	var ir *schema.ConfigIR
+	activeEngine := ""
+	if s.engMgr != nil {
+		ir = s.engMgr.GetIR()
+		activeEngine = string(s.engMgr.GetActiveEngine())
+	}
+	isIP := net.ParseIP(target) != nil
+	dnsMode := "fake-ip"
+	fakeIPReason := "默认启用 Fake-IP 加速分流"
+	matchSource := "core_ruleset"
+	matchedRule := ""
+	outbound := "由内核规则集决定"
+	explanation := "未命中显式自定义覆写，将由当前内核内置规则集（.mrs/.srs）动态匹配，请结合下方实时连接核对实际出口。"
+	overridePolicy := "NONE"
+	adblockWhitelisted := false
+	adblockEnabled := false
+
+	if s.adblockMgr != nil {
+		cfg := s.adblockMgr.GetFilterConfig()
+		adblockEnabled = cfg.Enabled
+		for _, d := range s.adblockMgr.GetWhitelistDomains() {
+			if domainMatchesPattern(target, d) {
+				adblockWhitelisted = true
+				break
+			}
+		}
+	}
+
+	if isIP {
+		dnsMode = "direct-ip"
+		if isFakeIPStr(target) {
+			fakeIPReason = "输入为 Fake-IP 网段地址（198.18.0.0/15 或 fc00::/18）"
+		} else {
+			fakeIPReason = "输入为物理 IP 地址，无需域名解析"
+		}
+	}
+
+	if ir != nil {
+		if ir.Meta.ProxyPaused || ir.Meta.ProxyMode == schema.ModeDirect {
+			dnsMode = "real-ip"
+			fakeIPReason = "当前处于直通模式，关闭 Fake-IP"
+			matchSource = "mode_direct"
+			matchedRule = "MODE,DIRECT"
+			outbound = "DIRECT"
+			explanation = "当前处于临时直通/直连模式，所有请求直接返回真实 IP 并直连出站。"
+		} else {
+			var ov schema.UserOverrideRules
+			if ir.UserOverrides != nil {
+				ov = *ir.UserOverrides
+			}
+			if s.userOverrideMgr != nil {
+				spec := s.userOverrideMgr.GetSpec()
+				if len(ov.ForceDirectDomains) == 0 && len(spec.ForceDirectDomains) > 0 {
+					ov.ForceDirectDomains = spec.ForceDirectDomains
+				}
+				if len(ov.ForceProxyDomains) == 0 && len(spec.ForceProxyDomains) > 0 {
+					ov.ForceProxyDomains = spec.ForceProxyDomains
+				}
+				if len(ov.ForceRejectDomains) == 0 && len(spec.ForceRejectDomains) > 0 {
+					ov.ForceRejectDomains = spec.ForceRejectDomains
+				}
+			}
+
+			// Evaluate Fake-IP exemption when target is a domain
+			if !isIP {
+				if !ir.DNS.EnableFakeIP {
+					dnsMode = "real-ip"
+					fakeIPReason = "全局已关闭 Fake-IP"
+				} else {
+					for _, d := range ov.ForceProxyDomains {
+						if domainMatchesPattern(target, d) {
+							dnsMode = "fake-ip"
+							fakeIPReason = "命中强制代理覆盖，优先分配 Fake-IP: " + d
+							break
+						}
+					}
+					if fakeIPReason == "默认启用 Fake-IP 加速分流" {
+						for _, d := range ov.ForceDirectDomains {
+							if domainMatchesPattern(target, d) {
+								dnsMode = "real-ip"
+								fakeIPReason = "命中强制直连覆盖: " + d
+								break
+							}
+						}
+					}
+					if dnsMode == "fake-ip" && fakeIPReason == "默认启用 Fake-IP 加速分流" && ir.DNS.IsFakeIPBuiltinEnabled() {
+						for _, d := range compiler.BuiltinDDNSDirectDomains {
+							if domainMatchesPattern(target, d) {
+								dnsMode = "real-ip"
+								fakeIPReason = "命中内置 DDNS 实 IP 直连白名单: " + d
+								break
+							}
+						}
+						if dnsMode == "fake-ip" {
+							for _, d := range schema.BuiltinFakeIPFilterDomains {
+								if domainMatchesPattern(target, d) {
+									dnsMode = "real-ip"
+									fakeIPReason = "命中内置 Fake-IP 过滤白名单: " + d
+									break
+								}
+							}
+						}
+					}
+					if dnsMode == "fake-ip" && fakeIPReason == "默认启用 Fake-IP 加速分流" {
+						for _, d := range ir.DNS.FakeIPFilter {
+							if domainMatchesPattern(target, d) {
+								dnsMode = "real-ip"
+								fakeIPReason = "命中自定义 Fake-IP 白名单: " + d
+								break
+							}
+						}
+					}
+				}
+			}
+
+			// Routing match priority (honest attribution only)
+			for _, d := range ov.ForceRejectDomains {
+				if domainMatchesPattern(target, d) {
+					matchSource = "user_override"
+					overridePolicy = "REJECT"
+					matchedRule = "ForceReject:" + d
+					outbound = "REJECT"
+					explanation = "命中用户强制屏蔽规则，连接将被立即拒绝。"
+					break
+				}
+			}
+			if matchSource == "core_ruleset" {
+				for _, d := range ov.ForceDirectDomains {
+					if domainMatchesPattern(target, d) {
+						matchSource = "user_override"
+						overridePolicy = "DIRECT"
+						matchedRule = "ForceDirect:" + d
+						outbound = "DIRECT"
+						explanation = "命中用户强制直连规则，流量直接经本地宽带出口发送。"
+						break
+					}
+				}
+			}
+			if matchSource == "core_ruleset" {
+				for _, d := range ov.ForceProxyDomains {
+					if domainMatchesPattern(target, d) {
+						matchSource = "user_override"
+						overridePolicy = "PROXIES"
+						matchedRule = "ForceProxy:" + d
+						outbound = "PROXIES"
+						explanation = "命中用户强制代理规则，流量固定走主代理出口组。"
+						break
+					}
+				}
+			}
+			if matchSource == "core_ruleset" {
+				for _, rule := range ir.Rules {
+					rt := strings.ToUpper(strings.TrimSpace(rule.Type))
+					if (rt == "DOMAIN" && strings.EqualFold(target, rule.Value)) ||
+						(rt == "DOMAIN-SUFFIX" && domainMatchesPattern(target, rule.Value)) ||
+						(rt == "DOMAIN-KEYWORD" && rule.Value != "" && strings.Contains(target, strings.ToLower(rule.Value))) {
+						matchSource = "custom_rule"
+						matchedRule = rt + "," + rule.Value
+						outbound = rule.Target
+						explanation = "命中 IR 自定义分流规则。"
+						break
+					}
+					if isIP && (rt == "IP-CIDR" || rt == "IP-CIDR6") {
+						if _, cidr, err := net.ParseCIDR(rule.Value); err == nil && cidr.Contains(net.ParseIP(target)) {
+							matchSource = "custom_rule"
+							matchedRule = rt + "," + rule.Value
+							outbound = rule.Target
+							explanation = "命中 IR 自定义 IP 段分流规则。"
+							break
+						}
+					}
+				}
+			}
+			if matchSource == "core_ruleset" && !isIP {
+				for _, d := range compiler.BuiltinDDNSDirectDomains {
+					if domainMatchesPattern(target, d) {
+						matchSource = "builtin_ddns"
+						matchedRule = "DDNS:" + d
+						outbound = "DIRECT"
+						explanation = "命中内置 DDNS 实 IP 直连规则，确保动态域名始终上报真实公网 IP。"
+						break
+					}
+				}
+			}
+			if matchSource == "core_ruleset" && ir.Meta.ProxyMode == schema.ModeGlobal {
+				matchSource = "mode_global"
+				matchedRule = "MATCH,GLOBAL"
+				outbound = ir.Meta.GlobalTarget
+				if strings.TrimSpace(outbound) == "" {
+					outbound = "GLOBAL"
+				}
+				explanation = "当前处于全局出站模式（保留内网与引导 DNS 直连），该目标默认走全局出口。"
+			}
+		}
+	}
+
+	// Best-effort live DNS check (1s timeout)
+	resolvedIPs := []string{}
+	resolvedIsFakeIP := false
+	if !isIP {
+		dCtx, dCancel := context.WithTimeout(r.Context(), traceDNSTimeout)
+		if ips, lErr := net.DefaultResolver.LookupHost(dCtx, target); lErr == nil {
+			for i, ip := range ips {
+				if i >= 4 {
+					break
+				}
+				resolvedIPs = append(resolvedIPs, ip)
+				if isFakeIPStr(ip) {
+					resolvedIsFakeIP = true
+				}
+			}
+		}
+		dCancel()
+	} else {
+		resolvedIPs = append(resolvedIPs, target)
+		resolvedIsFakeIP = isFakeIPStr(target)
+	}
+
+	// Best-effort live connection match (800ms timeout)
+	var liveMatch *engineConnItem
+	if conns, cErr := s.fetchClashConnectionsRaw(r.Context(), traceLiveMatchTimeout); cErr == nil {
+		for i := range conns {
+			c := conns[i]
+			if strings.EqualFold(c.Host, target) || c.DstIP == target || (c.Host != "" && domainMatchesPattern(c.Host, target)) {
+				cp := c
+				liveMatch = &cp
+				break
+			}
+		}
+	}
+
+	sendJSON(w, map[string]any{
+		"ok":                  true,
+		"target":              target,
+		"is_ip":               isIP,
+		"active_engine":       activeEngine,
+		"dns_mode":            dnsMode,
+		"fakeip_reason":       fakeIPReason,
+		"resolved_ips":        resolvedIPs,
+		"resolved_is_fakeip":  resolvedIsFakeIP,
+		"match_source":        matchSource,
+		"matched_rule":        matchedRule,
+		"outbound":            outbound,
+		"explanation":         explanation,
+		"override_policy":     overridePolicy,
+		"adblock_enabled":     adblockEnabled,
+		"adblock_whitelisted": adblockWhitelisted,
+		"live_match":          liveMatch,
+	})
+}

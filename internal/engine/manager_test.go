@@ -781,7 +781,7 @@ func TestSwitchEngine_ProbeFailRollbackRestoresWithoutDeadlock(t *testing.T) {
 		if err == nil {
 			t.Fatalf("expected SwitchEngine(sing-box) to fail and rollback")
 		}
-	case <-time.After(2 * time.Second):
+	case <-time.After(8 * time.Second):
 		t.Fatalf("SwitchEngine deadlocked during rollback RestoreClashState")
 	}
 

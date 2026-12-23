@@ -165,6 +165,23 @@ var BuiltinFakeIPFilterDomains = []string{
 	"+.mikrotik.com",
 	"+.cloud.mikrotik.com",
 
+	// 1b. Mainstream DDNS Real-IP Bypass (prevents Fake-IP breaking peer endpoints)
+	"+.ddns.net",
+	"+.duckdns.org",
+	"+.no-ip.com",
+	"+.no-ip.org",
+	"+.no-ip.biz",
+	"+.dyndns.org",
+	"+.dynv6.com",
+	"+.3322.org",
+	"+.f3322.net",
+	"+.oray.net",
+	"+.oray.com",
+	"+.synology.me",
+	"+.myqnapcloud.com",
+	"+.asuscomm.com",
+	"+.tpddns.cn",
+
 	// 2. Domestic Banking & Payment Apps
 	"+.icbc.com.cn",
 	"+.ccb.com",

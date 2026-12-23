@@ -49,6 +49,7 @@ func (s *Server) registerV97Routes(mux *http.ServeMux) {
 
 	// 4. Three-Level Connections Tree & Non-Destructive Override
 	mux.HandleFunc("/api/v1/telemetry/connections", s.handleTelemetryConnectionsTree)
+	mux.HandleFunc("/api/v1/engine/connections", s.handleEngineConnections)
 	mux.HandleFunc("/api/v1/rules/override-target", s.handleRuleOverrideTarget)
 	mux.HandleFunc("/api/v1/rules/user-overrides/target", s.handleRuleOverrideTarget)
 
@@ -839,12 +840,13 @@ func (s *Server) handleRuleOverrideTarget(w http.ResponseWriter, r *http.Request
 		return
 	}
 
-	target := strings.ToLower(strings.TrimSpace(req.Target))
-	outbound := strings.ToUpper(strings.TrimSpace(req.Outbound))
-	if target == "" {
-		sendJSON(w, map[string]any{"ok": false, "error": "target domain cannot be empty"})
+	target, err := normalizeAndValidateRuleTarget(req.Target)
+	if err != nil {
+		w.WriteHeader(http.StatusBadRequest)
+		sendJSON(w, map[string]any{"ok": false, "error": err.Error()})
 		return
 	}
+	outbound := strings.ToUpper(strings.TrimSpace(req.Outbound))
 
 	curSpec := s.userOverrideMgr.GetSpec()
 

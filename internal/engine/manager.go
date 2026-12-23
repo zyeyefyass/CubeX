@@ -729,7 +729,7 @@ func (m *Manager) restoreIRFromLKGLocked(layout config.StoreLayout, activeEng sc
 	m.precompiledMu.Unlock()
 	if m.ir != nil {
 		_ = os.MkdirAll(layout.DataDir, 0700)
-		if data, mErr := json.MarshalIndent(m.ir, "", "  "); mErr == nil {
+		if data, mErr := marshalIRForDisk(m.ir); mErr == nil {
 			_ = schema.WriteFileAtomicSecure(filepath.Join(layout.DataDir, "config.ir.json"), data)
 		}
 	}
@@ -764,6 +764,10 @@ func (m *Manager) prewarmStandbyVersion(targetVer uint64) {
 	eng := m.activeEngine
 	m.mu.RUnlock()
 	if ir == nil {
+		return
+	}
+	// Skip holding a duplicate standby config buffer in RAM on low-memory hosts or large proxy sets.
+	if totalMB := perf.DetectTotalRAMMb(); (totalMB > 0 && totalMB <= 512) || len(ir.Proxies) >= 300 {
 		return
 	}
 
@@ -1837,6 +1841,13 @@ func (m *Manager) prewarmEngineAssets(binPath, cfgPath string, srsPaths []string
 	}
 }
 
+func marshalIRForDisk(ir *schema.ConfigIR) ([]byte, error) {
+	if ir != nil && len(ir.Proxies) >= 150 {
+		return json.Marshal(ir)
+	}
+	return json.MarshalIndent(ir, "", "  ")
+}
+
 // reclaimOSMemory forces runtime GC and returns free heap spans to the OS via madvise
 func (m *Manager) reclaimOSMemory() {
 	runtime.GC()
@@ -2371,12 +2382,13 @@ func (m *Manager) SwitchEngine(target schema.EngineType) (*SwitchResult, error) 
 		m.precompiledMu.Lock()
 		m.precompiledConfig = make(map[schema.EngineType][]byte)
 		m.precompiledMu.Unlock()
-		if data, mErr := json.MarshalIndent(m.ir, "", "  "); mErr == nil {
+		if data, mErr := marshalIRForDisk(m.ir); mErr == nil {
 			_ = schema.WriteFileAtomicSecure(filepath.Join(layout.DataDir, "config.ir.json"), data)
 		}
 	}
 	// Immediately persist LKG IR & engine config backup as soon as health probe succeeds
 	m.persistLastKnownGoodLocked(layout, target, configFileName, configData)
+	configData = nil
 	m.activeEngine = target
 	m.lastCoreStartUnix.Store(time.Now().UnixMilli())
 	m.coreReady.Store(true)
@@ -2800,7 +2812,7 @@ func (m *Manager) PatrolCircuitBreaker() int {
 					m.precompiledMu.Lock()
 					m.precompiledConfig = make(map[schema.EngineType][]byte)
 					m.precompiledMu.Unlock()
-					if data, err := json.MarshalIndent(m.ir, "", "  "); err == nil {
+					if data, err := marshalIRForDisk(m.ir); err == nil {
 						_ = schema.WriteFileAtomicSecure(filepath.Join(m.storageLayout().DataDir, "config.ir.json"), data)
 					}
 				}

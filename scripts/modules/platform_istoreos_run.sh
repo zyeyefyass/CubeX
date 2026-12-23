@@ -840,6 +840,8 @@ if [ "$_WAIT_ALIVE" -eq 1 ]; then
     istore_msg "  LuCI Menu   : /usr/share/luci/menu.d/luci-app-cubex.json"
     istore_msg "  Sysupgrade  : /etc/sysupgrade.conf updated"
     istore_msg "  Uninstaller : sh ${INSTALL_DIR}/uninstall.sh"
+    istore_msg "  Dual Cores  : .run 包为控制体积未内置双核，首次进入面板点击顶部引导条一键在线安装，"
+    istore_msg "                或手动上传至 ${INSTALL_DIR}/bin/mihomo 与 ${INSTALL_DIR}/bin/sing-box 并 chmod +x"
     istore_msg "========================================================================"
     exit 0
 else
