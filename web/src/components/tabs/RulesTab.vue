@@ -290,7 +290,7 @@
             <span class="flex items-center gap-2"><CbxIcon name="rules" :size="20" class="shrink-0" style="color: var(--cbx-ok-fg);" /><span>217heidai 去广告&隐私追踪拦截</span></span>
           </h2>
           <p class="text-xs cbx-text-sub mt-1 font-medium font-sans">
-            基于 217heidai 规则库的高精度广告与隐私追踪拦截 · 最近 24 小时解析耗时、查询统计与恶意域名拦截监控
+            217heidai 广告拦截与最近 24 小时解析拦截监控
           </p>
         </div>
 
@@ -331,9 +331,14 @@
           </div>
         </div>
 
-        <p class="text-xs cbx-text-sub leading-relaxed font-medium">
-          默认开启。开启后，转发的 DNS 查询先经过过滤，通过后仍按照原 DNS 策略解析；白名单放行优先。支持原生二进制 MRS/SRS、域名、Hosts 和基础 Adblock 语法，不支持的条目会显示跳过数量。启用的名单按下面的自动更新计划更新，下载失败沿用上一次有效名单。
-        </p>
+        <details class="text-xs cbx-text-sub">
+          <summary class="cursor-pointer select-none font-medium cbx-text-muted hover:cbx-text-main inline-flex items-center gap-1">
+            过滤优先级与支持格式说明（白名单优先）
+          </summary>
+          <p class="mt-1.5 leading-relaxed">
+            开启后转发查询先经规则过滤再走原 DNS 解析（白名单优先）。支持原生 MRS/SRS、域名、Hosts 与基础 Adblock 语法，拉取失败时自动沿用上一次有效名单。
+          </p>
+        </details>
 
         <!-- Rule Sources List -->
         <div class="space-y-2.5">
@@ -466,7 +471,7 @@
         </div>
 
         <p class="text-xs cbx-text-sub leading-relaxed font-medium">
-          把某个域名的解析结果改成另一个域名或固定 IP；默认带两条 Google 的重写（解决 Google Play 无法下载 App 问题）及一条局域网 A 记录静态映射示例。
+          覆写指定域名的 CNAME 或局域网静态 A 记录映射。
         </p>
 
         <div class="space-y-2.5">

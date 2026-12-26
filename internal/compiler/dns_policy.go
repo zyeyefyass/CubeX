@@ -416,9 +416,11 @@ func ResolveDomainDNSPolicy(ir *schema.ConfigIR, hasCNDomainMRS bool) DomainDNSP
 	if ir.DNS.IsFakeIPBuiltinEnabled() {
 		if hasCNDomainMRS {
 			appendFakeIP("rule-set:cn_domain")
-		} else {
+		} else if isGeoSiteDataAvailable() {
 			appendFakeIP("geosite:private")
 			appendFakeIP("geosite:cn")
+		} else {
+			appendFakeIP("+.cn")
 		}
 		for _, builtin := range schema.BuiltinFakeIPFilterDomains {
 			// Skip exact host duplicate when "+.<host>" is already present in BuiltinFakeIPFilterDomains
@@ -441,6 +443,9 @@ func ResolveDomainDNSPolicy(ir *schema.ConfigIR, hasCNDomainMRS bool) DomainDNSP
 		}
 		lower := strings.ToLower(trimmed)
 		if hasCNDomainMRS && (lower == "geosite:private" || lower == "geosite:cn" || lower == "geosite:geolocation-!cn") {
+			continue
+		}
+		if !hasCNDomainMRS && !isGeoSiteDataAvailable() && strings.HasPrefix(lower, "geosite:") {
 			continue
 		}
 		appendFakeIP(trimmed)

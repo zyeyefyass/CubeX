@@ -1,6 +1,8 @@
 package main
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -108,11 +110,36 @@ func TestV1017_SecurityAuditEmits7thHostLinkageItem(t *testing.T) {
 }
 
 func TestV1017_GeoUpdateAsyncSingleflightDetached(t *testing.T) {
-	// Serve tiny mock payload quickly so async update finishes cleanly in milliseconds without external traffic.
-	payload := strings.Repeat("A", 1200000)
+	// Serve format-valid mock payloads quickly so async update verifies magic + sha256 in milliseconds without external traffic.
+	srsPayload := append([]byte("SRS\x03"), make([]byte, 128)...)
+	mrsPayload := append([]byte{0x28, 0xB5, 0x2F, 0xFD}, make([]byte, 128)...)
+	datPayload := make([]byte, 68*1024)
+	datPayload[0] = 0x0A
+	datSum := sha256.Sum256(datPayload)
+	datSHA := hex.EncodeToString(datSum[:]) + "  geoip.dat\n"
+	metaPayload := make([]byte, 68*1024)
+	copy(metaPayload[len(metaPayload)-20:], []byte("\xAB\xCD\xEFMaxMind.com"))
+	metaSum := sha256.Sum256(metaPayload)
+	metaSHA := hex.EncodeToString(metaSum[:]) + "  geoip.metadb\n"
+
 	mockCDN := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.WriteHeader(http.StatusOK)
-		_, _ = w.Write([]byte(payload))
+		p := strings.ToLower(r.URL.Path)
+		switch {
+		case strings.HasSuffix(p, ".yaml"):
+			_, _ = w.Write([]byte("# Version: 20261227\n# Blocked domains: 1000\npayload:\n"))
+		case strings.HasSuffix(p, "geoip.metadb.sha256sum"):
+			_, _ = w.Write([]byte(metaSHA))
+		case strings.HasSuffix(p, ".sha256sum"):
+			_, _ = w.Write([]byte(datSHA))
+		case strings.HasSuffix(p, ".srs"):
+			_, _ = w.Write(srsPayload)
+		case strings.HasSuffix(p, ".mrs"):
+			_, _ = w.Write(mrsPayload)
+		case strings.HasSuffix(p, ".metadb"):
+			_, _ = w.Write(metaPayload)
+		default:
+			_, _ = w.Write(datPayload)
+		}
 	}))
 	defer mockCDN.Close()
 
@@ -123,8 +150,11 @@ func TestV1017_GeoUpdateAsyncSingleflightDetached(t *testing.T) {
 	engMgr := engine.NewManager(workDir, ir)
 	rosMgr := ros.NewManager(workDir)
 	defer rosMgr.Close()
-	rosMgr.SetURLOptimizer(func(_ string) string {
-		return mockCDN.URL + "/dummy.bin"
+	rosMgr.SetURLOptimizer(func(raw string) string {
+		if idx := strings.LastIndex(raw, "/"); idx >= 0 {
+			return mockCDN.URL + raw[idx:]
+		}
+		return mockCDN.URL + "/dummy.srs"
 	})
 
 	themeMgr, err := themes.NewManagerFromWorkDir(workDir)

@@ -148,6 +148,28 @@
             class="w-full p-3 text-xs font-mono outline-none shadow-inner resize-y leading-relaxed" />
         </div>
 
+        <!-- Optional Chained Proxy Dialer Hop -->
+        <div class="p-3 cbx-sub-card flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+          <div class="min-w-0">
+            <div class="font-bold cbx-text-main">前置中转跳板（链式代理 · 可选）</div>
+            <div class="text-[11px] cbx-text-muted">适合「国内/机场节点中转 + 自建纯净住宅 IP 落地」</div>
+          </div>
+          <select
+            v-model="app.batchNodeDialerProxy"
+            aria-label="选择批量导入自建节点的前置中转跳板"
+            class="h-9 px-2.5 rounded-lg text-xs font-mono border focus:outline-none sm:w-56 shrink-0"
+            style="border-color: var(--cbx-border); background: var(--cbx-surface);"
+          >
+            <option value="">无中转（直连出站）</option>
+            <optgroup v-if="app.chainHopOptions?.groups?.length" label="策略组中转">
+              <option v-for="g in app.chainHopOptions.groups" :key="'bg-'+g" :value="g">{{ g }}</option>
+            </optgroup>
+            <optgroup v-if="app.chainHopOptions?.nodes?.length" label="指定实体节点中转">
+              <option v-for="n in app.chainHopOptions.nodes" :key="'bn-'+n" :value="n">{{ n }}</option>
+            </optgroup>
+          </select>
+        </div>
+
         <!-- Real-time Live Preview List -->
         <div v-if="app.parsedBatchNodes.length > 0" class="space-y-1.5 cbx-sub-card p-3">
           <div class="text-[11px] font-bold cbx-text-main flex items-center justify-between font-mono">
@@ -372,23 +394,48 @@
           </div>
 
           <div v-if="app.customNodes.length > 0" class="space-y-2">
-            <div v-for="node in app.customNodes" :key="node.name" class="p-2.5 cbx-sub-card flex items-center justify-between gap-2">
-              <div class="min-w-0 truncate">
-                <div class="text-xs font-bold cbx-text-main flex items-center gap-2">
-                  <span class="text-[11px] px-1.5 py-0.5 rounded uppercase font-mono cbx-badge-purple border">
+            <div v-for="node in app.customNodes" :key="node.name" class="p-2.5 cbx-sub-card flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <div class="min-w-0 flex-1">
+                <div class="text-xs font-bold cbx-text-main flex items-center gap-1.5 flex-wrap">
+                  <span class="text-[11px] px-1.5 py-0.5 rounded uppercase font-mono cbx-badge-purple border shrink-0">
                     {{ node.type }}
                   </span>
-                  <span v-if="node.ports || node.mport" class="text-[11px] px-1.5 py-0.5 rounded font-mono cbx-badge-info border inline-flex items-center gap-1">
+                  <span v-if="node.ports || node.mport" class="text-[11px] px-1.5 py-0.5 rounded font-mono cbx-badge-info border inline-flex items-center gap-1 shrink-0">
                     <CbxIcon name="bolt" :size="11" />
                     <span>跳频: {{ node.ports || node.mport }}</span>
+                  </span>
+                  <span v-if="node.dialer_proxy || node.raw_config?.['dialer-proxy']" class="text-[11px] px-1.5 py-0.5 rounded font-mono cbx-badge-info border shrink-0">
+                    链式 → {{ node.dialer_proxy || node.raw_config?.['dialer-proxy'] }}
                   </span>
                   <span class="truncate">{{ node.name }}</span>
                 </div>
                 <div class="text-[11px] cbx-text-muted font-mono truncate mt-0.5 tabular-nums">{{ node.server }}:{{ node.port }}</div>
               </div>
-              <button @click="app.deleteNode(node.name)" title="删除此节点" class="p-1.5 rounded-lg cbx-badge-danger border text-xs shrink-0 cursor-pointer inline-flex items-center justify-center">
-                <CbxIcon name="trash" :size="13" />
-              </button>
+              <div class="flex items-center gap-1.5 shrink-0">
+                <select
+                  :value="node.dialer_proxy || node.raw_config?.['dialer-proxy'] || ''"
+                  @change="app.updateNodeDialerProxy(node, $event.target.value)"
+                  aria-label="设置前置中转跳板"
+                  class="h-8 px-2 rounded-lg text-[11px] font-mono border focus:outline-none max-w-[170px]"
+                  style="border-color: var(--cbx-border); background: var(--cbx-surface);"
+                >
+                  <option value="">直连无中转</option>
+                  <optgroup v-if="app.chainHopOptions?.groups?.length" label="策略组">
+                    <option v-for="g in app.chainHopOptions.groups" :key="'cg-'+node.name+'-'+g" :value="g">{{ g }}</option>
+                  </optgroup>
+                  <optgroup v-if="app.chainHopOptions?.nodes?.length" label="实体节点">
+                    <option
+                      v-for="n in app.chainHopOptions.nodes"
+                      :key="'cn-'+node.name+'-'+n"
+                      :value="n"
+                      :disabled="n === node.name"
+                    >{{ n }}</option>
+                  </optgroup>
+                </select>
+                <button @click="app.deleteNode(node.name)" title="删除此节点" class="p-1.5 rounded-lg cbx-badge-danger border text-xs shrink-0 cursor-pointer inline-flex items-center justify-center">
+                  <CbxIcon name="trash" :size="13" />
+                </button>
+              </div>
             </div>
           </div>
 

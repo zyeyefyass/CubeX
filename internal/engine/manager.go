@@ -1516,6 +1516,62 @@ func (m *Manager) waitEngineProcess(eng schema.EngineType, cmd *exec.Cmd, pipeWG
 	close(done)
 }
 
+// DryRunValidateIR verifies network port contracts and performs dual-core compilation + native binary dry-run checks
+// (whenever mihomo / sing-box binaries are installed) against a candidate IR without touching live processes.
+func (m *Manager) DryRunValidateIR(ir *schema.ConfigIR) error {
+	if ir == nil {
+		return fmt.Errorf("配置 IR 不能为空")
+	}
+	if err := validateIRNetworkPorts(ir); err != nil {
+		return err
+	}
+
+	mhData, err := compiler.BuildMihomo(ir)
+	if err != nil {
+		return fmt.Errorf("Mihomo 配置编译失败: %w", err)
+	}
+	sbData, err := compiler.BuildSingBox(ir)
+	if err != nil {
+		return fmt.Errorf("sing-box 配置编译失败: %w", err)
+	}
+
+	etcDir := config.ResolveStorageLayout(m.workDir).EtcDir
+	tmpDir, err := os.MkdirTemp("", "cubex-dryrun-*")
+	if err != nil {
+		return nil
+	}
+	defer os.RemoveAll(tmpDir)
+
+	checks := []struct {
+		eng     schema.EngineType
+		binName string
+		cfgName string
+		payload []byte
+	}{
+		{schema.EngineMihomo, "mihomo", "config.yaml", mhData},
+		{schema.EngineSingbox, "sing-box", "sing-box.json", sbData},
+	}
+
+	for _, c := range checks {
+		resolvedBin, binErr := ResolveCoreBinaryPath(m.workDir, c.binName)
+		if binErr != nil {
+			continue
+		}
+		execPath := resolveExecutablePath(resolvedBin)
+		if execPath == "" {
+			continue
+		}
+		cfgPath := filepath.Join(tmpDir, c.cfgName)
+		if wErr := os.WriteFile(cfgPath, c.payload, 0600); wErr != nil {
+			return fmt.Errorf("写入预检配置 %s 失败: %w", c.cfgName, wErr)
+		}
+		if dErr := m.dryRunCheck(c.eng, execPath, etcDir, cfgPath); dErr != nil {
+			return dErr
+		}
+	}
+	return nil
+}
+
 func (m *Manager) dryRunCheck(eng schema.EngineType, binPath, etcDir, configPath string) error {
 
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)

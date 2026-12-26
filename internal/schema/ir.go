@@ -658,7 +658,38 @@ type ProxyNode struct {
 	DelayText      string         `json:"delay_text,omitempty" yaml:"delay_text,omitempty"`     // 正常, 握手超时, DNS解析失败, 连接被拒, 系统资源受限, TLS握手异常, 连接重置, 连接异常
 	SubID          string         `json:"sub_id,omitempty" yaml:"sub_id,omitempty"`
 	Disabled       bool           `json:"disabled,omitempty" yaml:"disabled,omitempty"`
+	DialerProxy    string         `json:"dialer_proxy,omitempty" yaml:"dialer_proxy,omitempty"`
 	RawConfig      map[string]any `json:"raw_config,omitempty" yaml:"raw_config,omitempty"`
+}
+
+// IsReservedChainTarget reports whether a target name is a built-in terminal action or reserved group
+// that must never be used as an upstream DialerProxy / detour hop.
+func IsReservedChainTarget(target string) bool {
+	t := strings.ToUpper(strings.TrimSpace(target))
+	switch t {
+	case "", "DIRECT", "REJECT", "GLOBAL", "BLOCK", "COMPATIBLE", "PASS", "DNS-OUT":
+		return true
+	default:
+		return false
+	}
+}
+
+// ExtractProxyDialerTarget returns the normalized DialerProxy / detour target configured on a ProxyNode.
+func ExtractProxyDialerTarget(p ProxyNode) string {
+	if dp := strings.TrimSpace(p.DialerProxy); dp != "" {
+		return dp
+	}
+	if p.RawConfig == nil {
+		return ""
+	}
+	for _, key := range []string{"dialer-proxy", "underlying-proxy", "detour"} {
+		if v, exists := p.RawConfig[key]; exists && v != nil {
+			if s := strings.TrimSpace(fmt.Sprintf("%v", v)); s != "" && s != "<nil>" {
+				return s
+			}
+		}
+	}
+	return ""
 }
 
 type StrategyGroup struct {
@@ -787,6 +818,13 @@ func (ir *ConfigIR) NormalizeDefaults() {
 	}
 	if ir.Rules == nil {
 		ir.Rules = []Rule{}
+	}
+	for i := range ir.Proxies {
+		if strings.TrimSpace(ir.Proxies[i].DialerProxy) == "" {
+			if legacy := ExtractProxyDialerTarget(ir.Proxies[i]); legacy != "" && !IsReservedChainTarget(legacy) && legacy != ir.Proxies[i].Name {
+				ir.Proxies[i].DialerProxy = legacy
+			}
+		}
 	}
 }
 

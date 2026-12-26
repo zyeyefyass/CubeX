@@ -391,6 +391,7 @@ func (s *Server) RegisterRoutes(mux *http.ServeMux) {
 
 	mux.HandleFunc("/api/v1/config/subscriptions/node/batch-add", s.handleNodeBatchAdd)
 
+	mux.HandleFunc("/api/v1/config/subscriptions/node/update", s.handleNodeUpdate)
 	mux.HandleFunc("/api/v1/config/subscriptions/node/delete", s.handleNodeDelete)
 	mux.HandleFunc("/api/v1/config/subscriptions/node/toggle", s.handleNodeToggle)
 
@@ -707,7 +708,7 @@ func gzipMiddleware(next http.Handler) http.Handler {
 
 		// CRITICAL GUARD: Exempt pre-compressed gzip archives and theme assets (video & image streams) from gzip middleware
 		// This prevents double-compression on .tar.gz/.json.gz downloads and preserves HTTP 206 Partial Content for media.
-		if r.URL.Path == "/api/v1/system/backup/export" || r.URL.Path == "/api/v1/diag/bundle" ||
+		if strings.HasPrefix(r.URL.Path, "/api/v1/system/backup/") || r.URL.Path == "/api/v1/diag/bundle" ||
 			strings.HasPrefix(r.URL.Path, "/sub/rules/") ||
 			(strings.Contains(r.URL.Path, "/themes/") && strings.Contains(r.URL.Path, "/assets/")) {
 			next.ServeHTTP(w, r)

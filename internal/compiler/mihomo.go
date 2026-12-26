@@ -19,7 +19,7 @@ import (
 
 // isMRSAvailable checks whether a compiled binary Mihomo rule set exists on disk.
 func isMRSAvailable(ruleFilename string) bool {
-	return isRuleSetAvailable(ruleFilename, 50)
+	return isRuleSetAvailable(ruleFilename, 16)
 }
 
 // BuildMihomo transcompiles CubeX Universal IR to production Mihomo config.yaml
@@ -373,6 +373,9 @@ func BuildMihomoWithSlot(ir *schema.ConfigIR, slot *SlotCompileOptions) ([]byte,
 
 	hasGFWMRS := isMRSAvailable("./rules/gfw_domain.mrs")
 
+	hasGeoSiteData := !portableActive && isGeoSiteDataAvailable()
+	hasGeoIPData := !portableActive && isGeoIPDataAvailable()
+
 	if portableActive && strings.TrimSpace(slot.RuleBaseURL) == "" {
 		hasCNDomainMRS = false
 		hasCNIPMRS = false
@@ -707,7 +710,7 @@ func BuildMihomoWithSlot(ir *schema.ConfigIR, slot *SlotCompileOptions) ([]byte,
 
 			dnsMap["fallback-filter"] = map[string]any{
 
-				"geoip": true,
+				"geoip": hasGeoIPData,
 
 				"geoip-code": "CN",
 
@@ -717,15 +720,21 @@ func BuildMihomoWithSlot(ir *schema.ConfigIR, slot *SlotCompileOptions) ([]byte,
 				},
 			}
 
-			nsPolicy := map[string]any{
-
-				"geosite:cn,private": directDNSList,
-
-				"geosite:cn": directDNSList,
-
-				"geosite:private": directDNSList,
-
-				"geosite:geolocation-!cn": fallbackDNSList,
+			nsPolicy := map[string]any{}
+			if hasGeoSiteData {
+				nsPolicy["geosite:cn,private"] = directDNSList
+				nsPolicy["geosite:cn"] = directDNSList
+				nsPolicy["geosite:private"] = directDNSList
+				nsPolicy["geosite:geolocation-!cn"] = fallbackDNSList
+			} else {
+				if hasCNDomainMRS {
+					nsPolicy["rule-set:cn_domain"] = directDNSList
+				} else {
+					nsPolicy["+.cn"] = directDNSList
+				}
+				if hasCNNotDomainMRS {
+					nsPolicy["rule-set:cn_not_domain_mrs"] = fallbackDNSList
+				}
 			}
 
 			applyDomainNSPolicy(nsPolicy)
@@ -831,6 +840,11 @@ func BuildMihomoWithSlot(ir *schema.ConfigIR, slot *SlotCompileOptions) ([]byte,
 			pMap[k] = v
 
 		}
+
+		if dp := strings.TrimSpace(p.DialerProxy); dp != "" {
+			pMap["dialer-proxy"] = dp
+		}
+		delete(pMap, "detour")
 
 		if pMap["type"] == nil && p.Type != "" {
 
@@ -1611,20 +1625,37 @@ func BuildMihomoWithSlot(ir *schema.ConfigIR, slot *SlotCompileOptions) ([]byte,
 			proxySubByName[pr.Name] = pr.SubID
 		}
 	}
+	proxyByName := make(map[string]schema.ProxyNode, len(ir.Proxies))
+	for _, pr := range ir.Proxies {
+		if pr.Name != "" {
+			proxyByName[pr.Name] = pr
+		}
+	}
+	mhNodeDialer := make(map[string]string)
 	for _, pMap := range proxiesList {
 		pName, _ := pMap["name"].(string)
 		subID := proxySubByName[pName]
+		pr := proxyByName[pName]
+		explicitDP := strings.TrimSpace(pr.DialerProxy)
+		if explicitDP != "" {
+			pMap["dialer-proxy"] = explicitDP
+		}
 		for _, field := range []string{"dialer-proxy", "underlying-proxy"} {
 			if rawRef, exists := pMap[field]; exists && rawRef != nil {
 				rawStr := strings.TrimSpace(fmt.Sprintf("%v", rawRef))
 				resolved, remapped, ok := ResolveDialerProxyTarget(pName, subID, rawStr, subNameByID, validTargets)
-				if !ok {
+				if !ok || schema.IsReservedChainTarget(resolved) {
 					delete(pMap, field)
 					if rawStr != "" {
-						log.Printf("⚠️ [Mihomo] 节点 [%s] 的前置链式目标 %s=%q 不存在，已自动剥离以防内核启动失败", pName, field, rawStr)
+						log.Printf("⚠️ [Mihomo] 节点 [%s] 的前置链式目标 %s=%q 不存在或不可链路化，已自动剥离以防内核启动失败", pName, field, rawStr)
 					}
-				} else if remapped {
-					pMap[field] = resolved
+				} else {
+					if remapped {
+						pMap[field] = resolved
+					}
+					if _, hasEdge := mhNodeDialer[pName]; !hasEdge {
+						mhNodeDialer[pName] = resolved
+					}
 				}
 			}
 		}
@@ -1869,14 +1900,43 @@ func BuildMihomoWithSlot(ir *schema.ConfigIR, slot *SlotCompileOptions) ([]byte,
 		validTargets["GLOBAL"] = true
 	}
 
-	cfg["proxy-groups"] = groupsList
+		cfg["proxy-groups"] = groupsList
+
+	if len(mhNodeDialer) > 0 {
+		mhGroupMembers := make(map[string][]string, len(groupsList))
+		for _, gMap := range groupsList {
+			gName, _ := gMap["name"].(string)
+			if gName == "" {
+				continue
+			}
+			if members, ok := gMap["proxies"].([]string); ok {
+				mhGroupMembers[gName] = members
+			}
+		}
+		if strippedCycles := BreakDialerCycles(mhNodeDialer, mhGroupMembers); len(strippedCycles) > 0 {
+			for _, pMap := range proxiesList {
+				pName, _ := pMap["name"].(string)
+				if oldHop, bad := strippedCycles[pName]; bad {
+					delete(pMap, "dialer-proxy")
+					delete(pMap, "underlying-proxy")
+					log.Printf("⚠️ [Mihomo] 检测到链式代理环路，已自动剥离节点 [%s] 的前置中转 %q", pName, oldHop)
+				}
+			}
+		}
+	}
 
 	// 217heidai MRS Adaptive Rule Providers for Mihomo (Full Dual-Engine Coverage)
 
 	ruleProviders := map[string]any{}
 	addRuleProvider := func(tag, behavior, localPath string) {
+		if !isMRSAvailable(localPath) {
+			if !portableActive {
+				log.Printf("⚠️ [Mihomo] 本地规则集 %s 缺失，已自动降级跳过引用（建议前往控制台「规则管理」同步规则库）", localPath)
+			}
+			return
+		}
 		if portableActive {
-			if strings.TrimSpace(slot.RuleBaseURL) == "" || !isMRSAvailable(localPath) {
+			if strings.TrimSpace(slot.RuleBaseURL) == "" {
 				return
 			}
 			if prov, ok := newPortableMihomoRuleProvider(behavior, localPath, slot.RuleBaseURL, slot.ExportToken); ok {
@@ -2099,9 +2159,7 @@ func BuildMihomoWithSlot(ir *schema.ConfigIR, slot *SlotCompileOptions) ([]byte,
 		}
 		rulesList = append(rulesList, fmt.Sprintf("MATCH,%s", globalMatchOut))
 
-		if portableActive {
-			rulesList = filterMihomoRulesForActiveProviders(rulesList, ruleProviders)
-		}
+		rulesList = filterMihomoRulesForActiveProviders(rulesList, ruleProviders)
 		optimizedGlobalRules, _ := OptimizeMihomoRules(rulesList)
 		prunedGlobalProviders := pruneUnusedMihomoRuleProviders(ruleProviders, dnsMap, optimizedGlobalRules)
 		if len(prunedGlobalProviders) == 0 {
@@ -2257,11 +2315,12 @@ func BuildMihomoWithSlot(ir *schema.ConfigIR, slot *SlotCompileOptions) ([]byte,
 	// 2. 217heidai MRS High-Performance Interception Rules (Mihomo Adaptive)
 
 	if ir.AdBlockEnabled && !ir.IsGroupRuleRoutingDisabled("🛑 广告拦截") {
-
-		rulesList = append(rulesList, "RULE-SET,217heidai_ads,REJECT")
-
-		rulesList = append(rulesList, "RULE-SET,privacy_domain,REJECT")
-
+		if _, ok := ruleProviders["217heidai_ads"]; ok {
+			rulesList = append(rulesList, "RULE-SET,217heidai_ads,REJECT")
+		}
+		if _, ok := ruleProviders["privacy_domain"]; ok {
+			rulesList = append(rulesList, "RULE-SET,privacy_domain,REJECT")
+		}
 	}
 
 	// Intelligent QUIC Strategy (Smart Fallback / Full Block / Direct Pass-through)
@@ -2270,16 +2329,22 @@ func BuildMihomoWithSlot(ir *schema.ConfigIR, slot *SlotCompileOptions) ([]byte,
 		quicPolicy = "direct"
 	}
 
-	cnQUICRule := "AND,((NETWORK,UDP),(OR,((DST-PORT,443),(DST-PORT,8443))),(GEOIP,CN)),DIRECT"
+	cnQUICRule := ""
 	if hasCNIPMRS {
 		cnQUICRule = "AND,((NETWORK,UDP),(OR,((DST-PORT,443),(DST-PORT,8443))),(RULE-SET,cn_ip)),DIRECT"
+	} else if hasGeoIPData {
+		cnQUICRule = "AND,((NETWORK,UDP),(OR,((DST-PORT,443),(DST-PORT,8443))),(GEOIP,CN)),DIRECT"
 	}
 
 	if quicPolicy == "block" {
-		rulesList = append(rulesList, cnQUICRule)
+		if cnQUICRule != "" {
+			rulesList = append(rulesList, cnQUICRule)
+		}
 		rulesList = append(rulesList, "AND,((NETWORK,UDP),(OR,((DST-PORT,443),(DST-PORT,8443)))),REJECT")
 	} else if quicPolicy == "smart" {
-		rulesList = append(rulesList, cnQUICRule)
+		if cnQUICRule != "" {
+			rulesList = append(rulesList, cnQUICRule)
+		}
 		if _, ok := ruleProviders["youtube_mrs"]; ok {
 			rulesList = append(rulesList, "AND,((NETWORK,UDP),(OR,((DST-PORT,443),(DST-PORT,8443))),(RULE-SET,youtube_mrs)),REJECT")
 		} else {
@@ -2499,7 +2564,7 @@ func BuildMihomoWithSlot(ir *schema.ConfigIR, slot *SlotCompileOptions) ([]byte,
 
 			_, hasMRS := ruleProviders[br.mrsTag]
 
-			if br.geosite != "" && !hasMRS && !hasCNDomainMRS {
+			if br.geosite != "" && !hasMRS && !hasCNDomainMRS && hasGeoSiteData {
 
 				rulesList = append(rulesList, fmt.Sprintf("GEOSITE,%s,%s", br.geosite, br.group))
 
@@ -2507,7 +2572,7 @@ func BuildMihomoWithSlot(ir *schema.ConfigIR, slot *SlotCompileOptions) ([]byte,
 
 			if br.group == "Telegram" {
 
-				if _, hasTgIP := ruleProviders["telegram_ip_mrs"]; !hasTgIP && !hasCNIPMRS {
+				if _, hasTgIP := ruleProviders["telegram_ip_mrs"]; !hasTgIP && !hasCNIPMRS && hasGeoIPData {
 
 					rulesList = append(rulesList, "GEOIP,telegram,Telegram")
 
@@ -2529,14 +2594,18 @@ func BuildMihomoWithSlot(ir *schema.ConfigIR, slot *SlotCompileOptions) ([]byte,
 
 	}
 
-	rulesList = append(rulesList, fmt.Sprintf("RULE-SET,cn_domain,%s", cnOutbound))
+	if hasCNDomainMRS {
+		rulesList = append(rulesList, fmt.Sprintf("RULE-SET,cn_domain,%s", cnOutbound))
+	} else if hasGeoSiteData {
+		rulesList = append(rulesList, fmt.Sprintf("GEOSITE,cn,%s", cnOutbound))
+	} else {
+		rulesList = append(rulesList, fmt.Sprintf("DOMAIN-SUFFIX,cn,%s", cnOutbound))
+	}
 
-	rulesList = append(rulesList, fmt.Sprintf("RULE-SET,cn_ip,%s", cnOutbound))
-
-	if !hasCNIPMRS {
-
+	if hasCNIPMRS {
+		rulesList = append(rulesList, fmt.Sprintf("RULE-SET,cn_ip,%s", cnOutbound))
+	} else if hasGeoIPData {
 		rulesList = append(rulesList, fmt.Sprintf("GEOIP,CN,%s", cnOutbound))
-
 	}
 
 	// 3. Generic Rules
@@ -2672,7 +2741,7 @@ func BuildMihomoWithSlot(ir *schema.ConfigIR, slot *SlotCompileOptions) ([]byte,
 
 				}
 
-			} else {
+			} else if hasGeoSiteData {
 
 				rulesList = append(rulesList, fmt.Sprintf("GEOSITE,%s,%s", val, target))
 
@@ -2696,13 +2765,13 @@ func BuildMihomoWithSlot(ir *schema.ConfigIR, slot *SlotCompileOptions) ([]byte,
 
 					rulesList = append(rulesList, fmt.Sprintf("RULE-SET,telegram_ip_mrs,%s", target))
 
-				} else if !hasCNIPMRS {
+				} else if !hasCNIPMRS && hasGeoIPData {
 
 					rulesList = append(rulesList, fmt.Sprintf("GEOIP,%s,%s", val, target))
 
 				}
 
-			} else {
+			} else if hasGeoIPData {
 
 				rulesList = append(rulesList, fmt.Sprintf("GEOIP,%s,%s", val, target))
 
@@ -2769,9 +2838,7 @@ func BuildMihomoWithSlot(ir *schema.ConfigIR, slot *SlotCompileOptions) ([]byte,
 
 	}
 
-	if portableActive {
-		rulesList = filterMihomoRulesForActiveProviders(rulesList, ruleProviders)
-	}
+	rulesList = filterMihomoRulesForActiveProviders(rulesList, ruleProviders)
 
 	// Compact Radix Tree Optimization for Mihomo rules
 	optimizedRules, stats := OptimizeMihomoRules(rulesList)

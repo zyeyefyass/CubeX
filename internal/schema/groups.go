@@ -397,6 +397,7 @@ func SyncAllStrategyGroups(ir *ConfigIR) {
 				newGroups = append(newGroups, g)
 			}
 		}
+		enforceChainCycleAvoidance(ir, newGroups)
 		ir.Groups = newGroups
 		return
 	}
@@ -762,7 +763,209 @@ func SyncAllStrategyGroups(ir *ConfigIR) {
 		}
 	}
 
+	enforceChainCycleAvoidance(ir, newGroups)
 	ir.Groups = newGroups
+}
+
+func buildNormalizedNodeDialerMap(ir *ConfigIR) (map[string]string, map[string]bool) {
+	nodeDialer := make(map[string]string)
+	activeNodes := make(map[string]bool)
+	if ir == nil {
+		return nodeDialer, activeNodes
+	}
+	subNameByID := make(map[string]string, len(ir.Subscriptions))
+	disabledSubIDs := make(map[string]bool)
+	for _, s := range ir.Subscriptions {
+		if s.ID != "" && s.Name != "" {
+			subNameByID[s.ID] = s.Name
+		}
+		if !s.Enabled || (s.TotalBytes > 0 && s.UsedBytes >= s.TotalBytes) {
+			disabledSubIDs[s.ID] = true
+		}
+	}
+	for _, p := range ir.Proxies {
+		if p.Name == "" || p.Disabled || (p.SubID != "" && disabledSubIDs[p.SubID]) {
+			continue
+		}
+		pt := strings.ToLower(strings.TrimSpace(p.Type))
+		if pt == "" || pt == "direct" || pt == "block" || pt == "reject" {
+			continue
+		}
+		activeNodes[p.Name] = true
+	}
+	for _, p := range ir.Proxies {
+		if !activeNodes[p.Name] {
+			continue
+		}
+		rawTarget := ExtractProxyDialerTarget(p)
+		if rawTarget == "" || IsReservedChainTarget(rawTarget) || rawTarget == p.Name {
+			continue
+		}
+		target := rawTarget
+		if p.SubID != "" {
+			if sn := strings.TrimSpace(subNameByID[p.SubID]); sn != "" {
+				prefixed := fmt.Sprintf("[%s] %s", sn, rawTarget)
+				if activeNodes[prefixed] {
+					target = prefixed
+				}
+			}
+		}
+		if !IsReservedChainTarget(target) && target != p.Name {
+			nodeDialer[p.Name] = target
+		}
+	}
+	return nodeDialer, activeNodes
+}
+
+func nodeDependsOnTargetGroup(startNode, targetGroup string, nodeDialer map[string]string, groupMembers map[string][]string) bool {
+	visited := make(map[string]bool, 16)
+	var dfs func(cur string, viaDialer bool) bool
+	dfs = func(cur string, viaDialer bool) bool {
+		if cur == "" || IsReservedChainTarget(cur) {
+			return false
+		}
+		if viaDialer && cur == targetGroup {
+			return true
+		}
+		key := cur
+		if visited[key] {
+			return false
+		}
+		visited[key] = true
+		if next, ok := nodeDialer[cur]; ok && next != "" {
+			if dfs(next, true) {
+				return true
+			}
+		}
+		if members, ok := groupMembers[cur]; ok {
+			for _, m := range members {
+				if dfs(m, true) {
+					return true
+				}
+			}
+		}
+		return false
+	}
+	if firstHop, ok := nodeDialer[startNode]; ok && firstHop != "" {
+		visited[startNode] = true
+		return dfs(firstHop, true)
+	}
+	return false
+}
+
+// enforceChainCycleAvoidance prevents implicit cross-group cycles by removing any chained landing node
+// from groups that it depends on directly or transitively as a dialer/detour hop.
+func enforceChainCycleAvoidance(ir *ConfigIR, groups []StrategyGroup) {
+	if ir == nil || len(groups) == 0 {
+		return
+	}
+	nodeDialer, activeNodes := buildNormalizedNodeDialerMap(ir)
+	if len(nodeDialer) == 0 {
+		return
+	}
+
+	maxIter := len(groups) + 2
+	for iter := 0; iter < maxIter; iter++ {
+		changed := false
+		groupMembers := make(map[string][]string, len(groups))
+		for _, g := range groups {
+			groupMembers[g.Name] = g.Proxies
+		}
+		for i := range groups {
+			g := &groups[i]
+			filtered := make([]string, 0, len(g.Proxies))
+			removedNow := false
+			for _, member := range g.Proxies {
+				if activeNodes[member] && nodeDependsOnTargetGroup(member, g.Name, nodeDialer, groupMembers) {
+					if g.Now == member {
+						removedNow = true
+					}
+					changed = true
+					continue
+				}
+				filtered = append(filtered, member)
+			}
+			if len(filtered) != len(g.Proxies) {
+				if len(filtered) == 0 {
+					filtered = []string{"DIRECT"}
+				}
+				g.Proxies = filtered
+				if removedNow || g.Now == "" || !containsString(filtered, g.Now) {
+					g.Now = filtered[0]
+				}
+			}
+		}
+		if !changed {
+			break
+		}
+	}
+}
+
+// DetectChainCycle reports a descriptive cycle chain if the IR's DialerProxy graph contains any cycle
+// across direct node hops or strategy group memberships.
+func DetectChainCycle(ir *ConfigIR) (string, bool) {
+	if ir == nil {
+		return "", false
+	}
+	nodeDialer, activeNodes := buildNormalizedNodeDialerMap(ir)
+	if len(nodeDialer) == 0 {
+		return "", false
+	}
+	groupMembers := make(map[string][]string, len(ir.Groups))
+	for _, g := range ir.Groups {
+		groupMembers[g.Name] = g.Proxies
+	}
+
+	// 0=unvisited, 1=visiting, 2=done
+	color := make(map[string]int, len(nodeDialer)+len(groupMembers))
+	stack := make([]string, 0, 16)
+
+	var dfs func(u string) (string, bool)
+	dfs = func(u string) (string, bool) {
+		color[u] = 1
+		stack = append(stack, u)
+		var nexts []string
+		if activeNodes[u] {
+			if t := nodeDialer[u]; t != "" {
+				nexts = []string{t}
+			}
+		} else if members, ok := groupMembers[u]; ok {
+			nexts = members
+		}
+		for _, v := range nexts {
+			if IsReservedChainTarget(v) {
+				continue
+			}
+			if color[v] == 1 {
+				start := 0
+				for idx, s := range stack {
+					if s == v {
+						start = idx
+						break
+					}
+				}
+				chain := append(append([]string(nil), stack[start:]...), v)
+				return strings.Join(chain, " -> "), true
+			}
+			if color[v] == 0 {
+				if desc, cyclic := dfs(v); cyclic {
+					return desc, true
+				}
+			}
+		}
+		stack = stack[:len(stack)-1]
+		color[u] = 2
+		return "", false
+	}
+
+	for n := range nodeDialer {
+		if color[n] == 0 {
+			if desc, cyclic := dfs(n); cyclic {
+				return desc, true
+			}
+		}
+	}
+	return "", false
 }
 
 // GetRegionSummary returns statistics for the 7 geographic regions.

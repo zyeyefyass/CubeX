@@ -798,9 +798,9 @@ func (s *Server) handleNodeAdd(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var req struct {
-		Name string `json:"name"`
-
-		Link string `json:"link"`
+		Name        string `json:"name"`
+		Link        string `json:"link"`
+		DialerProxy string `json:"dialer_proxy"`
 	}
 
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
@@ -905,6 +905,15 @@ func (s *Server) handleNodeAdd(w http.ResponseWriter, r *http.Request) {
 
 	}
 
+	if dp := strings.TrimSpace(req.DialerProxy); dp != "" {
+		if err := validateAndApplyChainHop(ir, -1, node.Name, dp); err != nil {
+			w.WriteHeader(http.StatusBadRequest)
+			sendJSON(w, map[string]any{"ok": false, "error": err.Error()})
+			return
+		}
+		node.DialerProxy = dp
+	}
+
 	ir.Proxies = append(ir.Proxies, node)
 
 	schema.SyncAllStrategyGroups(ir)
@@ -933,9 +942,9 @@ func (s *Server) handleNodeBatchAdd(w http.ResponseWriter, r *http.Request) {
 
 	var req struct {
 		Items []struct {
-			Name string `json:"name"`
-
-			Link string `json:"link"`
+			Name        string `json:"name"`
+			Link        string `json:"link"`
+			DialerProxy string `json:"dialer_proxy"`
 		} `json:"items"`
 	}
 
@@ -1042,6 +1051,12 @@ func (s *Server) handleNodeBatchAdd(w http.ResponseWriter, r *http.Request) {
 
 		}
 
+		if dp := strings.TrimSpace(item.DialerProxy); dp != "" {
+			if cErr := validateAndApplyChainHop(ir, -1, node.Name, dp); cErr == nil {
+				node.DialerProxy = dp
+			}
+		}
+
 		ir.Proxies = append(ir.Proxies, node)
 
 		addedCount++
@@ -1139,6 +1154,200 @@ func (s *Server) handleNodeDelete(w http.ResponseWriter, r *http.Request) {
 
 	sendJSON(w, map[string]any{"ok": true, "deleted_name": req.Name})
 
+}
+
+func validateAndApplyChainHop(ir *schema.ConfigIR, targetIdx int, nodeName, rawDialer string) error {
+	dp := strings.TrimSpace(rawDialer)
+	if dp == "" {
+		return nil
+	}
+	if strings.ContainsAny(dp, "\r\n\t") {
+		return fmt.Errorf("前置中转名称包含非法控制字符")
+	}
+	if schema.IsReservedChainTarget(dp) || dp == nodeName {
+		return fmt.Errorf("前置中转跳板不可指向节点自身或 DIRECT / REJECT / GLOBAL")
+	}
+
+	foundTarget := false
+	for i, p := range ir.Proxies {
+		if i == targetIdx || p.Disabled || p.Name == "" || schema.IsInformationalOrInvalidNode(p.Name) {
+			continue
+		}
+		pt := strings.ToLower(strings.TrimSpace(p.Type))
+		if pt == "" || pt == "direct" || pt == "block" || pt == "reject" {
+			continue
+		}
+		if p.Name == dp {
+			foundTarget = true
+			break
+		}
+	}
+	if !foundTarget {
+		for _, g := range ir.Groups {
+			if !g.Disabled && g.Name == dp {
+				foundTarget = true
+				break
+			}
+		}
+	}
+	if !foundTarget {
+		return fmt.Errorf("未找到有效的前置中转目标 %q，请选择在用节点或策略组", dp)
+	}
+
+	simIR := ir.Clone()
+	if targetIdx >= 0 && targetIdx < len(simIR.Proxies) {
+		simIR.Proxies[targetIdx].Name = nodeName
+		simIR.Proxies[targetIdx].DialerProxy = dp
+		if simIR.Proxies[targetIdx].RawConfig != nil {
+			delete(simIR.Proxies[targetIdx].RawConfig, "dialer-proxy")
+			delete(simIR.Proxies[targetIdx].RawConfig, "underlying-proxy")
+			delete(simIR.Proxies[targetIdx].RawConfig, "detour")
+		}
+	} else {
+		simIR.Proxies = append(simIR.Proxies, schema.ProxyNode{
+			Name:        nodeName,
+			Type:        "socks5",
+			Server:      "198.51.100.1",
+			Port:        1080,
+			SubID:       "custom",
+			DialerProxy: dp,
+		})
+	}
+	schema.SyncAllStrategyGroups(simIR)
+	if chain, cyclic := schema.DetectChainCycle(simIR); cyclic {
+		return fmt.Errorf("检测到链式代理环路（%s），请更换其它前置中转跳板", chain)
+	}
+	return nil
+}
+
+func (s *Server) handleNodeUpdate(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+
+	var req struct {
+		SubID       string  `json:"sub_id"`
+		Name        string  `json:"name"`
+		NewName     string  `json:"new_name"`
+		Link        string  `json:"link"`
+		DialerProxy *string `json:"dialer_proxy"`
+	}
+	if err := json.NewDecoder(io.LimitReader(r.Body, 256*1024)).Decode(&req); err != nil {
+		w.WriteHeader(http.StatusBadRequest)
+		sendJSON(w, map[string]any{"ok": false, "error": "请求格式无效: " + err.Error()})
+		return
+	}
+
+	origName := strings.TrimSpace(req.Name)
+	if origName == "" {
+		w.WriteHeader(http.StatusBadRequest)
+		sendJSON(w, map[string]any{"ok": false, "error": "节点名称不能为空"})
+		return
+	}
+
+	ir := s.engMgr.GetIR()
+	targetIdx := -1
+	for i, p := range ir.Proxies {
+		if p.Name == origName && (req.SubID == "" || p.SubID == req.SubID) {
+			targetIdx = i
+			break
+		}
+	}
+	if targetIdx < 0 {
+		w.WriteHeader(http.StatusNotFound)
+		sendJSON(w, map[string]any{"ok": false, "error": fmt.Sprintf("未找到节点 %q", origName)})
+		return
+	}
+
+	updated := ir.Proxies[targetIdx]
+	isCustom := updated.SubID == "custom" || updated.SubID == ""
+	newLink := strings.TrimSpace(req.Link)
+	if newLink != "" && isCustom {
+		var parsed schema.ProxyNode
+		var pErr error
+		if strings.Contains(newLink, "://") {
+			parsed, pErr = sub.ParseURILink(newLink)
+		} else {
+			nodes, uErr := sub.UniversalSmartParse(newLink)
+			if uErr == nil && len(nodes) > 0 {
+				parsed = nodes[0]
+			} else {
+				pErr = fmt.Errorf("无法解析节点链接")
+			}
+		}
+		if pErr != nil || parsed.Server == "" {
+			w.WriteHeader(http.StatusBadRequest)
+			sendJSON(w, map[string]any{"ok": false, "error": "节点链接格式无法识别"})
+			return
+		}
+		if isSelfLoopbackProxyTarget(parsed, ir.Network.ClashAPIPort, ir) {
+			w.WriteHeader(http.StatusBadRequest)
+			sendJSON(w, map[string]any{"ok": false, "error": fmt.Sprintf("禁止将 CubeX 自身监听端口 (%s:%d) 添加为出站节点", parsed.Server, parsed.Port)})
+			return
+		}
+		parsed.Name = updated.Name
+		parsed.SubID = updated.SubID
+		parsed.Disabled = updated.Disabled
+		parsed.DialerProxy = updated.DialerProxy
+		updated = parsed
+	}
+
+	if nn := strings.TrimSpace(req.NewName); nn != "" && isCustom {
+		if strings.ContainsAny(nn, "\r\n") {
+			w.WriteHeader(http.StatusBadRequest)
+			sendJSON(w, map[string]any{"ok": false, "error": "节点名称包含非法换行符"})
+			return
+		}
+		if !strings.HasPrefix(nn, "[自建]") {
+			nn = "[自建] " + nn
+		}
+		for i, p := range ir.Proxies {
+			if i != targetIdx && p.Name == nn {
+				w.WriteHeader(http.StatusBadRequest)
+				sendJSON(w, map[string]any{"ok": false, "error": fmt.Sprintf("节点名称 %q 已存在", nn)})
+				return
+			}
+		}
+		updated.Name = nn
+	}
+
+	if req.DialerProxy != nil {
+		dp := strings.TrimSpace(*req.DialerProxy)
+		if dp != "" {
+			if err := validateAndApplyChainHop(ir, targetIdx, updated.Name, dp); err != nil {
+				w.WriteHeader(http.StatusBadRequest)
+				sendJSON(w, map[string]any{"ok": false, "error": err.Error()})
+				return
+			}
+		}
+		updated.DialerProxy = dp
+		if updated.RawConfig != nil {
+			delete(updated.RawConfig, "dialer-proxy")
+			delete(updated.RawConfig, "underlying-proxy")
+			delete(updated.RawConfig, "detour")
+		}
+	}
+
+	oldName := ir.Proxies[targetIdx].Name
+	ir.Proxies[targetIdx] = updated
+	if oldName != updated.Name {
+		for i := range ir.Proxies {
+			if ir.Proxies[i].DialerProxy == oldName {
+				ir.Proxies[i].DialerProxy = updated.Name
+			}
+		}
+	}
+
+	schema.SyncAllStrategyGroups(ir)
+	s.engMgr.UpdateIR(ir)
+
+	resp := map[string]any{
+		"ok":   true,
+		"node": updated,
+	}
+	s.reloadActiveEngineWithNotice("节点链式配置已保存", resp)
+	sendJSON(w, resp)
 }
 
 func applySubDisabledState(sub schema.Subscription, node *schema.ProxyNode) {

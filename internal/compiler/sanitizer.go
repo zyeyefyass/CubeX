@@ -728,7 +728,7 @@ func IsLoopbackOrDeadlockDNS(addr string) bool {
 // Self-references and dangling targets return ok=false so callers can strip them and avoid core boot aborts.
 func ResolveDialerProxyTarget(nodeName, subID, rawTarget string, subNameByID map[string]string, validTargets map[string]bool) (resolved string, remapped bool, ok bool) {
 	t := strings.TrimSpace(rawTarget)
-	if t == "" || t == nodeName {
+	if t == "" || t == nodeName || schema.IsReservedChainTarget(t) {
 		return "", t != "", false
 	}
 	if validTargets[t] {
@@ -743,6 +743,78 @@ func ResolveDialerProxyTarget(nodeName, subID, rawTarget string, subNameByID map
 		}
 	}
 	return "", true, false
+}
+
+// BreakDialerCycles scans the compiled outbound graph (node -> dialer target + group -> members)
+// and deterministically strips any DialerProxy/detour edge that creates a direct or cross-group cycle.
+func BreakDialerCycles(nodeDialer map[string]string, groupMembers map[string][]string) map[string]string {
+	stripped := make(map[string]string)
+	if len(nodeDialer) == 0 {
+		return stripped
+	}
+
+	for {
+		color := make(map[string]int, len(nodeDialer)+len(groupMembers))
+		stack := make([]string, 0, 16)
+		brokeOne := false
+
+		var dfs func(u string) bool
+		dfs = func(u string) bool {
+			color[u] = 1
+			stack = append(stack, u)
+			var nexts []string
+			if t := nodeDialer[u]; t != "" {
+				nexts = []string{t}
+			} else if members, ok := groupMembers[u]; ok {
+				nexts = members
+			}
+			for _, v := range nexts {
+				if schema.IsReservedChainTarget(v) {
+					continue
+				}
+				if color[v] == 1 {
+					// Find a node in the cycle slice (stack[idx:]) that owns a DialerProxy edge and strip it.
+					startIdx := 0
+					for idx, item := range stack {
+						if item == v {
+							startIdx = idx
+							break
+						}
+					}
+					offender := ""
+					for idx := len(stack) - 1; idx >= startIdx; idx-- {
+						if _, hasEdge := nodeDialer[stack[idx]]; hasEdge {
+							offender = stack[idx]
+							break
+						}
+					}
+					if offender != "" {
+						stripped[offender] = nodeDialer[offender]
+						delete(nodeDialer, offender)
+						brokeOne = true
+						return true
+					}
+				} else if color[v] == 0 {
+					if dfs(v) {
+						return true
+					}
+				}
+			}
+			stack = stack[:len(stack)-1]
+			color[u] = 2
+			return false
+		}
+
+		for nodeName := range nodeDialer {
+			if color[nodeName] == 0 && dfs(nodeName) {
+				break
+			}
+		}
+		if !brokeOne {
+			break
+		}
+	}
+	return stripped
 }
 
 // SanitizePortRange validates and normalizes Hysteria2 / multi-port hopping specs (e.g. "20000-40000,443"),

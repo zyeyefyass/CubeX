@@ -33,7 +33,7 @@
                 </span>
               </div>
               <p class="text-xs cbx-text-sub mt-0.5 font-medium">
-                {{ app.routerHW.model ? `${app.routerHW.model} · 固件 ${app.routerHW.version || 'v7.x'}` : '三大主路由与飞牛容器原生共生 · 0秒逃生不伤主网' }}
+                {{ app.routerHW.model ? `${app.routerHW.model} · 固件 ${app.routerHW.version || 'v7.x'}` : '三大主路由与飞牛容器原生共生 · 0 秒逃生' }}
               </p>
             </div>
           </div>
@@ -377,7 +377,7 @@
               </span>
             </h3>
             <p class="text-xs cbx-text-sub mt-1 font-medium">
-              支持 CubeX 主控守护进程、Mihomo / sing-box 双内核、217heidai 规则库及宿主共生固件的一键云端版本核对与在线无缝平滑热更
+              双核、规则库与宿主联动版本巡检热更
             </p>
           </div>
 
@@ -980,32 +980,39 @@
                   <CbxIcon name="archive" :size="20" />
                 </div>
                 <div class="min-w-0">
-                  <h4 class="text-sm sm:text-base font-extrabold cbx-text-main tracking-wide">配置备份与维保</h4>
-                  <span class="text-[11px] font-mono font-medium cbx-text-sub">脱敏配置迁移包 (.tar.gz) · 秒级恢复</span>
+                  <h4 class="text-sm sm:text-base font-extrabold cbx-text-main tracking-wide">配置备份与跨架构迁移</h4>
+                  <span class="text-[11px] font-mono font-medium cbx-text-sub">AES-256-GCM 加密换机 (.cubex-backup.json)</span>
                 </div>
               </div>
               <span class="cbx-dot-badge font-mono shrink-0">
-                轻量迁移包
+                双模恢复
               </span>
             </div>
-            <p class="text-xs cbx-text-sub mt-3.5 leading-relaxed">
-              一键导出包含订阅、规则、覆写、DNS 重写与基础设置的脱敏配置压缩包（<code class="font-mono">.tar.gz</code>，不含运行日志与数据库），支持跨设备导入恢复并自动重新编排。
+            <p class="text-xs cbx-text-sub mt-3 leading-relaxed">
+              支持全量加密换机（无损保留订阅与节点密钥）与无口令脱敏分享，导入失败自动回滚。
             </p>
           </div>
 
           <div class="space-y-3 pt-2">
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <button @click="app.exportBackup" :disabled="app.exportingBackup" class="h-11 rounded-xl cbx-btn-ghost text-xs sm:text-[13px] font-semibold transition flex items-center justify-center gap-2 active:scale-95 cursor-pointer select-none disabled:opacity-50">
-                <CbxIcon v-if="app.exportingBackup" name="refresh" :size="15" class="animate-spin" />
-                <CbxIcon v-else name="download" :size="15" />
-                <span>{{ app.exportingBackup ? '打包导出中...' : '导出备份 (.tar.gz)' }}</span>
+              <button
+                type="button"
+                data-testid="system-backup-v2-export-btn"
+                @click="app.openBackupMigrationModal('export')"
+                class="h-11 rounded-xl cbx-btn-primary text-xs sm:text-[13px] font-bold transition flex items-center justify-center gap-2 active:scale-95 cursor-pointer select-none"
+              >
+                <CbxIcon name="lock" :size="15" />
+                <span>加密换机导出 (.json)</span>
               </button>
-              <label class="h-11 rounded-xl cbx-btn-ghost text-xs sm:text-[13px] font-semibold transition flex items-center justify-center gap-2 active:scale-95 cursor-pointer text-center select-none" :class="app.importingBackup ? 'opacity-60 pointer-events-none' : ''">
-                <CbxIcon v-if="app.importingBackup" name="refresh" :size="15" class="animate-spin" />
-                <CbxIcon v-else name="upload" :size="15" />
-                <span>{{ app.importingBackup ? '导入恢复中...' : '导入恢复 (.tar.gz)' }}</span>
-                <input type="file" accept=".tar.gz,.tgz,application/gzip,application/x-gzip" @change="app.importBackup" class="hidden" />
-              </label>
+              <button
+                type="button"
+                data-testid="system-backup-v2-import-btn"
+                @click="app.openBackupMigrationModal('import')"
+                class="h-11 rounded-xl cbx-btn-ghost text-xs sm:text-[13px] font-semibold transition flex items-center justify-center gap-2 active:scale-95 cursor-pointer select-none"
+              >
+                <CbxIcon name="upload" :size="15" />
+                <span>导入还原 (.json)</span>
+              </button>
               <button @click="app.triggerHotRestart" :disabled="app.isHotRestarting" class="h-11 rounded-xl cbx-btn-ghost text-xs sm:text-[13px] font-semibold transition flex items-center justify-center gap-2 active:scale-95 cursor-pointer disabled:opacity-50 select-none" title="平滑热重载双核代理引擎">
                 <CbxIcon v-if="app.isHotRestarting" name="refresh" :size="15" class="animate-spin" />
                 <CbxIcon v-else name="bolt" :size="15" />
@@ -1016,6 +1023,24 @@
                 <span>整机重启</span>
               </button>
             </div>
+            <details class="text-xs cbx-text-sub pt-1">
+              <summary class="cursor-pointer select-none text-[11px] cbx-text-muted hover:cbx-text-main inline-flex items-center gap-1">
+                兼容旧版脱敏归档 (.tar.gz)
+              </summary>
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 mt-2">
+                <button @click="app.exportBackup" :disabled="app.exportingBackup" class="h-9 rounded-lg cbx-btn-ghost text-xs font-semibold transition flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50">
+                  <CbxIcon v-if="app.exportingBackup" name="refresh" :size="14" class="animate-spin" />
+                  <CbxIcon v-else name="download" :size="14" />
+                  <span>{{ app.exportingBackup ? '打包中...' : '导出 .tar.gz' }}</span>
+                </button>
+                <label class="h-9 rounded-lg cbx-btn-ghost text-xs font-semibold transition flex items-center justify-center gap-1.5 cursor-pointer" :class="app.importingBackup ? 'opacity-60 pointer-events-none' : ''">
+                  <CbxIcon v-if="app.importingBackup" name="refresh" :size="14" class="animate-spin" />
+                  <CbxIcon v-else name="upload" :size="14" />
+                  <span>{{ app.importingBackup ? '导入中...' : '恢复 .tar.gz' }}</span>
+                  <input type="file" accept=".tar.gz,.tgz,application/gzip,application/x-gzip" @change="app.importBackup" class="hidden" />
+                </label>
+              </div>
+            </details>
           </div>
         </div>
 

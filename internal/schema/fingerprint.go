@@ -41,6 +41,9 @@ func ComputeNodeContentFingerprint(p ProxyNode) string {
 	if len(p.ALPN) > 0 {
 		writeKV("alpn", strings.Join(p.ALPN, ","))
 	}
+	if dp := strings.TrimSpace(p.DialerProxy); dp != "" {
+		writeKV("dialer_proxy", dp)
+	}
 
 	if len(p.RawConfig) > 0 {
 		extractRaw := func(key string) {

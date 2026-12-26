@@ -174,7 +174,7 @@ func makeSingboxDNSServer(tag, rawAddr, detour string) map[string]any {
 
 // isSRSAvailable checks whether a compiled binary sing-box rule set exists on disk.
 func isSRSAvailable(ruleFilename string) bool {
-	return isRuleSetAvailable(ruleFilename, 100)
+	return isRuleSetAvailable(ruleFilename, 16)
 }
 
 // buildSingboxFakeIPBypassRules collects deduplicated domain_suffix and domain_regex rules for dns-direct
@@ -860,14 +860,17 @@ func BuildSingBoxWithResolvConfAndSlot(ir *schema.ConfigIR, resolvConfPath strin
 				}))
 			}
 
-			baseRules = append(baseRules, []map[string]any{
-				withDirectECS(map[string]any{
+			hasGeositeCNSRS := !(portableActive && strings.TrimSpace(slot.RuleBaseURL) == "") &&
+				(isSRSAvailable("rules/geosite-cn.srs") || isSRSAvailable("rules/cn_domain.srs"))
+			if hasGeositeCNSRS {
+				baseRules = append(baseRules, withDirectECS(map[string]any{
 					"rule_set": []string{"geosite-cn"},
 					"server":   "dns-direct",
-				}),
+				}))
+			}
 
+			baseRules = append(baseRules, []map[string]any{
 				{
-
 					"query_type": []string{"A", "AAAA"},
 
 					"server": "dns-fakeip",
@@ -1909,33 +1912,27 @@ func BuildSingBoxWithResolvConfAndSlot(ir *schema.ConfigIR, resolvConfPath strin
 			proxyMetaByName[pr.Name] = pr
 		}
 	}
+	sbNodeDialer := make(map[string]string)
 	for _, ob := range outbounds {
 		tag, _ := ob["tag"].(string)
 		if tag == "" {
 			continue
 		}
 		pr, found := proxyMetaByName[tag]
-		if !found || pr.RawConfig == nil {
+		if !found {
 			continue
 		}
-		var rawDetour string
-		for _, k := range []string{"detour", "dialer-proxy", "underlying-proxy"} {
-			if v, exists := pr.RawConfig[k]; exists && v != nil {
-				if s := strings.TrimSpace(fmt.Sprintf("%v", v)); s != "" {
-					rawDetour = s
-					break
-				}
-			}
-		}
+		rawDetour := schema.ExtractProxyDialerTarget(pr)
 		if rawDetour == "" {
 			continue
 		}
 		resolved, _, ok := ResolveDialerProxyTarget(tag, pr.SubID, rawDetour, subNameByID, validOutbounds)
-		if !ok || strings.EqualFold(resolved, "DIRECT") || strings.EqualFold(resolved, "REJECT") || strings.EqualFold(resolved, "block") {
+		if !ok || schema.IsReservedChainTarget(resolved) {
 			delete(ob, "detour")
 			log.Printf("⚠️ [Singbox] 节点 [%s] 的前置链式目标 %q 不存在或不可链路化，已自动剥离以防内核启动失败", tag, rawDetour)
 		} else {
 			ob["detour"] = resolved
+			sbNodeDialer[tag] = resolved
 		}
 	}
 
@@ -2093,6 +2090,32 @@ func BuildSingBoxWithResolvConfAndSlot(ir *schema.ConfigIR, resolvConfPath strin
 
 	}
 
+	if len(sbNodeDialer) > 0 {
+		sbGroupMembers := make(map[string][]string, len(ir.Groups))
+		for _, ob := range outbounds {
+			obType, _ := ob["type"].(string)
+			if obType != "selector" && obType != "urltest" {
+				continue
+			}
+			tag, _ := ob["tag"].(string)
+			if tag == "" {
+				continue
+			}
+			if members, ok := ob["outbounds"].([]string); ok {
+				sbGroupMembers[tag] = members
+			}
+		}
+		if strippedCycles := BreakDialerCycles(sbNodeDialer, sbGroupMembers); len(strippedCycles) > 0 {
+			for _, ob := range outbounds {
+				tag, _ := ob["tag"].(string)
+				if oldHop, bad := strippedCycles[tag]; bad {
+					delete(ob, "detour")
+					log.Printf("⚠️ [Singbox] 检测到链式代理环路，已自动剥离节点 [%s] 的前置中转 %q", tag, oldHop)
+				}
+			}
+		}
+	}
+
 	if !portableActive {
 		defaultSlot := "direct"
 		if foreignDetour != "" && foreignDetour != "direct" && foreignDetour != "DIRECT" && foreignDetour != "block" && foreignDetour != "REJECT" && validOutbounds[foreignDetour] {
@@ -2124,11 +2147,27 @@ func BuildSingBoxWithResolvConfAndSlot(ir *schema.ConfigIR, resolvConfPath strin
 
 	// 4. Route Section with Adaptive sing-box Rule-Sets (.srs)
 
-	ruleSets := []map[string]any{
-		newSingboxLocalSRS("217heidai-ads", "rules/adblocksingbox.srs"),
-		newSingboxLocalSRS("privacy-tracking", "rules/privacy.srs"),
-		newSingboxLocalSRS("geosite-cn", "rules/geosite-cn.srs"),
-		newSingboxLocalSRS("geoip-cn", "rules/geoip-cn.srs"),
+	ruleSets := make([]map[string]any, 0, 16)
+	hasActiveSRS := make(map[string]bool, 16)
+	addLocalSRS := func(tag, path string) {
+		if isSRSAvailable(path) {
+			ruleSets = append(ruleSets, newSingboxLocalSRS(tag, path))
+			hasActiveSRS[tag] = true
+		} else if !portableActive {
+			log.Printf("⚠️ [Singbox] 本地规则集 %s 缺失，已自动降级跳过引用（建议前往控制台「规则管理」同步规则库）", path)
+		}
+	}
+	addLocalSRS("217heidai-ads", "rules/adblocksingbox.srs")
+	addLocalSRS("privacy-tracking", "rules/privacy.srs")
+	if isSRSAvailable("rules/geosite-cn.srs") {
+		addLocalSRS("geosite-cn", "rules/geosite-cn.srs")
+	} else {
+		addLocalSRS("geosite-cn", "rules/cn_domain.srs")
+	}
+	if isSRSAvailable("rules/geoip-cn.srs") {
+		addLocalSRS("geoip-cn", "rules/geoip-cn.srs")
+	} else {
+		addLocalSRS("geoip-cn", "rules/cn_ip.srs")
 	}
 
 	// Dynamically register available business strategy SRS rule sets
@@ -2388,19 +2427,19 @@ func BuildSingBoxWithResolvConfAndSlot(ir *schema.ConfigIR, resolvConfPath strin
 		if dMap, ok := cfg["dns"].(map[string]any); ok {
 			dnsCfgMap = dMap
 		}
-		if portableActive {
 			availSet := make(map[string]struct{}, len(ruleSets))
 			for _, rs := range ruleSets {
 				if tag, _ := rs["tag"].(string); tag != "" {
 					availSet[tag] = struct{}{}
 				}
 			}
+			routeRules = filterSingboxRulesForActiveSets(routeRules, availSet)
 			if dnsCfgMap != nil {
 				if dr, ok := dnsCfgMap["rules"].([]map[string]any); ok {
 					dnsCfgMap["rules"] = filterSingboxRulesForActiveSets(dr, availSet)
 				}
 			}
-		}
+		_ = hasActiveSRS
 		optimizedGlobalRules, _ := OptimizeSingboxRules(routeRules)
 		var activeGlobalRuleSets []map[string]any
 		routeObj := map[string]any{
@@ -2921,14 +2960,18 @@ func BuildSingBoxWithResolvConfAndSlot(ir *schema.ConfigIR, resolvConfPath strin
 	// E2. Adaptive SRS Rule-Set Interception (Adblock & Anti-Tracking native sing-box)
 
 	if ir.AdBlockEnabled && !ir.IsGroupRuleRoutingDisabled("🛑 广告拦截") {
-
-		routeRules = append(routeRules, map[string]any{
-
-			"rule_set": []string{"217heidai-ads", "privacy-tracking"},
-
-			"action": "reject",
-		})
-
+		var adTags []string
+		for _, tag := range []string{"217heidai-ads", "privacy-tracking"} {
+			if hasActiveSRS[tag] {
+				adTags = append(adTags, tag)
+			}
+		}
+		if len(adTags) > 0 {
+			routeRules = append(routeRules, map[string]any{
+				"rule_set": adTags,
+				"action":   "reject",
+			})
+		}
 	}
 
 	// H. 11 Major Business Strategy Groups (Comprehensive Domain & SRS Matching)
@@ -2965,38 +3008,30 @@ func BuildSingBoxWithResolvConfAndSlot(ir *schema.ConfigIR, resolvConfPath strin
 
 	}
 
-	routeRules = append(routeRules, map[string]any{
+	if hasActiveSRS["geosite-cn"] {
+		routeRules = append(routeRules, map[string]any{
+			"rule_set": []string{"geosite-cn"},
+			"outbound": domesticTarget,
+		})
+	}
 
-		"rule_set": []string{"geosite-cn"},
-
-		"outbound": domesticTarget,
-	})
-
-	routeRules = append(routeRules, map[string]any{
-
-		"type": "logical",
-
-		"mode": "and",
-
-		"invert": false,
-
-		"rules": []map[string]any{
-
-			{
-
-				"domain_regex": []string{"^[^:]*[a-z][^:]*$"},
-
-				"invert": true,
+	if hasActiveSRS["geoip-cn"] {
+		routeRules = append(routeRules, map[string]any{
+			"type":   "logical",
+			"mode":   "and",
+			"invert": false,
+			"rules": []map[string]any{
+				{
+					"domain_regex": []string{"^[^:]*[a-z][^:]*$"},
+					"invert":       true,
+				},
+				{
+					"rule_set": []string{"geoip-cn"},
+				},
 			},
-
-			{
-
-				"rule_set": []string{"geoip-cn"},
-			},
-		},
-
-		"outbound": domesticTarget,
-	})
+			"outbound": domesticTarget,
+		})
+	}
 
 	declaredRuleSets := make(map[string]struct{}, len(ruleSets))
 	for _, rs := range ruleSets {
@@ -3250,18 +3285,16 @@ func BuildSingBoxWithResolvConfAndSlot(ir *schema.ConfigIR, resolvConfPath strin
 
 	}
 
-	if portableActive {
-		availSet := make(map[string]struct{}, len(ruleSets))
-		for _, rs := range ruleSets {
-			if tag, _ := rs["tag"].(string); tag != "" {
-				availSet[tag] = struct{}{}
-			}
+	availSet := make(map[string]struct{}, len(ruleSets))
+	for _, rs := range ruleSets {
+		if tag, _ := rs["tag"].(string); tag != "" {
+			availSet[tag] = struct{}{}
 		}
-		routeRules = filterSingboxRulesForActiveSets(routeRules, availSet)
-		if dMap, ok := cfg["dns"].(map[string]any); ok {
-			if dr, ok := dMap["rules"].([]map[string]any); ok {
-				dMap["rules"] = filterSingboxRulesForActiveSets(dr, availSet)
-			}
+	}
+	routeRules = filterSingboxRulesForActiveSets(routeRules, availSet)
+	if dMap, ok := cfg["dns"].(map[string]any); ok {
+		if dr, ok := dMap["rules"].([]map[string]any); ok {
+			dMap["rules"] = filterSingboxRulesForActiveSets(dr, availSet)
 		}
 	}
 

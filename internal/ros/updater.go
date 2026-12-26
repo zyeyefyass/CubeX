@@ -11,7 +11,11 @@ import (
 
 	"compress/gzip"
 
+	"crypto/sha256"
+
 	"crypto/tls"
+
+	"encoding/hex"
 
 	"encoding/json"
 
@@ -1484,7 +1488,7 @@ func (m *Manager) TriggerROSFirmwareUpgrade() error {
 // ──────────────────────────────────────────────
 
 func (m *Manager) getLocalPanelVersion() string {
-	return "v10.3.2"
+	return "v10.3.3"
 
 }
 
@@ -2423,141 +2427,84 @@ func (m *Manager) downloadFileContext(ctx context.Context, rawURL, destPath stri
 
 	}
 
-	isBinaryPackage := strings.Contains(destPath, "cubexd") || strings.Contains(destPath, "cubex") ||
+	targetBase := normalizePayloadTargetName(destPath)
+	isGeoOrDBPayload := strings.HasSuffix(targetBase, ".srs") || strings.HasSuffix(targetBase, ".mrs") ||
+		strings.HasSuffix(targetBase, ".dat") || strings.HasSuffix(targetBase, ".metadb") ||
+		strings.HasSuffix(targetBase, ".mmdb")
+	isLargeDatabase := targetBase == "geoip.metadb" || targetBase == "geosite.dat" || targetBase == "geoip.dat"
+	isBinaryPackage := !isGeoOrDBPayload && (strings.Contains(targetBase, "cubexd") || strings.Contains(targetBase, "cubex") ||
+		strings.Contains(targetBase, "mihomo") || strings.Contains(targetBase, "sing-box") ||
+		strings.HasSuffix(targetBase, ".zip") || strings.HasSuffix(targetBase, ".tar") || strings.HasSuffix(targetBase, ".gz"))
 
-		strings.Contains(destPath, "mihomo") || strings.Contains(destPath, "sing-box") ||
-
-		strings.HasSuffix(destPath, ".zip") || strings.HasSuffix(destPath, ".tar") || strings.HasSuffix(destPath, ".gz")
-
-	isLargeDatabase := strings.Contains(destPath, "geoip.metadb") || strings.Contains(destPath, "geosite.dat") ||
-
-		strings.Contains(destPath, "GeoIP.dat") || strings.Contains(destPath, "GeoSite.dat")
-
-	// Determine dynamic timeout & min file size based on payload type
-
+	// Determine dynamic timeout based on payload type
 	timeout := 35 * time.Second
-
-	minSize := int64(100)
-
 	if isBinaryPackage {
-
 		timeout = 300 * time.Second // 5 minutes for large binaries (45MB - 120MB)
-
-		minSize = 5 * 1024 * 1024 // at least 5 MB
-
 	} else if isLargeDatabase {
-
 		timeout = 180 * time.Second // 3 minutes for databases
-
-		minSize = 1000000 // at least 1 MB
-
 	}
 
-	// Helper to stream write and validate without buffering entire file in memory
-
+	// Helper to stream write, verify magic/checksum, and atomically rename without buffering entire file in RAM
 	streamDownload := func(client *http.Client, reqURL string) error {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
 
 		req, err := http.NewRequestWithContext(ctx, http.MethodGet, reqURL, nil)
-
 		if err != nil {
-
 			return err
-
 		}
-
 		req.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64)")
 
 		resp, err := client.Do(req)
-
 		if err != nil {
-
 			return err
-
 		}
-
 		defer resp.Body.Close()
 
 		if resp.StatusCode != http.StatusOK {
-
 			return fmt.Errorf("server returned HTTP %d", resp.StatusCode)
-
 		}
 
 		tmpFile := destPath + ".dl_tmp"
-
 		out, err := os.OpenFile(tmpFile, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0755)
-
 		if err != nil {
-
 			return fmt.Errorf("create tmp file failed: %w", err)
-
 		}
 
-		written, copyErr := io.Copy(out, resp.Body)
-
+		hasher := sha256.New()
+		written, copyErr := io.Copy(io.MultiWriter(out, hasher), resp.Body)
 		out.Close()
-
 		if copyErr != nil {
-
 			_ = os.Remove(tmpFile)
-
 			return copyErr
-
 		}
 
-		if written < minSize {
-
+		if err := validateDownloadedFilePayload(destPath, tmpFile, written, isBinaryPackage, isLargeDatabase); err != nil {
 			_ = os.Remove(tmpFile)
-
-			return fmt.Errorf("payload too small (%d bytes, min required: %d)", written, minSize)
-
+			return err
 		}
 
-		// Inspect the first 512 bytes for HTML / error JSON
-
-		f, err := os.Open(tmpFile)
-
-		if err == nil {
-
-			headBuf := make([]byte, 512)
-
-			n, _ := f.Read(headBuf)
-
-			f.Close()
-
-			headSample := strings.ToLower(string(headBuf[:n]))
-
-			if strings.Contains(headSample, "<!doctype") || strings.Contains(headSample, "<html") ||
-
-				strings.Contains(headSample, "<!--") || strings.Contains(headSample, "{\"message\":\"not found\"") {
-
-				_ = os.Remove(tmpFile)
-
-				return fmt.Errorf("received HTML/error page instead of valid payload")
-
+		if strings.Contains(cleanGitHubURL, "/MetaCubeX/meta-rules-dat/release/") {
+			if expectedHex, ok := fetchExpectedSHA256(ctx, client, reqURL+".sha256sum"); ok {
+				gotHex := hex.EncodeToString(hasher.Sum(nil))
+				if !strings.EqualFold(gotHex, expectedHex) {
+					_ = os.Remove(tmpFile)
+					return fmt.Errorf("sha256 mismatch (got %s, expected %s)", gotHex, expectedHex)
+				}
+			} else {
+				log.Printf("⚠️ [GeoUpdater] 镜像源未提供 .sha256sum，%s 已降级通过格式魔数核验", filepath.Base(destPath))
 			}
-
 		}
 
 		// Success: atomically rename to destination
-
 		_ = os.Remove(destPath)
-
 		if err := os.Rename(tmpFile, destPath); err != nil {
-
 			_ = os.Remove(tmpFile)
-
 			return fmt.Errorf("atomic rename failed: %w", err)
-
 		}
-
 		_ = os.Chmod(destPath, 0755)
-
 		return nil
-
 	}
 
 	isJsDelivrURL := strings.Contains(rawURL, "jsdelivr.net")
@@ -2581,14 +2528,20 @@ func (m *Manager) downloadFileContext(ctx context.Context, rawURL, destPath stri
 		if pErr == nil {
 
 			tr := &http.Transport{
-				Proxy:             http.ProxyURL(proxyURL),
-				TLSClientConfig:   &tls.Config{InsecureSkipVerify: true},
-				DisableKeepAlives: true,
+				Proxy:                 http.ProxyURL(proxyURL),
+				DialContext:           (&net.Dialer{Timeout: 2 * time.Second}).DialContext,
+				ResponseHeaderTimeout: 6 * time.Second,
+				TLSClientConfig:       &tls.Config{InsecureSkipVerify: true},
+				DisableKeepAlives:     true,
 			}
 			defer tr.CloseIdleConnections()
+			proxyTimeout := timeout
+			if !isBinaryPackage && proxyTimeout > 18*time.Second {
+				proxyTimeout = 18 * time.Second
+			}
 			pClient := &http.Client{
 				Transport: tr,
-				Timeout:   timeout,
+				Timeout:   proxyTimeout,
 			}
 
 			if err := streamDownload(pClient, cleanGitHubURL); err == nil {
@@ -2605,16 +2558,17 @@ func (m *Manager) downloadFileContext(ctx context.Context, rawURL, destPath stri
 	var candidates []string
 
 	if isJsDelivrURL {
-
 		candidates = []string{
-
 			rawURL,
-
+			strings.ReplaceAll(rawURL, "gcore.jsdelivr.net", "testingcf.jsdelivr.net"),
 			strings.ReplaceAll(rawURL, "gcore.jsdelivr.net", "fastly.jsdelivr.net"),
-
 			strings.ReplaceAll(rawURL, "gcore.jsdelivr.net", "cdn.jsdelivr.net"),
 		}
-
+		if idx := strings.Index(rawURL, "217heidai/adblockfilters@main/"); idx >= 0 {
+			tail := rawURL[idx+len("217heidai/adblockfilters@main/"):]
+			rawGH := "https://raw.githubusercontent.com/217heidai/adblockfilters/main/" + tail
+			candidates = append(candidates, domesticGitHubDownloadCandidates(rawGH)...)
+		}
 	} else if isGitHubHost {
 
 		candidates = domesticGitHubDownloadCandidates(cleanGitHubURL)
@@ -2625,7 +2579,16 @@ func (m *Manager) downloadFileContext(ctx context.Context, rawURL, destPath stri
 
 	}
 
-	client := &http.Client{Timeout: timeout}
+	directTr := &http.Transport{
+		DialContext:           (&net.Dialer{Timeout: 5 * time.Second}).DialContext,
+		ResponseHeaderTimeout: 10 * time.Second,
+		DisableKeepAlives:     true,
+	}
+	defer directTr.CloseIdleConnections()
+	client := &http.Client{
+		Transport: directTr,
+		Timeout:   timeout,
+	}
 
 	var lastErr error
 
@@ -2652,13 +2615,158 @@ func (m *Manager) downloadFileContext(ctx context.Context, rawURL, destPath stri
 }
 
 func domesticGitHubDownloadCandidates(cleanGitHubURL string) []string {
-	return []string{
-		"https://gh-proxy.com/" + cleanGitHubURL,
-		"https://ghfast.top/" + cleanGitHubURL,
-		"https://ghproxy.net/" + cleanGitHubURL,
-		"https://gh.ddlc.top/" + cleanGitHubURL,
-		cleanGitHubURL,
+	var out []string
+	if strings.HasPrefix(cleanGitHubURL, "https://raw.githubusercontent.com/") {
+		rest := strings.TrimPrefix(cleanGitHubURL, "https://raw.githubusercontent.com/")
+		if parts := strings.SplitN(rest, "/", 4); len(parts) == 4 && parts[0] != "" && parts[1] != "" && parts[2] != "" && parts[3] != "" {
+			slug := fmt.Sprintf("%s/%s@%s/%s", parts[0], parts[1], parts[2], parts[3])
+			out = append(out,
+				"https://gcore.jsdelivr.net/gh/"+slug,
+				"https://testingcf.jsdelivr.net/gh/"+slug,
+				"https://fastly.jsdelivr.net/gh/"+slug,
+				"https://cdn.jsdelivr.net/gh/"+slug,
+			)
+		}
 	}
+	out = append(out,
+		"https://gh-proxy.com/"+cleanGitHubURL,
+		"https://ghfast.top/"+cleanGitHubURL,
+		cleanGitHubURL,
+	)
+	return out
+}
+
+func normalizePayloadTargetName(destPath string) string {
+	base := strings.ToLower(filepath.Base(destPath))
+	base = strings.TrimSuffix(base, ".dl_tmp")
+	base = strings.TrimSuffix(base, ".tmp")
+	return base
+}
+
+func validateDownloadedFilePayload(destPath, tmpFile string, written int64, isBinaryPackage, isLargeDatabase bool) error {
+	if written <= 0 {
+		return fmt.Errorf("empty payload (0 bytes)")
+	}
+	if isBinaryPackage && written < 5*1024*1024 {
+		return fmt.Errorf("binary package too small (%d bytes, min 5 MiB)", written)
+	}
+	if isLargeDatabase && written < 64*1024 {
+		return fmt.Errorf("database payload too small (%d bytes, min 64 KiB)", written)
+	}
+
+	f, err := os.Open(tmpFile)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+
+	headBuf := make([]byte, 512)
+	n, _ := f.Read(headBuf)
+	head := headBuf[:n]
+	headSample := strings.ToLower(string(head))
+	if strings.Contains(headSample, "<!doctype") || strings.Contains(headSample, "<html") ||
+		strings.Contains(headSample, "<!--") || strings.Contains(headSample, "{\"message\":\"not found\"") ||
+		strings.HasPrefix(strings.TrimSpace(headSample), "404: not found") {
+		return fmt.Errorf("received HTML/error page instead of valid payload")
+	}
+
+	name := normalizePayloadTargetName(destPath)
+	switch {
+	case strings.HasSuffix(name, ".srs"):
+		if n < 8 || head[0] != 'S' || head[1] != 'R' || head[2] != 'S' {
+			return fmt.Errorf("invalid .srs magic header (expected SRS)")
+		}
+	case strings.HasSuffix(name, ".mrs"):
+		isZstd := n >= 8 && head[0] == 0x28 && head[1] == 0xB5 && head[2] == 0x2F && head[3] == 0xFD
+		isGzip := n >= 8 && head[0] == 0x1F && head[1] == 0x8B
+		if !isZstd && !isGzip {
+			return fmt.Errorf("invalid .mrs magic header (expected zstd/gzip)")
+		}
+	case strings.HasSuffix(name, ".metadb"):
+		const maxScan = 64 * 1024
+		offset := written - maxScan
+		if offset < 0 {
+			offset = 0
+		}
+		if _, err := f.Seek(offset, io.SeekStart); err != nil {
+			return fmt.Errorf("seek metadb metadata failed: %w", err)
+		}
+		tailBuf, _ := io.ReadAll(io.LimitReader(f, maxScan))
+		if !bytes.Contains(tailBuf, []byte("\xAB\xCD\xEFMaxMind.com")) {
+			return fmt.Errorf("invalid .metadb payload (missing MaxMind metadata marker)")
+		}
+	case strings.HasSuffix(name, ".dat"):
+		// GeoIP.dat / geosite.dat use protobuf wire format (field 1 length-delimited = 0x0A)
+		if n < 8 || (head[0]&0x07) != 2 {
+			return fmt.Errorf("invalid .dat protobuf header")
+		}
+	}
+	return nil
+}
+
+func fetchExpectedSHA256(ctx context.Context, client *http.Client, shaURL string) (string, bool) {
+	if client == nil || strings.TrimSpace(shaURL) == "" {
+		return "", false
+	}
+	subCtx, cancel := context.WithTimeout(ctx, 8*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(subCtx, http.MethodGet, shaURL, nil)
+	if err != nil {
+		return "", false
+	}
+	req.Header.Set("User-Agent", "CubeX-GeoUpdater/1.0")
+	resp, err := client.Do(req)
+	if err != nil {
+		return "", false
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return "", false
+	}
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 512))
+	if err != nil {
+		return "", false
+	}
+	fields := strings.Fields(string(body))
+	if len(fields) == 0 || len(fields[0]) != 64 {
+		return "", false
+	}
+	if _, err := hex.DecodeString(fields[0]); err != nil {
+		return "", false
+	}
+	return strings.ToLower(fields[0]), true
+}
+
+func syncRuleAliasFile(srcPath, dstPath string) error {
+	src, err := os.Open(srcPath)
+	if err != nil {
+		return err
+	}
+	defer src.Close()
+	if err := os.MkdirAll(filepath.Dir(dstPath), 0755); err != nil {
+		return err
+	}
+	tmpPath := dstPath + ".alias_tmp"
+	dst, err := os.OpenFile(tmpPath, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0644)
+	if err != nil {
+		return err
+	}
+	_, copyErr := io.Copy(dst, src)
+	closeErr := dst.Close()
+	if copyErr != nil {
+		_ = os.Remove(tmpPath)
+		return copyErr
+	}
+	if closeErr != nil {
+		_ = os.Remove(tmpPath)
+		return closeErr
+	}
+	_ = os.Remove(dstPath)
+	if err := os.Rename(tmpPath, dstPath); err != nil {
+		_ = os.Remove(tmpPath)
+		return err
+	}
+	return nil
 }
 
 func classifyArchiveDownloadTarget(rawURL string) (cleanGitHubURL string, isGitHubHost, isLoopbackOrPrivate bool) {
@@ -3846,28 +3954,28 @@ type compactRuleSpec struct {
 }
 
 var allGeoRuleDefs = func() []ruleItemDef {
-	prefs := [...]string{"https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/meta/geo/geosite/rules/", "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/sing/geo/geosite/rules/", "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/meta/geo/geosite/", "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/sing/geo/geosite/", "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/meta/geo/geoip/rules/", "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/sing/geo/geoip/rules/", "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/release/", "https://gcore.jsdelivr.net/gh/217heidai/adblockfilters@main/rules/"}
+	prefs := [...]string{"https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/meta/geo/geosite/", "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/sing/geo/geosite/", "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/meta/geo/geosite/", "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/sing/geo/geosite/", "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/meta/geo/geoip/", "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/sing/geo/geoip/", "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/release/", "https://gcore.jsdelivr.net/gh/217heidai/adblockfilters@main/rules/"}
 	engs := [...]string{"Mihomo", "sing-box", "双核通用"}
 	cats := [...]string{"基础数据库", "广告与恶意追踪拦截", "基础路由分流", "应用专线分流", "常用生态与自定义扩展"}
 	grps := [...]string{"双核基础IP库", "双核基础域名库", "🛑 全网广告拦截", "🎯 国内流量", "🌐 国外流量", "Telegram", "AI", "Gemini & Antigravity", "YouTube", "Google", "Apple 服务", "Microsoft", "GitHub & Docker", "Twitter (X)", "Netflix & 流媒体", "Spotify", "Steam 游戏"}
 	specs := [...]compactRuleSpec{
 	{6, 0, 0, 0, 0, "Mihomo 高性能 GeoIP 数据库 (geoip.metadb)", "geoip.metadb", "", "全球 IP 归属地高精度数据库 (MaxMind 格式，Mihomo 专享)"},
 	{6, 0, 0, 0, 1, "官方全量 GeoSite 域名分类库 (geosite.dat)", "geosite.dat", "", "全量分类域名数据库，包含国内外各大服务与 CDN 顶级标识"},
-	{6, 0, 2, 0, 0, "官方全量 GeoIP 数据库 (GeoIP.dat)", "GeoIP.dat", "", "全量全球 IP 数据库 (MaxMind MMDB 兼容格式)"},
+	{6, 2, 2, 0, 0, "官方全量 GeoIP 数据库 (GeoIP.dat)", "geoip.dat", "GeoIP.dat", "全量全球 IP 数据库 (MaxMind MMDB 兼容格式)"},
 	{7, 2, 0, 1, 2, "217heidai Mihomo 专享去广告规则 (ads_domain.mrs)", "adblockmihomo.mrs", "rules/ads_domain.mrs", "Mihomo 专用 MRS 格式 217heidai 全网去广告与恶意追踪过滤"},
 	{7, 1, 1, 1, 2, "217heidai sing-box 专享去广告规则 (adblocksingbox.srs)", "adblocksingbox.srs", "", "sing-box 1.14+ 专用 SRS 格式 217heidai 全网去广告过滤"},
-	{0, 1, 0, 1, 2, "局域网与私网保留规则集 (privacy_domain.mrs)", "privacy_domain.mrs", "", "局域网保留 IP、本地私有子网、mDNS 及路由管理网段直连直出"},
-	{1, 1, 1, 1, 2, "局域网反追踪规则集 (privacy.srs)", "privacy.srs", "", "sing-box 专用反指纹嗅探与本地隐私保护二进制规则"},
-	{0, 1, 0, 2, 3, "国内直连域名规则集 (cn_domain.mrs)", "cn_domain.mrs", "", "中国大陆各大互联网公司、政企官网、银行及云服务器直连"},
-	{1, 1, 1, 2, 3, "国内直连域名规则集 (cn_domain.srs)", "cn_domain.srs", "", "中国大陆各大互联网公司、政企官网直连 (sing-box 专享)"},
-	{4, 1, 0, 2, 3, "国内 IP 分流规则集 (cn_ip.mrs)", "cn_ip.mrs", "", "中国电信/联通/移动/广电真实公网 IP 地址段零延迟物理直连"},
-	{5, 1, 1, 2, 3, "国内 IP 分流规则集 (cn_ip.srs)", "cn_ip.srs", "", "中国电信/联通/移动/广电真实公网 IP 地址段物理直连 (sing-box 专享)"},
-	{0, 1, 0, 2, 4, "国外加速域名规则集 (cn_not_domain.mrs)", "cn_not_domain.mrs", "", "非国内境外网站与全球互联网节点加速分流"},
-	{1, 1, 1, 2, 4, "国外加速域名规则集 (cn_not_domain.srs)", "cn_not_domain.srs", "", "非国内境外网站与全球互联网节点加速分流 (sing-box 专享)"},
-	{0, 1, 0, 2, 4, "GFW 拦截域名规则集 (gfw_domain.mrs)", "gfw_domain.mrs", "", "GFW 精准匹配走代理出站，确保敏感受限网站秒级穿透"},
+	{0, 2, 0, 1, 2, "局域网与私网保留规则集 (privacy_domain.mrs)", "private.mrs", "rules/privacy_domain.mrs", "局域网保留 IP、本地私有子网、mDNS 及路由管理网段直连直出"},
+	{1, 2, 1, 1, 2, "局域网反追踪规则集 (privacy.srs)", "private.srs", "rules/privacy.srs", "sing-box 专用反指纹嗅探与本地隐私保护二进制规则"},
+	{0, 2, 0, 2, 3, "国内直连域名规则集 (cn_domain.mrs)", "cn.mrs", "rules/cn_domain.mrs", "中国大陆各大互联网公司、政企官网、银行及云服务器直连"},
+	{1, 2, 1, 2, 3, "国内直连域名规则集 (cn_domain.srs)", "cn.srs", "rules/cn_domain.srs", "中国大陆各大互联网公司、政企官网直连 (sing-box 专享)"},
+	{4, 2, 0, 2, 3, "国内 IP 分流规则集 (cn_ip.mrs)", "cn.mrs", "rules/cn_ip.mrs", "中国电信/联通/移动/广电真实公网 IP 地址段零延迟物理直连"},
+	{5, 2, 1, 2, 3, "国内 IP 分流规则集 (cn_ip.srs)", "cn.srs", "rules/cn_ip.srs", "中国电信/联通/移动/广电真实公网 IP 地址段物理直连 (sing-box 专享)"},
+	{0, 2, 0, 2, 4, "国外加速域名规则集 (cn_not_domain.mrs)", "geolocation-!cn.mrs", "rules/cn_not_domain.mrs", "非国内境外网站与全球互联网节点加速分流"},
+	{1, 2, 1, 2, 4, "国外加速域名规则集 (cn_not_domain.srs)", "geolocation-!cn.srs", "rules/cn_not_domain.srs", "非国内境外网站与全球互联网节点加速分流 (sing-box 专享)"},
+	{0, 2, 0, 2, 4, "GFW 拦截域名规则集 (gfw_domain.mrs)", "gfw.mrs", "rules/gfw_domain.mrs", "GFW 精准匹配走代理出站，确保敏感受限网站秒级穿透"},
 	{1, 1, 1, 2, 4, "GFW 拦截域名规则集 (gfw.srs)", "gfw.srs", "", "GFW 精准匹配走代理出站 (sing-box 专享)"},
-	{4, 1, 0, 2, 5, "Telegram 全球专有 IP 段 (telegram_ip.mrs)", "telegram_ip.mrs", "", "Telegram 官方 DC1~DC5 全球数据中心专有网段秒级路由"},
-	{5, 1, 1, 2, 5, "Telegram 全球专有 IP 段 (telegram_ip.srs)", "telegram_ip.srs", "", "Telegram 官方 DC1~DC5 全球数据中心专有网段 (sing-box 专享)"},
+	{4, 2, 0, 2, 5, "Telegram 全球专有 IP 段 (telegram_ip.mrs)", "telegram.mrs", "rules/telegram_ip.mrs", "Telegram 官方 DC1~DC5 全球数据中心专有网段秒级路由"},
+	{5, 2, 1, 2, 5, "Telegram 全球专有 IP 段 (telegram_ip.srs)", "telegram.srs", "rules/telegram_ip.srs", "Telegram 官方 DC1~DC5 全球数据中心专有网段 (sing-box 专享)"},
 	{0, 1, 0, 3, 6, "OpenAI / ChatGPT (openai.mrs)", "openai.mrs", "", "ChatGPT、Codex、Sora 及 OpenAI 官方 API 智能分流"},
 	{1, 1, 1, 3, 6, "OpenAI / ChatGPT (openai.srs)", "openai.srs", "", "ChatGPT、Codex、Sora 及 OpenAI 官方 API 智能分流 (sing-box 专享)"},
 	{2, 1, 0, 3, 7, "Google Gemini (google-gemini.mrs)", "google-gemini.mrs", "", "Google Gemini 对话界面、多模态与核心大模型分流"},
@@ -4426,7 +4534,7 @@ func (m *Manager) executeGeoDataUpdateLocked(ctx context.Context, reloadCoreFn f
 
 	successCount := 0
 
-	workerCount := 5
+	workerCount := 8
 
 	for w := 0; w < workerCount; w++ {
 
@@ -4462,7 +4570,21 @@ func (m *Manager) executeGeoDataUpdateLocked(ctx context.Context, reloadCoreFn f
 
 				}
 
-				_ = os.Rename(tmpPath, job.dest)
+				_ = os.Remove(job.dest)
+				if renErr := os.Rename(tmpPath, job.dest); renErr != nil {
+					_ = os.Remove(tmpPath)
+					mu.Lock()
+					res.Logs = append(res.Logs, fmt.Sprintf("⚠️ %s 写入失败: %v", job.def.Name, renErr))
+					mu.Unlock()
+					continue
+				}
+
+				switch job.def.Filename {
+				case "rules/cn_domain.srs":
+					_ = syncRuleAliasFile(job.dest, filepath.Join(etcDir, "rules", "geosite-cn.srs"))
+				case "rules/cn_ip.srs":
+					_ = syncRuleAliasFile(job.dest, filepath.Join(etcDir, "rules", "geoip-cn.srs"))
+				}
 
 				fi, statErr := os.Stat(job.dest)
 

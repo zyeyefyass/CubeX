@@ -2417,6 +2417,12 @@
 
                               <span v-if="node.ports || node.mport" class="px-1 rounded text-[11px] cbx-badge-info border font-mono inline-flex items-center gap-0.5" :title="'端口跳跃: ' + (node.ports || node.mport)"><CbxIcon name="bolt" :size="10" /><span>跳</span></span>
 
+                              <span v-if="node.dialer_proxy || node.raw_config?.['dialer-proxy']"
+                                class="px-1.5 py-0.2 rounded text-[11px] font-mono cbx-badge-info border truncate max-w-[130px]"
+                                :title="'前置中转跳板: ' + (node.dialer_proxy || node.raw_config?.['dialer-proxy'])">
+                                链式 → {{ node.dialer_proxy || node.raw_config?.['dialer-proxy'] }}
+                              </span>
+
                               <span v-if="nodeHealthBadgeMap[node.name]"
                                 class="px-1.5 py-0.2 rounded text-[11px] font-sans font-semibold border whitespace-nowrap shrink-0"
                                 :class="manualSelectedNodeName === node.name && !node.disabled ? 'bg-white/15 text-white border-white/30' : nodeHealthBadgeMap[node.name].cls"
@@ -2906,6 +2912,11 @@
                           <span>{{ node.type || 'vless' }}</span>
                           <span v-if="node.ports || node.mport || (node.server_ports && node.server_ports.length)" class="px-1 py-0.2 rounded text-[11px] cbx-badge-info border font-mono inline-flex items-center gap-0.5" :title="'端口跳跃: ' + (node.ports || node.mport || node.server_ports)"><CbxIcon name="bolt" :size="11" /><span>跳跃</span></span>
                           <span v-else>/ udp</span>
+                          <span v-if="node.dialer_proxy || node.raw_config?.['dialer-proxy']"
+                            class="px-1.5 py-0.2 rounded text-[11px] font-mono cbx-badge-info border truncate max-w-[130px]"
+                            :title="'前置中转跳板: ' + (node.dialer_proxy || node.raw_config?.['dialer-proxy'])">
+                            链式 → {{ node.dialer_proxy || node.raw_config?.['dialer-proxy'] }}
+                          </span>
                           <span v-if="nodeBandwidthBadgeMap[node.name]"
                             class="px-1.5 py-0.2 rounded text-[11px] font-mono font-bold font-tabular border whitespace-nowrap shrink-0"
                             :class="nodeBandwidthBadgeMap[node.name].cls"
@@ -4132,6 +4143,7 @@
           <HostPreviewModal v-if="hostPreviewModal.visible" />
           <RuleTraceModal v-if="ruleTraceModal.visible" />
           <PortableExportModal v-if="portableExportModal.visible" />
+          <BackupMigrationModal v-if="backupMigrationModal.visible" />
           <DiagnosticOpsModals v-if="executionModal.visible || chaosReportModal || diagnosticModal.visible || showDnsRewriteModal || showRuleSourceModal || (showSourcePreviewModal && previewingSource)" />
 
   </div>
@@ -4240,6 +4252,7 @@ const GeodataDetailModal = defineAsyncComponent(() => import('./components/modal
 const HostPreviewModal = defineAsyncComponent(() => import('./components/modals/HostPreviewModal.vue'))
 const RuleTraceModal = defineAsyncComponent(() => import('./components/modals/RuleTraceModal.vue'))
 const PortableExportModal = defineAsyncComponent(() => import('./components/modals/PortableExportModal.vue'))
+const BackupMigrationModal = defineAsyncComponent(() => import('./components/modals/BackupMigrationModal.vue'))
 const DiagnosticOpsModals = defineAsyncComponent(() => import('./components/modals/DiagnosticOpsModals.vue'))
 const IPPerspectiveModal = defineAsyncComponent(() => import('./components/modals/IPPerspectiveModal.vue'))
 const ConsoleAuthModal = defineAsyncComponent(() => import('./components/modals/ConsoleAuthModal.vue'))
@@ -12168,6 +12181,18 @@ watch(isStoreSafeMode, (val) => {
     }
   }
 }, { immediate: true })
+
+const batchNodeDialerProxy = ref('')
+
+const chainHopOptions = computed(() => {
+  const groups = (ir.value.groups || [])
+    .filter(g => g && g.name && !g.disabled && !['DIRECT', 'REJECT', 'GLOBAL', '🎯 国内流量', '🛑 广告拦截'].includes(g.name))
+    .map(g => g.name)
+  const nodes = (ir.value.proxies || [])
+    .filter(p => p && p.name && !p.disabled && !['direct', 'block', 'reject'].includes(String(p.type || '').toLowerCase()))
+    .map(p => p.name)
+  return { groups, nodes }
+})
 
 const customNodes = computed(() => {
 
@@ -21961,13 +21986,14 @@ async function submitBatchNodes() {
 
   try {
 
+    const dialerHop = String(batchNodeDialerProxy.value || '').trim()
     const res = await apiFetch('/api/v1/config/subscriptions/node/batch-add', {
 
       method: 'POST',
 
       json: {
 
-        items: items.map(it => ({ name: it.name, link: it.link }))
+        items: items.map(it => ({ name: it.name, link: it.link, ...(dialerHop ? { dialer_proxy: dialerHop } : {}) }))
 
       }
 
@@ -21980,6 +22006,7 @@ async function submitBatchNodes() {
       showToast(`🎉 成功导入 ${data.added_nodes} 个自建节点！已自动归入「自建」节点组`)
 
       batchNodeText.value = ''
+      batchNodeDialerProxy.value = ''
 
       showImportModal.value = false
 
@@ -22503,6 +22530,32 @@ async function deleteNode(nodeName) {
 
   } catch (e) {}
 
+}
+
+async function updateNodeDialerProxy(node, dialerProxy) {
+  if (!node || !node.name) return
+  const hop = String(dialerProxy || '').trim()
+  try {
+    const res = await apiFetch('/api/v1/config/subscriptions/node/update', {
+      method: 'POST',
+      json: {
+        sub_id: node.sub_id || 'custom',
+        name: node.name,
+        dialer_proxy: hop
+      },
+      timeoutMs: 15000
+    })
+    const data = await res.json().catch(() => ({}))
+    if (!res.ok || data?.ok === false) {
+      showToast(`链式跳板更新失败: ${data?.error || '配置校验未通过'}`, true)
+      await fetchIR()
+      return
+    }
+    showToast(hop ? `已将「${node.name}」前置中转设为「${hop}」` : `已清除「${node.name}」的前置中转`)
+    await fetchIR()
+  } catch (e) {
+    showToast('更新链式配置失败: ' + (e?.message || '网络异常'), true)
+  }
 }
 
 async function toggleNodeDisabled(node) {
@@ -23403,6 +23456,16 @@ let unbindGeekCommandPalette = null
 
 const capabilitiesLoaded = ref(false)
 const showManualCoreGuide = ref(false)
+const backupMigrationModal = ref({ visible: false, mode: 'export' })
+
+function openBackupMigrationModal(mode = 'export') {
+  backupMigrationModal.value = { visible: true, mode: mode === 'import' ? 'import' : 'export' }
+}
+
+function closeBackupMigrationModal() {
+  backupMigrationModal.value = { ...backupMigrationModal.value, visible: false }
+}
+
 const ruleTraceModal = ref({ visible: false, initialTarget: '' })
 
 function openRuleTraceModal(initialTarget = '') {
@@ -23418,7 +23481,10 @@ provide('cubexApp', reactive({
   storageReport, storageLoading, cleaningStorage, storageLastResult, fetchStorageReport, cleanSafeStorage,
   doctorReport, loadingDoctorSummary, copyingDoctorCard, fetchDoctorSummary, copyDoctorCard,
   capabilitiesLoaded, showManualCoreGuide, ruleTraceModal, openRuleTraceModal, closeRuleTraceModal,
-  noAAAADomains, newNoAAAAInput, addNoAAAADomain, removeNoAAAADomain, ecsEnabled, ecsSubnet, ecsDetecting, ecsSaving, detectECSSubnet, saveECSConfig
+  noAAAADomains, newNoAAAAInput, addNoAAAADomain, removeNoAAAADomain, ecsEnabled, ecsSubnet, ecsDetecting, ecsSaving, detectECSSubnet, saveECSConfig,
+  backupMigrationModal, openBackupMigrationModal, closeBackupMigrationModal,
+  batchNodeDialerProxy, chainHopOptions, updateNodeDialerProxy,
+  fetchIR, fetchHostConfig, fetchSystemStatus, fetchFakeIpFilters
 }))
 
 const commitConfirmBanner = ref(null)

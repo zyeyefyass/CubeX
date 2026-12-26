@@ -88,6 +88,8 @@ func (s *Server) registerV994Routes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/v1/diagnostics/three-light-check", s.handleThreeLightCheck)
 	mux.HandleFunc("/api/v1/system/backup/export", s.handleSystemBackupExport)
 	mux.HandleFunc("/api/v1/system/backup/import", s.handleSystemBackupImport)
+	mux.HandleFunc("/api/v1/system/backup/v2/export", s.handleSystemBackupV2Export)
+	mux.HandleFunc("/api/v1/system/backup/v2/import", s.handleSystemBackupV2Import)
 	mux.HandleFunc("/api/v1/proxy/active-rates", s.handleProxyActiveRates)
 }
 
@@ -954,6 +956,167 @@ func (s *Server) handleSystemBackupImport(w http.ResponseWriter, r *http.Request
 	sendJSON(w, map[string]any{
 		"ok":             true,
 		"restored_items": restoredItems,
+	})
+}
+
+func (s *Server) handleSystemBackupV2Export(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	var req struct {
+		Passphrase       string `json:"passphrase"`
+		IncludeHostCreds bool   `json:"include_host_creds"`
+	}
+	if r.Body != nil {
+		_ = json.NewDecoder(io.LimitReader(r.Body, 16*1024)).Decode(&req)
+	}
+
+	bundle, err := backup.ExportPortableBackup(s.dataDir(), version, req.Passphrase, req.IncludeHostCreds)
+	if err != nil {
+		w.WriteHeader(http.StatusBadRequest)
+		sendJSON(w, map[string]any{"ok": false, "error": err.Error()})
+		return
+	}
+	raw, err := json.MarshalIndent(bundle, "", "  ")
+	if err != nil {
+		w.WriteHeader(http.StatusInternalServerError)
+		sendJSON(w, map[string]any{"ok": false, "error": "序列化备份文件失败: " + err.Error()})
+		return
+	}
+
+	modeTag := "share"
+	if bundle.Encrypted {
+		modeTag = "enc"
+	}
+	filename := fmt.Sprintf("cubex-backup-%s-%s-%s.cubex-backup.json", time.Now().Format("20060102-150405"), version, modeTag)
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="%s"`, filename))
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(raw)
+}
+
+func (s *Server) handleSystemBackupV2Import(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+
+	r.Body = http.MaxBytesReader(w, r.Body, backup.MaxPortableBackupBytes+1024*64)
+	var rawJSON []byte
+	var passphrase string
+
+	ct := strings.ToLower(strings.TrimSpace(r.Header.Get("Content-Type")))
+	if strings.HasPrefix(ct, "multipart/form-data") {
+		if err := r.ParseMultipartForm(backup.MaxPortableBackupBytes); err != nil {
+			w.WriteHeader(http.StatusBadRequest)
+			sendJSON(w, map[string]any{"ok": false, "error": "上传内容超过 8 MiB 或格式无效: " + err.Error()})
+			return
+		}
+		passphrase = r.FormValue("passphrase")
+		var file io.ReadCloser
+		var err error
+		for _, field := range []string{"file", "backup", "package"} {
+			file, _, err = r.FormFile(field)
+			if err == nil {
+				break
+			}
+		}
+		if err != nil && r.MultipartForm != nil {
+			for _, files := range r.MultipartForm.File {
+				if len(files) > 0 {
+					file, err = files[0].Open()
+					break
+				}
+			}
+		}
+		if err != nil || file == nil {
+			w.WriteHeader(http.StatusBadRequest)
+			sendJSON(w, map[string]any{"ok": false, "error": "未检测到 .cubex-backup.json 备份文件"})
+			return
+		}
+		defer file.Close()
+		rawJSON, err = io.ReadAll(io.LimitReader(file, backup.MaxPortableBackupBytes+1))
+		if err != nil || len(rawJSON) > backup.MaxPortableBackupBytes {
+			w.WriteHeader(http.StatusBadRequest)
+			sendJSON(w, map[string]any{"ok": false, "error": "备份文件读取失败或超过 8 MiB 限制"})
+			return
+		}
+	} else {
+		body, err := io.ReadAll(io.LimitReader(r.Body, backup.MaxPortableBackupBytes+1))
+		if err != nil || len(body) > backup.MaxPortableBackupBytes {
+			w.WriteHeader(http.StatusBadRequest)
+			sendJSON(w, map[string]any{"ok": false, "error": "请求体积超过 8 MiB 安全限制"})
+			return
+		}
+		var env struct {
+			Passphrase string          `json:"passphrase"`
+			Backup     json.RawMessage `json:"backup"`
+			BackupJSON string          `json:"backup_json"`
+			Format     string          `json:"format"`
+		}
+		if json.Unmarshal(body, &env) == nil && (len(bytes.TrimSpace(env.Backup)) > 0 || strings.TrimSpace(env.BackupJSON) != "") {
+			passphrase = env.Passphrase
+			if len(bytes.TrimSpace(env.Backup)) > 0 {
+				rawJSON = env.Backup
+			} else {
+				rawJSON = []byte(env.BackupJSON)
+			}
+		} else {
+			rawJSON = body
+			passphrase = strings.TrimSpace(r.Header.Get("X-Backup-Passphrase"))
+		}
+	}
+
+	var prevIR *schema.ConfigIR
+	if s.engMgr != nil {
+		if cur := s.engMgr.GetIR(); cur != nil {
+			prevIR = cur.Clone()
+		}
+	}
+
+	result, err := backup.ImportPortableBackup(s.dataDir(), rawJSON, passphrase, func(restoredIR *schema.ConfigIR) error {
+		if restoredIR != nil && s.engMgr != nil {
+			if err := s.engMgr.DryRunValidateIR(restoredIR); err != nil {
+				return err
+			}
+			if err := s.engMgr.UpdateIRWithErr(restoredIR); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		if prevIR != nil && s.engMgr != nil {
+			_ = s.engMgr.UpdateIRWithErr(prevIR)
+		}
+		w.WriteHeader(http.StatusBadRequest)
+		sendJSON(w, map[string]any{"ok": false, "error": err.Error()})
+		return
+	}
+
+	if s.engMgr != nil {
+		if curIR := s.engMgr.GetIR(); curIR != nil {
+			s.UpdateIRAndReload(curIR, 50*time.Millisecond)
+		}
+	}
+	if s.devMgr != nil {
+		s.devMgr.Reload()
+	}
+	if s.logBuffer != nil {
+		s.logBuffer.Add("INFO", "BACKUP", fmt.Sprintf("v2 迁移恢复成功（来源架构:%s -> 当前:%s，文件:%d 项）", result.SourceArch, result.TargetArch, len(result.RestoredItems)))
+	}
+
+	sendJSON(w, map[string]any{
+		"ok":                 true,
+		"restored_items":     result.RestoredItems,
+		"source_arch":        result.SourceArch,
+		"target_arch":        result.TargetArch,
+		"arch_normalized":    result.ArchNormalized,
+		"encrypted":          result.Encrypted,
+		"desensitized":       result.Desensitized,
+		"include_host_creds": result.IncludeHostCreds,
 	})
 }
 

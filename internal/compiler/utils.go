@@ -16,10 +16,18 @@ func IsRuleSetAvailable(ruleFilename string, minSize int64) bool {
 func isRuleSetAvailable(ruleFilename string, minSize int64) bool {
 	clean := strings.TrimPrefix(ruleFilename, "./")
 	clean = strings.TrimPrefix(clean, "/")
-	var candidates []string
 	if envStore := strings.TrimSpace(os.Getenv("CUBEX_STORE_DIR")); envStore != "" {
-		candidates = append(candidates, filepath.Join(envStore, "etc", clean))
+		storeEtc := filepath.Join(envStore, "etc")
+		if info, err := os.Stat(storeEtc); err == nil && info.IsDir() {
+			if fi, err := os.Stat(filepath.Join(storeEtc, clean)); err == nil && fi.Size() > minSize {
+				return true
+			}
+			if rulesInfo, rErr := os.Stat(filepath.Join(storeEtc, "rules")); rErr == nil && rulesInfo.IsDir() {
+				return false
+			}
+		}
 	}
+	var candidates []string
 	candidates = append(candidates,
 		filepath.Join("/app/store/etc", clean),
 		filepath.Join("/opt/cubex/store/etc", clean),
@@ -39,6 +47,15 @@ func isRuleSetAvailable(ruleFilename string, minSize int64) bool {
 		}
 	}
 	return false
+}
+
+func isGeoSiteDataAvailable() bool {
+	return isRuleSetAvailable("geosite.dat", 1024) || isRuleSetAvailable("GeoSite.dat", 1024)
+}
+
+func isGeoIPDataAvailable() bool {
+	return isRuleSetAvailable("geoip.metadb", 1024) || isRuleSetAvailable("GeoIP.dat", 1024) ||
+		isRuleSetAvailable("geoip.dat", 1024) || isRuleSetAvailable("Country.mmdb", 1024)
 }
 
 // ValidSSCiphers defines Shadowsocks ciphers supported across Mihomo and Sing-box.
