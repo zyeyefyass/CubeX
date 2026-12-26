@@ -745,6 +745,79 @@ func ResolveDialerProxyTarget(nodeName, subID, rawTarget string, subNameByID map
 	return "", true, false
 }
 
+// SanitizePortRange validates and normalizes Hysteria2 / multi-port hopping specs (e.g. "20000-40000,443"),
+// strictly enforcing 1 <= start <= end <= 65535 per segment to defend Mihomo v1.19.36+ range.go against strconv.ErrRange aborts.
+// Returns sanitized segments formatted with sep ("-" for Mihomo, ":" for sing-box) and their comma-joined string.
+func SanitizePortRange(raw, sep string) ([]string, string) {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return nil, ""
+	}
+	if sep != "-" && sep != ":" {
+		sep = "-"
+	}
+
+	parts := strings.Split(trimmed, ",")
+	out := make([]string, 0, len(parts))
+	seen := make(map[string]struct{}, len(parts))
+	appendSeg := func(seg string) {
+		if seg == "" {
+			return
+		}
+		if _, dup := seen[seg]; dup {
+			return
+		}
+		seen[seg] = struct{}{}
+		out = append(out, seg)
+	}
+
+	for _, part := range parts {
+		item := strings.TrimSpace(part)
+		if item == "" {
+			continue
+		}
+		norm := strings.ReplaceAll(item, ":", "-")
+		if strings.Contains(norm, "-") {
+			bounds := strings.Split(norm, "-")
+			if len(bounds) != 2 {
+				continue
+			}
+			startPort, err1 := strconv.Atoi(strings.TrimSpace(bounds[0]))
+			endPort, err2 := strconv.Atoi(strings.TrimSpace(bounds[1]))
+			if err1 != nil || err2 != nil {
+				continue
+			}
+			if startPort < 1 || endPort > 65535 || startPort > endPort {
+				continue
+			}
+			if startPort == endPort {
+				if sep == ":" {
+					appendSeg(fmt.Sprintf("%d:%d", startPort, endPort))
+				} else {
+					appendSeg(strconv.Itoa(startPort))
+				}
+			} else {
+				appendSeg(fmt.Sprintf("%d%s%d", startPort, sep, endPort))
+			}
+			continue
+		}
+		singlePort, err := strconv.Atoi(item)
+		if err != nil || singlePort < 1 || singlePort > 65535 {
+			continue
+		}
+		if sep == ":" {
+			appendSeg(fmt.Sprintf("%d:%d", singlePort, singlePort))
+		} else {
+			appendSeg(strconv.Itoa(singlePort))
+		}
+	}
+
+	if len(out) == 0 {
+		return nil, ""
+	}
+	return out, strings.Join(out, ",")
+}
+
 // SanitizeDNS scrubs loopback, unspecified, and deadlocking recursive DNS servers
 // from DirectDNS, RemoteDNS, and FallbackDNS, auto-recovering with resilient defaults.
 func SanitizeDNS(dns *schema.DNSConfig) {

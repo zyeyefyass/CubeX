@@ -2530,9 +2530,9 @@ func (m *Manager) prewarmEngineForEpoch(target schema.EngineType, epoch uint64) 
 
 		cancel()
 
-		// 2. Pre-warm entire group
+		// 2. Pre-warm entire group (keep-fixed=true preserves fixed/manual node selection on Mihomo v1.19.36+)
 
-		uGroup := fmt.Sprintf("%s/group/%s/delay?url=%s&timeout=2000", clashAPI, escaped, url.QueryEscape(testURL))
+		uGroup := fmt.Sprintf("%s/group/%s/delay?url=%s&timeout=2000&keep-fixed=true", clashAPI, escaped, url.QueryEscape(testURL))
 
 		ctx2, cancel2 := context.WithTimeout(context.Background(), 2200*time.Millisecond)
 

@@ -441,6 +441,170 @@ func (s *Server) handleEngineSwitch(w http.ResponseWriter, r *http.Request) {
 }
 
 
+const minValidSystemClockUnix int64 = 1700000000
+
+func isSystemClockSynchronized(nowUnix int64) bool {
+	return nowUnix >= minValidSystemClockUnix
+}
+
+func (s *Server) cancelDirectRestoreTimerLocked() {
+	s.directTimerEpoch++
+	if s.directAutoRestoreTimer != nil {
+		s.directAutoRestoreTimer.Stop()
+		s.directAutoRestoreTimer = nil
+	}
+}
+
+func (s *Server) cancelDirectRestoreTimer() {
+	if s == nil {
+		return
+	}
+	s.directTimerMu.Lock()
+	s.cancelDirectRestoreTimerLocked()
+	s.directTimerMu.Unlock()
+}
+
+func (s *Server) armDirectPassthroughTimer(ir *schema.ConfigIR) {
+	if s == nil || s.draining.Load() {
+		return
+	}
+	s.directTimerMu.Lock()
+	defer s.directTimerMu.Unlock()
+	s.cancelDirectRestoreTimerLocked()
+	if ir == nil || ir.Meta.DirectUntilUnix <= 0 || (!ir.Meta.ProxyPaused && ir.Meta.ProxyMode != schema.ModeDirect) {
+		return
+	}
+	epoch := s.directTimerEpoch
+	targetUntil := ir.Meta.DirectUntilUnix
+	now := time.Now().Unix()
+
+	if !isSystemClockSynchronized(now) {
+		// 无 RTC 设备开机未完成 NTP 对时前，延后复检避免按 1970 年误判
+		s.directAutoRestoreTimer = time.AfterFunc(10*time.Second, func() {
+			s.reconcileDirectPassthroughState()
+		})
+		return
+	}
+	if now >= targetUntil {
+		s.directAutoRestoreTimer = time.AfterFunc(0, func() {
+			s.executeTimedDirectAutoRestore(epoch, targetUntil)
+		})
+		return
+	}
+	wait := time.Duration(targetUntil-now) * time.Second
+	if wait > 24*time.Hour {
+		wait = 24 * time.Hour
+	}
+	s.directAutoRestoreTimer = time.AfterFunc(wait, func() {
+		s.executeTimedDirectAutoRestore(epoch, targetUntil)
+	})
+}
+
+func (s *Server) reconcileDirectPassthroughState() {
+	if s == nil || s.engMgr == nil || s.draining.Load() {
+		return
+	}
+	ir := s.engMgr.GetIR()
+	if ir == nil || ir.Meta.DirectUntilUnix <= 0 || (!ir.Meta.ProxyPaused && ir.Meta.ProxyMode != schema.ModeDirect) {
+		return
+	}
+	now := time.Now().Unix()
+	if !isSystemClockSynchronized(now) {
+		if s.logBuffer != nil {
+			s.logBuffer.Add("WARN", "ENGINE", "检测到系统时钟尚未同步（无 RTC 硬件时钟），定时临时直通恢复将在对时后自动校准")
+		}
+		s.armDirectPassthroughTimer(ir)
+		return
+	}
+	if now >= ir.Meta.DirectUntilUnix {
+		s.directTimerMu.Lock()
+		s.cancelDirectRestoreTimerLocked()
+		epoch := s.directTimerEpoch
+		targetUntil := ir.Meta.DirectUntilUnix
+		s.directTimerMu.Unlock()
+		s.executeTimedDirectAutoRestore(epoch, targetUntil)
+		return
+	}
+	s.armDirectPassthroughTimer(ir)
+}
+
+func (s *Server) executeTimedDirectAutoRestore(epoch uint64, targetUntil int64) {
+	if s == nil || s.engMgr == nil || s.draining.Load() {
+		return
+	}
+	select {
+	case <-s.stopCh:
+		return
+	default:
+	}
+
+	now := time.Now().Unix()
+	if !isSystemClockSynchronized(now) {
+		s.armDirectPassthroughTimer(s.engMgr.GetIR())
+		return
+	}
+
+	s.directTimerMu.Lock()
+	if s.directTimerEpoch != epoch {
+		s.directTimerMu.Unlock()
+		return
+	}
+	s.directAutoRestoreTimer = nil
+	s.directTimerMu.Unlock()
+
+	s.subSyncMu.Lock()
+	defer s.subSyncMu.Unlock()
+
+	// Recheck generation after acquiring lock in case user manually canceled/switched concurrently
+	s.directTimerMu.Lock()
+	stillCurrent := (s.directTimerEpoch == epoch)
+	s.directTimerMu.Unlock()
+	if !stillCurrent {
+		return
+	}
+
+	ir := s.engMgr.GetIR()
+	if ir == nil || ir.Meta.DirectUntilUnix != targetUntil || ir.Meta.DirectUntilUnix <= 0 {
+		return
+	}
+	if !ir.Meta.ProxyPaused && ir.Meta.ProxyMode != schema.ModeDirect {
+		ir.Meta.DirectUntilUnix = 0
+		_ = s.engMgr.UpdateIRWithErr(ir)
+		return
+	}
+	if now < ir.Meta.DirectUntilUnix {
+		s.armDirectPassthroughTimer(ir)
+		return
+	}
+
+	restoreMode := ir.Meta.PrePauseMode
+	if restoreMode == "" || restoreMode == schema.ModeDirect {
+		restoreMode = schema.ModeRule
+	}
+	ir.Meta.ProxyPaused = false
+	ir.Meta.ProxyMode = restoreMode
+	ir.Meta.DirectUntilUnix = 0
+	if err := s.engMgr.UpdateIRWithErr(ir); err != nil {
+		if s.logBuffer != nil {
+			s.logBuffer.Add("WARN", "ENGINE", "定时临时直通到期持久化失败: "+err.Error())
+		}
+		return
+	}
+	s.syncKernelFastPath(ir)
+
+	if active := s.engMgr.GetActiveEngine(); active != "" {
+		_, _ = s.engMgr.SwitchEngine(active)
+	}
+	modeLabel := "智能分流"
+	if restoreMode == schema.ModeGlobal {
+		modeLabel = "全局出站"
+	}
+	if s.logBuffer != nil {
+		s.logBuffer.Add("INFO", "ENGINE", fmt.Sprintf("⏰ 定时临时直通已到期，已自动恢复为【%s】模式并完成无损热重载", modeLabel))
+	}
+}
+
+
 func (s *Server) handleEngineMode(w http.ResponseWriter, r *http.Request) {
 
 	if r.Method != http.MethodPost {
@@ -452,10 +616,11 @@ func (s *Server) handleEngineMode(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var req struct {
-		Mode         string `json:"mode"`
-		GlobalTarget string `json:"global_target"`
-		ConfirmMode  string `json:"confirm_mode"`
-		TTLSeconds   int    `json:"ttl_seconds"`
+		Mode            string `json:"mode"`
+		GlobalTarget    string `json:"global_target"`
+		ConfirmMode     string `json:"confirm_mode"`
+		TTLSeconds      int    `json:"ttl_seconds"`
+		DurationMinutes int    `json:"duration_minutes"`
 	}
 
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
@@ -514,41 +679,85 @@ func (s *Server) handleEngineMode(w http.ResponseWriter, r *http.Request) {
 		ir.Meta.GlobalTarget = gt
 	}
 
+	// Cancel any existing timer atomically before updating IR to avoid race with manual restore/switch
+	s.cancelDirectRestoreTimer()
+
+	var clockNotice string
 	ir.Meta.ProxyMode = schema.ProxyMode(mode)
 	if ir.Meta.ProxyMode == schema.ModeDirect {
+		if ir.Meta.PrePauseMode == "" || ir.Meta.PrePauseMode == schema.ModeDirect {
+			ir.Meta.PrePauseMode = schema.ModeRule
+		}
 		ir.Meta.ProxyPaused = true
+		if req.DurationMinutes > 0 {
+			durMins := req.DurationMinutes
+			if durMins > 1440 {
+				durMins = 1440
+			}
+			nowUnix := time.Now().Unix()
+			if isSystemClockSynchronized(nowUnix) {
+				ir.Meta.DirectUntilUnix = nowUnix + int64(durMins)*60
+			} else {
+				ir.Meta.DirectUntilUnix = 0
+				clockNotice = "系统时钟尚未同步，临时直通已保持常驻"
+			}
+		} else {
+			ir.Meta.DirectUntilUnix = 0
+		}
 	} else {
 		ir.Meta.ProxyPaused = false
 		ir.Meta.PrePauseMode = ir.Meta.ProxyMode
+		ir.Meta.DirectUntilUnix = 0
 	}
 	if err := s.engMgr.UpdateIRWithErr(ir); err != nil {
 		http.Error(w, "failed to persist mode change: "+err.Error(), http.StatusInternalServerError)
 		return
+	}
+	if ir.Meta.DirectUntilUnix > 0 {
+		s.armDirectPassthroughTimer(ir)
 	}
 	s.syncKernelFastPath(ir)
 
 	active := s.engMgr.GetActiveEngine()
 	if active != "" {
 		if _, err := s.engMgr.SwitchEngine(active); err != nil {
-			sendJSON(w, map[string]any{
-				"ok":            true,
-				"status":        "saved_with_warning",
-				"mode":          ir.Meta.ProxyMode,
-				"global_target": ir.Meta.GlobalTarget,
-				"proxy_paused":  ir.Meta.ProxyPaused,
-				"warning":       err.Error(),
-			})
+			respWarn := map[string]any{
+				"ok":                true,
+				"status":            "saved_with_warning",
+				"mode":              ir.Meta.ProxyMode,
+				"global_target":     ir.Meta.GlobalTarget,
+				"proxy_paused":      ir.Meta.ProxyPaused,
+				"direct_until_unix": ir.Meta.DirectUntilUnix,
+				"server_unix":       time.Now().Unix(),
+				"warning":           err.Error(),
+			}
+			if clockNotice != "" {
+				respWarn["clock_notice"] = clockNotice
+			}
+			sendJSON(w, respWarn)
 			return
 		}
 	}
 
 	cc := s.armCommitConfirm(r, req.ConfirmMode, "代理模式切换 ("+mode+")", "ir_only", "", prevIRJSON, req.TTLSeconds)
 	resp := map[string]any{
-		"ok":            true,
-		"status":        "ok",
-		"mode":          ir.Meta.ProxyMode,
-		"global_target": ir.Meta.GlobalTarget,
-		"proxy_paused":  ir.Meta.ProxyPaused,
+		"ok":                true,
+		"status":            "ok",
+		"mode":              ir.Meta.ProxyMode,
+		"global_target":     ir.Meta.GlobalTarget,
+		"proxy_paused":      ir.Meta.ProxyPaused,
+		"direct_until_unix": ir.Meta.DirectUntilUnix,
+		"server_unix":       time.Now().Unix(),
+	}
+	if clockNotice != "" {
+		resp["clock_notice"] = clockNotice
+	}
+	if s.logBuffer != nil && ir.Meta.ProxyMode == schema.ModeDirect && req.DurationMinutes > 0 {
+		if ir.Meta.DirectUntilUnix > 0 {
+			s.logBuffer.Add("INFO", "ENGINE", fmt.Sprintf("⏱️ 已切换至【定时临时直通】（%d 分钟后自动恢复）", req.DurationMinutes))
+		} else if clockNotice != "" {
+			s.logBuffer.Add("WARN", "ENGINE", clockNotice)
+		}
 	}
 	if cc != nil {
 		w.Header().Set("X-CubeX-Commit-Tx", cc.TxID)
@@ -568,7 +777,8 @@ func (s *Server) handleEnginePause(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var req struct {
-		Paused *bool `json:"paused"`
+		Paused          *bool `json:"paused"`
+		DurationMinutes int   `json:"duration_minutes"`
 	}
 	if r.Body != nil {
 		_ = json.NewDecoder(r.Body).Decode(&req)
@@ -580,6 +790,7 @@ func (s *Server) handleEnginePause(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	s.cancelDirectRestoreTimer()
 	targetPaused := !ir.Meta.ProxyPaused
 	if req.Paused != nil {
 		targetPaused = *req.Paused
@@ -594,6 +805,15 @@ func (s *Server) handleEnginePause(w http.ResponseWriter, r *http.Request) {
 		}
 		ir.Meta.ProxyPaused = true
 		ir.Meta.ProxyMode = schema.ModeDirect
+		if req.DurationMinutes > 0 && isSystemClockSynchronized(time.Now().Unix()) {
+			durMins := req.DurationMinutes
+			if durMins > 1440 {
+				durMins = 1440
+			}
+			ir.Meta.DirectUntilUnix = time.Now().Unix() + int64(durMins)*60
+		} else {
+			ir.Meta.DirectUntilUnix = 0
+		}
 	} else {
 		restoreMode := ir.Meta.PrePauseMode
 		if restoreMode == "" || restoreMode == schema.ModeDirect {
@@ -601,11 +821,15 @@ func (s *Server) handleEnginePause(w http.ResponseWriter, r *http.Request) {
 		}
 		ir.Meta.ProxyPaused = false
 		ir.Meta.ProxyMode = restoreMode
+		ir.Meta.DirectUntilUnix = 0
 	}
 
 	if err := s.engMgr.UpdateIRWithErr(ir); err != nil {
 		http.Error(w, "failed to persist pause state: "+err.Error(), http.StatusInternalServerError)
 		return
+	}
+	if ir.Meta.DirectUntilUnix > 0 {
+		s.armDirectPassthroughTimer(ir)
 	}
 	s.syncKernelFastPath(ir)
 
@@ -613,13 +837,15 @@ func (s *Server) handleEnginePause(w http.ResponseWriter, r *http.Request) {
 	if active != "" {
 		if _, err := s.engMgr.SwitchEngine(active); err != nil {
 			sendJSON(w, map[string]any{
-				"ok":             true,
-				"status":         "saved_with_warning",
-				"proxy_paused":   ir.Meta.ProxyPaused,
-				"proxy_mode":     ir.Meta.ProxyMode,
-				"global_target":  ir.Meta.GlobalTarget,
-				"pre_pause_mode": ir.Meta.PrePauseMode,
-				"warning":        err.Error(),
+				"ok":                true,
+				"status":            "saved_with_warning",
+				"proxy_paused":      ir.Meta.ProxyPaused,
+				"proxy_mode":        ir.Meta.ProxyMode,
+				"global_target":     ir.Meta.GlobalTarget,
+				"pre_pause_mode":    ir.Meta.PrePauseMode,
+				"direct_until_unix": ir.Meta.DirectUntilUnix,
+				"server_unix":       time.Now().Unix(),
+				"warning":           err.Error(),
 			})
 			return
 		}
@@ -634,12 +860,14 @@ func (s *Server) handleEnginePause(w http.ResponseWriter, r *http.Request) {
 	}
 
 	sendJSON(w, map[string]any{
-		"ok":             true,
-		"status":         "ok",
-		"proxy_paused":   ir.Meta.ProxyPaused,
-		"proxy_mode":     ir.Meta.ProxyMode,
-		"global_target":  ir.Meta.GlobalTarget,
-		"pre_pause_mode": ir.Meta.PrePauseMode,
+		"ok":                true,
+		"status":            "ok",
+		"proxy_paused":      ir.Meta.ProxyPaused,
+		"proxy_mode":        ir.Meta.ProxyMode,
+		"global_target":     ir.Meta.GlobalTarget,
+		"pre_pause_mode":    ir.Meta.PrePauseMode,
+		"direct_until_unix": ir.Meta.DirectUntilUnix,
+		"server_unix":       time.Now().Unix(),
 	})
 }
 

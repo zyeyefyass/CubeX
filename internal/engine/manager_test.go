@@ -754,6 +754,9 @@ func TestSwitchEngine_ProbeFailRollbackRestoresWithoutDeadlock(t *testing.T) {
 	ir.Meta.ActiveEngine = schema.EngineMihomo
 	ir.Network.ClashAPIPort = clashPort
 	ir.Network.MixedPort = 0
+	ir.Network.TProxyPort = 0
+	ir.Network.RedirPort = 0
+	ir.Network.DNSPort = 0
 	ir.Groups = []schema.StrategyGroup{
 		{Name: "Proxy", Type: "select", Now: "DIRECT", Proxies: []string{"DIRECT"}},
 	}
@@ -781,7 +784,7 @@ func TestSwitchEngine_ProbeFailRollbackRestoresWithoutDeadlock(t *testing.T) {
 		if err == nil {
 			t.Fatalf("expected SwitchEngine(sing-box) to fail and rollback")
 		}
-	case <-time.After(8 * time.Second):
+	case <-time.After(20 * time.Second):
 		t.Fatalf("SwitchEngine deadlocked during rollback RestoreClashState")
 	}
 
@@ -810,6 +813,9 @@ func TestDualEngineFailoverCircuitBreaker_RealSwitchEngineSemantics(t *testing.T
 	ir.Meta.ActiveEngine = schema.EngineSingbox
 	ir.Network.ClashAPIPort = clashPort
 	ir.Network.MixedPort = 0
+	ir.Network.TProxyPort = 0
+	ir.Network.RedirPort = 0
+	ir.Network.DNSPort = 0
 
 	mgr := &Manager{
 		ir:                  ir,

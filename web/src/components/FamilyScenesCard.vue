@@ -14,7 +14,7 @@
           </span>
         </div>
         <p class="text-xs cbx-text-sub">
-          不用懂复杂规则，按家里实际需要点选即可自动下发至双核引擎
+          按需点选即刻生效 · 自动下发双核引擎
         </p>
       </div>
 
@@ -45,7 +45,7 @@
               <span class="text-[11px] font-mono tabular-nums cbx-text-muted">已识别 {{ summary.iot_count }} 台</span>
             </div>
             <p class="text-xs cbx-text-sub leading-relaxed">
-              仅将识别出的摄像头、音箱、家电自动设为直连，绝不改动现有电脑和手机档位。
+              仅将识别的摄像头/音箱设为直连，不改电脑和手机。
             </p>
             <div v-if="summary.iot_candidates.length" class="flex items-center gap-1.5 flex-wrap pt-0.5">
               <span
@@ -103,7 +103,7 @@
               <span class="text-[11px] font-mono tabular-nums cbx-text-muted">已识别 {{ summary.nas_count }} 台</span>
             </div>
             <p class="text-xs cbx-text-sub leading-relaxed">
-              自动为 NAS 启用「影音」档位：仅海报墙、字幕与镜像走加速，PT/BT 下载与本地传输全直通。
+              自动为 NAS 启用「影音」档：刮削/镜像走加速，PT/BT 全直通。
             </p>
             <div v-if="summary.nas_candidates.length" class="flex items-center gap-1.5 flex-wrap pt-0.5">
               <span
@@ -155,7 +155,7 @@
               <span class="text-[11px] font-mono tabular-nums cbx-text-muted">已识别 {{ summary.game_count }} 台</span>
             </div>
             <p class="text-xs cbx-text-sub leading-relaxed">
-              针对 PS5 / Switch / Xbox 与主流联机服务优化 UDP 转发与主机 STUN/TURN 一致性；语音/NAT A 需当前代理节点开启 UDP。
+              优化 PS5 / Switch / Xbox UDP 与 STUN 一致性（NAT A 需节点支持 UDP）。
             </p>
             <div v-if="summary.game_candidates.length" class="flex items-center gap-1.5 flex-wrap pt-0.5">
               <span

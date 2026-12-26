@@ -2,6 +2,7 @@ package schema
 
 import (
 	"fmt"
+	"net"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -86,16 +87,17 @@ type UserOverrideRules struct {
 }
 
 type MetaConfig struct {
-	Version       string     `json:"version" yaml:"version"`
-	ActiveEngine  EngineType `json:"active_engine" yaml:"active_engine"`
-	ProxyMode     ProxyMode  `json:"proxy_mode" yaml:"proxy_mode"`
-	GlobalTarget  string     `json:"global_target,omitempty" yaml:"global_target,omitempty"`
-	ProxyPaused   bool       `json:"proxy_paused,omitempty" yaml:"proxy_paused,omitempty"`
-	PrePauseMode  ProxyMode  `json:"pre_pause_mode,omitempty" yaml:"pre_pause_mode,omitempty"`
-	ActiveProfile string     `json:"active_profile" yaml:"active_profile"`
-	Edition       string     `json:"edition" yaml:"edition"` // "geek" or "novice"
-	MinimalGroups bool       `json:"minimal_groups,omitempty" yaml:"minimal_groups,omitempty"`
-	LogLevel      string     `json:"log_level" yaml:"log_level"`
+	Version         string     `json:"version" yaml:"version"`
+	ActiveEngine    EngineType `json:"active_engine" yaml:"active_engine"`
+	ProxyMode       ProxyMode  `json:"proxy_mode" yaml:"proxy_mode"`
+	GlobalTarget    string     `json:"global_target,omitempty" yaml:"global_target,omitempty"`
+	ProxyPaused     bool       `json:"proxy_paused,omitempty" yaml:"proxy_paused,omitempty"`
+	PrePauseMode    ProxyMode  `json:"pre_pause_mode,omitempty" yaml:"pre_pause_mode,omitempty"`
+	DirectUntilUnix int64      `json:"direct_until_unix,omitempty" yaml:"direct_until_unix,omitempty"`
+	ActiveProfile   string     `json:"active_profile" yaml:"active_profile"`
+	Edition         string     `json:"edition" yaml:"edition"` // "geek" or "novice"
+	MinimalGroups   bool       `json:"minimal_groups,omitempty" yaml:"minimal_groups,omitempty"`
+	LogLevel        string     `json:"log_level" yaml:"log_level"`
 }
 
 type NetworkConfig struct {
@@ -121,6 +123,9 @@ type DNSConfig struct {
 	FakeIPRange          string    `json:"fake_ip_range" yaml:"fake_ip_range"` // 198.18.0.0/15
 	FakeIPBuiltinEnabled *bool     `json:"fakeip_builtin_enabled,omitempty" yaml:"fakeip_builtin_enabled,omitempty"`
 	FakeIPFilter         []string  `json:"fake_ip_filter" yaml:"fake_ip_filter"`
+	ECSEnabled           bool      `json:"ecs_enabled,omitempty" yaml:"ecs_enabled,omitempty"`
+	ECSSubnet            string    `json:"ecs_subnet,omitempty" yaml:"ecs_subnet,omitempty"`
+	NoAAAADomains        []string  `json:"no_aaaa_domains,omitempty" yaml:"no_aaaa_domains,omitempty"`
 	DirectDNS            []string  `json:"direct_dns" yaml:"direct_dns"`
 	RemoteDNS            []string  `json:"remote_dns" yaml:"remote_dns"`
 	FallbackDNS          []string  `json:"fallback_dns" yaml:"fallback_dns"`
@@ -194,13 +199,32 @@ var BuiltinFakeIPFilterDomains = []string{
 	"+.spdb.com.cn",
 	"+.cib.com.cn",
 	"+.ecitic.com",
+	"+.citicbank.com",
 	"+.cebbank.com",
 	"+.pingan.com",
 	"+.cmbc.com.cn",
 	"+.hxb.com.cn",
+	"+.cgbchina.com.cn",
+	"+.bankofbeijing.com.cn",
+	"+.bosc.cn",
+	"+.nbcb.com.cn",
 	"+.unionpay.com",
 	"+.95516.com",
 	"+.alipay.com",
+	"+.tenpay.com",
+
+	// 2b. Enterprise VPN Control Plane & Apple Local Service Discovery
+	"+.tailscale.com",
+	"+.tailscale.io",
+	"+.zerotier.com",
+	"+.rustdesk.com",
+	"+.sunlogin.com",
+	"+.parsec.app",
+	"_airplay._tcp.local",
+	"_raop._tcp.local",
+	"_hap._tcp.local",
+	"_companion-link._tcp.local",
+	"+.ess.apple.com",
 
 	// 3. Smart Home (MiHome / HomeKit / IoT)
 	"dlg.io.mi.com",
@@ -393,6 +417,124 @@ func NormalizeFakeIPDomains(domains []string) ([]string, error) {
 	return out, nil
 }
 
+// ValidateAndNormalizeECSSubnet validates a public IPv4 IP/CIDR for domestic ECS dispatch
+// and normalizes bare IPs to /24 (rejecting private, loopback, link-local, CGNAT, Fake-IP, and IPv6 ranges).
+func ValidateAndNormalizeECSSubnet(raw string) (string, error) {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return "", nil
+	}
+	if strings.ContainsAny(trimmed, " \t\r\n#&=,;") {
+		return "", fmt.Errorf("ECS 子网包含非法字符")
+	}
+
+	var ip net.IP
+	var ipNet *net.IPNet
+	if strings.Contains(trimmed, "/") {
+		parsedIP, parsedNet, err := net.ParseCIDR(trimmed)
+		if err != nil || parsedNet == nil || parsedIP == nil {
+			return "", fmt.Errorf("ECS 子网 CIDR 格式无效，请填写如 116.228.10.0/24")
+		}
+		v4 := parsedIP.To4()
+		if v4 == nil {
+			return "", fmt.Errorf("ECS 仅支持公网 IPv4 CIDR")
+		}
+		ones, bits := parsedNet.Mask.Size()
+		if bits != 32 || ones < 8 || ones > 32 {
+			return "", fmt.Errorf("ECS 子网掩码前缀需在 /8 ~ /32 之间")
+		}
+		ip = v4
+		masked := parsedNet.IP.To4().Mask(parsedNet.Mask)
+		ipNet = &net.IPNet{IP: masked, Mask: parsedNet.Mask}
+	} else {
+		parsed := net.ParseIP(trimmed)
+		if parsed == nil {
+			return "", fmt.Errorf("ECS IP 地址格式无效")
+		}
+		v4 := parsed.To4()
+		if v4 == nil {
+			return "", fmt.Errorf("ECS 仅支持公网 IPv4 地址")
+		}
+		ip = v4
+		mask := net.CIDRMask(24, 32)
+		ipNet = &net.IPNet{IP: v4.Mask(mask), Mask: mask}
+	}
+
+	isDisallowedIPv4 := func(check net.IP) bool {
+		v4 := check.To4()
+		if v4 == nil {
+			return true
+		}
+		if v4.IsLoopback() || v4.IsPrivate() || v4.IsLinkLocalUnicast() || v4.IsLinkLocalMulticast() || v4.IsUnspecified() || v4.IsMulticast() {
+			return true
+		}
+		// 100.64.0.0/10 (Carrier-Grade NAT / RFC 6598)
+		if v4[0] == 100 && v4[1] >= 64 && v4[1] <= 127 {
+			return true
+		}
+		// 198.18.0.0/15 (Fake-IP supernet / RFC 2544)
+		if v4[0] == 198 && (v4[1] == 18 || v4[1] == 19) {
+			return true
+		}
+		return false
+	}
+
+	if isDisallowedIPv4(ip) || isDisallowedIPv4(ipNet.IP) {
+		return "", fmt.Errorf("ECS 子网不可使用私网、回环、链路本地、CGNAT 或 Fake-IP 网段")
+	}
+
+	ones, _ := ipNet.Mask.Size()
+	return fmt.Sprintf("%s/%d", ipNet.IP.String(), ones), nil
+}
+
+// NormalizeNoAAAADomains validates, strips wildcards, and deduplicates per-domain AAAA-blocking entries.
+func NormalizeNoAAAADomains(domains []string) ([]string, error) {
+	const maxNoAAAADomains = 256
+	out := make([]string, 0, len(domains))
+	seen := make(map[string]struct{}, len(domains))
+	for _, raw := range domains {
+		d := strings.ToLower(strings.TrimSpace(raw))
+		if d == "" {
+			continue
+		}
+		if strings.ContainsAny(d, " \t\r\n/\\@:?#!$%^&()=~`\"'<>;,*+") {
+			// Allow leading "+." or "*." prefix cleanly, reject wildcards inside core labels
+			if strings.HasPrefix(d, "+.") || strings.HasPrefix(d, "*.") {
+				d = d[2:]
+			}
+			d = strings.TrimPrefix(d, ".")
+		}
+		d = strings.TrimSuffix(d, ".")
+		if d == "" || len(d) > 253 || strings.Contains(d, "..") || !strings.Contains(d, ".") {
+			return nil, fmt.Errorf("禁 AAAA 域名格式无效: %q", raw)
+		}
+		if strings.ContainsAny(d, " \t\r\n/\\@:?#!$%^&()=~`\"'<>;,*+") {
+			return nil, fmt.Errorf("禁 AAAA 域名包含非法字符: %q", raw)
+		}
+		labels := strings.Split(d, ".")
+		for _, lbl := range labels {
+			if lbl == "" || len(lbl) > 63 || strings.HasPrefix(lbl, "-") || strings.HasSuffix(lbl, "-") {
+				return nil, fmt.Errorf("禁 AAAA 域名标签不合法: %q", raw)
+			}
+			for i := 0; i < len(lbl); i++ {
+				c := lbl[i]
+				if !((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-' || c == '_') {
+					return nil, fmt.Errorf("禁 AAAA 域名包含不支持字符 %q", c)
+				}
+			}
+		}
+		if _, dup := seen[d]; dup {
+			continue
+		}
+		seen[d] = struct{}{}
+		out = append(out, d)
+		if len(out) > maxNoAAAADomains {
+			return nil, fmt.Errorf("禁 AAAA 域名数量不能超过 %d 条", maxNoAAAADomains)
+		}
+	}
+	return out, nil
+}
+
 type DNSRule struct {
 	DomainMatches []string `json:"domain_matches" yaml:"domain_matches"`
 	ServerTag     string   `json:"server_tag" yaml:"server_tag"` // direct / remote
@@ -550,11 +692,13 @@ type Rule struct {
 }
 
 type DevicePolicy struct {
-	IP        string `json:"ip" yaml:"ip"`
-	MAC       string `json:"mac,omitempty" yaml:"mac,omitempty"`
-	Name      string `json:"name,omitempty" yaml:"name,omitempty"`
-	Mode      string `json:"mode" yaml:"mode"` // rule / bypass / node
-	BoundNode string `json:"bound_node,omitempty" yaml:"bound_node,omitempty"`
+	IP            string `json:"ip" yaml:"ip"`
+	MAC           string `json:"mac,omitempty" yaml:"mac,omitempty"`
+	Name          string `json:"name,omitempty" yaml:"name,omitempty"`
+	Mode          string `json:"mode" yaml:"mode"` // rule / bypass / node / media
+	BoundNode     string `json:"bound_node,omitempty" yaml:"bound_node,omitempty"`
+	SceneTag      string `json:"scene_tag,omitempty" yaml:"scene_tag,omitempty"`           // proxy / gaming / nas / nas_media / office
+	BypassAdblock bool   `json:"bypass_adblock,omitempty" yaml:"bypass_adblock,omitempty"` // true: place DIRECT rule before all adblock rules
 }
 
 type Profile struct {
@@ -870,6 +1014,7 @@ func (ir *ConfigIR) Clone() *ConfigIR {
 		cp.DNS.FakeIPBuiltinEnabled = &v
 	}
 	cp.DNS.FakeIPFilter = append([]string(nil), ir.DNS.FakeIPFilter...)
+	cp.DNS.NoAAAADomains = append([]string(nil), ir.DNS.NoAAAADomains...)
 	cp.DNS.DirectDNS = append([]string(nil), ir.DNS.DirectDNS...)
 	cp.DNS.RemoteDNS = append([]string(nil), ir.DNS.RemoteDNS...)
 	cp.DNS.FallbackDNS = append([]string(nil), ir.DNS.FallbackDNS...)

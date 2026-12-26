@@ -16,7 +16,7 @@ func TestV1022_UpgradeCoreActiveVsStandby(t *testing.T) {
 	rosMgr := ros.NewManager(dir)
 	defer rosMgr.Close()
 	rosMgr.SetLatestVersionProvidersForTest(
-		func() (string, error) { return "v1.19.35", nil },
+		func() (string, error) { return "v1.19.36", nil },
 		func() (string, error) { return "v1.14.9", nil },
 	)
 

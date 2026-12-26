@@ -530,12 +530,24 @@ func (s *Server) handleRulesTrace(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	noAAAAActive := false
+	if ir != nil && !isIP {
+		for _, d := range ir.DNS.NoAAAADomains {
+			if domainMatchesPattern(target, d) {
+				noAAAAActive = true
+				fakeIPReason += " · 已屏蔽 IPv6 (AAAA)"
+				break
+			}
+		}
+	}
+
 	sendJSON(w, map[string]any{
 		"ok":                  true,
 		"target":              target,
 		"is_ip":               isIP,
 		"active_engine":       activeEngine,
 		"dns_mode":            dnsMode,
+		"no_aaaa_active":      noAAAAActive,
 		"fakeip_reason":       fakeIPReason,
 		"resolved_ips":        resolvedIPs,
 		"resolved_is_fakeip":  resolvedIsFakeIP,

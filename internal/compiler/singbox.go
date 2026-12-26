@@ -425,6 +425,21 @@ func BuildSingBoxWithResolvConfAndSlot(ir *schema.ConfigIR, resolvConfPath strin
 
 	dnsPolicy := ResolveDomainDNSPolicy(ir, false)
 
+	ecsCIDR := ""
+	if !portableActive && dns.ECSEnabled {
+		if normalizedECS, err := schema.ValidateAndNormalizeECSSubnet(dns.ECSSubnet); err == nil && normalizedECS != "" {
+			ecsCIDR = normalizedECS
+		}
+	}
+	withDirectECS := func(rule map[string]any) map[string]any {
+		if ecsCIDR != "" && rule != nil {
+			if srv, _ := rule["server"].(string); srv == "dns-direct" {
+				rule["client_subnet"] = ecsCIDR
+			}
+		}
+		return rule
+	}
+
 	// Collect all proxy server domains & camouflage SNIs so they NEVER resolve to Fake-IP
 
 	proxyDirectDomains := make([]string, 0)
@@ -599,6 +614,15 @@ func BuildSingBoxWithResolvConfAndSlot(ir *schema.ConfigIR, resolvConfPath strin
 				})
 			}
 
+			if len(dnsPolicy.NoAAAADomains) > 0 {
+				rules = append(rules, map[string]any{
+					"domain_suffix": dnsPolicy.NoAAAADomains,
+					"query_type":    []string{"AAAA"},
+					"action":        "predefined",
+					"rcode":         "NOERROR",
+				})
+			}
+
 			if isDirectPassthrough {
 				// 安全直通暂停模式：保留 53 端口在线与 DNS 重写，彻底关闭 Fake-IP 劫持，全部解析走 dns-direct 返回真实公网 IP
 				directPassthroughRules := []map[string]any{
@@ -627,6 +651,12 @@ func BuildSingBoxWithResolvConfAndSlot(ir *schema.ConfigIR, resolvConfPath strin
 						"domain_regex": []string{"^[^.]+$"},
 						"server":       "dns-local",
 					},
+				}
+				if ecsCIDR != "" {
+					directPassthroughRules = append(directPassthroughRules, withDirectECS(map[string]any{
+						"query_type": []string{"A", "AAAA"},
+						"server":     "dns-direct",
+					}))
 				}
 				return append(rules, directPassthroughRules...)
 			}
@@ -690,12 +720,12 @@ func BuildSingBoxWithResolvConfAndSlot(ir *schema.ConfigIR, resolvConfPath strin
 				})
 			}
 			baseRules = append(baseRules, []map[string]any{
-				{
+				withDirectECS(map[string]any{
 
 					"clash_mode": "direct",
 
 					"server": "dns-direct",
-				},
+				}),
 
 				{
 
@@ -818,23 +848,23 @@ func BuildSingBoxWithResolvConfAndSlot(ir *schema.ConfigIR, resolvConfPath strin
 
 			fakeIPSuffixes, fakeIPRegexes := dnsPolicy.SingboxDirectSuffixes, dnsPolicy.SingboxDirectRegexes
 			if len(fakeIPSuffixes) > 0 {
-				baseRules = append(baseRules, map[string]any{
+				baseRules = append(baseRules, withDirectECS(map[string]any{
 					"domain_suffix": fakeIPSuffixes,
 					"server":        "dns-direct",
-				})
+				}))
 			}
 			if len(fakeIPRegexes) > 0 {
-				baseRules = append(baseRules, map[string]any{
+				baseRules = append(baseRules, withDirectECS(map[string]any{
 					"domain_regex": fakeIPRegexes,
 					"server":       "dns-direct",
-				})
+				}))
 			}
 
 			baseRules = append(baseRules, []map[string]any{
-				{
+				withDirectECS(map[string]any{
 					"rule_set": []string{"geosite-cn"},
 					"server":   "dns-direct",
-				},
+				}),
 
 				{
 
@@ -1397,31 +1427,11 @@ func BuildSingBoxWithResolvConfAndSlot(ir *schema.ConfigIR, resolvConfPath strin
 			}
 
 			if ports != "" {
-
-				var portList []string
-
-				for _, part := range strings.Split(ports, ",") {
-
-					part = strings.TrimSpace(part)
-
-					if part != "" {
-
-						portList = append(portList, strings.ReplaceAll(part, "-", ":"))
-
-					}
-
-				}
-
-				if len(portList) > 0 {
-
+				if portList, _ := SanitizePortRange(ports, ":"); len(portList) > 0 {
 					nodeMap["server_ports"] = portList
-
 					delete(nodeMap, "server_port")
-
 					nodeMap["hop_interval"] = "30s"
-
 				}
-
 			}
 
 		case "tuic":
@@ -2189,6 +2199,41 @@ func BuildSingBoxWithResolvConfAndSlot(ir *schema.ConfigIR, resolvConfPath strin
 		"action": "hijack-dns",
 	})
 
+	resolveValidSBDeviceCIDR := func(rawIP string) (string, bool) {
+		ip := strings.TrimSpace(rawIP)
+		if ip == "" || ip == "-" {
+			return "", false
+		}
+		if !strings.Contains(ip, "/") {
+			if parsed := stdnet.ParseIP(ip); parsed == nil {
+				return "", false
+			}
+			if strings.Contains(ip, ":") {
+				return ip + "/128", true
+			}
+			return ip + "/32", true
+		}
+		if _, _, err := stdnet.ParseCIDR(ip); err != nil {
+			return "", false
+		}
+		return ip, true
+	}
+
+	// Office / Sensitive Terminal BypassAdblock Top-Priority Rules (before ForceRejectDomains & all adblock filters)
+	if !isDirectPassthrough {
+		for _, dev := range ir.DevicePolicies {
+			if !dev.BypassAdblock && !strings.EqualFold(strings.TrimSpace(dev.SceneTag), "office") {
+				continue
+			}
+			if cidr, ok := resolveValidSBDeviceCIDR(dev.IP); ok {
+				routeRules = append(routeRules, map[string]any{
+					"source_ip_cidr": []string{cidr},
+					"outbound":       "direct",
+				})
+			}
+		}
+	}
+
 	// User Custom Overrides (Strict Priority: Reject > ForceProxyDomains > ForceDirectDomains)
 	if ir.UserOverrides != nil {
 		if len(ir.UserOverrides.ForceRejectDomains) > 0 {
@@ -2278,7 +2323,22 @@ func BuildSingBoxWithResolvConfAndSlot(ir *schema.ConfigIR, resolvConfPath strin
 	}
 
 	if isGlobalMode {
-		// 全局出站模式（保留私有网段/NTP/引导DNS/代理节点自身防自环，其余全量经 globalTarget 出站）
+		// 全局出站模式（保留直连/办公设备、私有网段/NTP/引导DNS/代理节点自身防自环，其余全量经 globalTarget 出站）
+		for _, dev := range ir.DevicePolicies {
+			if dev.Mode != "bypass" && !dev.BypassAdblock && !strings.EqualFold(strings.TrimSpace(dev.SceneTag), "office") && !(dev.Mode == "node" && strings.EqualFold(strings.TrimSpace(dev.BoundNode), "DIRECT")) {
+				continue
+			}
+			if dev.BypassAdblock || strings.EqualFold(strings.TrimSpace(dev.SceneTag), "office") {
+				// Already prepended at top of routeRules
+				continue
+			}
+			if cidr, ok := resolveValidSBDeviceCIDR(dev.IP); ok {
+				routeRules = append(routeRules, map[string]any{
+					"source_ip_cidr": []string{cidr},
+					"outbound":       "direct",
+				})
+			}
+		}
 		routeRules = append(routeRules,
 			map[string]any{"ip_is_private": true, "outbound": "direct"},
 			map[string]any{"network": []string{"udp"}, "port": []int{123}, "outbound": "direct"},
@@ -2721,21 +2781,12 @@ func BuildSingBoxWithResolvConfAndSlot(ir *schema.ConfigIR, resolvConfPath strin
 
 	// D. Device Policies (Top Priority)
 	for _, dev := range ir.DevicePolicies {
-		ip := strings.TrimSpace(dev.IP)
-		if ip == "" || ip == "-" {
+		if dev.BypassAdblock || strings.EqualFold(strings.TrimSpace(dev.SceneTag), "office") {
+			// Already prepended before UserOverrides & all adblock filters
 			continue
 		}
-		cidr := ip
-		if !strings.Contains(cidr, "/") {
-			if parsed := stdnet.ParseIP(cidr); parsed == nil {
-				continue
-			}
-			if strings.Contains(cidr, ":") {
-				cidr = cidr + "/128"
-			} else {
-				cidr = cidr + "/32"
-			}
-		} else if _, _, err := stdnet.ParseCIDR(cidr); err != nil {
+		cidr, ok := resolveValidSBDeviceCIDR(dev.IP)
+		if !ok {
 			continue
 		}
 

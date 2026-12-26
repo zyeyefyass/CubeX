@@ -2016,6 +2016,18 @@ func (s *Server) handleRouterClients(w http.ResponseWriter, r *http.Request) {
 }
 
 
+func isValidDevicePolicyIPOrCIDR(raw string) bool {
+	s := strings.TrimSpace(raw)
+	if s == "" || s == "-" {
+		return false
+	}
+	if strings.Contains(s, "/") {
+		_, _, err := net.ParseCIDR(s)
+		return err == nil
+	}
+	return net.ParseIP(s) != nil
+}
+
 func (s *Server) syncDevicePoliciesToIR(ir *schema.ConfigIR) {
 	if s.devMgr == nil || ir == nil {
 		return
@@ -2023,8 +2035,8 @@ func (s *Server) syncDevicePoliciesToIR(ir *schema.ConfigIR) {
 	devices := s.devMgr.GetDevices()
 	macToIP := make(map[string]string)
 	for _, d := range devices {
-		if d.MAC != "" && d.IP != "" && d.IP != "-" {
-			macToIP[strings.ToUpper(d.MAC)] = d.IP
+		if d.MAC != "" && isValidDevicePolicyIPOrCIDR(d.IP) {
+			macToIP[strings.ToUpper(d.MAC)] = strings.TrimSpace(d.IP)
 		}
 	}
 
@@ -2033,18 +2045,22 @@ func (s *Server) syncDevicePoliciesToIR(ir *schema.ConfigIR) {
 	devPolicies := make([]schema.DevicePolicy, 0, len(policies))
 	for key, pol := range policies {
 		dp := schema.DevicePolicy{
-			Mode:      pol.Mode,
-			BoundNode: pol.BoundNode,
+			Mode:          pol.Mode,
+			BoundNode:     pol.BoundNode,
+			SceneTag:      pol.SceneTag,
+			BypassAdblock: pol.BypassAdblock || strings.EqualFold(pol.SceneTag, "office"),
 		}
-		if strings.Contains(key, ".") {
-			dp.IP = key
+		if isValidDevicePolicyIPOrCIDR(key) {
+			dp.IP = strings.TrimSpace(key)
 		} else {
 			dp.MAC = key
 			if liveIP, ok := macToIP[strings.ToUpper(key)]; ok {
 				dp.IP = liveIP
+			} else if isValidDevicePolicyIPOrCIDR(pol.LastIP) {
+				dp.IP = strings.TrimSpace(pol.LastIP)
 			}
 		}
-		if dp.IP != "" && dp.IP != "-" {
+		if isValidDevicePolicyIPOrCIDR(dp.IP) {
 			if !seenIPs[dp.IP] {
 				seenIPs[dp.IP] = true
 				devPolicies = append(devPolicies, dp)
@@ -2053,7 +2069,7 @@ func (s *Server) syncDevicePoliciesToIR(ir *schema.ConfigIR) {
 	}
 	if ir.FamilyScenes != nil && ir.FamilyScenes.NewDevicesDefaultDirect {
 		for _, d := range devices {
-			if d.IP == "" || d.IP == "-" || seenIPs[d.IP] {
+			if !isValidDevicePolicyIPOrCIDR(d.IP) || seenIPs[d.IP] {
 				continue
 			}
 			// Explicit policy not yet configured for this newly discovered LAN device -> default direct
@@ -2075,11 +2091,13 @@ func (s *Server) handleDeviceToggle(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req struct {
-		IP        string `json:"ip"`
-		MAC       string `json:"mac"`
-		Enable    bool   `json:"enable"`
-		Mode      string `json:"mode,omitempty"`       // "proxy" | "media" | "direct" | "node"
-		BoundNode string `json:"bound_node,omitempty"` // specific proxy group / node when mode == "node"
+		IP            string `json:"ip"`
+		MAC           string `json:"mac"`
+		Enable        bool   `json:"enable"`
+		Mode          string `json:"mode,omitempty"`       // "proxy" | "media" | "direct" | "node"
+		BoundNode     string `json:"bound_node,omitempty"` // specific proxy group / node when mode == "node"
+		SceneTag      string `json:"scene_tag,omitempty"`  // "proxy" | "gaming" | "nas" | "nas_media" | "office"
+		BypassAdblock bool   `json:"bypass_adblock,omitempty"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
@@ -2090,25 +2108,17 @@ func (s *Server) handleDeviceToggle(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	targetMode := strings.ToLower(strings.TrimSpace(req.Mode))
-	boundNode := strings.TrimSpace(req.BoundNode)
-	if targetMode == "" {
+	rawMode := strings.ToLower(strings.TrimSpace(req.Mode))
+	if rawMode == "" && strings.TrimSpace(req.SceneTag) == "" {
 		if req.Enable {
-			targetMode = "proxy"
+			rawMode = "proxy"
 		} else {
-			targetMode = "direct"
+			rawMode = "direct"
 		}
 	}
-	if targetMode == "node" {
-		if strings.EqualFold(boundNode, "DIRECT") {
-			targetMode = "direct"
-			boundNode = ""
-		} else if boundNode == "" {
-			targetMode = "proxy"
-		}
-	}
+	targetMode, boundNode, sceneTag, bypassAdblock := normalizeDeviceSceneAndMode(rawMode, req.BoundNode, req.SceneTag, req.BypassAdblock)
 
-	reloaded, reloadErr := s.applyDevicePolicyAndReload(req.IP, req.MAC, targetMode, boundNode)
+	reloaded, reloadErr := s.applyDevicePolicyWithSceneAndReload(req.IP, req.MAC, targetMode, boundNode, sceneTag, bypassAdblock)
 	if reloadErr != nil && !reloaded {
 		sendJSON(w, map[string]any{"status": "error", "error": reloadErr.Error()})
 		return
@@ -2120,7 +2130,13 @@ func (s *Server) handleDeviceToggle(w http.ResponseWriter, r *http.Request) {
 	}
 
 	msg := fmt.Sprintf("设备 %s 已切换为【CubeX 旁路加速】", req.IP)
-	if targetMode == "media" {
+	if sceneTag == "gaming" {
+		msg = fmt.Sprintf("设备 %s 已启用【游戏主机低延迟】档位", req.IP)
+	} else if sceneTag == "office" || bypassAdblock {
+		msg = fmt.Sprintf("设备 %s 已切换为【办公/敏感终端全直连并绕过广告拦截】", req.IP)
+	} else if sceneTag == "nas" {
+		msg = fmt.Sprintf("设备 %s 已切换为【NAS/PT 全直连防误走代理】", req.IP)
+	} else if targetMode == "media" {
 		msg = fmt.Sprintf("设备 %s 已切换为【影音/NAS专属（刮削加速 · PT直通）】", req.IP)
 	} else if targetMode == "node" && boundNode != "" {
 		msg = fmt.Sprintf("设备 %s 已锁定策略出口【%s】", req.IP, boundNode)
@@ -2132,11 +2148,18 @@ func (s *Server) handleDeviceToggle(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	respMode := targetMode
+	if respMode == "bypass" {
+		respMode = "direct"
+	}
+
 	sendJSON(w, map[string]any{
 		"status":          "ok",
 		"ip":              req.IP,
-		"mode":            targetMode,
+		"mode":            respMode,
 		"bound_node":      boundNode,
+		"scene_tag":       sceneTag,
+		"bypass_adblock":  bypassAdblock,
 		"enable":          targetMode != "direct" && targetMode != "bypass",
 		"reloaded":        reloaded,
 		"effective_layer": effectiveLayer,
@@ -3308,7 +3331,20 @@ func (s *Server) handleECSDispatcherStatus(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	st := s.ecsDispatcherMgr.GetStatus()
-	sendJSON(w, map[string]any{"status": "ok", "ecs_dispatcher": st})
+	ecsEnabled := false
+	ecsSubnet := ""
+	if s.engMgr != nil {
+		if ir := s.engMgr.GetIR(); ir != nil {
+			ecsEnabled = ir.DNS.ECSEnabled
+			ecsSubnet = ir.DNS.ECSSubnet
+		}
+	}
+	sendJSON(w, map[string]any{
+		"status":         "ok",
+		"ecs_dispatcher": st,
+		"ecs_enabled":    ecsEnabled,
+		"ecs_subnet":     ecsSubnet,
+	})
 }
 
 
@@ -3322,8 +3358,21 @@ func (s *Server) handleECSDispatcherOptimize(w http.ResponseWriter, r *http.Requ
 		return
 	}
 	st := s.ecsDispatcherMgr.OptimizeECSProfiles()
+	ecsEnabled := false
+	ecsSubnet := ""
+	if s.engMgr != nil {
+		if ir := s.engMgr.GetIR(); ir != nil {
+			ecsEnabled = ir.DNS.ECSEnabled
+			ecsSubnet = ir.DNS.ECSSubnet
+		}
+	}
 	s.logBuffer.Add("INFO", "DNS", "完成运营商 Anycast CDN 命中率深度巡检与优化")
-	sendJSON(w, map[string]any{"status": "ok", "ecs_dispatcher": st})
+	sendJSON(w, map[string]any{
+		"status":         "ok",
+		"ecs_dispatcher": st,
+		"ecs_enabled":    ecsEnabled,
+		"ecs_subnet":     ecsSubnet,
+	})
 }
 
 // 维度四：局域网全协议零信任微隔离与设备沙盒

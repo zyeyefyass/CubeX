@@ -12,6 +12,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -94,6 +95,54 @@ func (s *Server) registerV994Routes(mux *http.ServeMux) {
 // API 1: Fake-IP Compatible Whitelist Management
 // --------------------------------------------------------------------------
 
+var publicIPv4ExtractRe = regexp.MustCompile(`\b(?:[0-9]{1,3}\.){3}[0-9]{1,3}\b`)
+
+// probePublicIPv4Slash24 performs a strict direct (no-proxy) short-timeout lookup
+// of the WAN egress public IPv4 and sanitizes it into a /24 CIDR for domestic DNS ECS.
+func probePublicIPv4Slash24(ctx context.Context) (string, error) {
+	tr := &http.Transport{
+		Proxy:               nil,
+		DisableKeepAlives:   true,
+		TLSHandshakeTimeout: 1200 * time.Millisecond,
+	}
+	defer tr.CloseIdleConnections()
+	client := &http.Client{
+		Transport: tr,
+		Timeout:   1500 * time.Millisecond,
+	}
+	endpoints := []string{
+		"https://4.ipw.cn",
+		"http://members.3322.org/dyndns/getip",
+		"https://myip.ipip.net",
+	}
+	for _, ep := range endpoints {
+		cCtx, cancel := context.WithTimeout(ctx, 1500*time.Millisecond)
+		req, reqErr := http.NewRequestWithContext(cCtx, http.MethodGet, ep, nil)
+		if reqErr != nil {
+			cancel()
+			continue
+		}
+		req.Header.Set("User-Agent", "CubeX-ECS-Probe/1.0")
+		resp, err := client.Do(req)
+		if err != nil {
+			cancel()
+			continue
+		}
+		bodyBytes, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
+		_ = resp.Body.Close()
+		cancel()
+		if resp.StatusCode != http.StatusOK {
+			continue
+		}
+		for _, cand := range publicIPv4ExtractRe.FindAllString(string(bodyBytes), 4) {
+			if cidr, normErr := schema.ValidateAndNormalizeECSSubnet(cand); normErr == nil && cidr != "" {
+				return cidr, nil
+			}
+		}
+	}
+	return "", fmt.Errorf("公网出口 IP 探测超时或离线，请手动填写公网 IPv4 /24 子网")
+}
+
 func (s *Server) handleConfigFakeIPFilter(w http.ResponseWriter, r *http.Request) {
 	if s.engMgr == nil {
 		w.WriteHeader(http.StatusServiceUnavailable)
@@ -111,17 +160,26 @@ func (s *Server) handleConfigFakeIPFilter(w http.ResponseWriter, r *http.Request
 	case http.MethodGet:
 		custom := make([]string, len(ir.DNS.FakeIPFilter))
 		copy(custom, ir.DNS.FakeIPFilter)
+		noAAAA := make([]string, len(ir.DNS.NoAAAADomains))
+		copy(noAAAA, ir.DNS.NoAAAADomains)
 		sendJSON(w, map[string]any{
 			"builtin_enabled": ir.DNS.IsFakeIPBuiltinEnabled(),
 			"builtin_count":   schema.BuiltinFakeIPFilterCount(),
 			"custom_domains":  custom,
+			"no_aaaa_domains": noAAAA,
+			"ecs_enabled":     ir.DNS.ECSEnabled,
+			"ecs_subnet":      ir.DNS.ECSSubnet,
 		})
 		return
 
 	case http.MethodPost:
 		var req struct {
-			BuiltinEnabled *bool    `json:"builtin_enabled"`
-			CustomDomains  []string `json:"custom_domains"`
+			BuiltinEnabled *bool     `json:"builtin_enabled"`
+			CustomDomains  *[]string `json:"custom_domains"`
+			NoAAAADomains  *[]string `json:"no_aaaa_domains"`
+			ECSEnabled     *bool     `json:"ecs_enabled"`
+			ECSSubnet      *string   `json:"ecs_subnet"`
+			AutoDetectECS  bool      `json:"auto_detect_ecs"`
 		}
 		if err := json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&req); err != nil {
 			w.WriteHeader(http.StatusBadRequest)
@@ -129,10 +187,54 @@ func (s *Server) handleConfigFakeIPFilter(w http.ResponseWriter, r *http.Request
 			return
 		}
 
-		normalized, err := schema.NormalizeFakeIPDomains(req.CustomDomains)
-		if err != nil {
+		nextFilters := append([]string(nil), ir.DNS.FakeIPFilter...)
+		if req.CustomDomains != nil {
+			normalized, err := schema.NormalizeFakeIPDomains(*req.CustomDomains)
+			if err != nil {
+				w.WriteHeader(http.StatusBadRequest)
+				sendJSON(w, map[string]any{"error": err.Error()})
+				return
+			}
+			nextFilters = normalized
+		}
+
+		nextNoAAAA := append([]string(nil), ir.DNS.NoAAAADomains...)
+		if req.NoAAAADomains != nil {
+			cleanNoAAAA, err := schema.NormalizeNoAAAADomains(*req.NoAAAADomains)
+			if err != nil {
+				w.WriteHeader(http.StatusBadRequest)
+				sendJSON(w, map[string]any{"error": err.Error()})
+				return
+			}
+			nextNoAAAA = cleanNoAAAA
+		}
+
+		nextECSEnabled := ir.DNS.ECSEnabled
+		if req.ECSEnabled != nil {
+			nextECSEnabled = *req.ECSEnabled
+		}
+		nextECSSubnet := ir.DNS.ECSSubnet
+		if req.AutoDetectECS {
+			detected, err := probePublicIPv4Slash24(r.Context())
+			if err != nil {
+				w.WriteHeader(http.StatusBadRequest)
+				sendJSON(w, map[string]any{"error": err.Error()})
+				return
+			}
+			nextECSSubnet = detected
+		} else if req.ECSSubnet != nil {
+			normSubnet, err := schema.ValidateAndNormalizeECSSubnet(*req.ECSSubnet)
+			if err != nil {
+				w.WriteHeader(http.StatusBadRequest)
+				sendJSON(w, map[string]any{"error": err.Error()})
+				return
+			}
+			nextECSSubnet = normSubnet
+		}
+
+		if nextECSEnabled && strings.TrimSpace(nextECSSubnet) == "" {
 			w.WriteHeader(http.StatusBadRequest)
-			sendJSON(w, map[string]any{"error": err.Error()})
+			sendJSON(w, map[string]any{"error": "启用国内 ECS 优化前，请先填写公网 IPv4 /24 子网或点击自动识别"})
 			return
 		}
 
@@ -141,7 +243,10 @@ func (s *Server) handleConfigFakeIPFilter(w http.ResponseWriter, r *http.Request
 			builtinEnabled = *req.BuiltinEnabled
 		}
 		ir.DNS.SetFakeIPBuiltinEnabled(builtinEnabled)
-		ir.DNS.FakeIPFilter = normalized
+		ir.DNS.FakeIPFilter = nextFilters
+		ir.DNS.NoAAAADomains = nextNoAAAA
+		ir.DNS.ECSEnabled = nextECSEnabled
+		ir.DNS.ECSSubnet = nextECSSubnet
 		ir.UpdatedAt = time.Now()
 
 		if err := s.engMgr.UpdateIRWithErr(ir); err != nil {
@@ -152,14 +257,17 @@ func (s *Server) handleConfigFakeIPFilter(w http.ResponseWriter, r *http.Request
 		s.UpdateIRAndReload(ir, 50*time.Millisecond)
 
 		if s.logBuffer != nil {
-			s.logBuffer.Add("INFO", "DNS", fmt.Sprintf("Fake-IP 兼容白名单已更新 (builtin=%v, builtin_count=%d, custom=%d)",
-				builtinEnabled, schema.BuiltinFakeIPFilterCount(), len(normalized)))
+			s.logBuffer.Add("INFO", "DNS", fmt.Sprintf("DNS 策略已更新 (builtin=%v, custom=%d, no_aaaa=%d, ecs=%v/%s)",
+				builtinEnabled, len(nextFilters), len(nextNoAAAA), nextECSEnabled, nextECSSubnet))
 		}
 
 		sendJSON(w, map[string]any{
 			"builtin_enabled": builtinEnabled,
 			"builtin_count":   schema.BuiltinFakeIPFilterCount(),
-			"custom_domains":  normalized,
+			"custom_domains":  nextFilters,
+			"no_aaaa_domains": nextNoAAAA,
+			"ecs_enabled":     nextECSEnabled,
+			"ecs_subnet":      nextECSSubnet,
 		})
 		return
 

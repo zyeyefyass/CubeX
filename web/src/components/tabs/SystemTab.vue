@@ -8,7 +8,7 @@
           <span>宿主共生与系统运维</span>
         </h2>
         <p class="text-xs cbx-text-sub tracking-normal font-medium">
-          自动识别 RouterOS / 爱快 iKuai / OpenWrt / 飞牛 / PVE / Linux 底座 · 策略路由与防火墙自愈 · 四维在线无缝热更
+          自动识别 RouterOS / 爱快 / OpenWrt / 飞牛 / PVE · 策略回指自愈与在线热更
         </p>
       </div>
     </div>
@@ -33,7 +33,7 @@
                 </span>
               </div>
               <p class="text-xs cbx-text-sub mt-0.5 font-medium">
-                {{ app.routerHW.model ? `${app.routerHW.model} · 固件 ${app.routerHW.version || 'v7.x'}` : 'RouterOS / 爱快 iKuai / OpenWrt / 飞牛 fnOS 原生共生' }} · 硬件底层毫秒透视 · 0秒逃生不伤主网
+                {{ app.routerHW.model ? `${app.routerHW.model} · 固件 ${app.routerHW.version || 'v7.x'}` : '三大主路由与飞牛容器原生共生 · 0秒逃生不伤主网' }}
               </p>
             </div>
           </div>
@@ -124,7 +124,7 @@
               </span>
             </div>
             <div class="flex items-center gap-2 flex-wrap">
-              <span class="text-[11px] cbx-text-muted font-mono font-medium">可选配置 · 不填凭据即为纯旁路由独立运行，绝不改动主路由 · 仅存本地</span>
+              <span class="text-[11px] cbx-text-muted font-mono font-medium">不填凭据即为纯旁路由独立运行 · 仅存本地</span>
               <button
                 v-if="hasSavedHostCredentials"
                 type="button"
@@ -203,7 +203,7 @@
                   跳过修改主路由 DHCP（仅注入 198.18.0.0/15 回指与防泄露）
                 </div>
                 <div class="text-[11px] cbx-text-muted leading-relaxed">
-                  适合主路由已由 AdGuard Home / 上游 DNS 或特定终端自管理场景：联动与撤回均不触碰主路由 DHCP Option 6 与 DNS，分流终端请手动将 DNS 指向本机。
+                  不改主路由 DHCP Option 6 与 DNS，分流终端请手动将 DNS 指向本机。
                 </div>
               </div>
             </label>
@@ -214,28 +214,34 @@
               style="border-color: var(--cbx-border-soft); background: var(--cbx-surface-card);">
               <input id="route-telegram-cidrs-toggle" type="checkbox" v-model="app.hostConfig.route_telegram_cidrs"
                 class="mt-0.5 rounded accent-cyan-500 cursor-pointer shrink-0" />
-              <div class="min-w-0 space-y-0.5">
+              <div class="min-w-0 space-y-1">
                 <div class="text-xs font-bold cbx-text-main">
                   同步下发 Telegram 官方裸 IP 段回指路由（默认开启）
                 </div>
                 <div class="text-[11px] cbx-text-muted leading-relaxed">
-                  解决 Telegram 客户端直连官方 DC 裸 IP 绕过 Fake-IP 导致转圈连不上的问题，OpenWrt 同步放行 fw4 转发，关闭或撤回可 100% 精准清理。若仍异常请依次排查：① 主路由是否已生效 9 段 IPv4 回指；② 终端是否走 IPv6 绕行；③ 客户端临时直指 Mixed :7890 自测。
+                  解决 TG 原生客户端直连官方裸 IP 转圈问题；OpenWrt 同步放行 fw4。
                 </div>
+                <details class="text-[11px] cbx-text-sub" @click.stop>
+                  <summary class="cursor-pointer font-semibold select-none">转圈排查提示</summary>
+                  <div class="mt-1 leading-relaxed">① 检查 9 段 IPv4 回指是否生效；② 关闭终端 IPv6 DNS 绕行；③ 临时直指 Mixed :7890 自测。</div>
+                </details>
               </div>
             </label>
           </div>
 
           <div class="flex flex-wrap items-center justify-between gap-3 pt-1">
             <p v-if="app.hostConfig.password === '******'" class="text-[11px] font-bold font-mono" style="color: var(--cbx-ok-fg);">
-              ✓ 密码已加密脱敏保存（不修改将沿用已存凭据；纯旁路由模式默认开放 Mixed :7890，留空备用 DNS 且遇 IPv6 异常请先跑环境体检）
+              ✓ 凭据已脱敏保存（留空备用 DNS · 纯旁路由默认开放 Mixed :7890）
             </p>
             <p v-else-if="app.hostConfig.platform_type === 'generic_router'" class="text-[11px] cbx-text-muted leading-relaxed">
-              通用硬路由 SSH 模式仅写入 / 撤回 198.18.0.0/15 静态回指与 UCI 路由项，绝不修改 dnsmasq、防火墙或重启无线；DHCP 首选 DNS 仍需在路由器管理页手动指向本机。
-              <a href="/deploy?platform=generic" class="underline font-semibold ml-1 whitespace-nowrap" style="color: var(--cbx-accent-fg);">查看硬路由 2 步引导 ↗</a>
+              SSH 模式仅注入/撤回 198.18.0.0/15 回指；备用 DNS 留空，DHCP 首选 DNS 手动指本机。
+              <a href="/deploy?platform=generic" class="underline font-semibold ml-1 whitespace-nowrap" style="color: var(--cbx-accent-fg);">硬路由引导 ↗</a>
             </p>
             <p v-else class="text-[11px] cbx-text-muted leading-relaxed">
-              <strong class="cbx-text-main">未填写主路由凭据时，CubeX 仅以纯旁路由独立运行（开放 Mixed :7890 混合端口，绝不触碰主路由）。</strong>推荐备用 DNS 留空以免回流宿主，遇 IPv6 异常请先跑环境体检。
-              <a href="/deploy?platform=generic" class="underline font-semibold ml-1 whitespace-nowrap" style="color: var(--cbx-accent-fg);">查看硬路由 2 步引导 ↗</a>
+              <strong class="cbx-text-main">未填凭据即纯旁路由独立运行（Mixed :7890）</strong>，推荐备用 DNS 留空。
+              <button type="button" @click="app.showGuideModal = true" class="underline font-semibold ml-1.5 cursor-pointer whitespace-nowrap" style="color: var(--cbx-accent-fg);">
+                纯旁路手动抄作业卡 →
+              </button>
             </p>
             <div class="flex items-center gap-2 flex-wrap shrink-0">
               <button type="button" @click="app.openHostPreviewModal" :disabled="app.hostPreviewModal.loading"

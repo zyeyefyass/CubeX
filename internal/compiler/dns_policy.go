@@ -60,6 +60,9 @@ type DomainDNSPolicy struct {
 	MihomoDirectNSPolicyDomains    []string
 	MihomoProxyNSPolicyDomains     []string
 	MihomoGameProxyNSPolicyDomains []string
+	NoAAAADomains                  []string
+	NoAAAADomesticDomains          []string
+	NoAAAARemoteDomains            []string
 	SingboxDirectSuffixes          []string
 	SingboxDirectRegexes           []string
 	SingboxProxySuffixes           []string
@@ -80,6 +83,68 @@ func hasUsableProxyNodes(ir *schema.ConfigIR) bool {
 	return false
 }
 
+// AppendMihomoDNSParams merges key=value fragment options onto a Mihomo DNS endpoint URL,
+// strictly ensuring a single '#' delimiter followed by '&'-joined tokens (never emitting double '#').
+func AppendMihomoDNSParams(rawURL string, extraKV ...string) string {
+	s := strings.TrimSpace(rawURL)
+	if s == "" {
+		return ""
+	}
+	base := s
+	frag := ""
+	if idx := strings.IndexByte(s, '#'); idx >= 0 {
+		base = s[:idx]
+		frag = strings.ReplaceAll(s[idx+1:], "#", "&")
+	}
+
+	var groupSeg string
+	kvOrder := make([]string, 0, 4)
+	kvMap := make(map[string]string, 4)
+	addToken := func(tok string) {
+		t := strings.TrimSpace(tok)
+		if t == "" {
+			return
+		}
+		if eqIdx := strings.IndexByte(t, '='); eqIdx > 0 {
+			k := strings.TrimSpace(t[:eqIdx])
+			v := strings.TrimSpace(t[eqIdx+1:])
+			if k == "" {
+				return
+			}
+			lk := strings.ToLower(k)
+			if _, exists := kvMap[lk]; !exists {
+				kvOrder = append(kvOrder, lk)
+			}
+			kvMap[lk] = k + "=" + v
+		} else if groupSeg == "" {
+			groupSeg = t
+		}
+	}
+
+	if frag != "" {
+		for _, part := range strings.Split(frag, "&") {
+			addToken(part)
+		}
+	}
+	for _, extra := range extraKV {
+		addToken(extra)
+	}
+
+	params := make([]string, 0, len(kvOrder)+1)
+	if groupSeg != "" {
+		params = append(params, groupSeg)
+	}
+	for _, lk := range kvOrder {
+		if pair := kvMap[lk]; pair != "" {
+			params = append(params, pair)
+		}
+	}
+	if len(params) == 0 {
+		return base
+	}
+	return base + "#" + strings.Join(params, "&")
+}
+
 // FormatMihomoDoHWithProxy binds a Mihomo encrypted DNS endpoint to proxyGroup using RFC-3986 path escaping
 // (url.PathEscape) so spaces become %20 rather than '+' (which causes Mihomo "interface not found" errors).
 func FormatMihomoDoHWithProxy(rawURL, proxyGroup string) string {
@@ -97,45 +162,31 @@ func FormatMihomoDoHWithProxy(rawURL, proxyGroup string) string {
 		return s
 	}
 
-	base := s
-	frag := ""
-	if idx := strings.IndexByte(s, '#'); idx >= 0 {
-		base = s[:idx]
-		frag = s[idx+1:]
-	}
-
-	var params []string
-	hasGroupSeg := false
-	hasDisableQtype65 := false
-	if frag != "" {
-		for _, part := range strings.Split(frag, "&") {
-			part = strings.TrimSpace(part)
-			if part == "" {
-				continue
-			}
-			if strings.Contains(part, "=") {
-				if strings.EqualFold(part, "disable-qtype-65=true") {
-					hasDisableQtype65 = true
-				}
-				params = append(params, part)
-			} else {
-				hasGroupSeg = true
-				params = append(params, part)
-			}
+	var extras []string
+	if escapedGroup := url.PathEscape(strings.TrimSpace(proxyGroup)); escapedGroup != "" {
+		if !strings.Contains(s, "#") || strings.Contains(strings.SplitN(s, "#", 2)[1], "=") && !hasNonKVFragmentSeg(s) {
+			extras = append(extras, escapedGroup)
 		}
 	}
+	if strings.HasPrefix(lower, "https://") {
+		extras = append(extras, "disable-qtype-65=true")
+	}
+	return AppendMihomoDNSParams(s, extras...)
+}
 
-	escapedGroup := url.PathEscape(strings.TrimSpace(proxyGroup))
-	if !hasGroupSeg && escapedGroup != "" {
-		params = append([]string{escapedGroup}, params...)
+func hasNonKVFragmentSeg(rawURL string) bool {
+	idx := strings.IndexByte(rawURL, '#')
+	if idx < 0 {
+		return false
 	}
-	if strings.HasPrefix(lower, "https://") && !hasDisableQtype65 {
-		params = append(params, "disable-qtype-65=true")
+	frag := strings.ReplaceAll(rawURL[idx+1:], "#", "&")
+	for _, part := range strings.Split(frag, "&") {
+		p := strings.TrimSpace(part)
+		if p != "" && !strings.Contains(p, "=") {
+			return true
+		}
 	}
-	if len(params) == 0 {
-		return base
-	}
-	return base + "#" + strings.Join(params, "&")
+	return false
 }
 
 // FormatMihomoDirectDNS binds a domestic DNS endpoint explicitly to #DIRECT under respect-rules: true,
@@ -146,43 +197,17 @@ func FormatMihomoDirectDNS(rawEndpoint string) string {
 		return ""
 	}
 	base := s
-	frag := ""
 	if idx := strings.IndexByte(s, '#'); idx >= 0 {
 		base = s[:idx]
-		frag = s[idx+1:]
 	}
-
-	var params []string
-	hasGroupSeg := false
-	hasDisableQtype65 := false
-	if frag != "" {
-		for _, part := range strings.Split(frag, "&") {
-			part = strings.TrimSpace(part)
-			if part == "" {
-				continue
-			}
-			if strings.Contains(part, "=") {
-				if strings.EqualFold(part, "disable-qtype-65=true") {
-					hasDisableQtype65 = true
-				}
-				params = append(params, part)
-			} else {
-				hasGroupSeg = true
-				params = append(params, part)
-			}
-		}
+	var extras []string
+	if !hasNonKVFragmentSeg(s) {
+		extras = append(extras, "DIRECT")
 	}
-
-	if !hasGroupSeg {
-		params = append([]string{"DIRECT"}, params...)
+	if strings.HasPrefix(strings.ToLower(base), "https://") {
+		extras = append(extras, "disable-qtype-65=true")
 	}
-	if strings.HasPrefix(strings.ToLower(base), "https://") && !hasDisableQtype65 {
-		params = append(params, "disable-qtype-65=true")
-	}
-	if len(params) == 0 {
-		return base
-	}
-	return base + "#" + strings.Join(params, "&")
+	return AppendMihomoDNSParams(s, extras...)
 }
 
 func isOverseasDNSEndpoint(raw string) bool {
@@ -550,6 +575,34 @@ func ResolveDomainDNSPolicy(ir *schema.ConfigIR, hasCNDomainMRS bool) DomainDNSP
 	}
 	for _, d := range policy.ForceDirectDomains {
 		addPattern(d)
+	}
+
+	if cleanNoAAAA, err := schema.NormalizeNoAAAADomains(ir.DNS.NoAAAADomains); err == nil && len(cleanNoAAAA) > 0 {
+		policy.NoAAAADomains = cleanNoAAAA
+		domesticFilterSet := make(map[string]struct{}, len(schema.BuiltinFakeIPFilterDomains)+len(policy.ForceDirectDomains)+16)
+		for _, fd := range policy.ForceDirectDomains {
+			domesticFilterSet[fd] = struct{}{}
+		}
+		for _, pt := range BuiltinPTDirectDomains {
+			domesticFilterSet[normalizeBaseDomain(pt)] = struct{}{}
+		}
+		for _, ddns := range BuiltinDDNSDirectDomains {
+			domesticFilterSet[normalizeBaseDomain(ddns)] = struct{}{}
+		}
+		for _, builtin := range schema.BuiltinFakeIPFilterDomains {
+			if nb := normalizeBaseDomain(builtin); nb != "" && !strings.Contains(nb, "*") {
+				domesticFilterSet[nb] = struct{}{}
+			}
+		}
+		for _, d := range cleanNoAAAA {
+			if isCoveredByDomainSet(d, proxySet) {
+				policy.NoAAAARemoteDomains = append(policy.NoAAAARemoteDomains, d)
+			} else if d == "cn" || strings.HasSuffix(d, ".cn") || isCoveredByDomainSet(d, domesticFilterSet) {
+				policy.NoAAAADomesticDomains = append(policy.NoAAAADomesticDomains, d)
+			} else {
+				policy.NoAAAARemoteDomains = append(policy.NoAAAARemoteDomains, d)
+			}
+		}
 	}
 
 	return policy

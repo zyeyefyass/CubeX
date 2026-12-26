@@ -167,6 +167,7 @@ func parseClashNode(p map[string]any) schema.ProxyNode {
 	if ports == "" {
 		ports = getString("server_ports")
 	}
+	_, ports = compiler.SanitizePortRange(ports, "-")
 
 	node := schema.ProxyNode{
 		Name:           getString("name"),
@@ -210,6 +211,14 @@ func parseClashNode(p map[string]any) schema.ProxyNode {
 	}
 
 	p = compiler.SanitizeNodeRawConfig(p)
+	if node.Ports != "" {
+		p["ports"] = node.Ports
+		p["mport"] = node.Ports
+	} else {
+		delete(p, "ports")
+		delete(p, "mport")
+		delete(p, "server_ports")
+	}
 
 	if wsOpts, ok := p["ws-opts"].(map[string]any); ok {
 		if path := compiler.UnwrapScalarString(wsOpts["path"]); path != "" {
@@ -283,7 +292,7 @@ func parseSingboxNode(ob map[string]any) schema.ProxyNode {
 				parts = append(parts, strings.ReplaceAll(s, ":", "-"))
 			}
 		}
-		node.Ports = strings.Join(parts, ",")
+		_, node.Ports = compiler.SanitizePortRange(strings.Join(parts, ","), "-")
 	case []string:
 		var parts []string
 		for _, item := range sp {
@@ -291,9 +300,9 @@ func parseSingboxNode(ob map[string]any) schema.ProxyNode {
 				parts = append(parts, strings.ReplaceAll(s, ":", "-"))
 			}
 		}
-		node.Ports = strings.Join(parts, ",")
+		_, node.Ports = compiler.SanitizePortRange(strings.Join(parts, ","), "-")
 	case string:
-		node.Ports = strings.ReplaceAll(strings.TrimSpace(sp), ":", "-")
+		_, node.Ports = compiler.SanitizePortRange(sp, "-")
 	}
 
 	raw := make(map[string]any)
@@ -307,6 +316,10 @@ func parseSingboxNode(ob map[string]any) schema.ProxyNode {
 	if node.Ports != "" {
 		raw["ports"] = node.Ports
 		raw["mport"] = node.Ports
+	} else {
+		delete(raw, "ports")
+		delete(raw, "mport")
+		delete(raw, "server_ports")
 	}
 
 	if tlsMap, ok := ob["tls"].(map[string]any); ok {
@@ -592,7 +605,7 @@ func ParseURILink(link string) (schema.ProxyNode, error) {
 			if ports == "" {
 				ports = q.Get("ports")
 			}
-			node.Ports = ports
+			_, node.Ports = compiler.SanitizePortRange(ports, "-")
 		}
 		raw := map[string]any{
 			"name":             node.Name,

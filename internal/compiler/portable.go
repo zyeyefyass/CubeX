@@ -148,10 +148,12 @@ func prepareIRForPortable(ir *schema.ConfigIR) {
 	ir.Proxies = filtered
 	ir.Groups = ReconcilePolicyGroups(ir.Groups, ir.Proxies)
 
-	// 清空家庭局域网设备策略、本地 DNS 重写与内网 IP 锚点
+	// 清空家庭局域网设备策略、本地 DNS 重写、本机运营商 ECS 子网与内网 IP 锚点
 	ir.DevicePolicies = nil
 	ir.DNSRewrites = nil
 	ir.DNSRewriteEnabled = false
+	ir.DNS.ECSEnabled = false
+	ir.DNS.ECSSubnet = ""
 	ir.Network.LocalLANIP = ""
 	ir.Network.RouteAllTraffic = false
 	ir.Network.AllowLAN = false

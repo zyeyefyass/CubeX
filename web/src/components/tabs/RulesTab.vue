@@ -11,7 +11,7 @@
           </h2>
         </div>
         <p class="text-xs cbx-text-sub tracking-normal font-medium tabular-nums">
-          {{ (app.securityAudit.report?.items || []).length || 6 }} 项网络防泄露体检 · 0 明文回退保护 · Apple 与 WebRTC 防泄露加固 · 一键闭环自愈
+          {{ (app.securityAudit.report?.items || []).length || 6 }} 项防泄露自检 · 0 明文回退
         </p>
       </div>
 
@@ -57,7 +57,7 @@
               <span class="text-[11px] font-mono px-2 py-0.5 rounded-full cbx-badge-info border font-bold">即按即生效 · 零感热重载</span>
             </h3>
             <p class="text-xs cbx-text-sub mt-0.5 font-medium">
-              输入任意网址或域名，一键决定加速、直连或屏蔽，双核自动同步生效
+              输入域名即按即生效 · 双核同步热重载
             </p>
           </div>
         </div>
@@ -205,9 +205,9 @@
     <!-- 3. 低频高级选项就地折叠控制栏（6/7 项防泄露安全体检明细 + 真实 IP 直连白名单） -->
     <div class="cbx-card px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs">
       <div class="cbx-text-sub flex items-center gap-2 flex-wrap">
-        <span class="font-semibold cbx-text-main">底层安全体检明细与真实 IP 直连白名单</span>
+        <span class="font-semibold cbx-text-main">防泄露明细 · Fake-IP / 禁 AAAA / 国内 ECS</span>
         <span class="cbx-dot-badge font-mono tabular-nums">
-          {{ (app.securityAudit.report?.items || []).length }} 项体检 · {{ (app.fakeIpFilters || []).length }} 条白名单
+          {{ (app.securityAudit.report?.items || []).length }} 项体检 · {{ (app.fakeIpFilters || []).length }} 条白名单 · {{ (app.noAAAADomains || []).length }} 项禁 AAAA
         </span>
       </div>
       <button
@@ -663,7 +663,7 @@
             </span>
           </div>
           <p class="text-xs cbx-text-sub font-medium leading-relaxed">
-            名单内域名将跳过 198.18.0.0/15 假地址拦截，由本地运营商 DNS 直接返回物理真实 IP。彻底解决极空间 NAS (zspace.com)、本地网盘挂载、特殊企业服务、直连握手超时与 Apple TV 播放转圈问题。自建或小众 DDNS 域名可加入此列表获取真实 IP。
+            名单内域名跳过 198.18.0.0/15，直连解析物理真实 IP（支持 DDNS / NAS / 银行 / Apple 本地发现）。
           </p>
         </div>
       </div>
@@ -727,6 +727,64 @@
           <span class="px-2 py-0.5 rounded-lg cbx-btn-ghost font-medium shadow-sm">*.lan / *.local</span>
           <span class="px-2 py-0.5 rounded-lg cbx-btn-ghost font-medium shadow-sm">NTP 时间同步</span>
           <span class="px-2 py-0.5 rounded-lg cbx-btn-ghost font-medium shadow-sm">+.routeros.com</span>
+        </div>
+      </div>
+
+      <!-- 单域名「禁 AAAA」+ 可选「国内直连 ECS 子网优化」双核真实下发 -->
+      <div class="grid grid-cols-1 lg:grid-cols-2 gap-4 pt-3 border-t" style="border-color: var(--cbx-border-soft);">
+        <!-- 1. 单域名禁 AAAA -->
+        <div class="p-3.5 rounded-xl border space-y-2.5" style="border-color: var(--cbx-border); background: var(--cbx-surface-sub);">
+          <div class="flex items-center justify-between gap-2 flex-wrap">
+            <span class="text-xs font-bold cbx-text-main">单域名「禁 AAAA」（屏蔽 IPv6 保留 IPv4）</span>
+            <span class="text-[11px] font-mono cbx-text-muted tabular-nums">{{ (app.noAAAADomains || []).length }} 项</span>
+          </div>
+          <p class="text-[11px] cbx-text-sub">双核对称屏蔽 AAAA 记录，解决双栈网站 IPv6 残缺导致的打不开或卡转圈。</p>
+          <div class="flex gap-2">
+            <input v-model="app.newNoAAAAInput" @keyup.enter="app.addNoAAAADomain" type="text"
+              placeholder="输入域名，例如 example.com"
+              class="flex-1 min-w-0 px-3 py-1.5 rounded-lg text-xs font-mono focus:outline-none" />
+            <button type="button" @click="app.addNoAAAADomain" :disabled="app.fakeIpLoading || !app.newNoAAAAInput.trim()"
+              class="px-3 py-1.5 rounded-lg cbx-btn-primary text-xs font-bold cursor-pointer disabled:opacity-45 shrink-0 whitespace-nowrap">
+              禁止 AAAA
+            </button>
+          </div>
+          <div v-if="(app.noAAAADomains || []).length > 0" class="flex flex-wrap gap-1.5 pt-1">
+            <span v-for="dom in app.noAAAADomains" :key="dom"
+              class="px-2 py-0.5 rounded-lg cbx-badge-warn border text-[11px] font-mono inline-flex items-center gap-1">
+              <span>{{ dom }}</span>
+              <button type="button" @click="app.removeNoAAAADomain(dom)" aria-label="移除禁 AAAA 域名"
+                class="hover:opacity-75 font-bold cursor-pointer px-0.5">✕</button>
+            </span>
+          </div>
+          <div v-else class="text-[11px] cbx-text-muted">暂无指定域名（全局未启用 IPv6 时会自动拦截 AAAA）。</div>
+        </div>
+
+        <!-- 2. 可选国内直连 ECS 子网优化 -->
+        <div class="p-3.5 rounded-xl border space-y-2.5" style="border-color: var(--cbx-border); background: var(--cbx-surface-sub);">
+          <div class="flex items-center justify-between gap-2 flex-wrap">
+            <label for="ecs-direct-enabled-toggle" class="inline-flex items-center gap-2 cursor-pointer select-none">
+              <input id="ecs-direct-enabled-toggle" type="checkbox" v-model="app.ecsEnabled"
+                @change="app.saveECSConfig(app.ecsEnabled)"
+                class="rounded accent-cyan-500 cursor-pointer" />
+              <span class="text-xs font-bold cbx-text-main">国内直连 DNS 开启 ECS 优化（默认关闭）</span>
+            </label>
+            <span class="text-[11px] font-mono px-2 py-0.5 rounded cbx-badge-info border">仅国内 · 随身剥离</span>
+          </div>
+          <p class="text-[11px] cbx-text-sub">仅注入国内直连 DNS 提升 CDN 就近命中；境外代理 DNS 与随身导出绝不携带本地子网。</p>
+          <div class="flex flex-col sm:flex-row gap-2">
+            <input v-model="app.ecsSubnet" type="text" placeholder="公网 IPv4 CIDR，如 198.51.100.0/24"
+              class="flex-1 min-w-0 px-3 py-1.5 rounded-lg text-xs font-mono tabular-nums focus:outline-none" />
+            <div class="flex items-center gap-1.5 shrink-0">
+              <button type="button" @click="app.detectECSSubnet" :disabled="app.ecsDetecting || app.fakeIpLoading"
+                class="px-2.5 py-1.5 rounded-lg cbx-btn-ghost border text-xs font-semibold cursor-pointer disabled:opacity-45 whitespace-nowrap">
+                {{ app.ecsDetecting ? '探测中...' : '自动识别 /24' }}
+              </button>
+              <button type="button" @click="app.saveECSConfig()" :disabled="app.ecsSaving || app.fakeIpLoading"
+                class="px-3 py-1.5 rounded-lg cbx-btn-primary text-xs font-bold cursor-pointer disabled:opacity-45 whitespace-nowrap">
+                保存
+              </button>
+            </div>
+          </div>
         </div>
       </div>
     </div>

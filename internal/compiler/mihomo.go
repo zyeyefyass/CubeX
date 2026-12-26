@@ -409,6 +409,20 @@ func BuildMihomoWithSlot(ir *schema.ConfigIR, slot *SlotCompileOptions) ([]byte,
 	hasRealProxy := hasUsableProxyNodes(ir)
 	hasProxyPath := !isDirectPassthrough && hasRealProxy && remoteDNSProxyGroup != "" && remoteDNSProxyGroup != "DIRECT" && remoteDNSProxyGroup != "REJECT"
 
+	ecsCIDR := ""
+	if !portableActive && dns.ECSEnabled {
+		if normalizedECS, err := schema.ValidateAndNormalizeECSSubnet(dns.ECSSubnet); err == nil && normalizedECS != "" {
+			ecsCIDR = normalizedECS
+		}
+	}
+	if ecsCIDR != "" {
+		for i, d := range directDNSList {
+			if !isOverseasDNSEndpoint(d) {
+				directDNSList[i] = AppendMihomoDNSParams(d, "ecs="+ecsCIDR, "ecs-override=true")
+			}
+		}
+	}
+
 	var fallbackDNSList []string
 	if hasProxyPath {
 		rawRemote := dns.RemoteDNS
@@ -456,6 +470,42 @@ func BuildMihomoWithSlot(ir *schema.ConfigIR, slot *SlotCompileOptions) ([]byte,
 
 	dnsPolicy := ResolveDomainDNSPolicy(ir, hasCNDomainMRS)
 	cleanFakeIPFilterRules := dnsPolicy.MihomoFakeIPFilterRules
+
+	appendDisableIPv6Param := func(upstreams []string) []string {
+		out := make([]string, 0, len(upstreams))
+		seen := make(map[string]struct{}, len(upstreams))
+		for _, ep := range upstreams {
+			wrapped := AppendMihomoDNSParams(ep, "disable-ipv6=true")
+			if wrapped == "" {
+				continue
+			}
+			if _, dup := seen[wrapped]; !dup {
+				seen[wrapped] = struct{}{}
+				out = append(out, wrapped)
+			}
+		}
+		return out
+	}
+	applyNoAAAAPolicy := func(nsPolicy map[string]any) {
+		if nsPolicy == nil || len(dnsPolicy.NoAAAADomains) == 0 {
+			return
+		}
+		noAAAADirectDNS := appendDisableIPv6Param(directDNSList)
+		noAAAARemoteDNS := noAAAADirectDNS
+		if hasProxyPath && len(fallbackDNSList) > 0 {
+			noAAAARemoteDNS = appendDisableIPv6Param(fallbackDNSList)
+		}
+		for _, d := range dnsPolicy.NoAAAADomesticDomains {
+			if len(noAAAADirectDNS) > 0 {
+				nsPolicy["+."+d] = noAAAADirectDNS
+			}
+		}
+		for _, d := range dnsPolicy.NoAAAARemoteDomains {
+			if len(noAAAARemoteDNS) > 0 {
+				nsPolicy["+."+d] = noAAAARemoteDNS
+			}
+		}
+	}
 
 	dnsListenHost := "0.0.0.0"
 	effectiveDNSPort := dnsPort
@@ -517,6 +567,13 @@ func BuildMihomoWithSlot(ir *schema.ConfigIR, slot *SlotCompileOptions) ([]byte,
 		dnsMap["respect-rules"] = false
 		dnsMap["use-hosts"] = true
 		dnsMap["use-system-hosts"] = false
+		if len(dnsPolicy.NoAAAADomains) > 0 {
+			passthroughNSPolicy := map[string]any{}
+			applyNoAAAAPolicy(passthroughNSPolicy)
+			if len(passthroughNSPolicy) > 0 {
+				dnsMap["nameserver-policy"] = passthroughNSPolicy
+			}
+		}
 	} else if isGlobalMode {
 		// 全局出站模式：仅豁免局域网/DDNS/引导DNS/代理节点自身域名走真实IP，其余公网域全部返回 Fake-IP 确保旁路静态回指模式无死角走全局出站
 		// 注意：fake-ip-filter-mode: rule 时每条规则必须由 formatMihomoFakeIPRealIPRule 转为 <TYPE>,<pattern>,real-ip 格式
@@ -554,17 +611,19 @@ func BuildMihomoWithSlot(ir *schema.ConfigIR, slot *SlotCompileOptions) ([]byte,
 		dnsMap["respect-rules"] = true
 		dnsMap["use-hosts"] = true
 		dnsMap["use-system-hosts"] = false
-		dnsMap["nameserver-policy"] = map[string]any{
-			"*.lan":         directDNSList,
-			"*.local":       directDNSList,
-			"*.home":        directDNSList,
-			"*.internal":    directDNSList,
-			"*.home.arpa":   directDNSList,
-			"*.localdomain": directDNSList,
-			"localhost":     directDNSList,
+		globalNSPolicy := map[string]any{
+			"*.lan":          directDNSList,
+			"*.local":        directDNSList,
+			"*.home":         directDNSList,
+			"*.internal":     directDNSList,
+			"*.home.arpa":    directDNSList,
+			"*.localdomain":  directDNSList,
+			"localhost":      directDNSList,
 			"dns.alidns.com": directDNSList,
 			"doh.pub":        directDNSList,
 		}
+		applyNoAAAAPolicy(globalNSPolicy)
+		dnsMap["nameserver-policy"] = globalNSPolicy
 	} else {
 		dnsMap["enhanced-mode"] = "fake-ip"
 		dnsMap["fake-ip-range"] = ResolveCoreFakeIPRange(dns.FakeIPRange, schema.EngineMihomo)
@@ -584,6 +643,7 @@ func BuildMihomoWithSlot(ir *schema.ConfigIR, slot *SlotCompileOptions) ([]byte,
 					nsPolicy[pat] = fallbackDNSList
 				}
 			}
+			applyNoAAAAPolicy(nsPolicy)
 		}
 
 		if hasCNDomainMRS {
@@ -1329,15 +1389,19 @@ func BuildMihomoWithSlot(ir *schema.ConfigIR, slot *SlotCompileOptions) ([]byte,
 			}
 
 			if ports != "" {
-
-				mihomoPorts := strings.ReplaceAll(ports, ":", "-")
-
-				pMap["ports"] = mihomoPorts
-
-				pMap["mport"] = mihomoPorts
-
-				pMap["hop-interval"] = 30
-
+				if _, mihomoPorts := SanitizePortRange(ports, "-"); mihomoPorts != "" {
+					pMap["ports"] = mihomoPorts
+					pMap["mport"] = mihomoPorts
+					pMap["hop-interval"] = 30
+				} else {
+					delete(pMap, "ports")
+					delete(pMap, "mport")
+					delete(pMap, "hop-interval")
+				}
+			} else {
+				delete(pMap, "ports")
+				delete(pMap, "mport")
+				delete(pMap, "hop-interval")
 			}
 
 			// 🛡️ 修复：若 obfs 为 map (如 sing-box 订阅解析出的 {"type":"salamander","password":"..."})，转换为 Mihomo 格式
@@ -1854,6 +1918,38 @@ func BuildMihomoWithSlot(ir *schema.ConfigIR, slot *SlotCompileOptions) ([]byte,
 
 	rulesList := make([]string, 0)
 
+	resolveValidDeviceCIDR := func(rawIP string) (string, bool) {
+		ip := strings.TrimSpace(rawIP)
+		if ip == "" || ip == "-" {
+			return "", false
+		}
+		if !strings.Contains(ip, "/") {
+			if parsed := stdnet.ParseIP(ip); parsed == nil {
+				return "", false
+			}
+			if strings.Contains(ip, ":") {
+				return ip + "/128", true
+			}
+			return ip + "/32", true
+		}
+		if _, _, err := stdnet.ParseCIDR(ip); err != nil {
+			return "", false
+		}
+		return ip, true
+	}
+
+	// 0-Pre. Office / Sensitive Terminal BypassAdblock Top-Priority Rules (before ForceRejectDomains & all adblock filters)
+	if !isDirectPassthrough {
+		for _, dev := range ir.DevicePolicies {
+			if !dev.BypassAdblock && !strings.EqualFold(strings.TrimSpace(dev.SceneTag), "office") {
+				continue
+			}
+			if cidr, ok := resolveValidDeviceCIDR(dev.IP); ok {
+				rulesList = append(rulesList, fmt.Sprintf("SRC-IP-CIDR,%s,DIRECT", cidr))
+			}
+		}
+	}
+
 	// 0. User Custom Overrides (Strict Priority: Reject > ForceProxyDomains > ForceDirectDomains)
 	if ir.UserOverrides != nil {
 		// 0a. Force Reject (Block ads & telemetry)
@@ -1952,7 +2048,15 @@ func BuildMihomoWithSlot(ir *schema.ConfigIR, slot *SlotCompileOptions) ([]byte,
 	}
 
 	if isGlobalMode {
-		// 全局出站模式（保留 mode: rule 防跳过 rules）：仅豁免局域网、NTP、引导 DNS、DDNS 与代理节点自身防自环，其余全量经 globalTarget 出站
+		// 全局出站模式（保留 mode: rule 防跳过 rules）：仅豁免直连/办公设备、局域网、NTP、引导 DNS、DDNS 与代理节点自身防自环，其余全量经 globalTarget 出站
+		for _, dev := range ir.DevicePolicies {
+			if dev.Mode != "bypass" && !dev.BypassAdblock && !strings.EqualFold(strings.TrimSpace(dev.SceneTag), "office") && !(dev.Mode == "node" && strings.EqualFold(strings.TrimSpace(dev.BoundNode), "DIRECT")) {
+				continue
+			}
+			if cidr, ok := resolveValidDeviceCIDR(dev.IP); ok {
+				rulesList = append(rulesList, fmt.Sprintf("SRC-IP-CIDR,%s,DIRECT", cidr))
+			}
+		}
 		rulesList = append(rulesList,
 			"AND,((NETWORK,UDP),(DST-PORT,123)),DIRECT",
 			"DST-PORT,123,DIRECT",
@@ -2011,25 +2115,12 @@ func BuildMihomoWithSlot(ir *schema.ConfigIR, slot *SlotCompileOptions) ([]byte,
 
 	// 1. Device Policies (Top Priority)
 	for _, dev := range ir.DevicePolicies {
-		ip := strings.TrimSpace(dev.IP)
-		if ip == "" || ip == "-" {
-			continue
-		}
-		cidr := ip
-		if !strings.Contains(cidr, "/") {
-			if parsed := stdnet.ParseIP(cidr); parsed == nil {
-				continue
-			}
-			if strings.Contains(cidr, ":") {
-				cidr = cidr + "/128"
-			} else {
-				cidr = cidr + "/32"
-			}
-		} else if _, _, err := stdnet.ParseCIDR(cidr); err != nil {
+		cidr, ok := resolveValidDeviceCIDR(dev.IP)
+		if !ok {
 			continue
 		}
 
-		if dev.Mode == "bypass" || (dev.Mode == "node" && strings.EqualFold(strings.TrimSpace(dev.BoundNode), "DIRECT")) {
+		if dev.BypassAdblock || strings.EqualFold(strings.TrimSpace(dev.SceneTag), "office") || dev.Mode == "bypass" || (dev.Mode == "node" && strings.EqualFold(strings.TrimSpace(dev.BoundNode), "DIRECT")) {
 			rulesList = append(rulesList, fmt.Sprintf("SRC-IP-CIDR,%s,DIRECT", cidr))
 		} else if dev.Mode == "node" && strings.TrimSpace(dev.BoundNode) != "" {
 			target := strings.TrimSpace(dev.BoundNode)

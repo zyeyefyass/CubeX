@@ -1033,9 +1033,13 @@ func (s *Server) handleSystemStatus(w http.ResponseWriter, r *http.Request) {
 
 		"global_target": ir.Meta.GlobalTarget,
 
-		"proxy_paused": ir.Meta.ProxyPaused,
+		"proxy_paused":      ir.Meta.ProxyPaused,
 
-		"pre_pause_mode": ir.Meta.PrePauseMode,
+		"pre_pause_mode":    ir.Meta.PrePauseMode,
+
+		"direct_until_unix": ir.Meta.DirectUntilUnix,
+
+		"server_unix":       time.Now().Unix(),
 
 		"active_profile": ir.Meta.ActiveProfile,
 

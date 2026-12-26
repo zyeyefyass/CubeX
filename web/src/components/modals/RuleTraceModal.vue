@@ -89,6 +89,9 @@
                 {{ traceResult.dns_mode === 'real-ip' ? '真实 IP 直连' : (traceResult.dns_mode === 'direct-ip' ? '直连 IP 输入' : 'Fake-IP 虚拟地址') }}
               </div>
               <div class="text-[11px] cbx-text-sub leading-snug">{{ traceResult.fakeip_reason }}</div>
+              <div v-if="traceResult.no_aaaa_active" class="inline-block px-1.5 py-0.5 rounded cbx-badge-warn border text-[11px] font-semibold">
+                已屏蔽 IPv6 (禁 AAAA)
+              </div>
             </div>
 
             <div class="p-3 rounded-xl border space-y-1 min-w-0" style="border-color: var(--cbx-border); background: var(--cbx-surface-sub);">

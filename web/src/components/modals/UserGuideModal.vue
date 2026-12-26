@@ -64,6 +64,71 @@
             </ol>
           </section>
 
+          <!-- Section 1.5: Pure Bypass Manual Copy-Paste Routing Card -->
+          <section data-testid="manual-bypass-cheatsheet" class="p-4 rounded-xl border space-y-3" style="border-color: var(--cbx-border); background: var(--cbx-surface-sub);">
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <div class="space-y-0.5 min-w-0">
+                <div class="text-xs sm:text-sm font-bold cbx-text-main flex items-center gap-2 flex-wrap">
+                  <CbxIcon name="lan" :size="15" style="color: var(--cbx-accent-fg);" />
+                  <span>手工旁路抄作业卡（梅林 / 爱快多 IP / LEDE・小米）</span>
+                </div>
+                <p class="text-[11px] cbx-text-sub">
+                  下一跳网关填当前 CubeX 本机 IP：<strong class="font-mono cbx-text-main tabular-nums">{{ manualGatewayIP }}</strong> · TG 9 段随版本内置维护（自动联动点保存/自愈即可同步）
+                </p>
+              </div>
+              <div class="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  data-testid="copy-manual-routes-btn"
+                  aria-label="复制纯旁路静态路由与 Telegram 9 段对照清单"
+                  @click="copyManualBypassRoutes"
+                  class="min-h-[30px] px-3 py-1 rounded-lg cbx-btn-primary text-xs font-bold cursor-pointer whitespace-nowrap inline-flex items-center gap-1.5"
+                >
+                  <span>{{ copyState === 'copied' ? '✓ 已复制清单' : (copyState === 'failed' ? '复制失败' : '一键复制路由清单') }}</span>
+                </button>
+                <span role="status" class="text-[11px] font-semibold cbx-text-sub transition-opacity duration-150" :class="copyState ? 'opacity-100' : 'opacity-0'">
+                  {{ copyStatusMsg }}
+                </span>
+              </div>
+            </div>
+
+            <div class="overflow-x-auto rounded-lg border" style="border-color: var(--cbx-border-soft); background: var(--cbx-surface-card);" tabindex="0" role="region" aria-label="纯旁路静态路由与 Telegram IPv4 掩码对照表">
+              <table class="w-full text-left border-collapse text-[11px] font-mono tabular-nums">
+                <thead>
+                  <tr class="border-b cbx-text-muted" style="border-color: var(--cbx-border-soft);">
+                    <th class="py-1.5 px-2.5 font-semibold">用途</th>
+                    <th class="py-1.5 px-2.5 font-semibold">目标网络 / CIDR</th>
+                    <th class="py-1.5 px-2.5 font-semibold">子网掩码</th>
+                    <th class="py-1.5 px-2.5 font-semibold">下一跳网关</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr v-for="row in manualRouteRows" :key="row.cidr" class="border-b last:border-b-0" style="border-color: var(--cbx-border-soft);">
+                    <td class="py-1 px-2.5 font-sans cbx-text-sub whitespace-nowrap">{{ row.label }}</td>
+                    <td class="py-1 px-2.5 font-bold cbx-text-main whitespace-nowrap">{{ row.network }} ({{ row.cidr.split('/')[1] }})</td>
+                    <td class="py-1 px-2.5 cbx-text-sub whitespace-nowrap">{{ row.mask }}</td>
+                    <td class="py-1 px-2.5 cbx-text-main whitespace-nowrap">{{ manualGatewayIP }}</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-2 text-[11px] cbx-text-sub leading-relaxed">
+              <div class="p-2.5 rounded-lg border" style="border-color: var(--cbx-border-soft); background: var(--cbx-surface-card);">
+                <strong class="cbx-text-main block">华硕梅林</strong>
+                关闭「LAN IPv6 DNS 推送」，仅留 IPv4 DHCP 首选 DNS 指本机，禁用备用 DNS。
+              </div>
+              <div class="p-2.5 rounded-lg border" style="border-color: var(--cbx-border-soft); background: var(--cbx-surface-card);">
+                <strong class="cbx-text-main block">爱快多 LAN IP</strong>
+                选与 CubeX 同网段的 LAN 接口，下一跳网关务必与该子网一致。
+              </div>
+              <div class="p-2.5 rounded-lg border" style="border-color: var(--cbx-border-soft); background: var(--cbx-surface-card);">
+                <strong class="cbx-text-main block">LEDE / 小米</strong>
+                关闭 Turbo ACC / SFE 硬件分载；手机端关闭系统「私人 DNS」。
+              </div>
+            </div>
+          </section>
+
           <!-- Section 2: 30s Self-Check -->
           <section class="p-4 rounded-xl border space-y-2.5" style="border-color: var(--cbx-warn-border); background: var(--cbx-warn-bg);">
             <div class="text-xs sm:text-sm font-bold flex items-center gap-2" style="color: var(--cbx-warn-fg);">
@@ -130,11 +195,56 @@
 </template>
 
 <script setup>
-import { inject, onMounted, ref } from 'vue'
+import { computed, inject, onMounted, onUnmounted, ref } from 'vue'
 import CbxIcon from '../CbxIcon.vue'
+import { copyTextToClipboard } from '../../utils/clipboard.js'
 
 const app = inject('cubexApp', null)
 const dialogRef = ref(null)
+const copyState = ref('')
+const copyStatusMsg = ref('')
+let copyResetTimer = null
+
+const manualRouteRows = [
+  { label: 'Fake-IP 主分流', cidr: '198.18.0.0/15', network: '198.18.0.0', mask: '255.254.0.0' },
+  { label: 'TG 官方 DC #1', cidr: '91.105.192.0/23', network: '91.105.192.0', mask: '255.255.254.0' },
+  { label: 'TG 官方 DC #2', cidr: '91.108.4.0/22', network: '91.108.4.0', mask: '255.255.252.0' },
+  { label: 'TG 官方 DC #3', cidr: '91.108.8.0/22', network: '91.108.8.0', mask: '255.255.252.0' },
+  { label: 'TG 官方 DC #4', cidr: '91.108.12.0/22', network: '91.108.12.0', mask: '255.255.252.0' },
+  { label: 'TG 官方 DC #5', cidr: '91.108.16.0/22', network: '91.108.16.0', mask: '255.255.252.0' },
+  { label: 'TG 官方 DC #6', cidr: '91.108.20.0/22', network: '91.108.20.0', mask: '255.255.252.0' },
+  { label: 'TG 官方 DC #7', cidr: '91.108.56.0/22', network: '91.108.56.0', mask: '255.255.252.0' },
+  { label: 'TG 官方 DC #8', cidr: '149.154.160.0/20', network: '149.154.160.0', mask: '255.255.240.0' },
+  { label: 'TG 官方 DC #9', cidr: '185.76.151.0/24', network: '185.76.151.0', mask: '255.255.255.0' },
+]
+
+const manualGatewayIP = computed(() => {
+  const fromHost = String(app?.hostInfo?.local_ip || app?.systemStatus?.host_ip || '').trim()
+  if (fromHost && fromHost !== '-' && !fromHost.includes('<')) return fromHost
+  if (typeof window !== 'undefined' && window.location?.hostname) return window.location.hostname
+  return '<CubeX 本机 IP>'
+})
+
+async function copyManualBypassRoutes() {
+  const gw = manualGatewayIP.value
+  const lines = [
+    `CubeX 纯旁路手动静态路由清单（下一跳网关: ${gw}）`,
+    `DHCP 首选 DNS: ${gw}（备用 DNS 必须留空）`,
+    '',
+    ...manualRouteRows.map(r => `${r.label} | 网络: ${r.network} | 掩码: ${r.mask} (${r.cidr}) | 网关: ${gw}`),
+    '',
+    '避坑提示: 华硕梅林关 IPv6 DNS；爱快多 LAN 选同网段；LEDE 关 Turbo ACC/SFE，手机关私人 DNS。',
+  ]
+  const ok = await copyTextToClipboard(lines.join('\n'))
+  if (copyResetTimer) clearTimeout(copyResetTimer)
+  copyState.value = ok ? 'copied' : 'failed'
+  copyStatusMsg.value = ok ? '已复制到剪贴板' : '复制受限，请手动选中表格'
+  if (ok && app?.showToast) app.showToast('✅ 纯旁路静态路由与 Telegram 9 段清单已复制')
+  copyResetTimer = setTimeout(() => {
+    copyState.value = ''
+    copyStatusMsg.value = ''
+  }, 2200)
+}
 
 function closeModal() {
   if (dialogRef.value?.open) {
@@ -169,5 +279,9 @@ onMounted(() => {
   if (dialogRef.value && !dialogRef.value.open) {
     dialogRef.value.showModal()
   }
+})
+
+onUnmounted(() => {
+  if (copyResetTimer) clearTimeout(copyResetTimer)
 })
 </script>

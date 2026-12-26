@@ -698,6 +698,8 @@ func NewServer(dir string, listenAddr string) (*Server, error) {
 			log.Printf("🚀 [Engine] Core engine %s successfully started on boot\n", activeEng)
 		}
 
+		srv.reconcileDirectPassthroughState()
+
 		if srv.shouldRunROSPatrol() {
 
 			SafeGo("DaemonROSBoot", func() {
@@ -1135,9 +1137,12 @@ type Server struct {
 	circuitBreaker     *probe.PassiveCircuitBreaker
 	failOpenCtrl       *dataplane.FailOpenController
 	memGuard           *perf.MemoryGuard
-	coreVerMu          sync.Mutex
-	coreVerCache       map[string]cachedCoreBinaryVer
-	isMaintenance      atomic.Bool
+	coreVerMu              sync.Mutex
+	coreVerCache           map[string]cachedCoreBinaryVer
+	directTimerMu          sync.Mutex
+	directAutoRestoreTimer *time.Timer
+	directTimerEpoch       uint64
+	isMaintenance          atomic.Bool
 	draining           atomic.Bool
 	dataplaneSnapshot  atomic.Pointer[DataplaneHealthSnapshot]
 
@@ -1254,6 +1259,8 @@ func (s *Server) Close() {
 		s.delaySaveTimer = nil
 	}
 	s.delaySaveMu.Unlock()
+
+	s.cancelDirectRestoreTimer()
 
 	s.trafficMu.Lock()
 	s.saveTrafficStateLocked(true)

@@ -23,10 +23,36 @@ import (
 // applyDevicePolicyAndReload unifies /api/v1/devices/policy and /api/v1/host/router/clients/toggle
 // onto one atomic write -> IR sync -> MBB hot-reload -> targeted stale connection kill pipeline.
 func (s *Server) applyDevicePolicyAndReload(ip, mac, mode, boundNode string) (bool, error) {
-	if s.devMgr == nil {
-		return false, fmt.Errorf("device manager not initialized")
+	return s.applyDevicePolicyWithSceneAndReload(ip, mac, mode, boundNode, "", false)
+}
+
+func normalizeDeviceSceneAndMode(mode, boundNode, sceneTag string, bypassAdblock bool) (normMode, normBound, normScene string, effBypassAdblock bool) {
+	normScene = strings.ToLower(strings.TrimSpace(sceneTag))
+	normMode = strings.ToLower(strings.TrimSpace(mode))
+	normBound = strings.TrimSpace(boundNode)
+	effBypassAdblock = bypassAdblock
+
+	switch normScene {
+	case "office":
+		normMode = "bypass"
+		normBound = ""
+		effBypassAdblock = true
+	case "nas":
+		normMode = "bypass"
+		normBound = ""
+		effBypassAdblock = false
+	case "nas_media", "media":
+		normScene = "nas_media"
+		normMode = "media"
+		effBypassAdblock = false
+	case "gaming":
+		normMode = "proxy"
+		effBypassAdblock = false
+	case "proxy":
+		normMode = "proxy"
+		effBypassAdblock = false
 	}
-	normMode := strings.ToLower(strings.TrimSpace(mode))
+
 	if normMode == "" {
 		normMode = "proxy"
 	}
@@ -35,28 +61,67 @@ func (s *Server) applyDevicePolicyAndReload(ip, mac, mode, boundNode string) (bo
 		normMode = "bypass"
 	case "media":
 		normMode = "media"
+		if normScene == "" {
+			normScene = "nas_media"
+		}
 	case "node":
 		normMode = "node"
+		if strings.EqualFold(normBound, "DIRECT") {
+			normMode = "bypass"
+			normBound = ""
+		} else if normBound == "" {
+			normMode = "proxy"
+		}
 	default:
 		normMode = "proxy"
 	}
-
-	boundNode = strings.TrimSpace(boundNode)
-	if normMode == "node" {
-		if strings.EqualFold(boundNode, "DIRECT") {
-			normMode = "bypass"
-			boundNode = ""
-		} else if boundNode == "" {
-			normMode = "proxy"
-		}
+	if effBypassAdblock && normScene == "" {
+		normScene = "office"
 	}
+	return normMode, normBound, normScene, effBypassAdblock
+}
+
+func syncGamingSceneDeviceIP(ir *schema.ConfigIR, ip, normScene string) {
+	cleanIP := strings.TrimSpace(ip)
+	if ir == nil || cleanIP == "" || cleanIP == "-" {
+		return
+	}
+	if normScene == "gaming" {
+		if ir.FamilyScenes == nil {
+			ir.FamilyScenes = &schema.FamilyScenesConfig{}
+		}
+		ir.FamilyScenes.GamingLowLatency = true
+		for _, cur := range ir.FamilyScenes.GamingDeviceIPs {
+			if strings.TrimSpace(cur) == cleanIP {
+				return
+			}
+		}
+		ir.FamilyScenes.GamingDeviceIPs = append(ir.FamilyScenes.GamingDeviceIPs, cleanIP)
+		return
+	}
+	if ir.FamilyScenes != nil && len(ir.FamilyScenes.GamingDeviceIPs) > 0 {
+		filtered := ir.FamilyScenes.GamingDeviceIPs[:0]
+		for _, cur := range ir.FamilyScenes.GamingDeviceIPs {
+			if strings.TrimSpace(cur) != cleanIP {
+				filtered = append(filtered, cur)
+			}
+		}
+		ir.FamilyScenes.GamingDeviceIPs = filtered
+	}
+}
+
+func (s *Server) applyDevicePolicyWithSceneAndReload(ip, mac, mode, boundNode, sceneTag string, bypassAdblock bool) (bool, error) {
+	if s.devMgr == nil {
+		return false, fmt.Errorf("device manager not initialized")
+	}
+	normMode, cleanBound, normScene, effBypassAdblock := normalizeDeviceSceneAndMode(mode, boundNode, sceneTag, bypassAdblock)
 
 	if normMode == "node" {
-		if err := s.devMgr.SetPolicy(ip, mac, "node", boundNode); err != nil {
+		if err := s.devMgr.SetPolicyWithScene(ip, mac, "node", cleanBound, normScene, effBypassAdblock); err != nil {
 			return false, err
 		}
 	} else {
-		if err := s.devMgr.SetDeviceMode(ip, mac, normMode); err != nil {
+		if err := s.devMgr.SetDeviceModeWithScene(ip, mac, normMode, normScene, effBypassAdblock); err != nil {
 			return false, err
 		}
 	}
@@ -66,11 +131,12 @@ func (s *Server) applyDevicePolicyAndReload(ip, mac, mode, boundNode string) (bo
 	if s.engMgr != nil {
 		ir := s.engMgr.GetIR()
 		if ir != nil {
+			syncGamingSceneDeviceIP(ir, ip, normScene)
 			s.syncDevicePoliciesToIR(ir)
 			s.engMgr.UpdateIR(ir)
 			if _, err := s.engMgr.SwitchEngine(s.engMgr.GetActiveEngine()); err != nil {
 				reloadErr = err
-				log.Printf("⚠️ [DevicePolicy] 双核热重载失败 (ip=%s mode=%s): %v", ip, normMode, err)
+				log.Printf("⚠️ [DevicePolicy] 双核热重载失败 (ip=%s mode=%s scene=%s): %v", ip, normMode, normScene, err)
 			} else {
 				reloaded = true
 			}
@@ -126,11 +192,15 @@ func (s *Server) handleDeviceVerify(w http.ResponseWriter, r *http.Request) {
 
 	mode := ""
 	boundNode := ""
+	sceneTag := ""
+	bypassAdblock := false
 	if s.devMgr != nil {
 		for _, d := range s.devMgr.GetDevices() {
 			if d.IP == targetIP {
 				mode = d.Mode
 				boundNode = d.BoundNode
+				sceneTag = d.SceneTag
+				bypassAdblock = d.BypassAdblock
 				break
 			}
 		}
@@ -138,6 +208,8 @@ func (s *Server) handleDeviceVerify(w http.ResponseWriter, r *http.Request) {
 			policies := s.devMgr.GetPolicies()
 			if p, ok := policies[targetIP]; ok && p.Mode != "" {
 				mode = p.Mode
+				sceneTag = p.SceneTag
+				bypassAdblock = p.BypassAdblock
 				if p.BoundNode != "" {
 					boundNode = p.BoundNode
 				}
@@ -145,6 +217,8 @@ func (s *Server) handleDeviceVerify(w http.ResponseWriter, r *http.Request) {
 				for _, p := range policies {
 					if p.LastIP == targetIP && p.Mode != "" {
 						mode = p.Mode
+						sceneTag = p.SceneTag
+						bypassAdblock = p.BypassAdblock
 						if p.BoundNode != "" {
 							boundNode = p.BoundNode
 						}
@@ -221,8 +295,13 @@ func (s *Server) handleDeviceVerify(w http.ResponseWriter, r *http.Request) {
 		}
 	case "direct":
 		if report.DirectFallbackFound || effectiveLayer == "routeros_hardware" {
-			report.Summary = fmt.Sprintf("直连档位已生效（%s，当前活跃：直连 %d 条 / 加速 %d 条）",
-				effectiveLayerLabel, report.LiveDirectConns, report.LiveProxiedConns)
+			if bypassAdblock || strings.EqualFold(sceneTag, "office") {
+				report.Summary = fmt.Sprintf("办公直连（已绕过广告拦截）已生效（%s，当前活跃：直连 %d 条 / 加速 %d 条）",
+					effectiveLayerLabel, report.LiveDirectConns, report.LiveProxiedConns)
+			} else {
+				report.Summary = fmt.Sprintf("直连档位已生效（%s，当前活跃：直连 %d 条 / 加速 %d 条）",
+					effectiveLayerLabel, report.LiveDirectConns, report.LiveProxiedConns)
+			}
 		} else {
 			report.OK = false
 			report.Summary = "未在内核配置中找到该设备的直连规则，请重新切换一次「直连」"
