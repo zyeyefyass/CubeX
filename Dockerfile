@@ -37,10 +37,20 @@ RUN GOARM_VAL="" && \
       -gcflags="net/http/...=-l" \
       -ldflags="-s -w -buildid=" -o /out/cubexd ./cmd/cubexd
 
-# Stage 3: Minimal Runtime Container
-FROM --platform=$TARGETPLATFORM alpine:3.21 AS runtime
+# Stage 2.5: Select Single-Arch Pre-Compiled Cores (prevents leaking all-arch binaries into runtime layers)
+FROM --platform=$BUILDPLATFORM alpine:3.21 AS core-selector
 ARG TARGETARCH
 ARG TARGETVARIANT
+COPY bin/ /tmp/cubex-bin/
+RUN CORE_ARCH="${TARGETARCH}" && \
+    if [ "${TARGETARCH}" = "arm" ] && [ "${TARGETVARIANT}" = "v7" ]; then CORE_ARCH="armv7"; fi && \
+    mkdir -p /out && \
+    cp "/tmp/cubex-bin/${CORE_ARCH}/mihomo" /out/mihomo && \
+    cp "/tmp/cubex-bin/${CORE_ARCH}/sing-box" /out/sing-box && \
+    chmod +x /out/mihomo /out/sing-box
+
+# Stage 3: Minimal Runtime Container
+FROM --platform=$TARGETPLATFORM alpine:3.21 AS runtime
 ARG CUBEX_VERSION=""
 
 # Install essential network tools for transparent proxy, TUN, and routing (both cores are pure static ELFs)
@@ -71,17 +81,11 @@ WORKDIR /app
 # Create necessary directories (v10.0 unified /app/store + legacy /app/data & /app/etc compatibility)
 RUN mkdir -p /app/bin /app/store /app/etc /app/data /app/defaults/etc /app/defaults/data
 
-# Copy built Gateway Daemon
+# Copy built Gateway Daemon & single-arch pre-compiled Cores (mihomo & sing-box)
 COPY --from=server-builder /out/cubexd /app/bin/cubexd
+COPY --from=core-selector /out/mihomo /app/bin/mihomo
+COPY --from=core-selector /out/sing-box /app/bin/sing-box
 COPY meta.json /app/meta.json
-
-# Copy pre-compiled Multi-Arch Cores (mihomo & sing-box) based on TARGETARCH / TARGETVARIANT
-COPY bin/ /tmp/cubex-bin/
-RUN CORE_ARCH="${TARGETARCH}" && \
-    if [ "${TARGETARCH}" = "arm" ] && [ "${TARGETVARIANT}" = "v7" ]; then CORE_ARCH="armv7"; fi && \
-    cp "/tmp/cubex-bin/${CORE_ARCH}/mihomo" /app/bin/mihomo && \
-    cp "/tmp/cubex-bin/${CORE_ARCH}/sing-box" /app/bin/sing-box && \
-    rm -rf /tmp/cubex-bin
 
 # Copy default configurations, rulesets (MRS / SRS) and geodata
 COPY etc/GeoIP.dat etc/geosite.dat /app/defaults/etc/
@@ -91,7 +95,7 @@ COPY packaging/defaults/data/ /app/defaults/data/
 # Copy Entrypoint
 COPY scripts/docker/entrypoint.sh /app/entrypoint.sh
 
-RUN chmod +x /app/bin/cubexd /app/bin/mihomo /app/bin/sing-box /app/entrypoint.sh
+RUN chmod +x /app/bin/cubexd /app/entrypoint.sh
 
 # Web UI & TProxy / Mixed / REST API ports
 EXPOSE 2026 7890 7891 7892 7893 7894 7895 9090 1053/udp 1053/tcp
