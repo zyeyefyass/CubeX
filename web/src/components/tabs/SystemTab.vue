@@ -1105,19 +1105,343 @@
           </div>
         </div>
       </div>
+
+      <!-- 第三层：极简通用 Webhook 告警（纯标准 HTTP POST JSON，零外部 IM 依赖） -->
+      <section data-testid="webhook-settings-card" class="p-5 sm:p-6 cbx-card space-y-4">
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <div class="flex items-center gap-3 min-w-0">
+            <div class="w-10 h-10 cbx-sub-card flex items-center justify-center shrink-0 cbx-text-sub">
+              <CbxIcon name="bell" :size="20" />
+            </div>
+            <div class="min-w-0">
+              <h4 id="webhook-card-heading" class="text-sm sm:text-base font-extrabold cbx-text-main tracking-wide">通用 Webhook 告警通知</h4>
+              <span class="text-[11px] cbx-text-sub">纯标准 HTTP POST JSON · 支持可选 HMAC-SHA256 签名 · 异步非阻塞派发</span>
+            </div>
+          </div>
+          <span class="cbx-dot-badge font-mono shrink-0">
+            <span class="cbx-dot" :style="{ background: webhookForm.enabled ? 'var(--cbx-ok-fg)' : 'var(--cbx-text-muted)' }"></span>
+            <span>{{ webhookForm.enabled ? '已启用' : '未启用' }}</span>
+          </span>
+        </div>
+
+        <form aria-labelledby="webhook-card-heading" class="space-y-3.5" @submit.prevent="saveWebhookConfig">
+          <div class="flex items-center gap-2.5">
+            <input
+              id="webhook-enabled"
+              v-model="webhookForm.enabled"
+              type="checkbox"
+              class="w-4 h-4 accent-sky-400 cursor-pointer"
+            />
+            <label for="webhook-enabled" class="text-xs font-bold cbx-text-main cursor-pointer">
+              启用通用 Webhook 事件推送
+            </label>
+          </div>
+
+          <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
+            <div class="md:col-span-2 space-y-1">
+              <label for="webhook-url" class="block text-[11px] font-semibold cbx-text-sub">
+                目标 URL（仅支持 http:// 或 https://）
+              </label>
+              <input
+                id="webhook-url"
+                v-model="webhookForm.url"
+                type="url"
+                name="webhook_url"
+                autocomplete="off"
+                autocorrect="off"
+                autocapitalize="none"
+                spellcheck="false"
+                placeholder="https://example.com/hook 或 http://内网接收器:8080/alert"
+                aria-describedby="webhook-url-hint"
+                :aria-invalid="webhookUrlError ? 'true' : 'false'"
+                @blur="validateWebhookUrlField"
+                @input="webhookUrlError = ''"
+                class="w-full h-10 px-3 rounded-lg border text-xs font-mono cbx-text-main cbx-webhook-input"
+              />
+              <p id="webhook-url-hint" class="text-[11px]" :style="{ color: webhookUrlError ? 'var(--cbx-danger-fg)' : 'var(--cbx-text-muted)' }">
+                {{ webhookUrlError || '允许局域网私有接收地址；自动拦截云元数据 (169.254.0.0/16)、0.0.0.0 与重定向跳转。' }}
+              </p>
+            </div>
+
+            <div class="space-y-1">
+              <label for="webhook-cooldown" class="block text-[11px] font-semibold cbx-text-sub">
+                同类事件冷却（分钟）
+              </label>
+              <input
+                id="webhook-cooldown"
+                v-model="webhookForm.cooldown_minutes"
+                type="text"
+                inputmode="numeric"
+                pattern="[0-9]*"
+                name="webhook_cooldown"
+                aria-describedby="webhook-cooldown-hint"
+                class="w-full h-10 px-3 rounded-lg border text-xs font-mono tabular-nums cbx-text-main cbx-webhook-input"
+              />
+              <p id="webhook-cooldown-hint" class="text-[11px] cbx-text-muted">默认 15 分钟防抖（1–1440）</p>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-3 items-start">
+            <div class="space-y-1">
+              <label for="webhook-secret" class="block text-[11px] font-semibold cbx-text-sub">
+                HMAC-SHA256 签名密钥（可选，留空保持原值）
+              </label>
+              <input
+                id="webhook-secret"
+                v-model="webhookForm.secret"
+                type="password"
+                name="webhook_secret"
+                autocomplete="new-password"
+                autocorrect="off"
+                autocapitalize="none"
+                spellcheck="false"
+                :placeholder="webhookHasSecret ? '已保存密钥（留空或保持 ****** 不修改）' : '未设置密钥（不附带签名头）'"
+                class="w-full h-10 px-3 rounded-lg border text-xs font-mono cbx-text-main cbx-webhook-input"
+              />
+              <div v-if="webhookHasSecret" class="flex items-center gap-2 pt-0.5">
+                <input
+                  id="webhook-clear-secret"
+                  v-model="webhookForm.clear_secret"
+                  type="checkbox"
+                  class="w-3.5 h-3.5 accent-sky-400 cursor-pointer"
+                />
+                <label for="webhook-clear-secret" class="text-[11px] cbx-text-muted cursor-pointer">保存时清空已存签名密钥</label>
+              </div>
+            </div>
+
+            <fieldset class="space-y-1.5">
+              <legend class="text-[11px] font-semibold cbx-text-sub mb-1">订阅告警事件</legend>
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-[11px] cbx-text-main">
+                <label class="inline-flex items-center gap-2 cursor-pointer">
+                  <input v-model="webhookForm.events.sub_update_failed" type="checkbox" class="w-3.5 h-3.5 accent-sky-400" />
+                  <span>订阅连续更新失败</span>
+                </label>
+                <label class="inline-flex items-center gap-2 cursor-pointer">
+                  <input v-model="webhookForm.events.region_failover" type="checkbox" class="w-3.5 h-3.5 accent-sky-400" />
+                  <span>地区全灭跨区逃生</span>
+                </label>
+                <label class="inline-flex items-center gap-2 cursor-pointer">
+                  <input v-model="webhookForm.events.disk_cleanup" type="checkbox" class="w-3.5 h-3.5 accent-sky-400" />
+                  <span>低盘自动瘦身</span>
+                </label>
+                <label class="inline-flex items-center gap-2 cursor-pointer">
+                  <input v-model="webhookForm.events.core_crash_recovered" type="checkbox" class="w-3.5 h-3.5 accent-sky-400" />
+                  <span>双核崩溃自愈</span>
+                </label>
+              </div>
+            </fieldset>
+          </div>
+
+          <div class="flex flex-wrap items-center gap-2.5 pt-1">
+            <button
+              type="submit"
+              data-testid="webhook-save-btn"
+              :disabled="webhookSaving"
+              class="h-10 px-4 rounded-xl cbx-btn-primary text-xs font-bold cursor-pointer disabled:opacity-50 inline-flex items-center gap-1.5"
+            >
+              <span>{{ webhookSaving ? '保存中...' : '保存告警配置' }}</span>
+            </button>
+            <button
+              type="button"
+              data-testid="webhook-test-btn"
+              :disabled="webhookTesting"
+              @click="sendWebhookTest"
+              class="h-10 px-4 rounded-xl border cbx-btn-ghost text-xs font-semibold cursor-pointer disabled:opacity-50 inline-flex items-center gap-1.5"
+            >
+              <span>{{ webhookTesting ? '发送中...' : '发送测试告警' }}</span>
+            </button>
+            <span
+              v-if="webhookNotice"
+              role="status"
+              aria-live="polite"
+              data-testid="webhook-status-msg"
+              class="text-xs font-semibold"
+              :style="{ color: webhookNoticeOk ? 'var(--cbx-ok-fg)' : 'var(--cbx-danger-fg)' }"
+            >{{ webhookNotice }}</span>
+          </div>
+        </form>
+
+        <details class="pt-1 border-t" style="border-color: var(--cbx-border-soft);">
+          <summary class="cursor-pointer select-none text-[11px] font-semibold cbx-text-sub py-1">
+            最近本地发送记录（{{ webhookHistory.length }} / 20 条）
+          </summary>
+          <div v-if="webhookHistory.length === 0" class="text-[11px] cbx-text-muted py-2">
+            暂无发送记录。
+          </div>
+          <div v-else class="overflow-x-auto mt-2 rounded-lg border" style="border-color: var(--cbx-border-soft); background: var(--cbx-surface-card);">
+            <table class="w-full text-left border-collapse text-[11px] font-mono tabular-nums">
+              <thead>
+                <tr class="border-b cbx-text-muted" style="border-color: var(--cbx-border-soft);">
+                  <th class="py-1.5 px-2">时间</th>
+                  <th class="py-1.5 px-2">事件</th>
+                  <th class="py-1.5 px-2">状态</th>
+                  <th class="py-1.5 px-2">耗时</th>
+                  <th class="py-1.5 px-2">详情</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="(item, idx) in webhookHistory" :key="idx" class="border-b last:border-b-0" style="border-color: var(--cbx-border-soft);">
+                  <td class="py-1 px-2 whitespace-nowrap cbx-text-sub">{{ formatWebhookTime(item.timestamp) }}</td>
+                  <td class="py-1 px-2 whitespace-nowrap font-sans cbx-text-main">{{ item.title || item.event }}</td>
+                  <td class="py-1 px-2 whitespace-nowrap font-bold" :style="{ color: item.success ? 'var(--cbx-ok-fg)' : 'var(--cbx-danger-fg)' }">
+                    {{ item.success ? `成功 (${item.http_status})` : (item.http_status ? `失败 (${item.http_status})` : '失败') }}
+                  </td>
+                  <td class="py-1 px-2 whitespace-nowrap cbx-text-sub">{{ item.duration_ms }}ms</td>
+                  <td class="py-1 px-2 font-sans cbx-text-sub truncate max-w-[220px]">{{ item.error || '-' }}</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </details>
+      </section>
     </div>
   </div>
 </template>
 
 <script setup>
-import { computed, inject, onMounted, ref, watch } from 'vue'
+import { computed, inject, onMounted, reactive, ref, watch } from 'vue'
 import CbxIcon from '../CbxIcon.vue'
+import { apiFetch } from '../../utils/apiFetch'
 
 const app = inject('cubexApp')
+const webhookForm = reactive({
+  enabled: false,
+  url: '',
+  secret: '',
+  clear_secret: false,
+  cooldown_minutes: '15',
+  events: {
+    sub_update_failed: true,
+    region_failover: true,
+    disk_cleanup: true,
+    core_crash_recovered: true,
+  },
+})
+const webhookHasSecret = ref(false)
+const webhookHistory = ref([])
+const webhookSaving = ref(false)
+const webhookTesting = ref(false)
+const webhookNotice = ref('')
+const webhookNoticeOk = ref(true)
+const webhookUrlError = ref('')
+
+function applyWebhookState(data) {
+  const cfg = data?.config || {}
+  webhookForm.enabled = Boolean(cfg.enabled)
+  webhookForm.url = String(cfg.url || '')
+  webhookForm.secret = cfg.has_secret ? '******' : ''
+  webhookForm.clear_secret = false
+  webhookForm.cooldown_minutes = String(cfg.cooldown_minutes || 15)
+  webhookHasSecret.value = Boolean(cfg.has_secret)
+  webhookForm.events = {
+    sub_update_failed: cfg.events?.sub_update_failed !== false,
+    region_failover: cfg.events?.region_failover !== false,
+    disk_cleanup: cfg.events?.disk_cleanup !== false,
+    core_crash_recovered: cfg.events?.core_crash_recovered !== false,
+  }
+  webhookHistory.value = Array.isArray(data?.history) ? data.history : []
+}
+
+async function fetchWebhookConfig() {
+  try {
+    const res = await apiFetch('/api/v1/system/webhook')
+    if (!res.ok) return
+    const data = await res.json()
+    if (data?.ok) applyWebhookState(data)
+  } catch (_) {}
+}
+
+function validateWebhookUrlField() {
+  const val = webhookForm.url.trim()
+  if (!val) {
+    webhookUrlError.value = webhookForm.enabled ? '启用推送时必须填写有效的 http:// 或 https:// 地址' : ''
+    return !webhookForm.enabled
+  }
+  if (!/^https?:\/\/\S+$/i.test(val)) {
+    webhookUrlError.value = 'URL 必须以 http:// 或 https:// 开头'
+    return false
+  }
+  webhookUrlError.value = ''
+  return true
+}
+
+async function saveWebhookConfig() {
+  if (webhookSaving.value) return
+  if (!validateWebhookUrlField()) return
+  const cooldown = Number.parseInt(String(webhookForm.cooldown_minutes || '15'), 10)
+  if (!Number.isFinite(cooldown) || cooldown < 1 || cooldown > 1440) {
+    webhookNoticeOk.value = false
+    webhookNotice.value = '冷却时间须为 1–1440 之间的整数'
+    return
+  }
+  webhookSaving.value = true
+  webhookNotice.value = ''
+  try {
+    const res = await apiFetch('/api/v1/system/webhook', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        enabled: webhookForm.enabled,
+        url: webhookForm.url.trim(),
+        secret: webhookForm.secret,
+        clear_secret: webhookForm.clear_secret,
+        cooldown_minutes: cooldown,
+        events: webhookForm.events,
+      }),
+    })
+    const data = await res.json().catch(() => ({}))
+    if (!res.ok || !data?.ok) {
+      webhookNoticeOk.value = false
+      webhookNotice.value = data?.error || `保存失败 (HTTP ${res.status})`
+      return
+    }
+    applyWebhookState(data)
+    webhookNoticeOk.value = true
+    webhookNotice.value = '已保存 Webhook 配置'
+  } catch (err) {
+    webhookNoticeOk.value = false
+    webhookNotice.value = `保存异常: ${err?.message || '网络错误'}`
+  } finally {
+    webhookSaving.value = false
+  }
+}
+
+async function sendWebhookTest() {
+  if (webhookTesting.value) return
+  webhookTesting.value = true
+  webhookNotice.value = ''
+  try {
+    const res = await apiFetch('/api/v1/system/webhook/test', { method: 'POST' })
+    const data = await res.json().catch(() => ({}))
+    if (Array.isArray(data?.history)) webhookHistory.value = data.history
+    if (!res.ok || !data?.ok) {
+      webhookNoticeOk.value = false
+      webhookNotice.value = data?.error || `测试失败 (HTTP ${res.status})`
+      return
+    }
+    const rec = data.record || {}
+    webhookNoticeOk.value = true
+    webhookNotice.value = `测试成功 (HTTP ${rec.http_status || 200} · ${rec.duration_ms ?? 0}ms)`
+  } catch (err) {
+    webhookNoticeOk.value = false
+    webhookNotice.value = `测试异常: ${err?.message || '网络错误'}`
+  } finally {
+    webhookTesting.value = false
+  }
+}
+
+function formatWebhookTime(ts) {
+  if (!ts) return '-'
+  const d = new Date(ts)
+  if (Number.isNaN(d.getTime())) return ts
+  return d.toLocaleTimeString('zh-CN', { hour12: false })
+}
+
 onMounted(() => {
   if (app && typeof app.fetchStorageReport === 'function' && !app.storageReport) {
     app.fetchStorageReport()
   }
+  fetchWebhookConfig()
 })
 const refreshingHW = ref(false)
 const hostCredsExpanded = ref(false)
@@ -1178,3 +1502,19 @@ async function refreshHW() {
   }
 }
 </script>
+
+<style scoped>
+.cbx-webhook-input {
+  background: var(--cbx-surface-sub);
+  border-color: var(--cbx-border);
+  color: var(--cbx-text-primary);
+}
+.cbx-webhook-input:focus-visible {
+  outline: 2px solid var(--cbx-accent-fg);
+  outline-offset: 1px;
+}
+.cbx-webhook-input:user-invalid,
+.cbx-webhook-input[aria-invalid="true"] {
+  border-color: var(--cbx-danger-fg);
+}
+</style>

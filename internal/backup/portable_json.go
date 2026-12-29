@@ -465,6 +465,10 @@ func ImportPortableBackup(dataDir string, raw []byte, passphrase string, validat
 
 		finalBytes := []byte(payload)
 		if bundle.Desensitized {
+			// Desensitized share imports must never overwrite local webhook configuration or secret.
+			if name == "webhook.json" {
+				continue
+			}
 			curSnap := snapshots[name]
 			if name == "config.ir.json" {
 				merged, mErr := mergeDesensitizedIRSecrets(curSnap.data, finalBytes)

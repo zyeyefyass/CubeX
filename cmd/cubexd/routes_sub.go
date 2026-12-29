@@ -141,6 +141,31 @@ func (s *Server) newSubFetcher() *sub.Fetcher {
 	})
 }
 
+func (s *Server) recordSubFetchFailure(subID, subName, category string) {
+	s.subFailStreakMu.Lock()
+	if s.subFailStreak == nil {
+		s.subFailStreak = make(map[string]int)
+	}
+	s.subFailStreak[subID]++
+	streak := s.subFailStreak[subID]
+	s.subFailStreakMu.Unlock()
+	if streak >= 2 && s.webhookMgr != nil {
+		s.webhookMgr.EmitAsync(
+			"sub_update_failed",
+			"订阅连续更新失败",
+			fmt.Sprintf("订阅「%s」已连续失败 %d 次 (类型: %s)，已继续保留本地可用节点", subName, streak, category),
+		)
+	}
+}
+
+func (s *Server) resetSubFetchFailure(subID string) {
+	s.subFailStreakMu.Lock()
+	if s.subFailStreak != nil {
+		delete(s.subFailStreak, subID)
+	}
+	s.subFailStreakMu.Unlock()
+}
+
 func clearSubErrorRecord(subRec *schema.Subscription) {
 	if subRec == nil {
 		return
@@ -2278,6 +2303,7 @@ func (s *Server) handleSubUpdate(w http.ResponseWriter, r *http.Request) {
 				nextSubs[i].ExpireAt = res.Expire
 				nextSubs[i].UpdatedAt = time.Now()
 				clearSubErrorRecord(&nextSubs[i])
+			s.resetSubFetchFailure(nextSubs[i].ID)
 
 				targetQuota = sub.QuotaTelemetry{
 					Upload:   res.Upload,
@@ -2303,6 +2329,7 @@ func (s *Server) handleSubUpdate(w http.ResponseWriter, r *http.Request) {
 			}
 			singleFetchErr = err
 			singleFailItem = applySubFetchErrorRecord(&nextSubs[i], err)
+			s.recordSubFetchFailure(nextSubs[i].ID, nextSubs[i].Name, singleFailItem.Category)
 			log.Printf("⚠️ [Sub] Failed to fetch sub '%s' (domain=%s, category=%s, http=%d, used_proxy=%v): %v. Preserving existing nodes.",
 				nextSubs[i].Name, singleFailItem.Domain, singleFailItem.Category, singleFailItem.HTTPStatus, singleFailItem.UsedProxy, err)
 			if s.logBuffer != nil {
@@ -2516,6 +2543,7 @@ func (s *Server) updateAllSubscriptionsWithOptions(isAutoCron bool) (int, int, [
 			nextSubs[i].ExpireAt = res.Expire
 			nextSubs[i].UpdatedAt = time.Now()
 			clearSubErrorRecord(&nextSubs[i])
+			s.resetSubFetchFailure(nextSubs[i].ID)
 
 			totalQuota.Upload += res.Upload
 			totalQuota.Download += res.Download
@@ -2541,6 +2569,7 @@ func (s *Server) updateAllSubscriptionsWithOptions(isAutoCron bool) (int, int, [
 				err = &sub.FetchError{Category: "empty_body", Domain: nextSubs[i].Name, Hint: sub.SuggestFetchHint("empty_body", 0, ""), Message: "far-end returned 0 valid nodes"}
 			}
 			failItem := applySubFetchErrorRecord(&nextSubs[i], err)
+			s.recordSubFetchFailure(nextSubs[i].ID, nextSubs[i].Name, failItem.Category)
 			failedItems = append(failedItems, failItem)
 			log.Printf("⚠️ [Sub] Failed to fetch sub '%s' (domain=%s, category=%s, http=%d): %v. Preserving existing nodes.",
 				nextSubs[i].Name, failItem.Domain, failItem.Category, failItem.HTTPStatus, err)

@@ -41,6 +41,7 @@ import (
 	"github.com/zyeyefyass/CubeX/internal/themes"
 	"github.com/zyeyefyass/CubeX/internal/traffic"
 	"github.com/zyeyefyass/CubeX/internal/upstream"
+	"github.com/zyeyefyass/CubeX/internal/webhook"
 	"io"
 	"log"
 	"net"
@@ -459,6 +460,9 @@ func NewServer(dir string, listenAddr string) (*Server, error) {
 		}
 		plainReason := probe.FormatPlainSwitchReason(ev.Reason, ev.Emergency, ev)
 		srv.logBuffer.Add("INFO", "EWMA", fmt.Sprintf("微秒闭环选路: 组 [%s] 节点自适应切换: %s -> %s (原因: %s, 紧急: %v)", ev.Group, ev.FromNode, ev.ToNode, plainReason, ev.Emergency))
+		if ev.Emergency && strings.Contains(ev.Reason, "跨区切换") && srv.webhookMgr != nil {
+			srv.webhookMgr.EmitAsync(webhook.EventRegionFailover, "地区全灭触发跨区逃生", fmt.Sprintf("策略组 [%s]: %s -> %s (%s)", ev.Group, ev.FromNode, ev.ToNode, plainReason))
+		}
 		if srv.staleFlowKiller != nil && ev.FromNode != "" {
 			killed, kErr := srv.staleFlowKiller.KillNodeConnections(context.Background(), ev.FromNode)
 			if kErr != nil {
@@ -504,8 +508,23 @@ func NewServer(dir string, listenAddr string) (*Server, error) {
 		},
 	)
 	stopCtx, stopCancel := context.WithCancel(context.Background())
+	srv.webhookMgr = webhook.NewManager(dataDir, version, detectOutboundIP)
+	srv.webhookMgr.Start()
+	engMgr.SetCrashRecoveredCallback(func(from, to schema.EngineType, detail string) {
+		if srv.webhookMgr != nil {
+			srv.webhookMgr.EmitAsync(webhook.EventCoreCrashRecovered, "双核异常崩溃已自愈", fmt.Sprintf("%s -> %s: %s", from, to, detail))
+		}
+	})
+	perf.SetAutoCleanHook(func(res perf.StorageCleanResult) {
+		if srv.webhookMgr != nil {
+			srv.webhookMgr.EmitAsync(webhook.EventDiskCleanup, "低磁盘水位自动瘦身完成", fmt.Sprintf("释放 %.2f MiB，当前可用 %d MiB (占用 %.1f%%)", res.FreedMB, res.ReportAfter.AvailMB, res.ReportAfter.UsedPercent))
+		}
+	})
 	SafeGo("StopCtxMonitor", func() {
 		<-srv.stopCh
+		if srv.webhookMgr != nil {
+			srv.webhookMgr.Stop()
+		}
 		stopCancel()
 	})
 
@@ -1126,6 +1145,9 @@ type Server struct {
 	autoSyncGuard      *sub.AutoSyncGuard
 	subSnapshots       *sub.SnapshotStore
 	subSyncMu          sync.Mutex
+	subFailStreakMu    sync.Mutex
+	subFailStreak      map[string]int
+	webhookMgr         *webhook.Manager
 	wanHealer          *dataplane.WANHealer
 	userOverrideMgr    *compiler.UserOverrideManager
 	stallDetector      *probe.PassiveStallDetector

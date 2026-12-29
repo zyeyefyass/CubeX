@@ -5,6 +5,7 @@ import (
 	"crypto/tls"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"strconv"
@@ -48,6 +49,7 @@ type Client struct {
 	authMu     sync.Mutex
 	httpClient *http.Client
 	ubusSID    string
+	sshExec    func(cmd, stdin string, timeout time.Duration) (string, error)
 }
 
 // UbusRequest matches OpenWrt standard JSON-RPC 2.0 structure.
@@ -288,13 +290,33 @@ func (c *Client) callUbus(obj, method string, params map[string]any) ([]byte, er
 	}
 	return nil, fmt.Errorf("ubus call %s.%s failed: session expired", obj, method)
 }
-// runSSHCommand executes a shell command over Dropbear/OpenSSH with standard credentials and a strict timeout.
-func (c *Client) runSSHCommand(cmd string) (string, error) {
-	return c.runSSHCommandWithTimeout(cmd, 15*time.Second)
+func ensureTrailingNewline(s string) string {
+	if s == "" || strings.HasSuffix(s, "\n") {
+		return s
+	}
+	return s + "\n"
 }
+
+// runSSHCommand executes a shell script over Dropbear/OpenSSH via `sh -s` + stdin
+// to avoid Dropbear MAX_CMD_LEN (9,000 B) limits.
+func (c *Client) runSSHCommand(script string) (string, error) {
+	return c.runSSHScriptWithTimeout(script, 15*time.Second)
+}
+
+func (c *Client) runSSHScriptWithTimeout(script string, execTimeout time.Duration) (string, error) {
+	return c.runSSHExecWithTimeout("sh -s", ensureTrailingNewline(script), execTimeout)
+}
+
 func (c *Client) runSSHCommandWithTimeout(cmd string, execTimeout time.Duration) (string, error) {
+	return c.runSSHExecWithTimeout(cmd, "", execTimeout)
+}
+
+func (c *Client) runSSHExecWithTimeout(cmd, stdin string, execTimeout time.Duration) (string, error) {
 	if execTimeout <= 0 {
 		execTimeout = 15 * time.Second
+	}
+	if c.sshExec != nil {
+		return c.sshExec(cmd, stdin, execTimeout)
 	}
 	if c.cfg.Host == "" {
 		return "", fmt.Errorf("openwrt host is empty")
@@ -341,26 +363,72 @@ func (c *Client) runSSHCommandWithTimeout(cmd string, execTimeout time.Duration)
 		return "", fmt.Errorf("new ssh session failed: %w", err)
 	}
 	defer session.Close()
-	type cmdResult struct {
-		out []byte
-		err error
+	type syncBuffer struct {
+		mu  sync.Mutex
+		buf bytes.Buffer
 	}
-	ch := make(chan cmdResult, 1)
-	go func() {
-		out, err := session.CombinedOutput(cmd)
-		ch <- cmdResult{out: out, err: err}
-	}()
-	select {
-	case res := <-ch:
-		if res.err != nil {
-			return strings.TrimSpace(string(res.out)), fmt.Errorf("command execution error: %w (%s)", res.err, strings.TrimSpace(string(res.out)))
+	var outBuf syncBuffer
+	outWriter := &lockedWriter{mu: &outBuf.mu, buf: &outBuf.buf}
+	session.Stdout = outWriter
+	session.Stderr = outWriter
+
+	var stdinPipe io.WriteCloser
+	if stdin != "" {
+		stdinPipe, err = session.StdinPipe()
+		if err != nil {
+			return "", fmt.Errorf("open ssh stdin pipe failed: %w", err)
 		}
-		return strings.TrimSpace(string(res.out)), nil
-	case <-time.After(execTimeout):
+	}
+	if err := session.Start(cmd); err != nil {
+		if stdinPipe != nil {
+			_ = stdinPipe.Close()
+		}
+		return "", fmt.Errorf("ssh start failed: %w", err)
+	}
+	if stdinPipe != nil {
+		go func() {
+			// Ignore broken pipe / EOF if remote shell exits early (e.g., exit 0 or CUBEX_ERR_NO_UCI).
+			_, _ = io.WriteString(stdinPipe, stdin)
+			_ = stdinPipe.Close()
+		}()
+	}
+
+	ch := make(chan error, 1)
+	go func() {
+		ch <- session.Wait()
+	}()
+	timer := time.NewTimer(execTimeout)
+	defer timer.Stop()
+	select {
+	case waitErr := <-ch:
+		outBuf.mu.Lock()
+		outStr := strings.TrimSpace(outBuf.buf.String())
+		outBuf.mu.Unlock()
+		if waitErr != nil {
+			return outStr, fmt.Errorf("command execution error: %w (%s)", waitErr, outStr)
+		}
+		return outStr, nil
+	case <-timer.C:
+		if stdinPipe != nil {
+			_ = stdinPipe.Close()
+		}
 		_ = session.Signal(ssh.SIGKILL)
 		_ = session.Close()
+		// Close underlying TCP client so Wait/stdin goroutines unblock even if Dropbear ignores SIGKILL.
+		_ = client.Close()
 		return "", fmt.Errorf("ssh command execution timed out after %v", execTimeout)
 	}
+}
+
+type lockedWriter struct {
+	mu  *sync.Mutex
+	buf *bytes.Buffer
+}
+
+func (w *lockedWriter) Write(p []byte) (int, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.buf.Write(p)
 }
 func (c *Client) probeViaSSH() (*SystemInfo, error) {
 	script := `
@@ -541,7 +609,7 @@ for opt in $(uci -q get dhcp.lan.dhcp_option 2>/dev/null); do
 done
 uci add_list dhcp.lan.dhcp_option='6,%[1]s'
 uci commit dhcp
-/etc/init.d/dnsmasq reload >/dev/null 2>&1 || /etc/init.d/dnsmasq restart >/dev/null 2>&1 || true`, cubexIP)
+/etc/init.d/dnsmasq reload </dev/null >/dev/null 2>&1 || /etc/init.d/dnsmasq restart </dev/null >/dev/null 2>&1 || true`, cubexIP)
 	watchdogUpDHCP := `            for opt in $(uci -q get dhcp.lan.dhcp_option 2>/dev/null); do
                 case "$opt" in 6,*) uci -q del_list dhcp.lan.dhcp_option="$opt" ;; esac
             done
@@ -639,7 +707,7 @@ if [ -f /etc/config/mwan3 ]; then
     uci set mwan3.cubex_gw.proto='all'
     uci set mwan3.cubex_gw.use_policy='default'
     uci commit mwan3 2>/dev/null || true
-    /usr/sbin/mwan3 restart >/dev/null 2>&1 || true
+    /usr/sbin/mwan3 restart </dev/null >/dev/null 2>&1 || true
 fi
 %[2]s
 cat << 'EOF' > /usr/bin/cubex-watchdog.sh
@@ -703,8 +771,8 @@ start_service() {
 }
 EOF
 chmod +x /etc/init.d/cubex-watchdog
-/etc/init.d/cubex-watchdog enable >/dev/null 2>&1 || true
-/etc/init.d/cubex-watchdog restart >/dev/null 2>&1 || true
+/etc/init.d/cubex-watchdog enable </dev/null >/dev/null 2>&1 || true
+/etc/init.d/cubex-watchdog restart </dev/null >/dev/null 2>&1 || true
 `, cubexIP, dhcpInjectScript, watchdogUpDHCP, watchdogDownDHCP, tgApplyScript, tgWatchdogUp, tgWatchdogDown)
 
 	out, err := c.runSSHCommand(script)
@@ -714,7 +782,7 @@ chmod +x /etc/init.d/cubex-watchdog
 			return nil, fmt.Errorf("目标系统缺少 uci 命令，非标准 OpenWrt / iStoreOS / ImmortalWrt 固件（如老毛子 Padavan / 原厂定制固件），已终止自动下发以防断网")
 		}
 		if strings.Contains(err.Error(), "EOF") && lowOut == "" {
-			return nil, fmt.Errorf("OpenWrt SSH 远程执行异常中断（EOF，无输出）：常见于 Padavan（老毛子）或原厂定制固件，请确认目标为标准 OpenWrt / ImmortalWrt 固件且 Dropbear SSH 允许执行多行脚本，或改用纯旁路模式在主路由手动添加 198.18.0.0/15 静态回指路由指向 CubeX IP")
+			return nil, fmt.Errorf("OpenWrt SSH 远程执行异常中断（EOF，无输出）：请检查路由器 Dropbear 日志（logread）、确认 sh -s 可正常执行及 SSH 认证权限，或改用纯旁路模式在主路由手动添加 198.18.0.0/15 静态回指路由指向 CubeX IP")
 		}
 		return nil, fmt.Errorf("ApplyBypass failed on OpenWrt: %w (%s)", err, out)
 	}
@@ -848,7 +916,7 @@ if uci -q get dhcp.lan >/dev/null 2>&1; then
     uci set dhcp.lan.ra_dns='0'
     uci commit dhcp
     if [ -x /etc/init.d/odhcpd ]; then
-        /etc/init.d/odhcpd restart >/dev/null 2>&1 || true
+        /etc/init.d/odhcpd restart </dev/null >/dev/null 2>&1 || true
     fi
 fi
 if command -v fw4 >/dev/null 2>&1 || ([ -f /etc/init.d/firewall ] && grep -q "fw4" /etc/init.d/firewall); then
@@ -869,7 +937,7 @@ if command -v fw4 >/dev/null 2>&1 || ([ -f /etc/init.d/firewall ] && grep -q "fw
         echo "    iifname \"${LAN_DEV}\" tcp dport 53 redirect"
         echo "}"
     } > /etc/nftables.d/20-cubex-dns-intercept.nft
-    /etc/init.d/firewall reload >/dev/null 2>&1 || true
+    /etc/init.d/firewall reload </dev/null >/dev/null 2>&1 || true
 fi
 `
 }
@@ -925,8 +993,8 @@ fi
 uci -q delete dhcp.lan.ra_dns || true
 uci -q delete dhcp.lan.dns_service || true
 uci commit dhcp 2>/dev/null || true
-/etc/init.d/dnsmasq reload >/dev/null 2>&1 || /etc/init.d/dnsmasq restart >/dev/null 2>&1 || true
-/etc/init.d/odhcpd restart >/dev/null 2>&1 || true`, restoreDNS)
+/etc/init.d/dnsmasq reload </dev/null >/dev/null 2>&1 || /etc/init.d/dnsmasq restart </dev/null >/dev/null 2>&1 || true
+/etc/init.d/odhcpd restart </dev/null >/dev/null 2>&1 || true`, restoreDNS)
 	if c.cfg.PreserveHostDHCP {
 		dhcpRestoreBlock = `# 4. PreserveHostDHCP enabled: only remove exact CubeX IP entries if present, never overwrite user's DHCP Option 6 or dnsmasq
 if [ -n "$OLD_CUBEX_IP" ]; then
@@ -937,14 +1005,14 @@ if [ -n "$OLD_CUBEX_IP" ]; then
     done
     uci -q del_list dhcp.@dnsmasq[0].server="$OLD_CUBEX_IP" 2>/dev/null || true
     uci commit dhcp 2>/dev/null || true
-    /etc/init.d/dnsmasq reload >/dev/null 2>&1 || true
+    /etc/init.d/dnsmasq reload </dev/null >/dev/null 2>&1 || true
 fi`
 	}
 
 	script := fmt.Sprintf(`set -e
 if [ -x /etc/init.d/cubex-watchdog ]; then
-    /etc/init.d/cubex-watchdog stop >/dev/null 2>&1 || true
-    /etc/init.d/cubex-watchdog disable >/dev/null 2>&1 || true
+    /etc/init.d/cubex-watchdog stop </dev/null >/dev/null 2>&1 || true
+    /etc/init.d/cubex-watchdog disable </dev/null >/dev/null 2>&1 || true
 fi
 rm -f /etc/init.d/cubex-watchdog /usr/bin/cubex-watchdog.sh
 OLD_CUBEX_IP=$(uci -q get network.cubex_fakeip.gateway 2>/dev/null || uci -q get firewall.cubex_dnat.dest_ip 2>/dev/null || true)
@@ -1012,10 +1080,10 @@ if [ -f /etc/config/mwan3 ]; then
     uci -q delete mwan3.cubex_fakeip || true
     uci -q delete mwan3.cubex_gw || true
     uci commit mwan3 2>/dev/null || true
-    /usr/sbin/mwan3 restart >/dev/null 2>&1 || true
+    /usr/sbin/mwan3 restart </dev/null >/dev/null 2>&1 || true
 fi
 %[1]s
-/etc/init.d/firewall reload >/dev/null 2>&1 || true
+/etc/init.d/firewall reload </dev/null >/dev/null 2>&1 || true
 `, dhcpRestoreBlock, strings.Join(schema.TelegramOfficialIPv4CIDRs, " "))
 
 	out, err := c.runSSHCommand(script)

@@ -50,9 +50,17 @@ type StorageCleanResult struct {
 }
 
 var (
-	autoCleanMu      sync.Mutex
-	lastAutoCleanAt  time.Time
+	autoCleanMu     sync.Mutex
+	lastAutoCleanAt time.Time
+	autoCleanHook   func(res StorageCleanResult)
 )
+
+// SetAutoCleanHook registers a non-blocking callback invoked when automatic low-disk cleanup frees space.
+func SetAutoCleanHook(fn func(res StorageCleanResult)) {
+	autoCleanMu.Lock()
+	autoCleanHook = fn
+	autoCleanMu.Unlock()
+}
 
 // CleanupOrphanTempFiles 清理指定目录下因中断或满盘残留的 cubex-tmp-* 临时文件。
 // maxAge <= 0 时用于服务冷启，直接清理所有遗留临时文件；否则仅清理超过指定年龄的孤立文件。
@@ -172,6 +180,12 @@ func MaybeAutoCleanOnLowDisk(workDir, dataDir string, logPaths []string) *Storag
 	if res.FreedBytes > 0 {
 		log.Printf("🧹 [DiskGuard] 低盘自动瘦身完成: 释放 %.2f MiB (当前可用 %d MiB, 占用 %.1f%%)",
 			res.FreedMB, res.ReportAfter.AvailMB, res.ReportAfter.UsedPercent)
+		autoCleanMu.Lock()
+		hook := autoCleanHook
+		autoCleanMu.Unlock()
+		if hook != nil {
+			hook(res)
+		}
 	}
 	return &res
 }

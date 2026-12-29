@@ -1104,6 +1104,9 @@ func (s *Server) handleSystemBackupV2Import(w http.ResponseWriter, r *http.Reque
 	if s.devMgr != nil {
 		s.devMgr.Reload()
 	}
+	if s.webhookMgr != nil {
+		s.webhookMgr.Reload()
+	}
 	if s.logBuffer != nil {
 		s.logBuffer.Add("INFO", "BACKUP", fmt.Sprintf("v2 迁移恢复成功（来源架构:%s -> 当前:%s，文件:%d 项）", result.SourceArch, result.TargetArch, len(result.RestoredItems)))
 	}

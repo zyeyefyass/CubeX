@@ -318,6 +318,15 @@ func (m *Manager) recordFailoverFailureAndMaybeTrip(now time.Time, detail string
 	return false
 }
 
+func (m *Manager) notifyCrashRecovered(from, to schema.EngineType, detail string) {
+	m.cbMu.RLock()
+	cb := m.onCrashRecovered
+	m.cbMu.RUnlock()
+	if cb != nil {
+		cb(from, to, detail)
+	}
+}
+
 // runSupervisorFailover executes one supervisor failure-recovery step and trips the circuit breaker
 // immediately if both active and standby engines fail or rapid thrashing exceeds threshold.
 func (m *Manager) runSupervisorFailover(active, standby schema.EngineType, count int) {
@@ -335,6 +344,7 @@ func (m *Manager) runSupervisorFailover(active, standby schema.EngineType, count
 		if _, err := switchFn(active); err == nil {
 			m.log("INFO", "SUPERVISOR", fmt.Sprintf("✅ 核心 %s 快速复位自愈成功", active))
 			log.Printf("✅ [Supervisor] Successfully revived engine %s on quick restart", active)
+			m.notifyCrashRecovered(active, active, fmt.Sprintf("核心 %s 瞬时故障已快速复位自愈", active))
 			m.recordFailoverFailureAndMaybeTrip(time.Now(), fmt.Sprintf("%s 发生瞬时故障并快速复位", active))
 			return
 		} else {
@@ -345,6 +355,7 @@ func (m *Manager) runSupervisorFailover(active, standby schema.EngineType, count
 				m.mu.Lock()
 				m.crashCount = 0
 				m.mu.Unlock()
+				m.notifyCrashRecovered(active, standby, fmt.Sprintf("主核 %s 复位失败，已无感切至备用核 %s (耗时 %d ms)", active, standby, res.ElapsedMs))
 				m.recordFailoverFailureAndMaybeTrip(time.Now(), fmt.Sprintf("主核 %s 失败 (%v)，已切至 %s", active, err, standby))
 				return
 			}
@@ -363,6 +374,7 @@ func (m *Manager) runSupervisorFailover(active, standby schema.EngineType, count
 		m.mu.Lock()
 		m.crashCount = 0
 		m.mu.Unlock()
+		m.notifyCrashRecovered(active, standby, fmt.Sprintf("主核 %s 连续异常，已容灾切至备用核 %s (耗时 %d ms)", active, standby, res.ElapsedMs))
 		m.recordFailoverFailureAndMaybeTrip(time.Now(), fmt.Sprintf("主核 %s 连续异常已切换至 %s", active, standby))
 		return
 	}

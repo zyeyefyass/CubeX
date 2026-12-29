@@ -5,6 +5,7 @@ import (
 	"crypto/tls"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"os"
@@ -965,10 +966,58 @@ func (m *Manager) RunCommand(cfg HostConfig, cmdStr string) (string, error) {
 	return out, nil
 }
 
-func runSSHSessionWithTimeout(session interface{ Run(string) error; Close() error }, cmdStr string, timeout time.Duration) error {
+const longSSHCmdThreshold = 4096
+
+func prepareSSHExecCmd(cmdStr string, hasStdin bool) (execCmd string, stdinPayload string) {
+	if len(cmdStr) > longSSHCmdThreshold && !hasStdin && !strings.Contains(cmdStr, "sudo -S") {
+		payload := cmdStr
+		if !strings.HasSuffix(payload, "\n") {
+			payload += "\n"
+		}
+		return "sh -s", payload
+	}
+	return cmdStr, ""
+}
+
+func runSSHSessionWithTimeout(session interface {
+	Run(string) error
+	Close() error
+}, cmdStr string, timeout time.Duration) error {
+	sshSess, isRealSSH := session.(*ssh.Session)
+	hasStdin := isRealSSH && sshSess != nil && sshSess.Stdin != nil
+	execCmd, stdinPayload := prepareSSHExecCmd(cmdStr, hasStdin)
+	if stdinPayload != "" && isRealSSH && sshSess != nil {
+		stdinPipe, err := sshSess.StdinPipe()
+		if err != nil {
+			return fmt.Errorf("open ssh stdin pipe failed: %w", err)
+		}
+		if err := sshSess.Start(execCmd); err != nil {
+			_ = stdinPipe.Close()
+			return err
+		}
+		go func() {
+			_, _ = io.WriteString(stdinPipe, stdinPayload)
+			_ = stdinPipe.Close()
+		}()
+		done := make(chan error, 1)
+		go func() {
+			done <- sshSess.Wait()
+		}()
+		timer := time.NewTimer(timeout)
+		defer timer.Stop()
+		select {
+		case err := <-done:
+			return err
+		case <-timer.C:
+			_ = stdinPipe.Close()
+			_ = sshSess.Signal(ssh.SIGKILL)
+			_ = sshSess.Close()
+			return fmt.Errorf("SSH command timed out after %v", timeout)
+		}
+	}
 	done := make(chan error, 1)
 	go func() {
-		done <- session.Run(cmdStr)
+		done <- session.Run(execCmd)
 	}()
 	timer := time.NewTimer(timeout)
 	defer timer.Stop()
@@ -976,6 +1025,9 @@ func runSSHSessionWithTimeout(session interface{ Run(string) error; Close() erro
 	case err := <-done:
 		return err
 	case <-timer.C:
+		if sigSess, ok := session.(interface{ Signal(ssh.Signal) error }); ok {
+			_ = sigSess.Signal(ssh.SIGKILL)
+		}
 		_ = session.Close()
 		return fmt.Errorf("SSH command timed out after %v", timeout)
 	}
@@ -2815,7 +2867,7 @@ d["registry-mirrors"] = mirrors
 with open(p, "w") as f: json.dump(d, f, indent=2)
 ' 2>/dev/null || (which jq >/dev/null && [ -f /etc/docker/daemon.json ] && jq '.["registry-mirrors"] = ["%s"]' /etc/docker/daemon.json > /tmp/d.json && mv /tmp/d.json /etc/docker/daemon.json) || echo '{"registry-mirrors": ["%s"]}' > /etc/docker/daemon.json; (systemctl daemon-reload && systemctl restart docker) 2>/dev/null || true`, mirrorURL, mirrorURL, mirrorURL, mirrorURL, mirrorURL)
 
-	return session.Run(cmd)
+	return runSSHSessionWithTimeout(session, cmd, 30*time.Second)
 }
 
 func (m *Manager) writeLocalDockerDaemonJSON(mirrorURL string) error {

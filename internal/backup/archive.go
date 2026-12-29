@@ -42,6 +42,7 @@ var allowlistedConfigFiles = []string{
 	"host-config.json",
 	"ros-config.json",
 	"ai-config.json",
+	"webhook.json",
 }
 
 var allowlistedConfigSet = func() map[string]bool {
@@ -155,6 +156,16 @@ func desensitizeConfigFile(name string, raw []byte) []byte {
 			return raw
 		}
 		maskStringKeys(cfgMap, "password", "private_key", "private-key", "token", "secret", "api_key", "apiKey")
+		if out, err := json.MarshalIndent(cfgMap, "", "  "); err == nil {
+			return out
+		}
+	case "webhook.json":
+		var cfgMap map[string]any
+		if json.Unmarshal(raw, &cfgMap) != nil {
+			return raw
+		}
+		// Completely wipe Webhook secret on desensitized export so sharing never leaks signing keys.
+		delete(cfgMap, "secret")
 		if out, err := json.MarshalIndent(cfgMap, "", "  "); err == nil {
 			return out
 		}

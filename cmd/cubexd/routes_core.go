@@ -132,6 +132,8 @@ func (s *Server) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/v1/status", s.handleSystemStatus)
 	mux.HandleFunc("/api/v1/system/status", s.handleSystemStatus)
 	mux.HandleFunc("/api/v1/system/capabilities", s.handleSystemCapabilities)
+	mux.HandleFunc("/api/v1/system/webhook", s.handleSystemWebhookDispatch)
+	mux.HandleFunc("/api/v1/system/webhook/test", s.handleSystemWebhookTest)
 
 
 	// v9.9.5 Theme Engine API routes

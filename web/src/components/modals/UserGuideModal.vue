@@ -73,7 +73,7 @@
                   <span>手工旁路抄作业卡（梅林 / 爱快多 IP / LEDE・小米）</span>
                 </div>
                 <p class="text-[11px] cbx-text-sub">
-                  下一跳网关填当前 CubeX 本机 IP：<strong class="font-mono cbx-text-main tabular-nums">{{ manualGatewayIP }}</strong> · TG 9 段随版本内置维护（自动联动点保存/自愈即可同步）
+                  下一跳网关填当前 CubeX 本机 IP：<strong class="font-mono cbx-text-main tabular-nums">{{ manualGatewayIP }}</strong> · TG 9 段内置单一可信列表、随版本维护（不后台联网静默改写主路由表，自动联动点保存/自愈即可同步）
                 </p>
               </div>
               <div class="flex items-center gap-2 shrink-0">
@@ -113,18 +113,46 @@
               </table>
             </div>
 
-            <div class="grid grid-cols-1 md:grid-cols-3 gap-2 text-[11px] cbx-text-sub leading-relaxed">
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-2 text-[11px] cbx-text-sub leading-relaxed">
               <div class="p-2.5 rounded-lg border" style="border-color: var(--cbx-border-soft); background: var(--cbx-surface-card);">
-                <strong class="cbx-text-main block">华硕梅林</strong>
-                关闭「LAN IPv6 DNS 推送」，仅留 IPv4 DHCP 首选 DNS 指本机，禁用备用 DNS。
+                <strong class="cbx-text-main block">飞牛 + AdGuardHome 共存 / 防停机断网</strong>
+                错开 <code class="font-mono text-[11px]">:53</code> 监听端口避免冲突；若担心飞牛停机/重启影响家人上网，建议先「单设备试水」（仅将一台测试设备 DNS/网关指到 <code class="font-mono text-[11px] tabular-nums">{{ manualGatewayIP }}</code>，随时可撤）。
               </div>
               <div class="p-2.5 rounded-lg border" style="border-color: var(--cbx-border-soft); background: var(--cbx-surface-card);">
-                <strong class="cbx-text-main block">爱快多 LAN IP</strong>
-                选与 CubeX 同网段的 LAN 接口，下一跳网关务必与该子网一致。
+                <strong class="cbx-text-main block">爱快多 LAN IP 两侧填写方向</strong>
+                「旁路由网关」填与 CubeX 同网段的<strong>爱快主 LAN IP</strong>；「爱快静态路由下一跳」填<strong>CubeX 本机 IP（<span class="font-mono tabular-nums">{{ manualGatewayIP }}</span>）</strong>，两侧切勿填反。
+              </div>
+              <div class="p-2.5 rounded-lg border" style="border-color: var(--cbx-border-soft); background: var(--cbx-surface-card);">
+                <strong class="cbx-text-main block">华硕梅林</strong>
+                静态路由「接口」选 LAN，关闭「LAN IPv6 DNS 推送」，仅留 IPv4 DHCP 首选 DNS 指本机，禁用备用 DNS。
               </div>
               <div class="p-2.5 rounded-lg border" style="border-color: var(--cbx-border-soft); background: var(--cbx-surface-card);">
                 <strong class="cbx-text-main block">LEDE / 小米</strong>
                 关闭 Turbo ACC / SFE 硬件分载；手机端关闭系统「私人 DNS」。
+              </div>
+            </div>
+
+            <div class="p-2.5 rounded-lg border space-y-2" style="border-color: var(--cbx-border-soft); background: var(--cbx-surface-card);">
+              <div class="text-[11px] font-bold cbx-text-main">一键复制排查命令（确认第一跳是否经过 {{ manualGatewayIP }}）</div>
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <div class="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-md border" style="border-color: var(--cbx-border-soft); background: var(--cbx-surface-sub);">
+                  <code class="text-[11px] font-mono cbx-text-main truncate">tracert -d 149.154.167.50</code>
+                  <button
+                    type="button"
+                    data-testid="copy-diag-win-btn"
+                    @click="copyDiagnosticCmd('tracert -d 149.154.167.50', 'Windows 路由追踪命令')"
+                    class="px-2 py-1 rounded border cbx-btn-ghost text-[11px] font-semibold cursor-pointer shrink-0"
+                  >复制</button>
+                </div>
+                <div class="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-md border" style="border-color: var(--cbx-border-soft); background: var(--cbx-surface-sub);">
+                  <code class="text-[11px] font-mono cbx-text-main truncate">ip route get 149.154.167.50</code>
+                  <button
+                    type="button"
+                    data-testid="copy-diag-linux-btn"
+                    @click="copyDiagnosticCmd('ip route get 149.154.167.50', 'Linux 路由查询命令')"
+                    class="px-2 py-1 rounded border cbx-btn-ghost text-[11px] font-semibold cursor-pointer shrink-0"
+                  >复制</button>
+                </div>
               </div>
             </div>
           </section>
@@ -240,6 +268,18 @@ async function copyManualBypassRoutes() {
   copyState.value = ok ? 'copied' : 'failed'
   copyStatusMsg.value = ok ? '已复制到剪贴板' : '复制受限，请手动选中表格'
   if (ok && app?.showToast) app.showToast('✅ 纯旁路静态路由与 Telegram 9 段清单已复制')
+  copyResetTimer = setTimeout(() => {
+    copyState.value = ''
+    copyStatusMsg.value = ''
+  }, 2200)
+}
+
+async function copyDiagnosticCmd(cmd, label) {
+  const ok = await copyTextToClipboard(cmd)
+  if (copyResetTimer) clearTimeout(copyResetTimer)
+  copyState.value = ok ? 'copied' : 'failed'
+  copyStatusMsg.value = ok ? `已复制 ${label}` : '复制受限，请手动选中命令'
+  if (ok && app?.showToast) app.showToast(`✅ 已复制：${cmd}`)
   copyResetTimer = setTimeout(() => {
     copyState.value = ''
     copyStatusMsg.value = ''

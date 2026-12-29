@@ -360,6 +360,7 @@ type Manager struct {
 	switchHook          func(schema.EngineType) (*SwitchResult, error)
 	onAllCoresDown      func(reason string)
 	onUpstreamStall     func(active schema.EngineType, detail string)
+	onCrashRecovered    func(from, to schema.EngineType, detail string)
 	onCoreLogLine       func(eng schema.EngineType, rawLine string)
 
 	diagLogOnce sync.Once
@@ -748,6 +749,13 @@ func (m *Manager) SetFaultCallbacks(onAllCoresDown func(reason string), onUpstre
 	m.cbMu.Lock()
 	m.onAllCoresDown = onAllCoresDown
 	m.onUpstreamStall = onUpstreamStall
+	m.cbMu.Unlock()
+}
+
+// SetCrashRecoveredCallback registers a non-blocking notification hook fired after supervisor auto-recovery.
+func (m *Manager) SetCrashRecoveredCallback(cb func(from, to schema.EngineType, detail string)) {
+	m.cbMu.Lock()
+	m.onCrashRecovered = cb
 	m.cbMu.Unlock()
 }
 
