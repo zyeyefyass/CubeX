@@ -66,14 +66,14 @@ TAG = get_tag()
 
 RELEASE_TITLE = f"CubeX {TAG}"
 
-RELEASE_BODY = f"""## CubeX {TAG} OpenWrt SSH 长脚本流式修复、纯标准库通用 Webhook 告警与抄作业卡加固
+RELEASE_BODY = f"""## CubeX {TAG} OpenWrt 同机 Macvlan 修复、纯 dnsmasq 故障切换与 TikTok 规则纠偏
 
-本次更新重点根治 OpenWrt Dropbear 命令长度上限导致开启 Telegram 9 段路由报 `String too long / EOF` 并误判为 Padavan 的问题（修复 Issue #32），新增零外部通讯平台依赖的纯标准库通用 HTTP POST JSON Webhook 告警并同步纳入 `.cubex-backup.json` 加密备份，同时加固异构主路由纯旁路「手动抄作业卡」排障说明；内置双核维持 `Mihomo v1.19.36` × `sing-box v1.14.11`，老用户可在控制台直接在线升级。
+本次更新整合社区 PR #34 修复 OpenWrt / iStoreOS 同机主路由部署 Docker Macvlan 时的隔离、回指判定与 DNS 回程问题（修复 Issue #33），将 OpenWrt 旁路 DNS 收敛为纯 `dnsmasq` 上游切换并平滑清理旧版 Option 6 残留以实现无感故障切换（修复 Issue #35），同时修正内置 TikTok 规则集误走港澳节点且不影响国内抖音直连；内置双核维持 `Mihomo v1.19.36` × `sing-box v1.14.11`，感谢社区贡献者 `@kanhuiji100`。
 
 ### 本版更新重点
-* **OpenWrt / 宿主 SSH 长脚本流式下发修复（修复 Issue #32）**：全部 6 处 OpenWrt 长脚本及超过 `4,096 B` 的宿主 SSH 命令统一改用 `sh -s` 配合 `StdinPipe()` 流式传输，彻底规避 Dropbear `9,000 B` 参数限制与提前退出 `EOF` 报错，并补齐末行换行、服务重启 `</dev/null` 隔离及超时回收防协程泄漏；保留 `uci` 探针，将空输出异常改为中性排障提示。
-* **纯标准库通用 Webhook 告警与加密备份同步**：零新增第三方依赖实现纯标准库通用 HTTP POST JSON 告警推送（不内置任何外部即时通讯平台模板），异步覆盖订阅连续失败、地区跨区逃生、磁盘自动清理与双核崩溃自愈四类事件，支持 HMAC-SHA256 签名、15 分钟冷却去重、最近 20 条本地记录、禁用重定向与连接层双重 SSRF 校验；纳入 `.cubex-backup.json` 备份并在脱敏导出/导入时保护本机真实密钥不被覆盖。
-* **异构主路由纯旁路「手动抄作业卡」加固**：补充飞牛与 AdGuardHome `:53` 端口共存及单设备试水方案、爱快双局域网两侧 IP 填写方向对照、兼容纯 HTTP 的一键复制排障命令（`tracert` / `ip route get`）以及 Telegram 9 段静态内置说明。
+* **OpenWrt / iStoreOS 同机主路由 Docker Macvlan 与 DNS 回程修复（合并 PR #34 · 修复 Issue #33）**：修正 `macvlan-shim` 网关隔离与 `198.18.0.0/15` 回指判定，补齐 DNS 回程 NAT 规则与卸载对称清理（`cubex_dns_hairpin_udp` / `cubex_dns_hairpin_tcp`）；候选 `SHIM_IP` 全冲突时显式报错并支持 `CUBEX_SHIM_IP` 覆盖，`nslookup` 探测兼容精简 BusyBox，失败时输出清理指引与旧离线镜像升级提示。
+* **OpenWrt 旁路 DNS 收敛为纯 `dnsmasq` 上游切换与故障无感切换（修复 Issue #35）**：默认不再改写 `dhcp.lan.dhcp_option`（Option 6），仅切换 `dnsmasq` 上游转发并自动重启刷新缓存；精准清除旧版写入的 `6,<CubeX IP>` 残留而不影响其他自定义 DHCP 选项，保留 `PreserveHostDHCP` 跳过逻辑，故障切换与恢复统一只改 `dnsmasq` 上游并自动换代旧版看门狗。
+* **内置 TikTok 规则纠偏防误伤国内抖音**：内置 `tiktok` 分流目标改为复用 AI 策略组（排除港澳与直连，纯港澳订阅安全回落防空组），且国内字节跳动规则优先匹配不误伤国内抖音。
 
 ---
 

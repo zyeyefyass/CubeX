@@ -217,7 +217,7 @@ var builtinBizRules = []bizRuleSpec{
 	{slug: "zoom", targetName: "Microsoft"},
 	{slug: "amazon", targetKind: bizTargetForeign},
 	{slug: "speedtest", targetKind: bizTargetForeign},
-	{slug: "tiktok", targetKind: bizTargetForeign},
+	{slug: "tiktok", targetKind: bizTargetAI},
 	{slug: "reddit", targetKind: bizTargetForeign},
 }
 

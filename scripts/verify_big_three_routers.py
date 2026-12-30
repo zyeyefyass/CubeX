@@ -97,6 +97,17 @@ def test_routeros():
         return False
 
 
+def istore_route_ok(lines, gateway):
+    """Check the actual next hop and, for a co-located container, its device."""
+    local = 'shim=macvlan-shim' in lines and f'target={gateway}' in lines
+    if local and 'iface=cubex_shim' not in lines:
+        return False
+    expected = ['198.18.0.0/15', 'via', gateway]
+    if local:
+        expected += ['dev', 'macvlan-shim']
+    return any(line.split()[:len(expected)] == expected for line in lines)
+
+
 def test_istoreos():
     if not ISTORE_HOST or not ISTORE_PASS or not CUBEX_GW_IP:
         print("[2/3] [SKIP] 未配置 CUBEX_TEST_ISTORE_HOST/PASS/GATEWAY_IP 隔离靶机变量，跳过 iStoreOS 验证。")
@@ -115,15 +126,22 @@ def test_istoreos():
         ssh = paramiko.SSHClient()
         ssh.set_missing_host_key_policy(paramiko.AutoAddPolicy())
         ssh.connect(ISTORE_HOST, 22, ISTORE_USER, ISTORE_PASS, timeout=5, look_for_keys=False, allow_agent=False)
-        cmd = "ip route show 198.18.0.0/15; uci -q get network.cubex_fakeip.target; uci -q get network.cubex_fakeip.netmask; uname -r"
+        cmd = (
+            'ip route show 198.18.0.0/15; '
+            'echo shim=$(uci -q get network.cubex_shim.device); '
+            'echo target=$(uci -q get network.cubex_shim_route.target); '
+            'echo iface=$(uci -q get network.cubex_fakeip.interface); uname -r'
+        )
         _, stdout, _ = ssh.exec_command(cmd, timeout=10)
         out = stdout.read().decode("utf-8", errors="replace").strip()
         lines = out.splitlines()
         print(f"  -> iStoreOS 路由与内核状态: {lines}")
-        has_route = any("198.18.0.0/15" in ln and CUBEX_GW_IP in ln for ln in lines)
-        if has_route:
-            print("  [PASS] iStoreOS UCI 静态回指与内核路由校验通过！")
+        if istore_route_ok(lines, CUBEX_GW_IP):
+            print("  [PASS] iStoreOS 回指路由校验通过！")
             return True
+        if 'shim=macvlan-shim' in lines and f'target={CUBEX_GW_IP}' in lines:
+            print("  [FAIL] 同机 Macvlan 回指应经 cubex_shim / macvlan-shim，跳过通用 LAN 注入。")
+            return False
         if READONLY_MODE:
             print("  [FAIL] iStoreOS 未检测到 198.18.0.0/15 回指路由 (只读模式不执行注入)。")
             return False

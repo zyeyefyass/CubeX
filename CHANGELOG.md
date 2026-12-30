@@ -4,6 +4,14 @@
 
 ---
 
+## [v10.3.5] - 2026-12-30
+### 本版更新重点
+* **OpenWrt / iStoreOS 同机主路由 Docker Macvlan 与 DNS 回程修复（合并 PR #34 · 修复 Issue #33）**：修正同机主路由部署 Docker Macvlan 容器时的 `macvlan-shim` 网关隔离与 `198.18.0.0/15` 回指判定，补齐 DNS 回程 NAT 放行与控制台卸载对称清理（`cubex_dns_hairpin_udp` / `cubex_dns_hairpin_tcp`）；`SHIM_IP` 候选段全冲突时改为显式报错并支持 `CUBEX_SHIM_IP` 手动覆盖，`nslookup` 哨兵探测兼容精简 BusyBox，失败时输出已建网络与清理指引。
+* **OpenWrt 旁路 DNS 收敛为纯 `dnsmasq` 上游切换与无感故障切换（修复 Issue #35）**：默认不再改写 `dhcp.lan.dhcp_option`（Option 6），仅切换 `dnsmasq` 上游转发并自动重启刷新缓存；升级时精准清理旧版写入的 `6,<CubeX IP>` 残留（不触碰自定义 DHCP 选项），保留 `PreserveHostDHCP` 跳过逻辑，故障切换与恢复统一只改 `dnsmasq` 上游，并自动识别换代旧版看门狗。
+* **内置 TikTok 规则纠偏防误伤国内抖音**：将内置 `tiktok` 分流目标调整为复用 AI 策略组（避开港澳节点与直连，纯港澳订阅安全回落防空组），并核验国内字节跳动规则优先匹配，不影响国内抖音直连访问。
+
+---
+
 ## [v10.3.4] - 2026-12-30
 ### 本版更新重点
 * **OpenWrt / 宿主 SSH 长脚本流式下发修复（修复 Issue #32）**：全面改用 `sh -s` 配合 `StdinPipe()` 流式传输全部 6 处 OpenWrt 长脚本及超长宿主 SSH 命令（`> 4,096 B` 自动切换），彻底解决开启 Telegram 9 段路由后触发 Dropbear 命令长度上限报 `String too long / EOF` 并误判为 Padavan 的问题；补齐脚本末尾换行、后台服务重启 `</dev/null` 隔离与超时强制回收防协程泄漏。

@@ -64,7 +64,7 @@ class TestV1030OpenWrtDnsmasqAndCleanup(unittest.TestCase):
         ow_txt = OW_DOCKER.read_text(encoding="utf-8")
         # Extract backup+apply snippet and restore snippet directly from source module
         m_apply = re.search(
-            r'(_DNSMASQ_BAK="\$\{OW_DATA_DIR\}/dnsmasq_orig\.cubex\.bak".*?/etc/init\.d/dnsmasq reload >/dev/null 2>&1 \|\| /etc/init\.d/dnsmasq restart >/dev/null 2>&1 \|\| true)',
+            r'(_DNSMASQ_BAK="\$\{OW_DATA_DIR\}/dnsmasq_orig\.cubex\.bak".*?/etc/init\.d/dnsmasq (?:restart|reload) >/dev/null 2>&1 \|\| /etc/init\.d/dnsmasq (?:reload|restart) >/dev/null 2>&1 \|\| true)',
             ow_txt,
             re.S,
         )

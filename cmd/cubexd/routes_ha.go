@@ -831,7 +831,7 @@ func (s *Server) handleSecurityRemediate(w http.ResponseWriter, r *http.Request)
 
 				} else if (cached != nil && cached.PlatformID == "openwrt") || hostCfg.PlatformType == "openwrt" {
 
-					result.RemediatedItems = append(result.RemediatedItems, "宿主底座联动自愈: OpenWrt 宿主静态回指路由 198.18.0.0/15、DHCP Option 6 与转发放行已同步加固！")
+					result.RemediatedItems = append(result.RemediatedItems, "宿主底座联动自愈: OpenWrt 宿主静态回指路由 198.18.0.0/15、dnsmasq 上游转发与转发放行已同步加固！")
 
 				} else {
 
@@ -1004,7 +1004,7 @@ func (s *Server) handleHostPreview(w http.ResponseWriter, r *http.Request) {
 		if cfg.PreserveHostDHCP {
 			items = append(items, "已开启「跳过修改主路由 DHCP」：不改动 dhcp.lan Option 6 与 dnsmasq 上游，仅加固 Flow Offloading 豁免与静态回指")
 		} else {
-			items = append(items, fmt.Sprintf("配置 dnsmasq 上游转发与 DHCP Option 6 指向 %s（跳过 127.0.0.1 环路），并豁免 nftables Flow Offloading 防断流", localIP))
+			items = append(items, fmt.Sprintf("仅切换 dnsmasq 上游转发指向 %s（跳过 127.0.0.1 环路，自动清理旧版 Option 6 残留并保留自定义 DHCP Option），并豁免 nftables Flow Offloading 防断流", localIP))
 		}
 		if cfg.ShouldRouteTelegramCIDRs() {
 			items = append(items, fmt.Sprintf("写入 %d 条 Telegram 官方裸 IP 段静态回指 (network.cubex_tg_*) 并按 name='lan' 同步配置 fw4 转发与 Flow Offload 豁免", len(schema.TelegramOfficialIPv4CIDRs)))
@@ -1465,7 +1465,7 @@ func (s *Server) handleROSCleanAndReapply(w http.ResponseWriter, r *http.Request
 		}
 		msg := "爱快 iKuai 原生联动完成：198.18.0.0/15 静态回指路由与 DHCP DNS 已校准生效。"
 		if platID == "openwrt" {
-			msg = "OpenWrt 原生联动完成：静态回指路由、防火墙放行与 DHCP Option 6 已校准生效。"
+			msg = "OpenWrt 原生联动完成：静态回指路由、防火墙放行与 dnsmasq 上游转发已校准生效（已保留自定义 DHCP Option）。"
 		} else if host.IsGenericRouterPlatform(platID) {
 			msg = "普通硬路由 / 小米 SSH 静态回指已完成：198.18.0.0/15 回指路由已生效（未修改 dnsmasq 与防火墙，不中断 WiFi）。"
 		}

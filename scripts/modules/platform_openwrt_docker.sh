@@ -98,7 +98,9 @@ run_platform_openwrt_docker() {
         MACVLAN_GW="$UPSTREAM_GW"
         msg "${GREEN}✅ [3/6 模式识别] 当前 OpenWrt 处于旁路由底座，上级物理主网关为: ${UPSTREAM_GW}${NC}"
     else
-        MACVLAN_GW="$ROUTER_IP"
+        # The host's parent address is isolated from its macvlan children.
+        # Select the sibling shim once its address is known.
+        MACVLAN_GW=""
         msg "${GREEN}✅ [3/6 模式识别] 当前 OpenWrt 处于主路由底座 (WAN 出口: ${DEF_ROUTE_DEV:-pppoe-wan})，主网关为: ${ROUTER_IP}${NC}"
     fi
 
@@ -128,9 +130,21 @@ run_platform_openwrt_docker() {
         fi
     fi
 
+    if ! command -v nslookup >/dev/null 2>&1; then
+        msg "${RED}❌ DNS 哨兵检查需要 nslookup，请先安装。${NC}" >&2
+        exit 1
+    fi
+    # Do not stop a running instance if a shared network prevents migration.
+    if docker network inspect "$NET_NAME" >/dev/null 2>&1; then
+        _ow_peers=$(docker network inspect -f '{{range .Containers}}{{println .Name}}{{end}}' "$NET_NAME")
+        if printf '%s\n' "$_ow_peers" | grep -vxF "$CONTAINER_NAME" | grep -q .; then
+            msg "${RED}❌ ${NET_NAME} 仍被其他容器使用，请先确认网络配置。${NC}" >&2
+            exit 1
+        fi
+    fi
     docker rm -f "$CONTAINER_NAME" >/dev/null 2>&1 || true
     if docker network inspect "$NET_NAME" >/dev/null 2>&1; then
-        docker network rm "$NET_NAME" >/dev/null 2>&1 || true
+        docker network rm "$NET_NAME" || exit 1
     fi
 
     CUBEX_IP=""
@@ -148,21 +162,39 @@ run_platform_openwrt_docker() {
         done
     fi
     [ -z "$CUBEX_IP" ] && CUBEX_IP="${IP_PREFIX}.11"
-    SHIM_IP="${IP_PREFIX}.228"
-    [ "$SHIM_IP" = "$CUBEX_IP" ] && SHIM_IP="${IP_PREFIX}.229"
+    SHIM_IP=""
+    if [ -n "${CUBEX_SHIM_IP:-}" ]; then
+        if [ "$(printf '%s\n' "$CUBEX_SHIM_IP" | cut -d. -f1-3)" != "$IP_PREFIX" ] ||
+           [ "$CUBEX_SHIM_IP" = "$CUBEX_IP" ] ||
+           [ "$CUBEX_SHIM_IP" = "$ROUTER_IP" ] ||
+           [ "$CUBEX_SHIM_IP" = "$UPSTREAM_GW" ]; then
+            msg "${RED}❌ 指定的 CUBEX_SHIM_IP=${CUBEX_SHIM_IP} 无效或与网关/容器 IP 冲突（需位于 ${IP_PREFIX}.0/24 且不等于 ${CUBEX_IP}/${ROUTER_IP}/${UPSTREAM_GW}）。${NC}" >&2
+            exit 1
+        fi
+        SHIM_IP="$CUBEX_SHIM_IP"
+    else
+        for _ow_shim in 228 229 230 231; do
+            _ow_shim_cand="${IP_PREFIX}.${_ow_shim}"
+            if [ "$_ow_shim_cand" != "$CUBEX_IP" ] && [ "$_ow_shim_cand" != "$ROUTER_IP" ] && [ "$_ow_shim_cand" != "$UPSTREAM_GW" ]; then
+                SHIM_IP="$_ow_shim_cand"
+                break
+            fi
+        done
+    fi
+    if [ -z "$SHIM_IP" ]; then
+        msg "${RED}❌ 候选 SHIM_IP (${IP_PREFIX}.228..231) 全部与当前网络地址冲突！请通过 CUBEX_SHIM_IP=${IP_PREFIX}.<空闲地址> 手动指定后重试。${NC}" >&2
+        exit 1
+    fi
+    MACVLAN_GW="${MACVLAN_GW:-$SHIM_IP}"
 
     msg "${GREEN}✅ [4/6 自动配赋] 分配 CubeX 独立物理 IP: ${CUBEX_IP} (Macvlan 网关: ${MACVLAN_GW})${NC}"
 
     msg "${CYAN}🔧 [5/6 网络编排] 准备 Macvlan 隔离网络 (${NET_NAME} 绑定 ${LAN_IF})...${NC}"
-    if docker network inspect "$NET_NAME" >/dev/null 2>&1; then
-        msg "${GREEN}   -> 检测到已存在 Macvlan 网络 (${NET_NAME})，自动复用现有网络配置${NC}"
-    else
-        docker network create -d macvlan \
-            --subnet="$SUBNET" \
-            --gateway="$MACVLAN_GW" \
-            -o parent="$LAN_IF" \
-            "$NET_NAME"
-    fi
+    docker network create -d macvlan \
+        --subnet="$SUBNET" \
+        --gateway="$MACVLAN_GW" \
+        -o parent="$LAN_IF" \
+        "$NET_NAME" || exit 1
 
     if ! ip link show macvlan-shim >/dev/null 2>&1; then
         ip link add macvlan-shim link "$LAN_IF" type macvlan mode bridge
@@ -306,20 +338,46 @@ RCEOF
         -e CUBEX_STORAGE_MODE=single_store \
         -e CUBEX_HOST_PLATFORM=openwrt \
         -e CUBEX_DEPLOY_METHOD=macvlan \
+        -e CUBEX_OPENWRT_ROUTER_IP="$ROUTER_IP" \
+        -e CUBEX_OPENWRT_SHIM_IP="$SHIM_IP" \
         -e CUBEX_NETWORK_MODE=macvlan \
         -e GOMEMLIMIT="${HOST_GOMEMLIMIT}" \
         -e GOGC="${HOST_GOGC}" \
         -v "${OW_DATA_DIR}:/app/store" \
         "$IMAGE"
 
-    sleep 2
-    docker exec "$CONTAINER_NAME" ip route add "${ROUTER_IP}/32" via "$SHIM_IP" dev eth0 2>/dev/null || true
+    # Also install the host route for older/offline images. Check DNS from
+    # the host before switching dnsmasq. A container loopback check cannot do this.
+    _ow_probe_dns_sentinel() {
+        nslookup -type=A health.cubex.local "$CUBEX_IP" 2>/dev/null | grep -Fq '127.0.20.26' || \
+        nslookup health.cubex.local "$CUBEX_IP" 2>/dev/null | grep -Fq '127.0.20.26'
+    }
+    if ! docker exec "$CONTAINER_NAME" grep -Fq 'CUBEX_OPENWRT_SHIM_IP' /app/entrypoint.sh 2>/dev/null &&
+       ! docker exec "$CONTAINER_NAME" grep -Fq 'CUBEX_OPENWRT_SHIM_IP' /entrypoint.sh 2>/dev/null; then
+        msg "${YELLOW}💡 提示: 检测到当前离线/旧版镜像入口脚本不包含同机 Macvlan 宿主 /32 自动恢复逻辑，本次已由安装器与 rc.local 代为注入；建议后续升级至最新镜像。${NC}"
+    fi
+    _ow_try=0
+    until docker exec "$CONTAINER_NAME" ip route replace "${ROUTER_IP}/32" via "$SHIM_IP" dev eth0 &&
+          _ow_probe_dns_sentinel; do
+        _ow_try=$((_ow_try + 1))
+        if [ "$_ow_try" -ge 15 ]; then
+            _ow_net_state="未创建"
+            docker network inspect "$NET_NAME" >/dev/null 2>&1 && _ow_net_state="已创建"
+            _ow_shim_state="未创建"
+            ip link show macvlan-shim >/dev/null 2>&1 && _ow_shim_state="已创建 (${SHIM_IP})"
+            msg "${RED}❌ 宿主到容器的回指路由或 DNS 哨兵检查失败，已中止切换 dnsmasq（未修改 DHCP）。${NC}" >&2
+            msg "${YELLOW}当前现场状态: 容器 ${CONTAINER_NAME} (${CUBEX_IP}) 已拉起 | Docker 网络 ${NET_NAME}: ${_ow_net_state} | macvlan-shim: ${_ow_shim_state}${NC}" >&2
+            msg "${YELLOW}清理指引: docker rm -f ${CONTAINER_NAME}; docker network rm ${NET_NAME}; ip link del macvlan-shim${NC}" >&2
+            exit 1
+        fi
+        sleep 1
+    done
 
     msg "${CYAN}⚡ [6/6 一键自愈] 正在下发 OpenWrt UCI 策略路由与防火墙加固...${NC}"
-    ip route replace 198.18.0.0/15 via "$CUBEX_IP" dev "$LAN_IF" 2>/dev/null || ip route replace 198.18.0.0/15 via "$CUBEX_IP" 2>/dev/null || true
+    ip route replace 198.18.0.0/15 via "$CUBEX_IP" dev macvlan-shim || exit 1
     uci -q delete network.cubex_fakeip || true
     uci set network.cubex_fakeip=route
-    uci set network.cubex_fakeip.interface='lan'
+    uci set network.cubex_fakeip.interface='cubex_shim'
     uci set network.cubex_fakeip.target='198.18.0.0'
     uci set network.cubex_fakeip.netmask='255.254.0.0'
     uci set network.cubex_fakeip.gateway="$CUBEX_IP"
@@ -364,14 +422,14 @@ RCEOF
     uci -q delete dhcp.@dnsmasq[0].server 2>/dev/null || true
     uci add_list dhcp.@dnsmasq[0].server="${CUBEX_IP}"
     uci set dhcp.@dnsmasq[0].noresolv='1'
+    # Smoothly migrate legacy CubeX Option 6 residue without touching user's custom DHCP options
     for _ow_opt in $(uci -q get dhcp.lan.dhcp_option 2>/dev/null); do
-        case "$_ow_opt" in
-            6,*) uci -q del_list dhcp.lan.dhcp_option="$_ow_opt" ;;
-        esac
+        if [ "$_ow_opt" = "6,${CUBEX_IP}" ]; then
+            uci -q del_list dhcp.lan.dhcp_option="$_ow_opt" 2>/dev/null || true
+        fi
     done
-    uci add_list dhcp.lan.dhcp_option="6,${CUBEX_IP}"
     uci commit dhcp
-    /etc/init.d/dnsmasq reload >/dev/null 2>&1 || /etc/init.d/dnsmasq restart >/dev/null 2>&1 || true
+    /etc/init.d/dnsmasq restart >/dev/null 2>&1 || /etc/init.d/dnsmasq reload >/dev/null 2>&1 || true
 
     uci set dhcp.lan.dns_service='0' 2>/dev/null || true
     uci -q delete dhcp.lan.dns 2>/dev/null || true
@@ -430,7 +488,23 @@ RCEOF
     uci set firewall.cubex_dns_redir_tcp.proto='tcp'
     uci set firewall.cubex_dns_redir_tcp.target='DNAT'
     uci set firewall.cubex_dns_redir_tcp.enabled='1'
-    uci commit firewall 2>/dev/null || true
+
+    # The shim is in the LAN zone. Exempt the resolver itself and keep replies
+    # to redirected clients on the router's conntrack path.
+    for _ow_proto in udp tcp; do
+        uci set "firewall.cubex_dns_redir_${_ow_proto}.src_ip=!${CUBEX_IP}"
+        _ow_nat="firewall.cubex_dns_hairpin_${_ow_proto}"
+        uci -q delete "$_ow_nat" || true
+        uci set "$_ow_nat=nat"
+        uci set "$_ow_nat.name=CubeX-DNS-Hairpin-${_ow_proto}"
+        uci set "$_ow_nat.src=lan"
+        uci set "$_ow_nat.src_ip=$SUBNET"
+        uci set "$_ow_nat.dest_ip=$CUBEX_IP"
+        uci set "$_ow_nat.dest_port=53"
+        uci set "$_ow_nat.proto=$_ow_proto"
+        uci set "$_ow_nat.target=MASQUERADE"
+    done
+    uci commit firewall || exit 1
 
     if [ "$(uci -q get firewall.@defaults[0].flow_offloading)" = "1" ] || [ "$(uci -q get firewall.@defaults[0].flow_offloading_hw)" = "1" ]; then
         mkdir -p /etc/nftables.d 2>/dev/null || true
@@ -450,10 +524,10 @@ NFT_EOF
 
     cat << EOF > /usr/bin/cubex-watchdog.sh
 #!/bin/sh
+# CubeX OpenWrt Docker (macvlan-shim)
 CUBEX_IP="${CUBEX_IP}"
 CUBEX_PORT="${OW_PORT}"
 BACKUP_DNS="223.5.5.5"
-CONTAINER_NAME="${CONTAINER_NAME}"
 EOF
     cat << 'EOF' >> /usr/bin/cubex-watchdog.sh
 
@@ -479,43 +553,41 @@ _wd_probe_http() {
 
 while true; do
     _wd_alive=0
-    if _wd_probe_http "http://${CUBEX_IP}:${CUBEX_PORT}/api/health" || \
-       docker exec "${CONTAINER_NAME}" sh -c 'if command -v curl >/dev/null 2>&1; then curl -fsS --connect-timeout 1 -m 1 http://127.0.0.1:'"${CUBEX_PORT}"'/api/health >/dev/null 2>&1; elif command -v wget >/dev/null 2>&1; then wget -q -T 1 -O - http://127.0.0.1:'"${CUBEX_PORT}"'/api/health >/dev/null 2>&1; else exit 1; fi' >/dev/null 2>&1; then
+    if _wd_probe_http "http://${CUBEX_IP}:${CUBEX_PORT}/api/v1/health/dataplane"; then
         _wd_alive=1
     fi
 
     _wd_route=$(ip route show 198.18.0.0/15 2>/dev/null || true)
-    _wd_opts=$(uci -q get dhcp.lan.dhcp_option 2>/dev/null || true)
+    _wd_srv=$(uci -q get dhcp.@dnsmasq[0].server 2>/dev/null || true)
     _wd_redir=$(uci -q get firewall.cubex_dns_redir_udp.enabled 2>/dev/null || true)
     [ -z "$_wd_redir" ] && _wd_redir="1"
 
     if [ "$_wd_alive" -eq 1 ]; then
         _need_restore=0
-        case "$_wd_route" in
-            *"via ${CUBEX_IP}"*) ;;
+        case "$_wd_route " in
+            "198.18.0.0/15 via ${CUBEX_IP} dev macvlan-shim "*) ;;
             *) _need_restore=1 ;;
         esac
-        case " $_wd_opts " in
-            *" 6,${CUBEX_IP} "*) ;;
+        case " $_wd_srv " in
+            *" ${CUBEX_IP} "*) ;;
             *) _need_restore=1 ;;
         esac
         [ "$_wd_redir" = "0" ] && _need_restore=1
 
         if [ "$_need_restore" -eq 1 ]; then
-            logger -t cubex-watchdog "🛡️ CubeX Gateway revived! Restoring Fake-IP route and DNS to ${CUBEX_IP}"
+            logger -t cubex-watchdog "🛡️ CubeX Gateway revived! Restoring Fake-IP route and dnsmasq upstream to ${CUBEX_IP}"
             ip route del 198.18.0.0/16 2>/dev/null || true
             ip route del 198.19.0.0/16 2>/dev/null || true
-            ip route replace 198.18.0.0/15 via "${CUBEX_IP}" 2>/dev/null || true
+            if ! ip route replace 198.18.0.0/15 via "${CUBEX_IP}" dev macvlan-shim; then
+                sleep 2
+                continue
+            fi
             if command -v conntrack >/dev/null 2>&1; then
                 for _w_ct in 198.18.0.0/15 198.18.0.0/16 198.19.0.0/16; do
                     conntrack -D -d "$_w_ct" >/dev/null 2>&1 || true
                     conntrack -D -s "$_w_ct" >/dev/null 2>&1 || true
                 done
             fi
-            for _opt in $_wd_opts; do
-                case "$_opt" in 6,*) uci -q del_list dhcp.lan.dhcp_option="$_opt" || true ;; esac
-            done
-            uci add_list dhcp.lan.dhcp_option="6,${CUBEX_IP}"
             uci -q delete dhcp.@dnsmasq[0].server 2>/dev/null || true
             uci add_list dhcp.@dnsmasq[0].server="${CUBEX_IP}"
             uci set dhcp.@dnsmasq[0].noresolv='1'
@@ -523,7 +595,7 @@ while true; do
             uci set firewall.cubex_dns_redir_tcp.enabled='1' 2>/dev/null || true
             uci commit dhcp 2>/dev/null || true
             uci commit firewall 2>/dev/null || true
-            /etc/init.d/dnsmasq reload >/dev/null 2>&1 || true
+            /etc/init.d/dnsmasq restart >/dev/null 2>&1 || /etc/init.d/dnsmasq reload >/dev/null 2>&1 || true
             /etc/init.d/firewall reload >/dev/null 2>&1 || true
         fi
     else
@@ -532,13 +604,13 @@ while true; do
             *blackhole*) ;;
             *) _need_failover=1 ;;
         esac
-        case " $_wd_opts " in
-            *" 6,${CUBEX_IP} "*) _need_failover=1 ;;
+        case " $_wd_srv " in
+            *" ${CUBEX_IP} "*) _need_failover=1 ;;
         esac
         [ "$_wd_redir" != "0" ] && _need_failover=1
 
         if [ "$_need_failover" -eq 1 ]; then
-            logger -t cubex-watchdog "🚨 CubeX Gateway DOWN! 0-second failover: cutting Fake-IP route and switching to ${BACKUP_DNS}"
+            logger -t cubex-watchdog "🚨 CubeX Gateway DOWN! 0-second failover: cutting Fake-IP route and switching dnsmasq to ${BACKUP_DNS}"
             ip route del 198.18.0.0/16 2>/dev/null || true
             ip route del 198.19.0.0/16 2>/dev/null || true
             ip route replace blackhole 198.18.0.0/15 2>/dev/null || true
@@ -548,10 +620,6 @@ while true; do
                     conntrack -D -s "$_w_ct" >/dev/null 2>&1 || true
                 done
             fi
-            for _opt in $_wd_opts; do
-                case "$_opt" in 6,*) uci -q del_list dhcp.lan.dhcp_option="$_opt" || true ;; esac
-            done
-            uci add_list dhcp.lan.dhcp_option="6,${BACKUP_DNS}"
             uci -q delete dhcp.@dnsmasq[0].server 2>/dev/null || true
             uci add_list dhcp.@dnsmasq[0].server="${BACKUP_DNS}"
             uci set dhcp.@dnsmasq[0].noresolv='0'
@@ -559,7 +627,7 @@ while true; do
             uci set firewall.cubex_dns_redir_tcp.enabled='0' 2>/dev/null || true
             uci commit dhcp 2>/dev/null || true
             uci commit firewall 2>/dev/null || true
-            /etc/init.d/dnsmasq reload >/dev/null 2>&1 || true
+            /etc/init.d/dnsmasq restart >/dev/null 2>&1 || /etc/init.d/dnsmasq reload >/dev/null 2>&1 || true
             /etc/init.d/firewall reload >/dev/null 2>&1 || true
         fi
     fi
@@ -633,7 +701,7 @@ fi
 rm -f /etc/nftables.d/10-cubex-offload-exempt.nft /etc/nftables.d/15-cubex-tg-exempt.nft 2>/dev/null || true
 if command -v uci >/dev/null 2>&1; then
     _FW_CHG=0
-    for _fk in cubex_bypass cubex_fakeip_hairpin cubex_dnat cubex_hairpin cubex_dns_redir_udp cubex_dns_redir_tcp cubex_tproxy; do
+    for _fk in cubex_bypass cubex_fakeip_hairpin cubex_dnat cubex_hairpin cubex_dns_redir_udp cubex_dns_redir_tcp cubex_dns_hairpin_udp cubex_dns_hairpin_tcp cubex_tproxy; do
         if uci -q get "firewall.${_fk}" >/dev/null 2>&1; then
             uci -q delete "firewall.${_fk}" || true
             _FW_CHG=1
@@ -714,12 +782,15 @@ if command -v uci >/dev/null 2>&1; then
         done < "$_DNSMASQ_BAK"
         rm -f "$_DNSMASQ_BAK" 2>/dev/null || true
     else
+        _OLD_CBX_IP=$(uci -q get network.cubex_fakeip.gateway 2>/dev/null || uci -q get firewall.cubex_dnat.dest_ip 2>/dev/null || true)
         uci -q del_list dhcp.@dnsmasq[0].rebind_domain='198.18.0.0/15' 2>/dev/null || true
         uci -q delete dhcp.@dnsmasq[0].server 2>/dev/null || true
         uci set dhcp.@dnsmasq[0].noresolv='0' 2>/dev/null || true
-        for _opt in $(uci -q get dhcp.lan.dhcp_option 2>/dev/null); do
-            case "$_opt" in 6,*) uci -q del_list dhcp.lan.dhcp_option="$_opt" || true ;; esac
-        done
+        if [ -n "$_OLD_CBX_IP" ]; then
+            for _opt in $(uci -q get dhcp.lan.dhcp_option 2>/dev/null); do
+                [ "$_opt" = "6,${_OLD_CBX_IP}" ] && uci -q del_list dhcp.lan.dhcp_option="$_opt" || true
+            done
+        fi
     fi
     uci commit dhcp >/dev/null 2>&1 || true
     /etc/init.d/dnsmasq reload >/dev/null 2>&1 || true
@@ -789,6 +860,6 @@ EOF
     msg "${GREEN}👉 主路由 OpenWrt 网关管理: http://${ROUTER_IP}${NC}"
     msg "${GREEN}👉 干净卸载器已落盘      : sh ${OW_DATA_DIR}/uninstall.sh [--purge]${NC}"
     msg "${YELLOW}💡 提示: 进入 CubeX 控制台联动主路由时，【宿主/主路由 IP】填写 OpenWrt IP (${ROUTER_IP})，切勿误填 CubeX 自身 IP (${CUBEX_IP})！${NC}"
-    msg "${GREEN}🛡️ 全屋设备无需任何手动设置，已自动继承透明代理、去广告与0秒逃生！${NC}"
+    msg "${YELLOW}请从另一台 LAN 设备验证面板与 DNS。Hyper-V 需允许 LAN 虚拟网卡使用容器 MAC（MAC 地址欺骗）。${NC}"
     msg "${GREEN}========================================================================${NC}"
 }
