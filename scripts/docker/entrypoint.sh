@@ -217,6 +217,12 @@ if [ -z "${GODEBUG:-}" ]; then
     export GODEBUG="madvdontneed=1"
 fi
 
+# Docker restores the network gateway on restart, but not the host /32.
+if [ "${CUBEX_HOST_PLATFORM:-}" = openwrt ] && [ "${CUBEX_NETWORK_MODE:-}" = macvlan ] &&
+   [ -n "${CUBEX_OPENWRT_ROUTER_IP:-}" ] && [ -n "${CUBEX_OPENWRT_SHIM_IP:-}" ]; then
+    ip route replace "${CUBEX_OPENWRT_ROUTER_IP}/32" via "$CUBEX_OPENWRT_SHIM_IP" dev eth0
+fi
+
 # 3. Enable IP Forwarding and NAT Masquerade for Gateway / Secondary Router Mode
 sysctl -w net.ipv4.ip_forward=1 >/dev/null 2>&1 || ( [ -w /proc/sys/net/ipv4/ip_forward ] && echo 1 > /proc/sys/net/ipv4/ip_forward 2>/dev/null ) || true
 sysctl -w net.ipv6.conf.all.forwarding=1 >/dev/null 2>&1 || true

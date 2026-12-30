@@ -537,6 +537,54 @@ fi
 // ─────────────────────────────────────────────────────────────────────────────
 // Three Core One-Click Healing Implementations (三大一键配置自愈与巡检)
 // ─────────────────────────────────────────────────────────────────────────────
+// Only use the installer-managed shim for its own container. An unrelated
+// macvlan device must not redirect traffic intended for a separate LAN host.
+const openWrtFakeIPRoute = `
+CUBEX_IP="%[1]s"
+route_iface=lan
+if [ "$(uci -q get network.cubex_shim.device)" = macvlan-shim ] &&
+   [ "$(uci -q get network.cubex_shim_route.target)" = "$CUBEX_IP" ]; then
+    route_iface=cubex_shim
+fi
+`
+
+const inspectFakeIPRoute = openWrtFakeIPRoute + `
+route=$(ip route show 198.18.0.0/15 2>/dev/null)
+if [ "$route_iface" = cubex_shim ]; then
+    case "$route " in
+        "198.18.0.0/15 via $CUBEX_IP dev macvlan-shim "*)
+            [ "$(uci -q get network.cubex_fakeip.interface)" = cubex_shim ] &&
+            [ "$(uci -q get network.cubex_fakeip.gateway)" = "$CUBEX_IP" ] && echo ROUTE_OK || echo ROUTE_MISSING ;;
+        *) echo ROUTE_MISSING ;;
+    esac
+elif echo "$route " | grep -Fq "via $CUBEX_IP " || [ "$(uci -q get network.cubex_fakeip.gateway)" = "$CUBEX_IP" ]; then
+    echo ROUTE_OK
+else
+    echo ROUTE_MISSING
+fi
+`
+
+const applyFakeIPRoute = openWrtFakeIPRoute + `
+if [ "$route_iface" = cubex_shim ]; then
+    ip link set macvlan-shim up
+    ip route replace "$CUBEX_IP/32" dev macvlan-shim
+    ip route replace 198.18.0.0/15 via "$CUBEX_IP" dev macvlan-shim
+else
+    ip route replace 198.18.0.0/15 via "$CUBEX_IP" 2>/dev/null || true
+fi
+uci -q delete network.cubex_fakeip || true
+uci set network.cubex_fakeip=route
+uci set network.cubex_fakeip.interface="$route_iface"
+uci set network.cubex_fakeip.target='198.18.0.0'
+uci set network.cubex_fakeip.netmask='255.254.0.0'
+uci set network.cubex_fakeip.gateway="$CUBEX_IP"
+if [ "$route_iface" = cubex_shim ]; then
+    uci set network.cubex_shim_route.interface='cubex_shim'
+    uci set network.cubex_shim_route.netmask='255.255.255.255'
+fi
+uci commit network
+`
+
 // InspectRouting checks if 198.18.0.0/15 static route and DHCP Option 6 are configured on OpenWrt.
 func (c *Client) InspectRouting(cubexIP string) (hasRoute bool, hasDNS bool, details string, err error) {
 	cubexIP = strings.TrimSpace(cubexIP)
@@ -544,12 +592,7 @@ func (c *Client) InspectRouting(cubexIP string) (hasRoute bool, hasDNS bool, det
 	if cubexIP == "" || parsedIP == nil || parsedIP.To4() == nil || parsedIP.IsLoopback() {
 		return false, false, "", fmt.Errorf("invalid cubexIP: %q", cubexIP)
 	}
-	script := fmt.Sprintf(`
-if ip route show 198.18.0.0/15 2>/dev/null | grep -q "%[1]s" || uci -q get network.cubex_fakeip.gateway 2>/dev/null | grep -q "%[1]s"; then
-    echo "ROUTE_OK"
-else
-    echo "ROUTE_MISSING"
-fi
+	script := fmt.Sprintf(inspectFakeIPRoute+`
 if uci -q get dhcp.lan.dhcp_option 2>/dev/null | grep -q "6,%[1]s"; then
     echo "DNS_OK"
 else
@@ -601,6 +644,10 @@ func (c *Client) ApplyBypass(cubexIP string) ([]string, error) {
 	if cubexIP == "" || parsedIP == nil || parsedIP.To4() == nil || parsedIP.IsLoopback() {
 		return nil, fmt.Errorf("invalid cubexIP: %q", cubexIP)
 	}
+	return c.applyBypassScript(cubexIP, c.buildBypassScript(cubexIP))
+}
+
+func (c *Client) buildBypassScript(cubexIP string) string {
 	dhcpInjectScript := fmt.Sprintf(`# 2. DHCP Option 6 (DNS) Injection to point directly to CubeX (Safe non-blocking clean)
 for opt in $(uci -q get dhcp.lan.dhcp_option 2>/dev/null); do
     case "$opt" in
@@ -633,34 +680,21 @@ uci commit dhcp
 		dhcpInjectScript = "# 2. PreserveHostDHCP enabled: skip modifying dhcp.lan.dhcp_option / dnsmasq"
 		watchdogUpDHCP = "            # PreserveHostDHCP enabled: route-only restore"
 		watchdogDownDHCP = "            # PreserveHostDHCP enabled: route-only escape"
+	} else {
+		watchdogUpDHCP += "\n            set_local_dns_redirects 1"
+		watchdogDownDHCP += "\n            set_local_dns_redirects 0"
 	}
 
 	tgApplyScript, tgWatchdogUp, tgWatchdogDown := buildOpenWrtTelegramRouteSnippets(cubexIP, c.cfg.ShouldRouteTelegramCIDRs())
+	// The installer watchdog has neither route-only mode nor the optional CIDR hooks.
+	keepInstallerWatchdog := !c.cfg.PreserveHostDHCP && !c.cfg.ShouldRouteTelegramCIDRs()
 
 	script := fmt.Sprintf(`set -e
 if ! command -v uci >/dev/null 2>&1; then
     echo "CUBEX_ERR_NO_UCI: 目标系统缺少 uci 命令，可能不是标准 OpenWrt / iStoreOS / ImmortalWrt 固件（例如老毛子 Padavan 或原厂闭源系统）" >&2
     exit 127
 fi
-ip route replace 198.18.0.0/15 via %[1]s 2>/dev/null || true
-if ip link show macvlan-shim >/dev/null 2>&1; then
-    ip link set macvlan-shim up 2>/dev/null || true
-    ip route replace %[1]s/32 dev macvlan-shim 2>/dev/null || true
-fi
-uci -q delete network.cubex_fakeip || true
-uci set network.cubex_fakeip=route
-uci set network.cubex_fakeip.interface='lan'
-uci set network.cubex_fakeip.target='198.18.0.0'
-uci set network.cubex_fakeip.netmask='255.254.0.0'
-uci set network.cubex_fakeip.gateway='%[1]s'
-if ip link show macvlan-shim >/dev/null 2>&1; then
-    uci -q delete network.cubex_shim_route || true
-    uci set network.cubex_shim_route=route
-    uci set network.cubex_shim_route.interface='cubex_shim'
-    uci set network.cubex_shim_route.target='%[1]s'
-    uci set network.cubex_shim_route.netmask='255.255.255.255'
-fi
-uci commit network
+`+applyFakeIPRoute+`
 %[5]s
 uci -q delete firewall.cubex_dnat || true
 uci set firewall.cubex_dnat=redirect
@@ -710,12 +744,31 @@ if [ -f /etc/config/mwan3 ]; then
     /usr/sbin/mwan3 restart </dev/null >/dev/null 2>&1 || true
 fi
 %[2]s
+# The Docker installer also manages DNS redirect failover and custom panel ports.
+if [ "$route_iface" = cubex_shim ] && [ "%[8]t" = true ] &&
+   [ -x /usr/bin/cubex-watchdog.sh ] &&
+   grep -Fxq '# CubeX OpenWrt Docker (macvlan-shim)' /usr/bin/cubex-watchdog.sh &&
+   grep -Fxq 'CUBEX_IP="%[1]s"' /usr/bin/cubex-watchdog.sh; then
+    /etc/init.d/cubex-watchdog enable </dev/null >/dev/null 2>&1
+    /etc/init.d/cubex-watchdog restart </dev/null >/dev/null 2>&1
+    exit 0
+fi
 cat << 'EOF' > /usr/bin/cubex-watchdog.sh
 #!/bin/sh
-CUBEX_IP="%[1]s"
+`+openWrtFakeIPRoute+`
 BACKUP_DNS="223.5.5.5"
 SENTINEL_DOMAIN="health.cubex.local"
 SENTINEL_IP="127.0.20.26"
+set_local_dns_redirects() {
+    [ "$route_iface" = cubex_shim ] || return 0
+    for proto in udp tcp; do
+        section="firewall.cubex_dns_redir_$proto"
+        [ "$(uci -q get "$section.dest_ip")" = "$CUBEX_IP" ] || continue
+        uci set "$section.enabled=$1"
+    done
+    uci commit firewall
+    /etc/init.d/firewall reload </dev/null >/dev/null 2>&1
+}
 probe_dataplane() {
     if ! wget -q -T 2 -O - "http://${CUBEX_IP}:2026/api/v1/health/dataplane" 2>/dev/null | grep -q '"healthy":true'; then
         return 1
@@ -736,7 +789,14 @@ while true; do
         ok_streak=$((ok_streak + 1))
         if [ "$is_down" -eq 1 ] && [ "$ok_streak" -ge 3 ]; then
             logger -t cubex-watchdog "🛡️ CubeX dataplane & DNS sentinel revived! Restoring Fake-IP route to ${CUBEX_IP}"
-            ip route replace 198.18.0.0/15 via "${CUBEX_IP}" 2>/dev/null || true
+            if [ "$route_iface" = cubex_shim ]; then
+                if ! ip route replace 198.18.0.0/15 via "$CUBEX_IP" dev macvlan-shim; then
+                    sleep 2
+                    continue
+                fi
+            else
+                ip route replace 198.18.0.0/15 via "$CUBEX_IP" 2>/dev/null || true
+            fi
 %[6]s
 %[3]s
             is_down=0
@@ -773,8 +833,11 @@ EOF
 chmod +x /etc/init.d/cubex-watchdog
 /etc/init.d/cubex-watchdog enable </dev/null >/dev/null 2>&1 || true
 /etc/init.d/cubex-watchdog restart </dev/null >/dev/null 2>&1 || true
-`, cubexIP, dhcpInjectScript, watchdogUpDHCP, watchdogDownDHCP, tgApplyScript, tgWatchdogUp, tgWatchdogDown)
+`, cubexIP, dhcpInjectScript, watchdogUpDHCP, watchdogDownDHCP, tgApplyScript, tgWatchdogUp, tgWatchdogDown, keepInstallerWatchdog)
+	return script
+}
 
+func (c *Client) applyBypassScript(cubexIP, script string) ([]string, error) {
 	out, err := c.runSSHCommand(script)
 	if err != nil {
 		lowOut := strings.TrimSpace(out)
@@ -789,13 +852,13 @@ chmod +x /etc/init.d/cubex-watchdog
 
 	if c.cfg.PreserveHostDHCP {
 		return []string{
-			fmt.Sprintf("✓ [OpenWrt] 已在 UCI network 写入 Fake-IP 回指路由: 198.18.0.0/15 via %s (dev lan)", cubexIP),
+			fmt.Sprintf("✓ [OpenWrt] 已在 UCI network 写入 Fake-IP 回指路由: 198.18.0.0/15 via %s", cubexIP),
 			"✓ [OpenWrt] 已启用「跳过主路由 DHCP 修改」：保留主路由原生 Option 6 与 dnsmasq 设置",
 			fmt.Sprintf("✓ [OpenWrt] 已植入仅回指逃生看门狗 (/usr/bin/cubex-watchdog.sh -> %s)", cubexIP),
 		}, nil
 	}
 	logs := []string{
-		fmt.Sprintf("✓ [OpenWrt] 已在 UCI network 写入 Fake-IP 回指路由: 198.18.0.0/15 via %s (dev lan)", cubexIP),
+		fmt.Sprintf("✓ [OpenWrt] 已在 UCI network 写入 Fake-IP 回指路由: 198.18.0.0/15 via %s", cubexIP),
 		fmt.Sprintf("✓ [OpenWrt] 已在 UCI dhcp 注入 DHCP Option 6: 全局 DNS 引导至 %s", cubexIP),
 		"✓ [OpenWrt] 重载 network 与 dnsmasq 守护进程，客户端无感平滑切换",
 		fmt.Sprintf("✓ [OpenWrt] 已植入毫秒级逃生看门狗 (/usr/bin/cubex-watchdog.sh ➔ %s 宕机自动回退 223.5.5.5)", cubexIP),
