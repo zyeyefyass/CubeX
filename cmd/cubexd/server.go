@@ -753,6 +753,7 @@ func NewServer(dir string, listenAddr string) (*Server, error) {
 						if srv.draining.Load() {
 							return
 						}
+						srv.reconcileWhitelistMACDrift()
 						if hostMgr.IsIKuaiOrOpenWrtConfigured() {
 							if logs, err := hostMgr.SyncHostBypass(); err == nil && len(logs) > 0 {
 								for _, l := range logs {

@@ -4,6 +4,15 @@
 
 ---
 
+## [v10.3.7] - 2027-01-01
+### 本版更新重点
+* **按设备白名单代理双核双层对称重构（`NewDevicesDefaultDirect`）**：启用后仅显式放行设备（`proxy` / `media` / 非 `DIRECT` 节点）进入分流与代理规则，其余及新入网设备一律兜底直连；`sing-box v1.14.13` 在 DNS 与路由双层实施源 IP 反向隔离，`Mihomo v1.19.36` 通过反向匹配（单台 `NOT,((SRC-IP-CIDR,...))`、多台 `NOT,((OR,(...)))`）配合反向池与直连 DNS 保底，且白名单守门严格优先于全局出站模式（`global` 仅对白名单内设备生效）。
+* **OpenWrt `dnsmasq` / Macvlan 转发器自动豁免防共享缓存断网**：`sing-box` DNS 层白名单隔离自动豁免 `127.0.0.0/8`、`::1/128`、默认网关、`CUBEX_OPENWRT_SHIM_IP`、`CUBEX_OPENWRT_ROUTER_IP` 与配置宿主 IP，结合 `reverse_mapping` 与 `default_domain_resolver=dns-direct`，确保共享缓存转发拓扑下非白名单设备依然正常直连不断网。
+* **黑/白无损可逆切换与 0 台全员直连保底**：移除同步链路中对未知设备自动补写 `bypass` 脏数据的逻辑，黑/白名单互切 100% 保留原有设备策略；0 台白名单时双核关闭 Fake-IP 并安全回落直连（保留 `cubex-probe-slot` 与基础直连，严禁空选择器），控制台高亮告警并提供一键加入本机按钮。
+* **MAC 漂移 30 秒防抖、随身导出剥离与全链路诚实归因**：仅对已授权白名单 MAC 监控 IPv4 变更（忽略空/`-` 占位 IP，强制 30 秒冷却防抖刷新，无 `ip -6 neigh`）；随身同源导出彻底清空 `FamilyScenes` 与 `ForwarderExemptIPs`；`GetDevices()` 在白名单模式下对未授权设备诚实返回未代理状态，排障反查（支持可选来源设备 IP）、会话录制与连接日志统一补充 `whitelist_default_direct` / `白名单兜底直连` 归因。
+
+---
+
 ## [v10.3.6] - 2027-01-01
 ### 本版更新重点
 * **双核对齐官方纯净 `sing-box v1.14.13`（修复 `CVE-2026-161951`）**：三架构内置 `sing-box` 升级至官方纯净 `v1.14.13`（`Mihomo` 维持 `v1.19.36`，不含任何 `v1.15` 实验字段），修复尾点域名（如 `example.com.`）绕过路由与广告规则的问题；同步核验双核 `/connections` `chains` 字段同序并统一共享解析函数。

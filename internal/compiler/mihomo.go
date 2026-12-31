@@ -91,6 +91,9 @@ func BuildMihomoWithSlot(ir *schema.ConfigIR, slot *SlotCompileOptions) ([]byte,
 	}
 	isDirectPassthrough := ir.Meta.ProxyPaused || ir.Meta.ProxyMode == schema.ModeDirect
 	isGlobalMode := !isDirectPassthrough && ir.Meta.ProxyMode == schema.ModeGlobal
+	whitelistActive := IsDeviceWhitelistActive(ir) && !isDirectPassthrough
+	whitelistCIDRs := CollectWhitelistDeviceCIDRs(ir)
+	whitelistEmpty := whitelistActive && len(whitelistCIDRs) == 0
 	// 专家补丁：即使处于全局代理模式 (ModeGlobal)，Mihomo 也必须维持 mode: rule 保证规则引擎完全生效，
 	// 严禁输出 mode: global 导致内核跳过 rules 段引发局域网失联或 DNS/节点自环死锁。
 	effectiveMihomoMode := proxyMode
@@ -563,8 +566,8 @@ func BuildMihomoWithSlot(ir *schema.ConfigIR, slot *SlotCompileOptions) ([]byte,
 		"direct-nameserver": directDNSList,
 	}
 
-	if isDirectPassthrough {
-		// 安全直通暂停模式：保持 53 端口在线并关闭 Fake-IP，直接由直连 DNS 返回真实公网 IP
+	if isDirectPassthrough || whitelistEmpty {
+		// 安全直通暂停或 0 台白名单模式：保持 53 端口在线并关闭 Fake-IP，直接由直连 DNS 返回真实公网 IP
 		dnsMap["enhanced-mode"] = "normal"
 		dnsMap["nameserver"] = directDNSList
 		dnsMap["respect-rules"] = false
@@ -2010,16 +2013,18 @@ func BuildMihomoWithSlot(ir *schema.ConfigIR, slot *SlotCompileOptions) ([]byte,
 		}
 	}
 
-	// 0. User Custom Overrides (Strict Priority: Reject > ForceProxyDomains > ForceDirectDomains)
-	if ir.UserOverrides != nil {
-		// 0a. Force Reject (Block ads & telemetry)
-		for _, d := range ir.UserOverrides.ForceRejectDomains {
-			d = strings.TrimSpace(d)
-			if d != "" {
-				rulesList = append(rulesList, fmt.Sprintf("DOMAIN-SUFFIX,%s,REJECT", d))
+	appendUserOverrideRules := func() {
+		if ir.UserOverrides == nil {
+			return
+		}
+		if len(ir.UserOverrides.ForceRejectDomains) > 0 {
+			for _, d := range ir.UserOverrides.ForceRejectDomains {
+				d = strings.TrimSpace(d)
+				if d != "" {
+					rulesList = append(rulesList, fmt.Sprintf("DOMAIN-SUFFIX,%s,REJECT", d))
+				}
 			}
 		}
-		// 0b. Force Proxy (Tunnel proxy, overrides ForceDirectDomains)
 		if len(dnsPolicy.ForceProxyDomains) > 0 {
 			proxyTarget := foreignGroup
 			if !hasProxyPath || proxyTarget == "" || !validTargets[proxyTarget] {
@@ -2029,10 +2034,40 @@ func BuildMihomoWithSlot(ir *schema.ConfigIR, slot *SlotCompileOptions) ([]byte,
 				rulesList = append(rulesList, fmt.Sprintf("DOMAIN-SUFFIX,%s,%s", d, proxyTarget))
 			}
 		}
-		// 0c. Force Direct (Domestic bypass & physical line-speed direct, excluding domains overridden by ForceProxyDomains)
 		for _, d := range dnsPolicy.ForceDirectDomains {
 			rulesList = append(rulesList, fmt.Sprintf("DOMAIN-SUFFIX,%s,DIRECT", d))
 		}
+	}
+
+	appendInfraDirect := func() {
+		rulesList = append(rulesList,
+			"AND,((NETWORK,UDP),(DST-PORT,123)),DIRECT",
+			"DST-PORT,123,DIRECT",
+			"IP-CIDR,10.0.0.0/8,DIRECT,no-resolve",
+			"IP-CIDR,172.16.0.0/12,DIRECT,no-resolve",
+			"IP-CIDR,192.168.0.0/16,DIRECT,no-resolve",
+			"IP-CIDR,127.0.0.0/8,DIRECT,no-resolve",
+			"IP-CIDR,169.254.0.0/16,DIRECT,no-resolve",
+			"DOMAIN-SUFFIX,pool.ntp.org,DIRECT",
+			"DOMAIN-SUFFIX,time.windows.com,DIRECT",
+			"DOMAIN-SUFFIX,time.apple.com,DIRECT",
+			"DOMAIN-SUFFIX,time.google.com,DIRECT",
+			"DOMAIN-SUFFIX,ntp.aliyun.com,DIRECT",
+			"DOMAIN-SUFFIX,ntp.tencent.com,DIRECT",
+			"DOMAIN-SUFFIX,mikrotik.com,DIRECT",
+		)
+		if net.IPv6 {
+			rulesList = append(rulesList,
+				"IP-CIDR6,fc00::/7,DIRECT,no-resolve",
+				"IP-CIDR6,fe80::/10,DIRECT,no-resolve",
+				"IP-CIDR6,::1/128,DIRECT,no-resolve",
+			)
+		}
+	}
+
+	// 0. User Custom Overrides (non-whitelist mode keeps legacy placement; whitelist mode places them after the source-IP guard)
+	if !whitelistActive {
+		appendUserOverrideRules()
 	}
 
 	// 0.5 Domestic & Overseas DNS IP-CIDR routing rules (prevents bypass/timeout when respect-rules=true)
@@ -2109,6 +2144,27 @@ func BuildMihomoWithSlot(ir *schema.ConfigIR, slot *SlotCompileOptions) ([]byte,
 		}
 	}
 
+	if whitelistActive {
+		appendInfraDirect()
+		if whitelistEmpty {
+			rulesList = append(rulesList, "MATCH,DIRECT")
+			rulesList = filterMihomoRulesForActiveProviders(rulesList, ruleProviders)
+			optEmpty, _ := OptimizeMihomoRules(rulesList)
+			prunedEmpty := pruneUnusedMihomoRuleProviders(ruleProviders, dnsMap, optEmpty)
+			if len(prunedEmpty) == 0 {
+				delete(cfg, "rule-providers")
+			} else {
+				cfg["rule-providers"] = prunedEmpty
+			}
+			cfg["rules"] = optEmpty
+			return yaml.Marshal(cfg)
+		}
+		if guardRule := BuildMihomoWhitelistGuardRule(whitelistCIDRs); guardRule != "" {
+			rulesList = append(rulesList, guardRule)
+		}
+		appendUserOverrideRules()
+	}
+
 	if isGlobalMode {
 		// 全局出站模式（保留 mode: rule 防跳过 rules）：仅豁免直连/办公设备、局域网、NTP、引导 DNS、DDNS 与代理节点自身防自环，其余全量经 globalTarget 出站
 		for _, dev := range ir.DevicePolicies {
@@ -2119,28 +2175,8 @@ func BuildMihomoWithSlot(ir *schema.ConfigIR, slot *SlotCompileOptions) ([]byte,
 				rulesList = append(rulesList, fmt.Sprintf("SRC-IP-CIDR,%s,DIRECT", cidr))
 			}
 		}
-		rulesList = append(rulesList,
-			"AND,((NETWORK,UDP),(DST-PORT,123)),DIRECT",
-			"DST-PORT,123,DIRECT",
-			"IP-CIDR,10.0.0.0/8,DIRECT,no-resolve",
-			"IP-CIDR,172.16.0.0/12,DIRECT,no-resolve",
-			"IP-CIDR,192.168.0.0/16,DIRECT,no-resolve",
-			"IP-CIDR,127.0.0.0/8,DIRECT,no-resolve",
-			"IP-CIDR,169.254.0.0/16,DIRECT,no-resolve",
-			"DOMAIN-SUFFIX,pool.ntp.org,DIRECT",
-			"DOMAIN-SUFFIX,time.windows.com,DIRECT",
-			"DOMAIN-SUFFIX,time.apple.com,DIRECT",
-			"DOMAIN-SUFFIX,time.google.com,DIRECT",
-			"DOMAIN-SUFFIX,ntp.aliyun.com,DIRECT",
-			"DOMAIN-SUFFIX,ntp.tencent.com,DIRECT",
-			"DOMAIN-SUFFIX,mikrotik.com,DIRECT",
-		)
-		if net.IPv6 {
-			rulesList = append(rulesList,
-				"IP-CIDR6,fc00::/7,DIRECT,no-resolve",
-				"IP-CIDR6,fe80::/10,DIRECT,no-resolve",
-				"IP-CIDR6,::1/128,DIRECT,no-resolve",
-			)
+		if !whitelistActive {
+			appendInfraDirect()
 		}
 		seenSelfHost := make(map[string]struct{}, len(preNodeDomains)+len(preNodeIPs))
 		for _, nd := range preNodeDomains {

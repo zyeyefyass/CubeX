@@ -236,6 +236,7 @@
                           <span class="text-white truncate max-w-[220px]">{{ conn.host || conn.destination_ip }}</span>
                           <span class="cbx-term-muted">→</span>
                           <span class="cbx-term-ok truncate max-w-[140px]">{{ conn.leaf_node || (conn.chains && conn.chains.length ? conn.chains[0] : 'DIRECT') }}</span>
+                          <span v-if="conn.whitelist_direct" class="text-[11px] px-1.5 py-0.2 rounded bg-amber-500/20 text-amber-300 border border-amber-400/30 shrink-0">白名单兜底直连</span>
                         </div>
                         <div class="flex items-center gap-2 shrink-0 cbx-term-muted tabular-nums">
                           <span>↓ {{ formatBytes(conn.download_bytes) }}</span>

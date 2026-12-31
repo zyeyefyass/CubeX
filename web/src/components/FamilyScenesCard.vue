@@ -82,16 +82,59 @@
           </label>
         </div>
 
-        <label class="pt-2.5 border-t flex items-center justify-between gap-2 text-xs cursor-pointer select-none" style="border-color: var(--cbx-border-soft);">
-          <span class="cbx-text-sub">新接入未知设备默认直连（按需勾选）</span>
-          <input
-            type="checkbox"
-            class="rounded cursor-pointer"
-            :checked="scenes.new_devices_default_direct"
-            :disabled="saving"
-            @change="toggleField('new_devices_default_direct', $event.target.checked)"
-          />
-        </label>
+        <div class="pt-2.5 border-t space-y-2" style="border-color: var(--cbx-border-soft);">
+          <label class="flex items-center justify-between gap-2 text-xs cursor-pointer select-none">
+            <span class="cbx-text-sub font-medium">按设备白名单代理（新设备默认直连）</span>
+            <input
+              type="checkbox"
+              data-testid="whitelist-mode-toggle"
+              class="rounded cursor-pointer"
+              :checked="scenes.new_devices_default_direct"
+              :disabled="saving"
+              @change="toggleField('new_devices_default_direct', $event.target.checked)"
+            />
+          </label>
+          <div v-if="scenes.new_devices_default_direct" class="space-y-1.5 text-[11px]" data-testid="whitelist-status-panel">
+            <div class="flex items-center justify-between gap-2 flex-wrap">
+              <span class="font-mono tabular-nums cbx-text-main font-semibold">白名单已放行 {{ whitelistSummary.allowed_count }} 台</span>
+              <span class="cbx-text-muted">黑/白切换保留既有策略</span>
+            </div>
+            <div
+              v-if="whitelistSummary.allowed_count === 0"
+              role="alert"
+              class="p-2 rounded-lg border cbx-badge-warn space-y-1.5"
+              data-testid="whitelist-empty-alert"
+            >
+              <div>当前无已放行设备（0 台），所有设备将全员直连保底。</div>
+              <button
+                v-if="whitelistSummary.caller_ip"
+                type="button"
+                data-testid="whitelist-add-caller-btn"
+                :disabled="saving"
+                @click="addCallerToWhitelist"
+                class="px-2.5 py-1 rounded-md cbx-btn-primary text-[11px] font-semibold cursor-pointer tabular-nums"
+              >
+                把本机加入白名单 ({{ whitelistSummary.caller_ip }})
+              </button>
+            </div>
+            <div v-else-if="whitelistSummary.caller_ip && !whitelistSummary.caller_whitelisted" class="flex items-center justify-between gap-2 flex-wrap">
+              <span class="cbx-text-muted font-mono tabular-nums">本机 {{ whitelistSummary.caller_ip }} 尚未加入白名单</span>
+              <button
+                type="button"
+                :disabled="saving"
+                @click="addCallerToWhitelist"
+                class="px-2 py-0.5 rounded cbx-btn-ghost border text-[11px] font-semibold cursor-pointer"
+              >
+                加入本机
+              </button>
+            </div>
+            <div class="cbx-text-muted leading-snug">
+              建议在主路由为白名单设备绑定 DHCP 静态租约与固定 IPv6；
+              <span v-if="whitelistSummary.openwrt_forwarder_mode">OpenWrt dnsmasq 转发模式下已自动豁免转发源 IP 防共享缓存断网。</span>
+              <span v-else>未勾选设备默认兜底直连。</span>
+            </div>
+          </div>
+        </div>
       </div>
 
       <!-- 2. NAS 刮削与 PT 纯直连锁死 -->
@@ -309,6 +352,16 @@ const cubexLocal = reactive({
   fallback_note: '',
 })
 
+const whitelistSummary = reactive({
+  active: false,
+  allowed_count: 0,
+  caller_ip: '',
+  caller_mac: '',
+  caller_whitelisted: false,
+  openwrt_forwarder_mode: false,
+  dns_exempt_count: 0,
+})
+
 const cubexLocalTip = computed(() => {
   if (cubexLocal.running && cubexLocal.bound_ip) {
     return `免查 IP 访问已就绪（mDNS + 内置 DNS 双通道 -> ${cubexLocal.bound_ip}），点击复制`
@@ -334,7 +387,37 @@ async function fetchFamilyScenes() {
     }
     if (data.single_device_guide) Object.assign(guide, data.single_device_guide)
     if (data.cubex_local) Object.assign(cubexLocal, data.cubex_local)
+    if (data.whitelist_summary) Object.assign(whitelistSummary, data.whitelist_summary)
   } catch (_) {}
+}
+
+async function addCallerToWhitelist() {
+  if (!whitelistSummary.caller_ip) return
+  saving.value = true
+  try {
+    const res = await apiFetch('/api/v1/host/router/clients/toggle', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        ip: whitelistSummary.caller_ip,
+        mac: whitelistSummary.caller_mac || '',
+        enable: true,
+        mode: 'proxy',
+      }),
+    })
+    const data = await res.json().catch(() => ({}))
+    if (!res.ok || data?.status === 'error') {
+      emit('notify', { message: data?.error || '加入白名单失败', isError: true })
+      return
+    }
+    emit('notify', { message: `已将本机 (${whitelistSummary.caller_ip}) 加入代理白名单`, isError: false })
+    emit('updated')
+    await fetchFamilyScenes()
+  } catch (e) {
+    emit('notify', { message: '加入白名单异常: ' + e.message, isError: true })
+  } finally {
+    saving.value = false
+  }
 }
 
 async function toggleField(field, val) {

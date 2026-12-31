@@ -648,6 +648,7 @@ type formattedConnection struct {
 	DurationSec     int64     `json:"duration_sec"`
 	IsOverridden    bool      `json:"is_overridden"`
 	OverridePolicy  string    `json:"override_policy"` // DIRECT, PROXIES, REJECT, NONE
+	WhitelistDirect bool      `json:"whitelist_direct,omitempty"`
 }
 
 func (s *Server) handleTelemetryConnectionsTree(w http.ResponseWriter, r *http.Request) {
@@ -773,6 +774,7 @@ func (s *Server) handleTelemetryConnectionsTree(w http.ResponseWriter, r *http.R
 			DurationSec:     durSec,
 			IsOverridden:    isOver,
 			OverridePolicy:  overPolicy,
+			WhitelistDirect: s.isSrcBlockedByWhitelist(c.SrcIP) && strings.EqualFold(c.TopGroup, "DIRECT"),
 		})
 	}
 

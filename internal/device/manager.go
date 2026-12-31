@@ -85,6 +85,79 @@ type Manager struct {
 	hostClientFetcher func() []HostRouterDevice
 	cachedHostClients []HostRouterDevice
 	hostCacheAt       time.Time
+	whitelistMode     bool
+	lastDriftAt       time.Time
+}
+
+// SetWhitelistMode updates whether NewDevicesDefaultDirect (strict whitelist) mode is active.
+func (m *Manager) SetWhitelistMode(enabled bool) {
+	if m == nil {
+		return
+	}
+	m.mu.Lock()
+	m.whitelistMode = enabled
+	m.mu.Unlock()
+}
+
+// isEffectiveProxied computes honest proxy status under blacklist vs strict whitelist mode.
+func isEffectiveProxied(mode, boundNode string, bypassAdblock, whitelistMode bool) bool {
+	if bypassAdblock {
+		return false
+	}
+	switch strings.ToLower(strings.TrimSpace(mode)) {
+	case "proxy", "media":
+		return true
+	case "node":
+		return !strings.EqualFold(strings.TrimSpace(boundNode), "DIRECT")
+	case "rule", "":
+		return !whitelistMode
+	default:
+		return false
+	}
+}
+
+// DetectWhitelistMACDrift checks whether any explicitly whitelisted MAC changed its IPv4 address.
+// Enforces a 30s cooldown debounce and ignores empty/"-" IPs to prevent ARP-churn reload storms.
+func (m *Manager) DetectWhitelistMACDrift(devices []Device, now time.Time) (bool, string) {
+	if m == nil || len(devices) == 0 {
+		return false, ""
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if !m.whitelistMode {
+		return false, ""
+	}
+	if !m.lastDriftAt.IsZero() && now.Sub(m.lastDriftAt) < 30*time.Second {
+		return false, ""
+	}
+	var drifted []string
+	for _, d := range devices {
+		mac := strings.ToUpper(strings.TrimSpace(d.MAC))
+		ip := strings.TrimSpace(d.IP)
+		if mac == "" || mac == "-" || ip == "" || ip == "-" || net.ParseIP(ip) == nil {
+			continue
+		}
+		pol, ok := m.store.Policies[mac]
+		if !ok {
+			continue
+		}
+		if strings.EqualFold(strings.TrimSpace(pol.SceneTag), "office") || !isEffectiveProxied(pol.Mode, pol.BoundNode, pol.BypassAdblock, true) {
+			continue
+		}
+		oldIP := strings.TrimSpace(pol.LastIP)
+		if oldIP == "" || oldIP == "-" || oldIP == ip {
+			continue
+		}
+		pol.LastIP = ip
+		m.store.Policies[mac] = pol
+		drifted = append(drifted, fmt.Sprintf("%s %s->%s", mac, oldIP, ip))
+	}
+	if len(drifted) == 0 {
+		return false, ""
+	}
+	m.lastDriftAt = now
+	_ = m.saveStoreLocked()
+	return true, strings.Join(drifted, ", ")
 }
 
 // SetHostClientFetcher registers a companion-router LAN/VLAN client fetcher (cached for 20s under mutex).
@@ -762,7 +835,7 @@ func (m *Manager) GetDevices() []Device {
 				d.Mode = "direct"
 			}
 		} else {
-			d.IsProxied = (d.Mode == "proxy" || d.Mode == "rule" || d.Mode == "node" || d.Mode == "media")
+			d.IsProxied = isEffectiveProxied(d.Mode, d.BoundNode, d.BypassAdblock, m.whitelistMode)
 		}
 		d.IsMedia = (d.Mode == "media")
 
@@ -802,7 +875,7 @@ func (m *Manager) GetDevices() []Device {
 							dev.IP = pol.LastIP
 						}
 					}
-					dev.IsProxied = (dev.Mode == "proxy" || dev.Mode == "rule" || dev.Mode == "node" || dev.Mode == "media")
+					dev.IsProxied = isEffectiveProxied(dev.Mode, dev.BoundNode, dev.BypassAdblock, m.whitelistMode)
 					dev.IsMedia = (dev.Mode == "media")
 					result = append(result, dev)
 				}
@@ -838,7 +911,7 @@ func (m *Manager) GetDevices() []Device {
 							dev.IP = pol.LastIP
 						}
 					}
-					dev.IsProxied = (dev.Mode == "proxy" || dev.Mode == "rule" || dev.Mode == "node" || dev.Mode == "media")
+					dev.IsProxied = isEffectiveProxied(dev.Mode, dev.BoundNode, dev.BypassAdblock, m.whitelistMode)
 					dev.IsMedia = (dev.Mode == "media")
 					result = append(result, dev)
 				}
@@ -867,7 +940,7 @@ func (m *Manager) GetDevices() []Device {
 				IsCustom:      isCustom,
 				Online:        false,
 				LastSeen:      now,
-				IsProxied:     pol.Mode == "proxy" || pol.Mode == "rule" || pol.Mode == "node" || pol.Mode == "media",
+				IsProxied:     isEffectiveProxied(pol.Mode, pol.BoundNode, pol.BypassAdblock || strings.EqualFold(pol.SceneTag, "office"), m.whitelistMode),
 				IsMedia:       pol.Mode == "media",
 			})
 		}

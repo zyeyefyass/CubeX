@@ -71,8 +71,18 @@
             v-model="targetInput"
             @keyup.enter="runTrace"
             type="text"
-            placeholder="输入域名、网址或 IP，例如 api.github.com 或 home.duckdns.org"
-            class="flex-1 h-10 px-3.5 rounded-xl text-xs font-mono border focus:outline-none"
+            aria-label="要反查的域名或 IP"
+            placeholder="输入域名、网址或 IP，例如 api.github.com"
+            class="flex-1 h-10 px-3.5 rounded-xl text-xs font-mono border focus:outline-none min-w-0"
+            style="border-color: var(--cbx-border); background: var(--cbx-surface-sub);"
+          />
+          <input
+            v-model="sourceIPInput"
+            @keyup.enter="runTrace"
+            type="text"
+            aria-label="可选来源设备 IP"
+            placeholder="来源设备 IP (可选)"
+            class="sm:w-40 h-10 px-3 rounded-xl text-xs font-mono border focus:outline-none shrink-0 tabular-nums"
             style="border-color: var(--cbx-border); background: var(--cbx-surface-sub);"
           />
           <button
@@ -326,6 +336,7 @@
                   <div class="flex items-center gap-1.5 flex-wrap">
                     <span class="font-mono font-bold cbx-text-main break-all">{{ d.domain }}</span>
                     <span v-if="d.purpose" class="text-[11px] px-1.5 py-0.5 rounded cbx-badge-info border shrink-0">{{ d.purpose }}</span>
+                    <span v-if="d.whitelist_direct" class="text-[11px] px-1.5 py-0.5 rounded cbx-badge-warn border shrink-0">{{ d.attribution || '白名单兜底直连' }}</span>
                     <span v-if="d.risk_split" class="text-[11px] px-1.5 py-0.5 rounded cbx-badge-danger border font-bold shrink-0">跨出口分裂</span>
                   </div>
                   <div class="text-[11px] font-mono cbx-text-muted tabular-nums truncate">
@@ -374,6 +385,7 @@ const app = inject('cubexApp')
 const dialogRef = ref(null)
 const activeTab = ref('lookup')
 const targetInput = ref('')
+const sourceIPInput = ref('')
 const traceLoading = ref(false)
 const traceError = ref('')
 const traceResult = ref(null)
@@ -427,6 +439,7 @@ function sourceLabel(src) {
     user_override: '用户强制覆写',
     custom_rule: '自定义规则',
     builtin_ddns: '内置 DDNS 直连',
+    whitelist_default_direct: '白名单兜底直连',
     mode_direct: '临时直通/直连模式',
     mode_global: '全局出站模式',
     core_ruleset: '内核内置规则集',
@@ -620,9 +633,13 @@ async function runTrace() {
   traceLoading.value = true
   traceError.value = ''
   try {
+    const payload = { target: t }
+    if (sourceIPInput.value.trim()) {
+      payload.source_ip = sourceIPInput.value.trim()
+    }
     const res = await apiFetch('/api/v1/rules/trace', {
       method: 'POST',
-      json: { target: t },
+      json: payload,
       timeoutMs: 6000,
     })
     const data = await res.json()

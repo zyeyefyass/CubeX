@@ -15,7 +15,7 @@
 <a href="#"><img src="https://img.shields.io/badge/断网保底-秒级自动切回原网-7B2CBF?style=for-the-badge&logo=shield" alt="Fail-Open" /></a>
 <a href="#"><img src="https://img.shields.io/badge/双核切换-Mihomo_%C3%97_sing--box-0077B6?style=for-the-badge&logo=go" alt="Dual-Core" /></a>
 <a href="#"><img src="https://img.shields.io/badge/一键体检-网络故障秒查清-10B981?style=for-the-badge&logo=checkmarx" alt="Doctor" /></a>
-<a href="https://github.com/zyeyefyass/CubeX/releases/latest"><img src="https://img.shields.io/badge/Version-v10.3.6-007AFF?style=for-the-badge&logo=github" alt="Version" /></a>
+<a href="https://github.com/zyeyefyass/CubeX/releases/latest"><img src="https://img.shields.io/badge/Version-v10.3.7-007AFF?style=for-the-badge&logo=github" alt="Version" /></a>
 
 </p>
 
@@ -378,6 +378,7 @@ curl -fsSL https://gh-proxy.com/https://raw.githubusercontent.com/zyeyefyass/Cub
 >
 > | 这次升级了什么？ | 小白也能看懂的真实体验 |
 > | :--- | :--- |
+> | **按设备白名单代理双核重构、转发器自动豁免与全链路诚实归因（v10.3.7）** | 正式落地 `NewDevicesDefaultDirect` 按设备白名单双核双层对称重构（维持 `Mihomo v1.19.36` × `sing-box v1.14.13`）：仅显式勾选设备走代理，新入网及未授权设备默认兜底直连且优先于 `global` 全局模式；`sing-box` DNS 层自动豁免回环、默认网关、`CUBEX_OPENWRT_SHIM_IP` 与宿主 IP 防止 OpenWrt `dnsmasq` 共享缓存断网，`Mihomo` 经反向匹配与反向池保底；黑/白切换零脏数据 100% 可逆、0 台白名单安全回落直连并高亮一键加本机、支持 MAC 漂移 30 秒防抖、随身导出彻底剥离家庭白名单，并在设备列表/反查/会话/日志全链路诚实标注「白名单兜底直连」 |
 > | **纯净 `sing-box v1.14.13`、零容器会话排错台、真实 `VmRSS` 拆解、链式出口快检与 Ed25519 验签（v10.3.6）** | 内置升级官方纯净 `sing-box v1.14.13` × `Mihomo v1.19.36` 修复尾点域名绕过漏洞（`CVE-2026-161951`）；新增零容器 30 秒 / 60 秒终端会话录制排错台，自动标红跨出口风控分裂并提供带公共后缀保护的一键取后缀纠偏；概览页拆解展示 `cubexd` 与活跃内核真实 `VmRSS` 内存，连接日志支持二级折叠视图；链式代理支持一键测试落地连通性与出口地区；发布校验文件 `SHA256SUMS` 内嵌纯 Go 标准库 Ed25519 签章，面板在线升级强制防篡改验签 |
 > | **OpenWrt 同机 Macvlan 修复、纯 `dnsmasq` 故障切换与 TikTok 规则纠偏（v10.3.5）** | 整合社区 PR #34 彻底修复 OpenWrt / iStoreOS 同机主路由部署 Docker Macvlan 的隔离与 DNS 回程问题（修复 Issue #33），支持 `CUBEX_SHIM_IP` 冲突覆盖与卸载对称清理；旁路 DNS 收敛为纯 `dnsmasq` 上游切换并精准清除旧版 Option 6 残留，故障切换自动刷新缓存且自动换代旧看门狗（修复 Issue #35）；内置 TikTok 规则复用 AI 策略组不再误走港澳节点，且国内抖音直连不受影响 |
 > | **OpenWrt / 宿主 SSH 流式下发修复、纯标准库通用 Webhook 告警与抄作业卡加固（v10.3.4）** | 修复 OpenWrt Dropbear `9,000 B` 命令长度限制导致开启 Telegram 9 段路由报 `String too long / EOF` 并误判 Padavan 的问题（修复 Issue #32），全部长脚本统一改为 `sh -s` + `StdinPipe()` 流式执行并做好超时回收；新增纯 Go 标准库通用 HTTP POST JSON Webhook 告警（覆盖订阅失败、跨区逃生、磁盘瘦身、崩溃自愈，支持签名校验与防重定向/SSRF，零外部通讯平台模板），并同步接入 `.cubex-backup.json` 加密备份；加固异构主路由纯旁路「手动抄作业卡」排障指引 |

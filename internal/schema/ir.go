@@ -114,8 +114,9 @@ type NetworkConfig struct {
 	AllowLAN        bool   `json:"allow_lan" yaml:"allow_lan"`
 	IPv6            bool   `json:"ipv6" yaml:"ipv6"`
 	QUICPolicy      string `json:"quic_policy" yaml:"quic_policy"` // smart (default) / block / direct
-	RouteAllTraffic bool   `json:"route_all_traffic,omitempty" yaml:"route_all_traffic,omitempty"` // false (default): Fake-IP convergence (198.18.0.0/15) - zeroes NAS STUN/PT conflicts; true: traditional 0.0.0.0/0
-	LocalLANIP      string `json:"local_lan_ip,omitempty" yaml:"local_lan_ip,omitempty"`           // dynamic LAN IPv4 for cubex.local hosts/mDNS binding
+	RouteAllTraffic    bool     `json:"route_all_traffic,omitempty" yaml:"route_all_traffic,omitempty"` // false (default): Fake-IP convergence (198.18.0.0/15) - zeroes NAS STUN/PT conflicts; true: traditional 0.0.0.0/0
+	LocalLANIP         string   `json:"local_lan_ip,omitempty" yaml:"local_lan_ip,omitempty"`           // dynamic LAN IPv4 for cubex.local hosts/mDNS binding
+	ForwarderExemptIPs []string `json:"-" yaml:"-"`                                                     // runtime-only OpenWrt/dnsmasq/SHIM forwarder source IPs (never persisted)
 }
 
 type DNSConfig struct {
@@ -1102,6 +1103,7 @@ func (ir *ConfigIR) Clone() *ConfigIR {
 
 	cp.Rules = append([]Rule(nil), ir.Rules...)
 	cp.DevicePolicies = append([]DevicePolicy(nil), ir.DevicePolicies...)
+	cp.Network.ForwarderExemptIPs = append([]string(nil), ir.Network.ForwarderExemptIPs...)
 	cp.Profiles = append([]Profile(nil), ir.Profiles...)
 	cp.AdBlockWhitelist = append([]string(nil), ir.AdBlockWhitelist...)
 	cp.DNSRewrites = append([]DNSRewriteRule(nil), ir.DNSRewrites...)

@@ -331,7 +331,8 @@ func (s *Server) handleRulesTrace(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req struct {
-		Target string `json:"target"`
+		Target   string `json:"target"`
+		SourceIP string `json:"source_ip,omitempty"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		w.WriteHeader(http.StatusBadRequest)
@@ -342,6 +343,12 @@ func (s *Server) handleRulesTrace(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		w.WriteHeader(http.StatusBadRequest)
 		sendJSON(w, map[string]any{"ok": false, "error": err.Error()})
+		return
+	}
+	traceSrcIP := strings.TrimSpace(req.SourceIP)
+	if traceSrcIP != "" && net.ParseIP(traceSrcIP) == nil {
+		w.WriteHeader(http.StatusBadRequest)
+		sendJSON(w, map[string]any{"ok": false, "error": "来源设备 IP 格式无效"})
 		return
 	}
 
@@ -383,6 +390,29 @@ func (s *Server) handleRulesTrace(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if ir != nil {
+		wlActive := compiler.IsDeviceWhitelistActive(ir)
+		wlCIDRs := compiler.CollectWhitelistDeviceCIDRs(ir)
+		srcBlockedByWhitelist := false
+		if wlActive && !(ir.Meta.ProxyPaused || ir.Meta.ProxyMode == schema.ModeDirect) {
+			if len(wlCIDRs) == 0 {
+				srcBlockedByWhitelist = true
+			} else if traceSrcIP != "" {
+				parsedSrc := net.ParseIP(traceSrcIP)
+				if parsedSrc != nil && !parsedSrc.IsLoopback() {
+					allowed := false
+					for _, c := range wlCIDRs {
+						if _, n, pErr := net.ParseCIDR(c); pErr == nil && n.Contains(parsedSrc) {
+							allowed = true
+							break
+						}
+					}
+					if !allowed {
+						srcBlockedByWhitelist = true
+					}
+				}
+			}
+		}
+
 		if ir.Meta.ProxyPaused || ir.Meta.ProxyMode == schema.ModeDirect {
 			dnsMode = "real-ip"
 			fakeIPReason = "当前处于直通模式，关闭 Fake-IP"
@@ -390,6 +420,25 @@ func (s *Server) handleRulesTrace(w http.ResponseWriter, r *http.Request) {
 			matchedRule = "MODE,DIRECT"
 			outbound = "DIRECT"
 			explanation = "当前处于临时直通/直连模式，所有请求直接返回真实 IP 并直连出站。"
+		} else if srcBlockedByWhitelist {
+			matchSource = "whitelist_default_direct"
+			outbound = "DIRECT"
+			if len(wlCIDRs) == 0 {
+				dnsMode = "real-ip"
+				fakeIPReason = "白名单模式已开启但当前无已放行设备（0 台），关闭 Fake-IP"
+				matchedRule = "WHITELIST,EMPTY_DIRECT"
+				explanation = "白名单模式生效中：当前未放行任何设备（0 台），全部流量将全员直连保底。"
+			} else {
+				matchedRule = "WHITELIST,DEFAULT_DIRECT"
+				explanation = "白名单模式生效中：该设备未加入代理白名单，实际流量将兜底直连（不会走下列规则集）。"
+				if strings.EqualFold(activeEngine, string(schema.EngineSingbox)) {
+					dnsMode = "real-ip"
+					fakeIPReason = "sing-box 白名单隔离：非白名单设备直连解析真实 IP（若经 dnsmasq 共享缓存仍靠反向池不断网）"
+				} else {
+					dnsMode = "fake-ip"
+					fakeIPReason = "Mihomo 白名单兜底：依赖反向池与 direct-nameserver 还原域名后直连出网"
+				}
+			}
 		} else {
 			var ov schema.UserOverrideRules
 			if ir.UserOverrides != nil {
@@ -590,6 +639,7 @@ func (s *Server) handleRulesTrace(w http.ResponseWriter, r *http.Request) {
 	sendJSON(w, map[string]any{
 		"ok":                  true,
 		"target":              target,
+		"source_ip":           traceSrcIP,
 		"is_ip":               isIP,
 		"active_engine":       activeEngine,
 		"dns_mode":            dnsMode,

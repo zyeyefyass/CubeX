@@ -589,9 +589,44 @@ func (s *Server) handleFamilyScenes(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 
+		wlCIDRs := compiler.CollectWhitelistDeviceCIDRs(ir)
+		callerIP := resolveClientIPFromReq(r)
+		callerWhitelisted := false
+		if callerIP != "" {
+			for _, c := range wlCIDRs {
+				if strings.HasPrefix(c, callerIP+"/") {
+					callerWhitelisted = true
+					break
+				}
+			}
+		}
+		callerMAC := ""
+		if callerIP != "" {
+			for _, d := range devices {
+				if d.IP == callerIP && d.MAC != "" && d.MAC != "-" {
+					callerMAC = d.MAC
+					break
+				}
+			}
+		}
+		forwarderOpenWrt := false
+		if s.hostMgr != nil && strings.EqualFold(strings.TrimSpace(s.hostMgr.GetConfig().PlatformType), "openwrt") {
+			forwarderOpenWrt = true
+		}
+		exemptCount := len(compiler.CollectDNSForwarderExemptCIDRs(ir, topo.GatewayIP))
+
 		sendJSON(w, map[string]any{
 			"ok":     true,
 			"scenes": cfg,
+			"whitelist_summary": map[string]any{
+				"active":                 cfg.NewDevicesDefaultDirect,
+				"allowed_count":          len(wlCIDRs),
+				"caller_ip":              callerIP,
+				"caller_mac":             callerMAC,
+				"caller_whitelisted":     callerWhitelisted,
+				"openwrt_forwarder_mode": forwarderOpenWrt,
+				"dns_exempt_count":       exemptCount,
+			},
 			"summary": map[string]any{
 				"iot_count":        iotCount,
 				"nas_count":        nasCount,

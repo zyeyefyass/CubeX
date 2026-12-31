@@ -9,6 +9,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/zyeyefyass/CubeX/internal/compiler"
 )
 
 const (
@@ -232,9 +234,11 @@ type sessionDomainEntry struct {
 	SuggestedRule  string `json:"suggested_rule"`
 	ExactFallback  bool   `json:"exact_fallback"`
 	HitCount       int    `json:"hit_count"`
-	IsFakeIP       bool   `json:"is_fakeip"`
-	RiskSplit      bool   `json:"risk_split"`
-	ExitBucket     string `json:"exit_bucket"`
+	IsFakeIP        bool   `json:"is_fakeip"`
+	RiskSplit       bool   `json:"risk_split"`
+	WhitelistDirect bool   `json:"whitelist_direct,omitempty"`
+	Attribution     string `json:"attribution,omitempty"`
+	ExitBucket      string `json:"exit_bucket"`
 	FirstSeenUnix  int64  `json:"first_seen_unix"`
 	LastSeenUnix   int64  `json:"last_seen_unix"`
 }
@@ -303,6 +307,30 @@ func (s *Server) stopSessionTraceLocked(clearData bool) {
 	}
 }
 
+func (s *Server) isSrcBlockedByWhitelist(srcIP string) bool {
+	if s.engMgr == nil {
+		return false
+	}
+	ir := s.engMgr.GetIR()
+	if !compiler.IsDeviceWhitelistActive(ir) {
+		return false
+	}
+	wlCIDRs := compiler.CollectWhitelistDeviceCIDRs(ir)
+	if len(wlCIDRs) == 0 {
+		return true
+	}
+	p := net.ParseIP(strings.TrimSpace(srcIP))
+	if p == nil || p.IsLoopback() {
+		return false
+	}
+	for _, c := range wlCIDRs {
+		if _, n, err := net.ParseCIDR(c); err == nil && n.Contains(p) {
+			return false
+		}
+	}
+	return true
+}
+
 func (s *Server) recordSessionSnapshot(sess *activeTraceSession, conns []engineConnItem) {
 	nowUnix := time.Now().Unix()
 	sess.mu.Lock()
@@ -363,6 +391,10 @@ func (s *Server) recordSessionSnapshot(sess *activeTraceSession, conns []engineC
 				IsFakeIP:      c.IsFakeIP,
 				ExitBucket:    classifyExitBucket(top, leaf),
 				FirstSeenUnix: nowUnix,
+			}
+			if s.isSrcBlockedByWhitelist(c.SrcIP) && classifyExitBucket(top, leaf) == "direct" {
+				entry.WhitelistDirect = true
+				entry.Attribution = "白名单兜底直连"
 			}
 			sess.domains[dom] = entry
 		}

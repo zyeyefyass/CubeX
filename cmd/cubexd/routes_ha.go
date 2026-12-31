@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/zyeyefyass/CubeX/internal/compiler"
 	"github.com/zyeyefyass/CubeX/internal/device"
 	"github.com/zyeyefyass/CubeX/internal/healing"
 	"github.com/zyeyefyass/CubeX/internal/host"
@@ -2032,6 +2033,19 @@ func (s *Server) syncDevicePoliciesToIR(ir *schema.ConfigIR) {
 	if s.devMgr == nil || ir == nil {
 		return
 	}
+	wlActive := compiler.IsDeviceWhitelistActive(ir)
+	s.devMgr.SetWhitelistMode(wlActive)
+
+	// Populate runtime-only OpenWrt/companion forwarder exemption IPs (never persisted to JSON/YAML)
+	var exempt []string
+	if s.hostMgr != nil {
+		hostIP := strings.TrimSpace(s.hostMgr.GetConfig().Host)
+		if hostIP != "" && isValidDevicePolicyIPOrCIDR(hostIP) {
+			exempt = append(exempt, hostIP)
+		}
+	}
+	ir.Network.ForwarderExemptIPs = exempt
+
 	devices := s.devMgr.GetDevices()
 	macToIP := make(map[string]string)
 	for _, d := range devices {
@@ -2067,22 +2081,33 @@ func (s *Server) syncDevicePoliciesToIR(ir *schema.ConfigIR) {
 			}
 		}
 	}
-	if ir.FamilyScenes != nil && ir.FamilyScenes.NewDevicesDefaultDirect {
-		for _, d := range devices {
-			if !isValidDevicePolicyIPOrCIDR(d.IP) || seenIPs[d.IP] {
-				continue
-			}
-			// Explicit policy not yet configured for this newly discovered LAN device -> default direct
-			seenIPs[d.IP] = true
-			devPolicies = append(devPolicies, schema.DevicePolicy{
-				IP:   d.IP,
-				MAC:  d.MAC,
-				Name: d.Name,
-				Mode: "bypass",
-			})
-		}
-	}
+	// Do NOT auto-write "bypass" for unknown devices when NewDevicesDefaultDirect is enabled;
+	// strict dual-core whitelist guards handle non-whitelisted devices losslessly so black/white toggles remain 100% reversible.
 	ir.DevicePolicies = devPolicies
+}
+
+// reconcileWhitelistMACDrift checks whether any whitelisted MAC changed IPv4 and refreshes IR with 30s debounce.
+func (s *Server) reconcileWhitelistMACDrift() bool {
+	if s.devMgr == nil || s.engMgr == nil {
+		return false
+	}
+	ir := s.engMgr.GetIR()
+	if !compiler.IsDeviceWhitelistActive(ir) {
+		return false
+	}
+	devices := s.devMgr.GetDevices()
+	changed, detail := s.devMgr.DetectWhitelistMACDrift(devices, time.Now())
+	if !changed {
+		return false
+	}
+	s.syncDevicePoliciesToIR(ir)
+	s.engMgr.UpdateIR(ir)
+	if _, err := s.engMgr.SwitchEngine(s.engMgr.GetActiveEngine()); err != nil {
+		log.Printf("⚠️ [WhitelistDrift] MAC 漂移热重载失败 (%s): %v", detail, err)
+		return false
+	}
+	s.logBuffer.Add("INFO", "SCENES", "检测到白名单设备 IP 变更，已自动刷新分流策略: "+detail)
+	return true
 }
 
 func (s *Server) handleDeviceToggle(w http.ResponseWriter, r *http.Request) {
