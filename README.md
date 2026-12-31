@@ -15,7 +15,7 @@
 <a href="#"><img src="https://img.shields.io/badge/断网保底-秒级自动切回原网-7B2CBF?style=for-the-badge&logo=shield" alt="Fail-Open" /></a>
 <a href="#"><img src="https://img.shields.io/badge/双核切换-Mihomo_%C3%97_sing--box-0077B6?style=for-the-badge&logo=go" alt="Dual-Core" /></a>
 <a href="#"><img src="https://img.shields.io/badge/一键体检-网络故障秒查清-10B981?style=for-the-badge&logo=checkmarx" alt="Doctor" /></a>
-<a href="https://github.com/zyeyefyass/CubeX/releases/latest"><img src="https://img.shields.io/badge/Version-v10.3.5-007AFF?style=for-the-badge&logo=github" alt="Version" /></a>
+<a href="https://github.com/zyeyefyass/CubeX/releases/latest"><img src="https://img.shields.io/badge/Version-v10.3.6-007AFF?style=for-the-badge&logo=github" alt="Version" /></a>
 
 </p>
 
@@ -34,7 +34,7 @@
 | **🧩 OpenWrt / iStoreOS** | **无 Docker 首选** Releases 离线 `.run`（网页端上传或 `sh cubex_istoreos_*_amd64.run`，卸载自动还原系统网络设置不断网）；**已装 Docker** 在 SSH 运行 `install.sh` |
 | **🐳 飞牛 fnOS (.fpk / Docker)** | 应用中心手动安装 `.fpk`（数据统一挂到 `/app/store`）；Docker：`docker run -d --name cubex --restart unless-stopped --network host --privileged --cap-add=NET_ADMIN --device /dev/net/tun:/dev/net/tun -v /vol1/1000/docker/cubex:/app/store fyasshole/cubex:latest` |
 | **📶 RouterOS v7 (单机容器)** | `/tool fetch url="https://gh-proxy.com/https://raw.githubusercontent.com/zyeyefyass/CubeX/main/setup-routeros-v7.rsc" mode=https dst-path=setup-routeros-v7.rsc; /import setup-routeros-v7.rsc`（也支持在浏览器输入 `http://你的设备IP:2026/deploy` 一键推送，联动前需先在主后台设好登录密码） |
-| **🧭 爱快 iKuai (原生容器 / 虚拟机)** | **原生容器（推荐）**：无代理环境下载 `CubeX-v10.3.5-docker-amd64.tar.gz` 在爱快网页后台离线导入，挂载 `-v /docker/cubex:/app/store`；**虚拟机**：在爱快新建 Debian/Alpine 虚拟机后在 SSH 内运行 `install.sh`（爱快物理机不开放命令行权限） |
+| **🧭 爱快 iKuai (原生容器 / 虚拟机)** | **原生容器（推荐）**：无代理环境下载 `CubeX-v10.3.6-docker-amd64.tar.gz` 在爱快网页后台离线导入，挂载 `-v /docker/cubex:/app/store`；**虚拟机**：在爱快新建 Debian/Alpine 虚拟机后在 SSH 内运行 `install.sh`（爱快物理机不开放命令行权限） |
 
 ```sh
 # PVE / Debian / Alpine / Ubuntu 一键安装（点击右侧按钮即可完整复制）
@@ -378,6 +378,7 @@ curl -fsSL https://gh-proxy.com/https://raw.githubusercontent.com/zyeyefyass/Cub
 >
 > | 这次升级了什么？ | 小白也能看懂的真实体验 |
 > | :--- | :--- |
+> | **纯净 `sing-box v1.14.13`、零容器会话排错台、真实 `VmRSS` 拆解、链式出口快检与 Ed25519 验签（v10.3.6）** | 内置升级官方纯净 `sing-box v1.14.13` × `Mihomo v1.19.36` 修复尾点域名绕过漏洞（`CVE-2026-161951`）；新增零容器 30 秒 / 60 秒终端会话录制排错台，自动标红跨出口风控分裂并提供带公共后缀保护的一键取后缀纠偏；概览页拆解展示 `cubexd` 与活跃内核真实 `VmRSS` 内存，连接日志支持二级折叠视图；链式代理支持一键测试落地连通性与出口地区；发布校验文件 `SHA256SUMS` 内嵌纯 Go 标准库 Ed25519 签章，面板在线升级强制防篡改验签 |
 > | **OpenWrt 同机 Macvlan 修复、纯 `dnsmasq` 故障切换与 TikTok 规则纠偏（v10.3.5）** | 整合社区 PR #34 彻底修复 OpenWrt / iStoreOS 同机主路由部署 Docker Macvlan 的隔离与 DNS 回程问题（修复 Issue #33），支持 `CUBEX_SHIM_IP` 冲突覆盖与卸载对称清理；旁路 DNS 收敛为纯 `dnsmasq` 上游切换并精准清除旧版 Option 6 残留，故障切换自动刷新缓存且自动换代旧看门狗（修复 Issue #35）；内置 TikTok 规则复用 AI 策略组不再误走港澳节点，且国内抖音直连不受影响 |
 > | **OpenWrt / 宿主 SSH 流式下发修复、纯标准库通用 Webhook 告警与抄作业卡加固（v10.3.4）** | 修复 OpenWrt Dropbear `9,000 B` 命令长度限制导致开启 Telegram 9 段路由报 `String too long / EOF` 并误判 Padavan 的问题（修复 Issue #32），全部长脚本统一改为 `sh -s` + `StdinPipe()` 流式执行并做好超时回收；新增纯 Go 标准库通用 HTTP POST JSON Webhook 告警（覆盖订阅失败、跨区逃生、磁盘瘦身、崩溃自愈，支持签名校验与防重定向/SSRF，零外部通讯平台模板），并同步接入 `.cubex-backup.json` 加密备份；加固异构主路由纯旁路「手动抄作业卡」排障指引 |
 | **规则库同步修复、空目录免崩核、可视化链式代理与 `.cubex-backup.json` 加密换机（v10.3.3）** | 彻底修复部分设备同步规则报 404、`payload too small` 或缺规则文件导致内核启动失败的问题（修复 Issue #31）：校准全量 105 套规则地址与格式校验、修复安装路径含 `cubex` 的误判并支持完全空规则目录 `0` 报错启动兼数秒国内加速补齐；支持「前置中转 + 落地节点」可视化链式配置与自动防环路；新增单一轻量 `.cubex-backup.json` 加密无损换机及脱敏分享（校验失败自动回滚不损旧配置）；完成第二轮页面信息降噪让高频操作更直观 |
@@ -521,7 +522,7 @@ sh install.sh --uninstall --purge      # 彻底卸载并清空服务、规则与
 > [!NOTE]
 > 爱快 4.0 应用市场中的 `.ipkg` 对原生包强制官方签名，而免签容器型 `.ipkg` 默认被限制在隔离桥接网段且禁止 `host` 网络与同网段独立 IP，无法承担全屋透明旁路回指。因此爱快 4.0 推荐使用内置「Docker → 镜像管理」直接本地上传官方离线镜像归档包，3 步即可拉起全功能独立 IP 容器：
 
-1. **下载离线包**：从上方清单或 [Releases 页面](https://github.com/zyeyefyass/CubeX/releases/latest) 下载对应架构的 `CubeX-v10.3.5-docker-amd64.tar.gz`（ARM64 机型下载 `arm64.tar.gz`）；
+1. **下载离线包**：从上方清单或 [Releases 页面](https://github.com/zyeyefyass/CubeX/releases/latest) 下载对应架构的 `CubeX-v10.3.6-docker-amd64.tar.gz`（ARM64 机型下载 `arm64.tar.gz`）；
 2. **网页本地上传导入**：登录爱快 4.0 Web 后台，进入 **【高级应用】➔【Docker】➔【镜像管理】**（3.x 旧固件路径为【高级应用】➔【容器】➔【镜像管理】），点击 **【本地上传 / 添加】** 并选中刚刚下载的 `.tar.gz` 文件完成离线导入（若爱快已配置国内镜像加速，也可直接在线拉取 `fyasshole/cubex:latest`）；
 3. **核对镜像就绪**：导入成功后可在镜像列表看到 `fyasshole/cubex:latest`（或 `cubex:latest`），无需任何外网或终端 SSH 操作。
 
@@ -857,7 +858,7 @@ sh install.sh --uninstall --purge      # 彻底卸载并清空服务、规则与
 
 ### 三、飞牛 fnOS / PVE LXC / Linux 沙盒部署要点
 
-- **飞牛 fnOS**：优先通过应用中心安装对应架构 `.fpk` 套件，或使用精确版本标签镜像（如 `fyasshole/cubex:v10.3.5`）配合单卷 `/app/store` 启动；CubeX 在 fnOS 宿主下强制禁用 `:80`，绝不与飞牛 `:5666` 管理页 (`trim_nginx`) 冲突。
+- **飞牛 fnOS**：优先通过应用中心安装对应架构 `.fpk` 套件，或使用精确版本标签镜像（如 `fyasshole/cubex:v10.3.6`）配合单卷 `/app/store` 启动；CubeX 在 fnOS 宿主下强制禁用 `:80`，绝不与飞牛 `:5666` 管理页 (`trim_nginx`) 冲突。
 - **PVE LXC / Linux 宿主**：推荐使用单目录统一持久化 `/app/store`（宿主机高频日志与缓存自动隔离至 `/run/cubex` tmpfs 延寿闪存，`<=256MB` 内存设备自动关闭内核磁盘缓存落盘并施加 `8MiB` 硬上限，严防 OOM）。
 
 ---

@@ -91,11 +91,11 @@ func buildRichSampleNodes() []schema.ProxyNode {
 }
 
 func TestSingboxV1146_TwelveScenarioCheckAndBackCompat(t *testing.T) {
-	if got, _ := config.MetaCoreVersions(filepath.Join("..", "..", "meta.json")); got != "v1.14.11" {
-		t.Fatalf("MetaCoreVersions().sing_box = %q, want v1.14.11", got)
+	if got, _ := config.MetaCoreVersions(filepath.Join("..", "..", "meta.json")); got != "v1.14.13" {
+		t.Fatalf("MetaCoreVersions().sing_box = %q, want v1.14.13", got)
 	}
-	if config.DefaultSingBoxVersion != "v1.14.11" {
-		t.Fatalf("DefaultSingBoxVersion = %q, want v1.14.11", config.DefaultSingBoxVersion)
+	if config.DefaultSingBoxVersion != "v1.14.13" {
+		t.Fatalf("DefaultSingBoxVersion = %q, want v1.14.13", config.DefaultSingBoxVersion)
 	}
 
 	sbBin := filepath.Join("..", "..", "bin", "sing-box.exe")

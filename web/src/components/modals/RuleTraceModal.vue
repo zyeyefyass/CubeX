@@ -52,6 +52,16 @@
           <span>实时活跃连接</span>
           <span class="text-[11px] font-mono tabular-nums opacity-85">{{ connList.length }}</span>
         </button>
+        <button
+          type="button"
+          data-testid="trace-tab-session"
+          @click="activeTab = 'session'"
+          :class="activeTab === 'session' ? 'cbx-btn-primary font-bold' : 'cbx-btn-ghost font-semibold'"
+          class="px-3.5 py-1.5 rounded-lg text-xs cursor-pointer transition whitespace-nowrap inline-flex items-center gap-1.5"
+        >
+          <span>会话录制排错</span>
+          <span v-if="sessionState.active" class="w-1.5 h-1.5 rounded-full bg-rose-400 animate-pulse" aria-hidden="true"></span>
+        </button>
       </div>
 
       <!-- Tab 1: Domain Lookup -->
@@ -161,7 +171,7 @@
       </div>
 
       <!-- Tab 2: Live Connections -->
-      <div v-else class="flex flex-col gap-3 flex-1 min-h-0">
+      <div v-else-if="activeTab === 'connections'" class="flex flex-col gap-3 flex-1 min-h-0">
         <div class="flex flex-col sm:flex-row sm:items-center gap-2">
           <input
             v-model="connFilter"
@@ -215,12 +225,147 @@
           </div>
         </div>
       </div>
+
+      <!-- Tab 3: Zero-Container Session Troubleshooter -->
+      <div v-else class="flex flex-col gap-3 flex-1 min-h-0" data-testid="trace-session-panel">
+        <div class="p-3 rounded-xl border space-y-2.5 text-xs" style="border-color: var(--cbx-border); background: var(--cbx-surface-sub);">
+          <div class="flex flex-col sm:flex-row sm:items-center gap-2">
+            <select
+              v-model="sessionSelectedIP"
+              aria-label="选择要录制的局域网设备"
+              class="h-9 px-2.5 rounded-lg text-xs font-mono border focus:outline-none sm:w-52 shrink-0"
+              style="border-color: var(--cbx-border); background: var(--cbx-surface);"
+            >
+              <option value="">本机（自动识别来源 IP）</option>
+              <option value="all">全部局域网设备</option>
+              <option v-for="dev in sessionDeviceOptions" :key="'sd-'+dev.ip" :value="dev.ip">
+                {{ dev.label }} ({{ dev.ip }})
+              </option>
+            </select>
+            <input
+              v-model="sessionCustomIP"
+              type="text"
+              placeholder="或手动填设备 IP（如 手机/电视）"
+              class="flex-1 h-9 px-2.5 rounded-lg text-xs font-mono border focus:outline-none min-w-0"
+              style="border-color: var(--cbx-border); background: var(--cbx-surface);"
+            />
+            <div class="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                @click="sessionDuration = 30"
+                :class="sessionDuration === 30 ? 'cbx-btn-primary font-bold' : 'cbx-btn-ghost border font-medium'"
+                class="h-9 px-2.5 rounded-lg text-xs cursor-pointer tabular-nums"
+              >30s</button>
+              <button
+                type="button"
+                @click="sessionDuration = 60"
+                :class="sessionDuration === 60 ? 'cbx-btn-primary font-bold' : 'cbx-btn-ghost border font-medium'"
+                class="h-9 px-2.5 rounded-lg text-xs cursor-pointer tabular-nums"
+              >60s</button>
+              <button
+                v-if="!sessionState.active"
+                type="button"
+                data-testid="session-start-btn"
+                @click="startSessionTrace"
+                :disabled="sessionBusy"
+                class="h-9 px-3.5 rounded-lg cbx-btn-primary text-xs font-bold cursor-pointer disabled:opacity-50 whitespace-nowrap"
+              >开始录制</button>
+              <button
+                v-else
+                type="button"
+                data-testid="session-stop-btn"
+                @click="stopSessionTrace(false)"
+                :disabled="sessionBusy"
+                class="h-9 px-3.5 rounded-lg cbx-badge-danger border text-xs font-bold cursor-pointer disabled:opacity-50 whitespace-nowrap tabular-nums"
+              >停止 ({{ sessionState.remaining_sec }}s)</button>
+            </div>
+          </div>
+          <div class="flex flex-wrap items-center justify-between gap-2 text-[11px] cbx-text-muted tabular-nums">
+            <span>
+              {{ sessionState.active ? '正在录制 · 每 1.5s 采样去重' : '零容器纯内存录制 · 上限 256 域名 · 关窗自动释放' }}
+              <template v-if="sessionState.src_ip"> · 目标 {{ sessionState.src_ip }}</template>
+            </span>
+            <span>已捕获 {{ sessionState.domain_count || 0 }} 域名 / {{ sessionState.total_seen || 0 }} 次连接</span>
+          </div>
+        </div>
+
+        <div v-if="sessionError" class="p-2.5 rounded-xl cbx-badge-danger border text-xs">{{ sessionError }}</div>
+
+        <!-- Cross-exit risk-split alert banners -->
+        <div v-if="sessionState.risk_splits?.length" class="space-y-1.5" data-testid="session-risk-splits">
+          <div
+            v-for="rs in sessionState.risk_splits"
+            :key="rs.cluster"
+            class="p-2.5 rounded-xl cbx-badge-danger border text-xs space-y-0.5"
+          >
+            <div class="font-bold">检测到跨出口风控分裂：{{ rs.label }}</div>
+            <div class="text-[11px] leading-relaxed">{{ rs.message }}</div>
+          </div>
+        </div>
+
+        <!-- Aggregated groups -->
+        <div class="overflow-y-auto flex-1 min-h-0 space-y-2.5 pr-1">
+          <div
+            v-for="grp in sessionState.groups"
+            :key="grp.top_group"
+            class="rounded-xl border overflow-hidden"
+            style="border-color: var(--cbx-border); background: var(--cbx-surface-sub);"
+          >
+            <div class="px-3 py-2 border-b flex items-center justify-between gap-2 text-xs font-bold cbx-text-main" style="border-color: var(--cbx-border-soft);">
+              <span class="truncate">{{ grp.top_group }}</span>
+              <span class="text-[11px] font-mono cbx-text-muted tabular-nums shrink-0">{{ grp.count }} 个域名</span>
+            </div>
+            <div class="divide-y" style="border-color: var(--cbx-border-soft);">
+              <div
+                v-for="d in grp.domains"
+                :key="grp.top_group + ':' + d.domain"
+                class="trace-conn-row px-3 py-2 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs"
+                :class="d.risk_split ? 'bg-rose-500/10' : ''"
+              >
+                <div class="min-w-0 flex-1 space-y-0.5">
+                  <div class="flex items-center gap-1.5 flex-wrap">
+                    <span class="font-mono font-bold cbx-text-main break-all">{{ d.domain }}</span>
+                    <span v-if="d.purpose" class="text-[11px] px-1.5 py-0.5 rounded cbx-badge-info border shrink-0">{{ d.purpose }}</span>
+                    <span v-if="d.risk_split" class="text-[11px] px-1.5 py-0.5 rounded cbx-badge-danger border font-bold shrink-0">跨出口分裂</span>
+                  </div>
+                  <div class="text-[11px] font-mono cbx-text-muted tabular-nums truncate">
+                    落地: {{ d.leaf_node }} · 命中 {{ d.hit_count }} 次 · 建议规则: {{ d.suggested_rule }}{{ d.exact_fallback ? '（精确域名）' : '（安全后缀）' }}
+                  </div>
+                </div>
+                <div class="flex items-center gap-1.5 shrink-0 flex-wrap">
+                  <button
+                    type="button"
+                    @click="applySessionSuffixFix(d, 'DIRECT')"
+                    :disabled="fixBusy"
+                    class="px-2 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold cursor-pointer disabled:opacity-50 whitespace-nowrap"
+                  >{{ d.exact_fallback ? '精确直连' : '取后缀直连' }}</button>
+                  <button
+                    type="button"
+                    @click="applySessionSuffixFix(d, 'PROXIES')"
+                    :disabled="fixBusy"
+                    class="px-2 py-1 rounded-lg cbx-btn-primary text-[11px] font-bold cursor-pointer disabled:opacity-50 whitespace-nowrap"
+                  >{{ d.exact_fallback ? '精确代理' : '取后缀代理' }}</button>
+                  <button
+                    type="button"
+                    @click="inspectSessionDomain(d.domain)"
+                    class="px-2 py-1 rounded-lg cbx-btn-ghost border text-[11px] font-semibold cursor-pointer whitespace-nowrap"
+                  >反查</button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div v-if="!sessionState.active && (!sessionState.groups || sessionState.groups.length === 0)" class="py-8 text-center text-xs cbx-text-muted">
+            选择设备并点击「开始录制」，随后在目标设备上打开网页或 App，即可自动汇总关联域名与跨出口分裂风险。
+          </div>
+        </div>
+      </div>
     </div>
   </dialog>
 </template>
 
 <script setup>
-import { inject, ref, watch, onMounted, onUnmounted, nextTick } from 'vue'
+import { inject, ref, computed, watch, onMounted, onUnmounted, nextTick } from 'vue'
 import CbxIcon from '../CbxIcon.vue'
 import { apiFetch } from '../../utils/apiFetch'
 import { formatBytes } from '../../utils/format.js'
@@ -239,7 +384,43 @@ const connLoading = ref(false)
 const connError = ref('')
 const connList = ref([])
 let pollTimer = null
+let sessionPollTimer = null
 let filterDebounce = null
+
+const sessionSelectedIP = ref('')
+const sessionCustomIP = ref('')
+const sessionDuration = ref(30)
+const sessionBusy = ref(false)
+const sessionError = ref('')
+const sessionState = ref({
+  active: false,
+  remaining_sec: 0,
+  src_ip: '',
+  total_seen: 0,
+  domain_count: 0,
+  groups: [],
+  risk_splits: [],
+})
+
+const sessionDeviceOptions = computed(() => {
+  const list = []
+  const seen = new Set()
+  const rawDevs = app?.devices?.value || app?.devices || []
+  const policies = app?.ir?.value?.device_policies || app?.ir?.device_policies || []
+  for (const d of (Array.isArray(rawDevs) ? rawDevs : [])) {
+    const ip = String(d?.ip || '').trim()
+    if (!ip || seen.has(ip)) continue
+    seen.add(ip)
+    list.push({ ip, label: d.name || d.hostname || ip })
+  }
+  for (const p of (Array.isArray(policies) ? policies : [])) {
+    const ip = String(p?.last_ip || p?.ip || '').trim()
+    if (!ip || seen.has(ip)) continue
+    seen.add(ip)
+    list.push({ ip, label: p.name || ip })
+  }
+  return list
+})
 
 function sourceLabel(src) {
   const m = {
@@ -255,6 +436,11 @@ function sourceLabel(src) {
 
 function close() {
   stopPolling()
+  stopSessionPolling()
+  if (sessionState.value.active) {
+    apiFetch('/api/v1/rules/session/stop?clear=1', { method: 'POST' }).catch(() => {})
+    sessionState.value = { active: false, remaining_sec: 0, src_ip: '', total_seen: 0, domain_count: 0, groups: [], risk_splits: [] }
+  }
   if (app?.closeRuleTraceModal) {
     app.closeRuleTraceModal()
   }
@@ -295,11 +481,115 @@ function startPollingIfActive() {
   }, 3000)
 }
 
+function stopSessionPolling() {
+  if (sessionPollTimer) {
+    clearInterval(sessionPollTimer)
+    sessionPollTimer = null
+  }
+}
+
+function startSessionPollingIfActive() {
+  stopSessionPolling()
+  if (!app?.ruleTraceModal?.visible || activeTab.value !== 'session') return
+  if (typeof document !== 'undefined' && document.hidden) return
+  fetchSessionStatus()
+  sessionPollTimer = setInterval(() => {
+    if (!app?.ruleTraceModal?.visible || activeTab.value !== 'session' || document.hidden) {
+      stopSessionPolling()
+      return
+    }
+    if (!sessionState.value.active) {
+      stopSessionPolling()
+      return
+    }
+    fetchSessionStatus()
+  }, 1500)
+}
+
+async function fetchSessionStatus() {
+  try {
+    const res = await apiFetch('/api/v1/rules/session/status', { timeoutMs: 3500 })
+    const data = await res.json()
+    if (data?.ok) {
+      sessionState.value = data
+      if (!data.active) stopSessionPolling()
+    }
+  } catch (e) {}
+}
+
+async function startSessionTrace() {
+  sessionBusy.value = true
+  sessionError.value = ''
+  try {
+    const srcIP = (sessionCustomIP.value || sessionSelectedIP.value || '').trim()
+    const res = await apiFetch('/api/v1/rules/session/start', {
+      method: 'POST',
+      json: { src_ip: srcIP, duration_sec: sessionDuration.value },
+      timeoutMs: 5000,
+    })
+    const data = await res.json()
+    if (!res.ok || !data?.ok) {
+      sessionError.value = data?.error || '启动会话录制失败'
+      return
+    }
+    sessionState.value = data
+    startSessionPollingIfActive()
+  } catch (e) {
+    sessionError.value = e?.message || '启动录制请求异常'
+  } finally {
+    sessionBusy.value = false
+  }
+}
+
+async function stopSessionTrace(clearData) {
+  sessionBusy.value = true
+  try {
+    const res = await apiFetch(`/api/v1/rules/session/stop${clearData ? '?clear=1' : ''}`, { method: 'POST', timeoutMs: 4000 })
+    const data = await res.json()
+    if (data?.ok) {
+      sessionState.value = data
+    }
+  } catch (e) {} finally {
+    stopSessionPolling()
+    sessionBusy.value = false
+  }
+}
+
+async function applySessionSuffixFix(entry, outbound) {
+  const target = String(entry?.suggested_rule || entry?.domain || '').trim()
+  if (!target) return
+  fixBusy.value = true
+  try {
+    const res = await apiFetch('/api/v1/rules/override-target', {
+      method: 'POST',
+      json: { target, outbound },
+    })
+    const data = await res.json()
+    if (!res.ok || !data?.ok) {
+      app?.showToast?.('❌ 纠偏失败: ' + (data?.error || '未知错误'), true)
+      return
+    }
+    app?.showToast?.(`已将 ${target} 设为${outbound === 'DIRECT' ? '直连' : '走代理'}并触发软重载`)
+  } catch (e) {
+    app?.showToast?.('❌ 纠偏异常: ' + (e?.message || '网络错误'), true)
+  } finally {
+    fixBusy.value = false
+  }
+}
+
+function inspectSessionDomain(domain) {
+  targetInput.value = domain
+  activeTab.value = 'lookup'
+  runTrace()
+}
+
 function handleVisibilityChange() {
   if (document.hidden) {
     stopPolling()
+    stopSessionPolling()
   } else {
     startPollingIfActive()
+    startSessionPollingIfActive()
   }
 }
 
@@ -406,6 +696,7 @@ function inspectConn(c) {
 
 watch(activeTab, () => {
   startPollingIfActive()
+  startSessionPollingIfActive()
 })
 
 watch(connFilter, () => {
@@ -449,6 +740,10 @@ onMounted(() => {
 
 onUnmounted(() => {
   stopPolling()
+  stopSessionPolling()
+  if (sessionState.value.active) {
+    apiFetch('/api/v1/rules/session/stop?clear=1', { method: 'POST' }).catch(() => {})
+  }
   if (filterDebounce) clearTimeout(filterDebounce)
   document.removeEventListener('visibilitychange', handleVisibilityChange)
 })

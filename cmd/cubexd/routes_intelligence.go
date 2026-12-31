@@ -5,8 +5,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
+	"net/url"
 	"runtime"
 	"runtime/debug"
 	"sort"
@@ -635,6 +637,8 @@ type formattedConnection struct {
 	DestinationIP   string    `json:"destination_ip"`
 	DestinationPort string    `json:"destination_port"`
 	Host            string    `json:"host"`
+	LeafNode        string    `json:"leaf_node"`
+	TopGroup        string    `json:"top_group"`
 	Chains          []string  `json:"chains"`
 	Rule            string    `json:"rule"`
 	RulePayload     string    `json:"rule_payload"`
@@ -647,29 +651,12 @@ type formattedConnection struct {
 }
 
 func (s *Server) handleTelemetryConnectionsTree(w http.ResponseWriter, r *http.Request) {
-	clashPort := 9090
-	if ir := s.engMgr.GetIR(); ir != nil && ir.Network.ClashAPIPort > 0 {
-		clashPort = ir.Network.ClashAPIPort
-	}
-
-	resp, err := s.httpClient.Get(fmt.Sprintf("http://127.0.0.1:%d/connections", clashPort))
-	var rawConns []json.RawMessage
+	var items []engineConnItem
 	var downTotal, upTotal int64
-
-	if err == nil {
-		if resp.StatusCode == http.StatusOK {
-			var cr struct {
-				DownloadTotal int64             `json:"downloadTotal"`
-				UploadTotal   int64             `json:"uploadTotal"`
-				Connections   []json.RawMessage `json:"connections"`
-			}
-			if json.NewDecoder(resp.Body).Decode(&cr) == nil {
-				rawConns = cr.Connections
-				downTotal = cr.DownloadTotal
-				upTotal = cr.UploadTotal
-			}
-		}
-		netutil.DrainAndCloseBody(resp)
+	if snap, err := s.fetchClashConnectionsSnapshot(r.Context(), traceClashTimeout); err == nil && snap != nil {
+		items = snap.Items
+		downTotal = snap.DownloadTotal
+		upTotal = snap.UploadTotal
 	}
 
 	// Read UserOverrides for marking override policy
@@ -690,7 +677,7 @@ func (s *Server) handleTelemetryConnectionsTree(w http.ResponseWriter, r *http.R
 		rejectSet[strings.ToLower(d)] = true
 	}
 
-	formatted := make([]formattedConnection, 0, len(rawConns))
+	formatted := make([]formattedConnection, 0, len(items))
 	now := time.Now()
 
 	// 从当前 IR 动态解析 TUN 网段并预建设备 IP 映射表，避免硬编码前缀与 O(N*M) 重复加锁
@@ -709,45 +696,26 @@ func (s *Server) handleTelemetryConnectionsTree(w http.ResponseWriter, r *http.R
 		}
 	}
 
-	for _, item := range rawConns {
-		var c struct {
-			ID       string `json:"id"`
-			Metadata struct {
-				Network         string `json:"network"`
-				Type            string `json:"type"`
-				SourceIP        string `json:"sourceIP"`
-				SourcePort      string `json:"sourcePort"`
-				DestinationIP   string `json:"destinationIP"`
-				DestinationPort string `json:"destinationPort"`
-				Host            string `json:"host"`
-			} `json:"metadata"`
-			Upload   int64     `json:"upload"`
-			Download int64     `json:"download"`
-			Start    time.Time `json:"start"`
-			Chains   []string  `json:"chains"`
-			Rule     string    `json:"rule"`
-			RulePayload string `json:"rulePayload"`
-		}
-		if json.Unmarshal(item, &c) != nil {
-			continue
-		}
-
-		durSec := int64(now.Sub(c.Start).Seconds())
-		if durSec < 0 {
-			durSec = 0
+	for _, c := range items {
+		durSec := int64(0)
+		if !c.StartTime.IsZero() {
+			durSec = int64(now.Sub(c.StartTime).Seconds())
+			if durSec < 0 {
+				durSec = 0
+			}
 		}
 
 		// Level 1 primary key: MAC with fallback to SourceIP
 		clientMAC := ""
-		clientDevice := c.Metadata.SourceIP
-		parsedSrcIP := net.ParseIP(strings.TrimSpace(c.Metadata.SourceIP))
+		clientDevice := c.SrcIP
+		parsedSrcIP := net.ParseIP(strings.TrimSpace(c.SrcIP))
 		if tunNet != nil && parsedSrcIP != nil && tunNet.Contains(parsedSrcIP) {
 			clientDevice = "CubeX 旁路由系统 (TUN内部回环)"
 			clientMAC = "本机系统"
-		} else if c.Metadata.SourceIP == "127.0.0.1" || c.Metadata.SourceIP == "::1" {
+		} else if c.SrcIP == "127.0.0.1" || c.SrcIP == "::1" {
 			clientDevice = "CubeX 控制面服务 (Localhost)"
 			clientMAC = "本机系统"
-		} else if dev, ok := devByIP[c.Metadata.SourceIP]; ok {
+		} else if dev, ok := devByIP[c.SrcIP]; ok {
 			if dev.MAC != "" {
 				clientMAC = dev.MAC
 			}
@@ -758,7 +726,7 @@ func (s *Server) handleTelemetryConnectionsTree(w http.ResponseWriter, r *http.R
 			}
 		}
 
-		hostLower := strings.ToLower(strings.TrimSpace(c.Metadata.Host))
+		hostLower := strings.ToLower(strings.TrimSpace(c.Host))
 		isOver := false
 		overPolicy := "NONE"
 
@@ -775,32 +743,33 @@ func (s *Server) handleTelemetryConnectionsTree(w http.ResponseWriter, r *http.R
 			}
 		}
 
-		// Passive bandwidth sampling: if this connection transferred >= 256KB, sample to triangle engine
+		// 修正：实测双核 chains[0] 为实际落地叶节点，chains[len-1] 为顶层策略组
 		totalBytes := c.Upload + c.Download
-		if totalBytes >= 256*1024 && durSec > 0 && len(c.Chains) > 0 {
-			activeNode := c.Chains[len(c.Chains)-1]
-			if activeNode != "DIRECT" && activeNode != "REJECT" && s.triangleEngine != nil {
-				s.triangleEngine.RecordPassiveTraffic(activeNode, uint64(totalBytes), durSec*1000)
+		if totalBytes >= 256*1024 && durSec > 0 && c.LeafNode != "" {
+			if c.LeafNode != "DIRECT" && c.LeafNode != "REJECT" && s.triangleEngine != nil {
+				s.triangleEngine.RecordPassiveTraffic(c.LeafNode, uint64(totalBytes), durSec*1000)
 			}
 		}
 
 		formatted = append(formatted, formattedConnection{
 			ID:              c.ID,
-			Network:         c.Metadata.Network,
-			Type:            c.Metadata.Type,
-			SourceIP:        c.Metadata.SourceIP,
-			SourcePort:      c.Metadata.SourcePort,
+			Network:         c.Network,
+			Type:            c.ConnType,
+			SourceIP:        c.SrcIP,
+			SourcePort:      c.SrcPort,
 			ClientMAC:       clientMAC,
 			ClientDevice:    clientDevice,
-			DestinationIP:   c.Metadata.DestinationIP,
-			DestinationPort: c.Metadata.DestinationPort,
-			Host:            c.Metadata.Host,
+			DestinationIP:   c.DstIP,
+			DestinationPort: c.DstPort,
+			Host:            c.Host,
+			LeafNode:        c.LeafNode,
+			TopGroup:        c.TopGroup,
 			Chains:          c.Chains,
 			Rule:            c.Rule,
 			RulePayload:     c.RulePayload,
 			UploadBytes:     c.Upload,
 			DownloadBytes:   c.Download,
-			StartTime:       c.Start,
+			StartTime:       c.StartTime,
 			DurationSec:     durSec,
 			IsOverridden:    isOver,
 			OverridePolicy:  overPolicy,
@@ -1068,4 +1037,191 @@ func (s *Server) handleProxyIPPerspective(w http.ResponseWriter, r *http.Request
 	ipPerspectiveMu.Unlock()
 
 	sendJSON(w, result)
+}
+
+// chainExitTraceURL 为控制面经由 cubex-probe-slot 环回隔离规则进行的纯文本出口快检端点
+const (
+	chainExitTraceURL     = "https://cloudflare.com/cdn-cgi/trace"
+	chainExitCooldown     = 10 * time.Second
+	chainExitProbeTimeout = 6 * time.Second
+	chainExitMaxBodyBytes = 4096
+)
+
+func parseCloudflareTrace(body string) (ip, loc, colo string) {
+	for _, line := range strings.Split(body, "\n") {
+		line = strings.TrimSpace(line)
+		if strings.HasPrefix(line, "ip=") {
+			ip = strings.TrimSpace(strings.TrimPrefix(line, "ip="))
+		} else if strings.HasPrefix(line, "loc=") {
+			loc = strings.ToUpper(strings.TrimSpace(strings.TrimPrefix(line, "loc=")))
+		} else if strings.HasPrefix(line, "colo=") {
+			colo = strings.ToUpper(strings.TrimSpace(strings.TrimPrefix(line, "colo=")))
+		}
+	}
+	return ip, loc, colo
+}
+
+// handleNodeExitQuickCheck 对已保存节点执行单次真实落地快检（复用 cubex-probe-slot，零重启主核）。
+func (s *Server) handleNodeExitQuickCheck(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	var req struct {
+		Name string `json:"name"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		w.WriteHeader(http.StatusBadRequest)
+		sendJSON(w, map[string]any{"ok": false, "error": "请求 JSON 格式无效"})
+		return
+	}
+	nodeName := strings.TrimSpace(req.Name)
+	if nodeName == "" {
+		w.WriteHeader(http.StatusBadRequest)
+		sendJSON(w, map[string]any{"ok": false, "error": "请先保存节点后再测试"})
+		return
+	}
+	if s.engMgr == nil {
+		sendJSON(w, map[string]any{"ok": false, "error": "引擎控制器未就绪"})
+		return
+	}
+	ir := s.engMgr.GetIR()
+	if ir == nil {
+		sendJSON(w, map[string]any{"ok": false, "error": "配置尚未加载"})
+		return
+	}
+	var targetNode *schema.ProxyNode
+	for i := range ir.Proxies {
+		if ir.Proxies[i].Name == nodeName {
+			cp := ir.Proxies[i]
+			targetNode = &cp
+			break
+		}
+	}
+	if targetNode == nil {
+		w.WriteHeader(http.StatusNotFound)
+		sendJSON(w, map[string]any{"ok": false, "error": "请先保存节点后再测试"})
+		return
+	}
+	// SSRF 护栏：拦截回环/链路本地/未指定地址
+	if host := strings.TrimSpace(targetNode.Server); host != "" {
+		if ip := net.ParseIP(strings.Trim(host, "[]")); ip != nil {
+			if ip.IsLoopback() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || ip.IsUnspecified() || ip.IsMulticast() {
+				w.WriteHeader(http.StatusBadRequest)
+				sendJSON(w, map[string]any{"ok": false, "error": "目标节点地址不支持出口探测（回环/链路本地地址）"})
+				return
+			}
+		}
+	}
+
+	// 10s 单节点冷却防滥用
+	now := time.Now()
+	s.chainExitMu.Lock()
+	if s.chainExitLastAt == nil {
+		s.chainExitLastAt = make(map[string]time.Time)
+	}
+	if last, ok := s.chainExitLastAt[nodeName]; ok && now.Sub(last) < chainExitCooldown {
+		waitSec := int((chainExitCooldown - now.Sub(last)).Seconds() + 0.9)
+		s.chainExitMu.Unlock()
+		w.WriteHeader(http.StatusTooManyRequests)
+		sendJSON(w, map[string]any{"ok": false, "error": fmt.Sprintf("操作过于频繁，请 %d 秒后再试", waitSec)})
+		return
+	}
+	s.chainExitLastAt[nodeName] = now
+	s.chainExitMu.Unlock()
+
+	clashPort := 9090
+	mixedPort := 7890
+	clashSecret := ""
+	if ir.Network.ClashAPIPort > 0 {
+		clashPort = ir.Network.ClashAPIPort
+	}
+	if ir.Network.MixedPort > 0 {
+		mixedPort = ir.Network.MixedPort
+	}
+	clashSecret = ir.Network.ClashSecret
+
+	// 与带宽抽检共用互斥锁，严格序列化访问 cubex-probe-slot
+	s.bandwidthProbeMu.Lock()
+	defer s.bandwidthProbeMu.Unlock()
+
+	clashClient := clashapi.NewClient(config.ResolveClashAPIBase(clashPort), clashSecret, nil)
+	restoreTarget := s.resolveProbeSlotRestoreTarget(ir)
+
+	swCtx, swCancel := context.WithTimeout(r.Context(), 2*time.Second)
+	swErr := clashClient.SwitchProxy(swCtx, schema.ProbeSlotGroupName, targetNode.Name)
+	swCancel()
+	if swErr != nil {
+		sendJSON(w, map[string]any{"ok": false, "error": "切换探测槽位失败，请确认内核已运行且已应用最新配置"})
+		return
+	}
+
+	// 无论成功、超时或客户端断连，强制使用独立后台上下文复位探测槽
+	defer func() {
+		resetCtx, resetCancel := context.WithTimeout(context.Background(), 2*time.Second)
+		_ = clashClient.SwitchProxy(resetCtx, schema.ProbeSlotGroupName, restoreTarget)
+		resetCancel()
+	}()
+
+	proxyURL, err := url.Parse(config.ResolveMixedProxyURL(mixedPort))
+	if err != nil {
+		sendJSON(w, map[string]any{"ok": false, "error": "本地混合代理地址无效"})
+		return
+	}
+	probeClient := &http.Client{
+		Transport: &http.Transport{
+			Proxy:               http.ProxyURL(proxyURL),
+			DisableKeepAlives:   true,
+			TLSHandshakeTimeout: 4 * time.Second,
+		},
+		Timeout: chainExitProbeTimeout,
+		CheckRedirect: func(_ *http.Request, _ []*http.Request) error {
+			return http.ErrUseLastResponse
+		},
+	}
+
+	start := time.Now()
+	pCtx, pCancel := context.WithTimeout(r.Context(), chainExitProbeTimeout)
+	defer pCancel()
+	pReq, _ := http.NewRequestWithContext(pCtx, http.MethodGet, chainExitTraceURL, nil)
+	resp, doErr := probeClient.Do(pReq)
+	rttMs := time.Since(start).Milliseconds()
+	if doErr != nil {
+		sendJSON(w, map[string]any{
+			"ok":         false,
+			"name":       nodeName,
+			"latency_ms": rttMs,
+			"error":      "落地连通失败或超时（请检查前置中转与落地节点参数）",
+		})
+		return
+	}
+	defer netutil.DrainAndCloseBody(resp)
+	rawBytes, _ := io.ReadAll(io.LimitReader(resp.Body, chainExitMaxBodyBytes))
+	if resp.StatusCode != http.StatusOK {
+		sendJSON(w, map[string]any{
+			"ok":         false,
+			"name":       nodeName,
+			"latency_ms": rttMs,
+			"error":      fmt.Sprintf("出口探测端点返回 HTTP %d", resp.StatusCode),
+		})
+		return
+	}
+	exitIP, loc, colo := parseCloudflareTrace(string(rawBytes))
+	if loc == "" && exitIP == "" {
+		sendJSON(w, map[string]any{
+			"ok":         false,
+			"name":       nodeName,
+			"latency_ms": rttMs,
+			"error":      "未能解析出口地区信息",
+		})
+		return
+	}
+	sendJSON(w, map[string]any{
+		"ok":         true,
+		"name":       nodeName,
+		"exit_ip":    exitIP,
+		"loc":        loc,
+		"colo":       colo,
+		"latency_ms": rttMs,
+	})
 }

@@ -407,11 +407,26 @@
                   <span v-if="node.dialer_proxy || node.raw_config?.['dialer-proxy']" class="text-[11px] px-1.5 py-0.5 rounded font-mono cbx-badge-info border shrink-0">
                     链式 → {{ node.dialer_proxy || node.raw_config?.['dialer-proxy'] }}
                   </span>
+                  <span
+                    v-if="app.nodeExitTestMap?.[node.name]"
+                    class="text-[11px] px-1.5 py-0.5 rounded font-mono border shrink-0 tabular-nums"
+                    :class="app.nodeExitTestMap[node.name].ok ? 'cbx-badge-ok' : 'cbx-badge-danger'"
+                  >
+                    {{ app.nodeExitTestMap[node.name].text }}
+                  </span>
                   <span class="truncate">{{ node.name }}</span>
                 </div>
                 <div class="text-[11px] cbx-text-muted font-mono truncate mt-0.5 tabular-nums">{{ node.server }}:{{ node.port }}</div>
               </div>
-              <div class="flex items-center gap-1.5 shrink-0">
+              <div class="flex items-center gap-1.5 shrink-0 flex-wrap justify-end">
+                <button
+                  type="button"
+                  @click="app.testNodeExit(node)"
+                  :disabled="Boolean(app.nodeExitTestingMap?.[node.name])"
+                  class="h-8 px-2.5 rounded-lg text-[11px] font-semibold cbx-btn-ghost border cursor-pointer disabled:opacity-50 whitespace-nowrap"
+                >
+                  {{ app.nodeExitTestingMap?.[node.name] ? '测速中...' : '测出口' }}
+                </button>
                 <select
                   :value="node.dialer_proxy || node.raw_config?.['dialer-proxy'] || ''"
                   @change="app.updateNodeDialerProxy(node, $event.target.value)"

@@ -394,6 +394,7 @@ func (s *Server) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/v1/config/subscriptions/node/batch-add", s.handleNodeBatchAdd)
 
 	mux.HandleFunc("/api/v1/config/subscriptions/node/update", s.handleNodeUpdate)
+	mux.HandleFunc("/api/v1/config/subscriptions/node/test-exit", s.handleNodeExitQuickCheck)
 	mux.HandleFunc("/api/v1/config/subscriptions/node/delete", s.handleNodeDelete)
 	mux.HandleFunc("/api/v1/config/subscriptions/node/toggle", s.handleNodeToggle)
 
@@ -609,6 +610,9 @@ func (s *Server) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/v1/system/latency", s.handleSystemLatency)
 
 	mux.HandleFunc("/api/v1/rules/trace", s.handleRulesTrace)
+	mux.HandleFunc("/api/v1/rules/session/start", s.handleSessionTraceStart)
+	mux.HandleFunc("/api/v1/rules/session/status", s.handleSessionTraceStatus)
+	mux.HandleFunc("/api/v1/rules/session/stop", s.handleSessionTraceStop)
 
 	// 12.3 v9.4.0 User Overrides & Top-N Client Inspector
 	mux.HandleFunc("/api/v1/rules/overrides", s.handleRuleOverrides)
@@ -972,7 +976,10 @@ func (s *Server) handleSystemStatus(w http.ResponseWriter, r *http.Request) {
 
 	lastRes := s.engMgr.GetLastResult()
 
-	appRSS, coreRSS, totalOverhead := s.getLiveMemoryMetrics()
+	memSnap := s.getLiveMemorySnapshot()
+	appRSS := memSnap.appVmRSS
+	coreRSS := memSnap.coreVmRSS
+	totalOverhead := appRSS + coreRSS
 	faultStatus := s.engMgr.GetEngineFaultStatus()
 	lifecycle := s.engMgr.GetLifecycleSnapshot()
 	coreReady := s.engMgr.IsCoreReady()
@@ -1049,6 +1056,14 @@ func (s *Server) handleSystemStatus(w http.ResponseWriter, r *http.Request) {
 		"memory_mb": appRSS + coreRSS,
 
 		"app_memory_mb": appRSS,
+
+		"app_vmrss_mb": memSnap.appVmRSS,
+
+		"core_vmrss_mb": memSnap.coreVmRSS,
+
+		"core_pid": memSnap.corePID,
+
+		"mem_source": memSnap.memSource,
 
 		"memory_alloc_mb": float64(m.Alloc) / 1024 / 1024,
 

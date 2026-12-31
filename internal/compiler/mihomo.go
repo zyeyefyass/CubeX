@@ -2070,10 +2070,12 @@ func BuildMihomoWithSlot(ir *schema.ConfigIR, slot *SlotCompileOptions) ([]byte,
 	}
 
 	if !portableActive && hasProxyPath && validTargets[schema.ProbeSlotGroupName] {
-		// 控制面双栈环回隔离规则：仅命中本机 127.0.0.0/8 与 ::1/128 访问 speed.cloudflare.com 的 CONNECT 抽检流，零影响局域网客户端
+		// 控制面双栈环回隔离规则：仅命中本机 127.0.0.0/8 与 ::1/128 访问抽检端点的 CONNECT 流，零影响局域网客户端
 		rulesList = append(rulesList,
 			fmt.Sprintf("AND,((SRC-IP-CIDR,127.0.0.0/8,no-resolve),(DOMAIN,speed.cloudflare.com)),%s", schema.ProbeSlotGroupName),
 			fmt.Sprintf("AND,((SRC-IP-CIDR,::1/128,no-resolve),(DOMAIN,speed.cloudflare.com)),%s", schema.ProbeSlotGroupName),
+			fmt.Sprintf("AND,((SRC-IP-CIDR,127.0.0.0/8,no-resolve),(DOMAIN,cloudflare.com)),%s", schema.ProbeSlotGroupName),
+			fmt.Sprintf("AND,((SRC-IP-CIDR,::1/128,no-resolve),(DOMAIN,cloudflare.com)),%s", schema.ProbeSlotGroupName),
 		)
 	}
 	if portableActive {

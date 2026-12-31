@@ -881,6 +881,33 @@ def audit_directory(release_dir, allow_windows=False, expected_version=None, siz
     if size_gate:
         all_errors.extend(check_archive_size_gate(release_dir))
 
+    # Validate SHA256SUMS format and comment-safe Ed25519 signature line if present
+    sums_path = os.path.join(release_dir, "SHA256SUMS")
+    if os.path.isfile(sums_path):
+        import base64
+        with open(sums_path, "rb") as sf:
+            raw_sums = sf.read()
+        if raw_sums.startswith(b"\xef\xbb\xbf"):
+            all_errors.append("[SHA256SUMS] BOM detected: SHA256SUMS must be UTF-8 without BOM!")
+        text_sums = raw_sums.decode("utf-8", errors="replace")
+        for ln_idx, line in enumerate(text_sums.splitlines(), 1):
+            stripped = line.strip()
+            if not stripped:
+                continue
+            if stripped.startswith("#"):
+                if stripped.startswith("# cubex-ed25519-sig:"):
+                    sig_b64 = stripped.split(":", 1)[1].strip()
+                    try:
+                        sig_bytes = base64.b64decode(sig_b64, validate=True)
+                        if len(sig_bytes) != 64:
+                            all_errors.append(f"[SHA256SUMS:{ln_idx}] Ed25519 signature must decode to 64 bytes (got {len(sig_bytes)})!")
+                    except Exception as ex:
+                        all_errors.append(f"[SHA256SUMS:{ln_idx}] Invalid Ed25519 signature base64: {ex}")
+                continue
+            parts = stripped.split()
+            if len(parts) < 2 or len(parts[0]) != 64:
+                all_errors.append(f"[SHA256SUMS:{ln_idx}] Malformed checksum line: {stripped}")
+
     print("\n" + "=" * 80)
     if all_errors:
         print(f"🚨 AUDIT FAILED! Detected {len(all_errors)} desensitization / compliance violations:")

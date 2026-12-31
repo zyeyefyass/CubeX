@@ -172,9 +172,16 @@
         </span>
       </div>
 
-      <div class="text-[11px] cbx-text-muted flex items-center justify-between gap-2 font-mono tabular-nums">
+      <div class="text-[11px] cbx-text-muted flex flex-wrap items-center justify-between gap-2 font-mono tabular-nums">
         <span>总内存 {{ hostMemoryTotal }} · 引擎 {{ activeEngineLabel }}</span>
-        <span>{{ activeRateRows.length }} 个活跃出站</span>
+        <span data-testid="memory-breakdown-label">
+          <template v-if="hasProcMemBreakdown">
+            cubexd {{ Number(appVmrssMb).toFixed(1) }} MB + {{ activeEngineLabel }} {{ Number(coreVmrssMb).toFixed(1) }} MB = {{ (Number(appVmrssMb) + Number(coreVmrssMb)).toFixed(1) }} MB
+          </template>
+          <template v-else>
+            {{ memSource === 'unavailable' ? '进程内存暂不可用' : (activeRateRows.length + ' 个活跃出站') }}
+          </template>
+        </span>
       </div>
     </div>
   </section>
@@ -192,6 +199,9 @@ const props = defineProps({
   hostCpu: { type: [Number, String], default: 0 },
   hostMemoryFree: { type: String, default: '充足' },
   hostMemoryTotal: { type: String, default: '--' },
+  appVmrssMb: { type: Number, default: 0 },
+  coreVmrssMb: { type: Number, default: 0 },
+  memSource: { type: String, default: 'unavailable' },
   connectionsCount: { type: [Number, String], default: 0 },
   fallbackNodeName: { type: String, default: '智能自动优选' }
 })
@@ -213,6 +223,10 @@ let ratesTimer = null
 
 const activeEngineLabel = computed(() =>
   props.activeEngine === 'mihomo' ? 'Mihomo' : 'sing-box'
+)
+
+const hasProcMemBreakdown = computed(() =>
+  props.memSource === 'procfs' && (Number(props.appVmrssMb) > 0 || Number(props.coreVmrssMb) > 0)
 )
 
 function formatRateMBps(bps) {

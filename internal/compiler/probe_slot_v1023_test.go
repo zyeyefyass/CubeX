@@ -27,8 +27,10 @@ func TestV1023_ProbeSlotDualStackLoopbackRulesInBothCores(t *testing.T) {
 	}
 	wantV4Rule := "AND,((SRC-IP-CIDR,127.0.0.0/8,no-resolve),(DOMAIN,speed.cloudflare.com))," + schema.ProbeSlotGroupName
 	wantV6Rule := "AND,((SRC-IP-CIDR,::1/128,no-resolve),(DOMAIN,speed.cloudflare.com))," + schema.ProbeSlotGroupName
-	if !strings.Contains(mhYAML, wantV4Rule) || !strings.Contains(mhYAML, wantV6Rule) {
-		t.Fatalf("Mihomo YAML missing dual-stack loopback rules for %s:\nwant:\n%s\n%s", schema.ProbeSlotGroupName, wantV4Rule, wantV6Rule)
+	wantCFV4 := "AND,((SRC-IP-CIDR,127.0.0.0/8,no-resolve),(DOMAIN,cloudflare.com))," + schema.ProbeSlotGroupName
+	wantCFV6 := "AND,((SRC-IP-CIDR,::1/128,no-resolve),(DOMAIN,cloudflare.com))," + schema.ProbeSlotGroupName
+	if !strings.Contains(mhYAML, wantV4Rule) || !strings.Contains(mhYAML, wantV6Rule) || !strings.Contains(mhYAML, wantCFV4) || !strings.Contains(mhYAML, wantCFV6) {
+		t.Fatalf("Mihomo YAML missing dual-stack loopback rules for %s:\nwant:\n%s\n%s\n%s\n%s", schema.ProbeSlotGroupName, wantV4Rule, wantV6Rule, wantCFV4, wantCFV6)
 	}
 	if idxLoop, idxGlobal := strings.Index(mhYAML, wantV4Rule), strings.Index(mhYAML, "DOMAIN,speed.cloudflare.com,🌐 国外流量"); idxGlobal > 0 && idxLoop > idxGlobal {
 		t.Fatalf("Mihomo loopback probe rule must precede global speed.cloudflare.com rule")
@@ -66,7 +68,7 @@ func TestV1023_ProbeSlotDualStackLoopbackRulesInBothCores(t *testing.T) {
 		}
 		cidrs, _ := rm["source_ip_cidr"].([]any)
 		domains, _ := rm["domain"].([]any)
-		hasV4, hasV6, hasDom := false, false, false
+		hasV4, hasV6, hasDom, hasCF := false, false, false, false
 		for _, c := range cidrs {
 			if c == "127.0.0.0/8" {
 				hasV4 = true
@@ -79,8 +81,11 @@ func TestV1023_ProbeSlotDualStackLoopbackRulesInBothCores(t *testing.T) {
 			if d == "speed.cloudflare.com" {
 				hasDom = true
 			}
+			if d == "cloudflare.com" {
+				hasCF = true
+			}
 		}
-		if hasV4 && hasV6 && hasDom {
+		if hasV4 && hasV6 && hasDom && hasCF {
 			foundDualLoopbackRule = true
 			break
 		}

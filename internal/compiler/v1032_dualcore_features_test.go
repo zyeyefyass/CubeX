@@ -107,7 +107,7 @@ func runRealDualCoreDryCheck(t *testing.T, name string, ir *schema.ConfigIR, por
 
 func TestV1032_MihomoVersionAnchor(t *testing.T) {
 	sbVer, mhVer := config.MetaCoreVersions(filepath.Join("..", "..", "meta.json"))
-	if sbVer != "v1.14.11" || config.DefaultSingBoxVersion != "v1.14.11" {
+	if sbVer != "v1.14.13" || config.DefaultSingBoxVersion != "v1.14.13" {
 		t.Fatalf("sing-box baseline drifted: meta=%q default=%q", sbVer, config.DefaultSingBoxVersion)
 	}
 	if mhVer != "v1.19.36" || config.DefaultMihomoVersion != "v1.19.36" {

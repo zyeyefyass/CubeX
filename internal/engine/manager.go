@@ -868,55 +868,44 @@ func (m *Manager) GetCurrentProcPID() int {
 
 }
 
-// GetCoreMemoryRSS returns the live real-time resident set size (RSS in MB) of the active engine process.
-
-func (m *Manager) GetCoreMemoryRSS() float64 {
-
+// GetCoreMemorySnapshot 返回活跃内核进程真实 VmRSS (MB)、PID 与采集来源（无虚构兜底值）。
+func (m *Manager) GetCoreMemorySnapshot() (vmRSSMB float64, pid int, source string) {
 	m.mu.RLock()
-
 	proc := m.currentProc
-
-	eng := m.activeEngine
-
 	m.mu.RUnlock()
 
-	if proc != nil && proc.Pid > 0 && runtime.GOOS == "linux" {
-		statusPath := fmt.Sprintf("/proc/%d/status", proc.Pid)
-		if data, err := os.ReadFile(statusPath); err == nil {
-			lines := strings.Split(string(data), "\n")
-			var rssAnon, vmRss float64
-			for _, line := range lines {
-				if strings.HasPrefix(line, "RssAnon:") {
-					fields := strings.Fields(line)
-					if len(fields) >= 2 {
-						if kb, err := strconv.ParseFloat(fields[1], 64); err == nil && kb > 0 {
-							rssAnon = kb / 1024.0
-						}
-					}
-				} else if strings.HasPrefix(line, "VmRSS:") {
-					fields := strings.Fields(line)
-					if len(fields) >= 2 {
-						if kb, err := strconv.ParseFloat(fields[1], 64); err == nil && kb > 0 {
-							vmRss = kb / 1024.0
-						}
-					}
+	if proc == nil || proc.Pid <= 0 {
+		return 0, 0, "unavailable"
+	}
+	pid = proc.Pid
+	if runtime.GOOS != "linux" {
+		return 0, pid, "unavailable"
+	}
+	statusPath := fmt.Sprintf("/proc/%d/status", pid)
+	data, err := os.ReadFile(statusPath)
+	if err != nil {
+		return 0, pid, "unavailable"
+	}
+	for _, line := range strings.Split(string(data), "\n") {
+		if strings.HasPrefix(line, "VmRSS:") {
+			fields := strings.Fields(line)
+			if len(fields) >= 2 {
+				if kb, pErr := strconv.ParseFloat(fields[1], 64); pErr == nil && kb >= 0 {
+					return kb / 1024.0, pid, "procfs"
 				}
-			}
-			// Prefer RssAnon (actual physical RAM used by Go heap/stack, excluding file-backed executable mmap)
-			if rssAnon > 0 {
-				return rssAnon
-			}
-			if vmRss > 0 {
-				return vmRss
 			}
 		}
 	}
+	return 0, pid, "unavailable"
+}
 
-	// Fallback estimate if /proc is not available or before process starts
-	if eng == schema.EngineMihomo {
-		return 36.5
+// GetCoreMemoryRSS returns the live real-time VmRSS (MB) of the active engine process (0 when unavailable).
+func (m *Manager) GetCoreMemoryRSS() float64 {
+	vmRSS, _, src := m.GetCoreMemorySnapshot()
+	if src == "procfs" {
+		return vmRSS
 	}
-	return 28.5
+	return 0
 }
 
 // GetLastResult returns the telemetry of the most recent switch.

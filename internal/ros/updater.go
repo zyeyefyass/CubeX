@@ -43,6 +43,8 @@ import (
 
 	"strconv"
 
+	"github.com/zyeyefyass/CubeX/internal/updateverify"
+
 	"strings"
 
 	"sync"
@@ -632,6 +634,69 @@ func singboxTargetArchForGOARCH(goarch string) (string, error) {
 	}
 }
 
+// verifyPanelReleaseSignature 默认强制校验 SHA256SUMS 的 Ed25519 签章与目标资产 SHA-256。
+// 仅在本地/隔离测试显式设置 CUBEX_ALLOW_UNSIGNED_PANEL_UPDATE=1 时允许跳过。
+func (m *Manager) verifyPanelReleaseSignature(effectiveTag, customBase, assetName, localFile string) error {
+	if strings.TrimSpace(os.Getenv("CUBEX_ALLOW_UNSIGNED_PANEL_UPDATE")) == "1" {
+		log.Printf("⚠️ [Upgrade] 检测到 CUBEX_ALLOW_UNSIGNED_PANEL_UPDATE=1，仅测试环境跳过 Ed25519 签章校验")
+		return nil
+	}
+	pubKey, err := updateverify.ResolveEffectivePublicKey()
+	if err != nil {
+		return err
+	}
+	sumsURL := fmt.Sprintf("https://github.com/zyeyefyass/CubeX/releases/download/%s/SHA256SUMS", effectiveTag)
+	if customBase != "" {
+		sumsURL = fmt.Sprintf("%s/download/%s/SHA256SUMS", customBase, effectiveTag)
+	} else {
+		sumsURL = m.optimizeURL(sumsURL)
+	}
+	sumsTmp := localFile + ".sha256sums"
+	defer os.Remove(sumsTmp)
+	if err := m.downloadFile(sumsURL, sumsTmp); err != nil {
+		return fmt.Errorf("下载 SHA256SUMS 失败: %w", err)
+	}
+	rawSums, err := os.ReadFile(sumsTmp)
+	if err != nil {
+		return fmt.Errorf("读取 SHA256SUMS 失败: %w", err)
+	}
+	entries, err := updateverify.VerifySHA256SUMS(rawSums, pubKey)
+	if err != nil {
+		return err
+	}
+	if err := updateverify.VerifyFileDigest(localFile, assetName, entries); err != nil {
+		return err
+	}
+	log.Printf("✓ [Upgrade] Ed25519 签章与 SHA-256 双重校验通过: %s", assetName)
+	return nil
+}
+
+func extractBinaryFromZipFile(zipPath, targetName, destPath string) error {
+	zr, err := zip.OpenReader(zipPath)
+	if err != nil {
+		return err
+	}
+	defer zr.Close()
+	for _, f := range zr.File {
+		if filepath.Base(f.Name) == targetName || strings.HasSuffix(f.Name, "/"+targetName) {
+			rc, oErr := f.Open()
+			if oErr != nil {
+				return oErr
+			}
+			out, cErr := os.Create(destPath)
+			if cErr != nil {
+				rc.Close()
+				return cErr
+			}
+			_, cpErr := io.Copy(out, rc)
+			rc.Close()
+			out.Close()
+			return cpErr
+		}
+	}
+	return fmt.Errorf("target binary %s not found in zip archive", targetName)
+}
+
 func cubexPanelAssetNameForArch(goos, goarch string) string {
 	if goos == "windows" {
 		return "cubexd.exe"
@@ -707,6 +772,7 @@ func (m *Manager) UpgradePanel(force bool, restartFn func() error) (string, erro
 		binURL = m.optimizeURL(binURL)
 	}
 
+	verifiedAssetName := assetName
 	downloadErr := m.downloadFile(binURL, tmpPath)
 
 	if downloadErr != nil {
@@ -736,8 +802,24 @@ func (m *Manager) UpgradePanel(force bool, restartFn func() error) (string, erro
 
 		}
 
-		downloadErr = m.downloadAndExtractZip(zipURL, targetBinName, tmpPath)
+		verifiedAssetName = zipPkgName
+		zipTmp := tmpPath + ".zip"
+		defer os.Remove(zipTmp)
+		downloadErr = m.downloadFile(zipURL, zipTmp)
+		if downloadErr == nil {
+			if vErr := m.verifyPanelReleaseSignature(effectiveTag, customBase, verifiedAssetName, zipTmp); vErr != nil {
+				_ = os.Remove(zipTmp)
+				return "", fmt.Errorf("升级包签名校验失败（已拦截安装）: %w", vErr)
+			}
+			downloadErr = extractBinaryFromZipFile(zipTmp, targetBinName, tmpPath)
+			_ = os.Remove(zipTmp)
+		}
 
+	} else {
+		if vErr := m.verifyPanelReleaseSignature(effectiveTag, customBase, verifiedAssetName, tmpPath); vErr != nil {
+			_ = os.Remove(tmpPath)
+			return "", fmt.Errorf("升级包签名校验失败（已拦截安装）: %w", vErr)
+		}
 	}
 
 	if downloadErr != nil {
@@ -1488,7 +1570,7 @@ func (m *Manager) TriggerROSFirmwareUpgrade() error {
 // ──────────────────────────────────────────────
 
 func (m *Manager) getLocalPanelVersion() string {
-	return "v10.3.5"
+	return "v10.3.6"
 
 }
 

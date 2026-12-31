@@ -36,6 +36,11 @@ jobs:
         with:
           python-version: '3.11'
 
+      - name: Set up Go (for pure stdlib Ed25519 signing)
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.26'
+
       - name: Verify Modular Installer Parity
         run: |
           python3 scripts/build_installers.py --check
@@ -45,7 +50,7 @@ jobs:
           mkdir -p bin/amd64 bin/arm64 bin/armv7 etc/rules dist/docker dist/release
 
           MH_VER=$(python3 -c 'import json; d=json.load(open("meta.json")); print(d.get("core_versions", {}).get("mihomo", "v1.19.36"))')
-          SB_TAG=$(python3 -c 'import json; d=json.load(open("meta.json")); print(d.get("core_versions", {}).get("sing_box", "v1.14.11"))')
+          SB_TAG=$(python3 -c 'import json; d=json.load(open("meta.json")); print(d.get("core_versions", {}).get("sing_box", "v1.14.13"))')
           SB_VER="${SB_TAG#v}"
 
           echo "Downloading official Mihomo ${MH_VER} (-compatible- amd64 + arm64 + armv7)..."
@@ -286,6 +291,16 @@ jobs:
           print(f"Generated SHA256SUMS with {len(sha_lines)} entries")
           PY
 
+      - name: Sign SHA256SUMS with Ed25519 (Fail-Closed)
+        env:
+          TAG: ${{ inputs.tag }}
+          CUBEX_RELEASE_ED25519_PRIVKEY: ${{ secrets.CUBEX_RELEASE_ED25519_PRIVKEY }}
+        run: |
+          if [ -z "${CUBEX_RELEASE_ED25519_PRIVKEY}" ]; then
+            echo "ERROR: CUBEX_RELEASE_ED25519_PRIVKEY secret is missing! Refusing to publish unsigned release."
+            exit 1
+          fi
+          go run scripts/sign_sha256sums.go sign -file dist/release/SHA256SUMS
           python3 scripts/audit_release_artifacts.py dist/release --expected-version "${TAG}" --size-gate
 
       - name: Upload 7 Large Archives + SHA256SUMS, Verify 17/17, and Publish

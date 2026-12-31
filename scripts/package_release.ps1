@@ -306,14 +306,20 @@ python "$RootDir\scripts\protect_script.py" | Out-Host
 # Clean up staging
 Remove-Item -Path "$DistDir\staging" -Recurse -Force
 
-# Generate SHA256SUMS for all release assets
+# Generate deterministic LF-normalized SHA256SUMS for all release assets
 Write-Host "🔒 Generating SHA256SUMS for release assets..." -ForegroundColor Cyan
 $shaLines = @()
-Get-ChildItem -Path $ReleaseDir -File | Where-Object { $_.Name -ne "SHA256SUMS" } | ForEach-Object {
+Get-ChildItem -Path $ReleaseDir -File | Where-Object { $_.Name -ne "SHA256SUMS" } | Sort-Object Name | ForEach-Object {
     $hash = (Get-FileHash -Path $_.FullName -Algorithm SHA256).Hash.ToLower()
     $shaLines += "$hash  $($_.Name)"
 }
-$shaLines | Out-File -FilePath "$ReleaseDir\SHA256SUMS" -Encoding ascii -Force
+$shaText = ($shaLines -join "`n") + "`n"
+[System.IO.File]::WriteAllText("$ReleaseDir\SHA256SUMS", $shaText, (New-Object System.Text.UTF8Encoding($false)))
+if (-not [string]::IsNullOrWhiteSpace($env:CUBEX_RELEASE_ED25519_PRIVKEY)) {
+    Write-Host "🔏 Signing SHA256SUMS with pure Go Ed25519..." -ForegroundColor Cyan
+    go run "$RootDir\scripts\sign_sha256sums.go" sign -file "$ReleaseDir\SHA256SUMS"
+    if ($LASTEXITCODE -ne 0) { throw "Failed to sign SHA256SUMS" }
+}
 Write-Host "✓ SHA256SUMS generated successfully" -ForegroundColor Green
 
 Write-Host "`n🎉 All Release Packages Successfully Generated in:" -ForegroundColor Magenta

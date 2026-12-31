@@ -715,6 +715,9 @@
             :host-cpu="routerHWMemoryDisplay.cpu"
             :host-memory-free="routerHWMemoryDisplay.freeStr"
             :host-memory-total="routerHWMemoryDisplay.totalStr"
+            :app-vmrss-mb="liveAppMemoryMB"
+            :core-vmrss-mb="liveCoreMemoryMB"
+            :mem-source="liveMemSource"
             :connections-count="telemetryMetrics.connections"
             :fallback-node-name="currentActiveRoute.nodeName"
           />
@@ -12436,33 +12439,19 @@ async function removeFakeIpFilter(domain) {
 // Granular memory breakdown: Core Process RSS + Control Plane RSS = Exclusive Resident (专属常驻)
 
 const liveCoreMemoryMB = computed(() => {
-
-  if (systemStatus.value?.core_memory_mb && systemStatus.value.core_memory_mb > 0) {
-
-    return Number(systemStatus.value.core_memory_mb)
-
-  }
-
-  return 18.2
-
+  const v = Number(systemStatus.value?.core_vmrss_mb ?? systemStatus.value?.core_memory_mb ?? 0)
+  return v > 0 ? v : 0
 })
 
 const liveAppMemoryMB = computed(() => {
-
-  if (systemStatus.value?.app_memory_mb && systemStatus.value.app_memory_mb > 0) {
-
-    return Number(systemStatus.value.app_memory_mb)
-
-  }
-
-  return 15.5
-
+  const v = Number(systemStatus.value?.app_vmrss_mb ?? systemStatus.value?.app_memory_mb ?? 0)
+  return v > 0 ? v : 0
 })
 
+const liveMemSource = computed(() => String(systemStatus.value?.mem_source || 'unavailable'))
+
 const liveTotalResidentMB = computed(() => {
-
   return Number((liveCoreMemoryMB.value + liveAppMemoryMB.value).toFixed(1))
-
 })
 
 const liveContainerOverheadMB = computed(() => {
@@ -19261,7 +19250,7 @@ const systemMemoryFormatted = computed(() => {
   if (systemStatus.value?.memory_bytes && systemStatus.value.memory_bytes > 0) {
     return formatBytes(systemStatus.value.memory_bytes)
   }
-  return (Number(liveTotalResidentMB.value) || 35.0).toFixed(1) + ' MB'
+  return '--'
 })
 
 const subQuotaMap = computed(() => {
@@ -22532,6 +22521,48 @@ async function deleteNode(nodeName) {
 
 }
 
+const nodeExitTestMap = ref({})
+const nodeExitTestingMap = ref({})
+
+async function testNodeExit(node) {
+  if (!node || !node.name) {
+    showToast('请先保存节点后再测试', true)
+    return
+  }
+  const key = node.name
+  nodeExitTestingMap.value = { ...nodeExitTestingMap.value, [key]: true }
+  try {
+    const res = await apiFetch('/api/v1/config/subscriptions/node/test-exit', {
+      method: 'POST',
+      json: { name: key },
+      timeoutMs: 10000
+    })
+    const data = await res.json().catch(() => ({}))
+    if (!res.ok || !data?.ok) {
+      nodeExitTestMap.value = {
+        ...nodeExitTestMap.value,
+        [key]: { ok: false, text: data?.error || '探测失败' }
+      }
+      showToast(`出口快检失败: ${data?.error || '请检查中转与落地配置'}`, true)
+      return
+    }
+    const label = [data.loc || '未知地区', data.latency_ms ? `${data.latency_ms}ms` : ''].filter(Boolean).join(' · ')
+    nodeExitTestMap.value = {
+      ...nodeExitTestMap.value,
+      [key]: { ok: true, text: label, ip: data.exit_ip || '', colo: data.colo || '' }
+    }
+    showToast(`「${key}」出口快检通过：${label}${data.colo ? ` (${data.colo})` : ''}`)
+  } catch (e) {
+    nodeExitTestMap.value = {
+      ...nodeExitTestMap.value,
+      [key]: { ok: false, text: e?.message || '网络超时' }
+    }
+    showToast('出口快检请求异常: ' + (e?.message || '网络超时'), true)
+  } finally {
+    nodeExitTestingMap.value = { ...nodeExitTestingMap.value, [key]: false }
+  }
+}
+
 async function updateNodeDialerProxy(node, dialerProxy) {
   if (!node || !node.name) return
   const hop = String(dialerProxy || '').trim()
@@ -23483,7 +23514,7 @@ provide('cubexApp', reactive({
   capabilitiesLoaded, showManualCoreGuide, ruleTraceModal, openRuleTraceModal, closeRuleTraceModal,
   noAAAADomains, newNoAAAAInput, addNoAAAADomain, removeNoAAAADomain, ecsEnabled, ecsSubnet, ecsDetecting, ecsSaving, detectECSSubnet, saveECSConfig,
   backupMigrationModal, openBackupMigrationModal, closeBackupMigrationModal,
-  batchNodeDialerProxy, chainHopOptions, updateNodeDialerProxy,
+  batchNodeDialerProxy, chainHopOptions, updateNodeDialerProxy, testNodeExit, nodeExitTestMap, nodeExitTestingMap,
   fetchIR, fetchHostConfig, fetchSystemStatus, fetchFakeIpFilters
 }))
 

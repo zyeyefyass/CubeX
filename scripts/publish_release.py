@@ -66,14 +66,16 @@ TAG = get_tag()
 
 RELEASE_TITLE = f"CubeX {TAG}"
 
-RELEASE_BODY = f"""## CubeX {TAG} OpenWrt 同机 Macvlan 修复、纯 dnsmasq 故障切换与 TikTok 规则纠偏
+RELEASE_BODY = f"""## CubeX {TAG} 纯净 sing-box v1.14.13、零容器会话排错台、真实内存拆解与 Ed25519 升级验签
 
-本次更新整合社区 PR #34 修复 OpenWrt / iStoreOS 同机主路由部署 Docker Macvlan 时的隔离、回指判定与 DNS 回程问题（修复 Issue #33），将 OpenWrt 旁路 DNS 收敛为纯 `dnsmasq` 上游切换并平滑清理旧版 Option 6 残留以实现无感故障切换（修复 Issue #35），同时修正内置 TikTok 规则集误走港澳节点且不影响国内抖音直连；内置双核维持 `Mihomo v1.19.36` × `sing-box v1.14.11`，感谢社区贡献者 `@kanhuiji100`。
+本次更新将三架构内置 `sing-box` 升级至官方纯净 `v1.14.13`（`Mihomo` 维持 `v1.19.36`，修复尾点域名绕过安全漏洞 `CVE-2026-161951`），新增零容器「终端会话排错台」与跨出口风控分裂标红、真实 `VmRSS` 进程级内存拆解与二级折叠连接日志、链式落地一键出口快检，以及基于纯 Go 标准库 `crypto/ed25519` 的发布校验文件签章与在线升级防篡改验签（保持 17 项标准资产契约不变）。
 
 ### 本版更新重点
-* **OpenWrt / iStoreOS 同机主路由 Docker Macvlan 与 DNS 回程修复（合并 PR #34 · 修复 Issue #33）**：修正 `macvlan-shim` 网关隔离与 `198.18.0.0/15` 回指判定，补齐 DNS 回程 NAT 规则与卸载对称清理（`cubex_dns_hairpin_udp` / `cubex_dns_hairpin_tcp`）；候选 `SHIM_IP` 全冲突时显式报错并支持 `CUBEX_SHIM_IP` 覆盖，`nslookup` 探测兼容精简 BusyBox，失败时输出清理指引与旧离线镜像升级提示。
-* **OpenWrt 旁路 DNS 收敛为纯 `dnsmasq` 上游切换与故障无感切换（修复 Issue #35）**：默认不再改写 `dhcp.lan.dhcp_option`（Option 6），仅切换 `dnsmasq` 上游转发并自动重启刷新缓存；精准清除旧版写入的 `6,<CubeX IP>` 残留而不影响其他自定义 DHCP 选项，保留 `PreserveHostDHCP` 跳过逻辑，故障切换与恢复统一只改 `dnsmasq` 上游并自动换代旧版看门狗。
-* **内置 TikTok 规则纠偏防误伤国内抖音**：内置 `tiktok` 分流目标改为复用 AI 策略组（排除港澳与直连，纯港澳订阅安全回落防空组），且国内字节跳动规则优先匹配不误伤国内抖音。
+* **双核对齐官方纯净 `sing-box v1.14.13`（修复 `CVE-2026-161951`）**：三架构内置 `sing-box` 升级至 `v1.14.13`（`Mihomo` 保持 `v1.19.36`，不含任何 `v1.15` 实验字段），修复域名尾点绕过路由与广告规则漏洞；统一双核 `/connections` 的 `chains` 共享解析口径。
+* **零容器「终端会话排错台」**：无需外部容器浏览器，支持按设备开启 30 秒 / 60 秒纯内存会话录制（上限 256 域名、单机单会话、关窗即释放），内置约 75 条常见用途中文胶囊，自动标红跨出口风控分裂，并提供带公共后缀与共享云托管后缀保护的一键取后缀纠偏。
+* **真实 `VmRSS` 进程级内存拆解与二级分组连接日志**：概览页按等宽数字实时拆解展示 `cubexd` 与活跃内核真实 `VmRSS`（无进程诚实显示暂不可用并移除估算兜底）；连接日志支持「按设备 → 按出站组 / 按目标站点」二级折叠视图。
+* **链式落地 `cubex-probe-slot` 一键出口快检**：支持对已保存节点复用本机回环探测槽一键测试连通性与纯文字出口地区（零重启主核、互斥锁与 10 秒冷却防锁死、防 SSRF，随身导出自动剥离）。
+* **纯 Go 标准库 Ed25519 在线升级防篡改验签**：在 `SHA256SUMS` 尾部内嵌 Ed25519 签章，经 LF 规范化与内置公钥双重校验，防止升级文件被篡改或替换。
 
 ---
 
@@ -100,7 +102,7 @@ RELEASE_BODY = f"""## CubeX {TAG} OpenWrt 同机 Macvlan 修复、纯 dnsmasq �
 | `cubexd-linux-armv7` | Linux ARMv7l (单二进制 · Beta) | 32 位 ARMv7 后端控制面单二进制（面板自更新原地热升级专用） |
 | `setup-routeros-v7.rsc` | RouterOS v7 全自动脚本 | RouterOS 容器自动部署、策略路由与端到端看门狗合一编排脚本 |
 | `install.sh` | 统一全平台一键安装脚本 | 4 类宿主统一入口（自动识别 `amd64 / arm64 / armv7l`；PVE LXC / 通用 Linux 与爱快 KVM 虚拟机 / 已装 Docker 的 OpenWrt·iStoreOS / 飞牛 fnOS SSH） |
-| `SHA256SUMS` | 全平台校验文件 | 全部 17 项发布产物完整性 SHA256 校验清单（含 16 条资产摘要） |
+| `SHA256SUMS` | 全平台校验文件 | 全部 17 项发布产物完整性 SHA256 校验清单（含 16 条资产摘要与内嵌 Ed25519 签章） |
 """
 
 

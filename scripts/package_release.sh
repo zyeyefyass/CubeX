@@ -98,12 +98,16 @@ rm -rf "$DIST_DIR/staging"
 rm -f "$RELEASE_DIR/SHA256SUMS"
 (
     cd "$RELEASE_DIR"
-    for f in *; do
+    LC_ALL=C ls -1 | while IFS= read -r f; do
         [ -f "$f" ] || continue
         [ "$f" = "SHA256SUMS" ] && continue
         sha256sum "$f"
     done > SHA256SUMS
 )
+if [ -n "${CUBEX_RELEASE_ED25519_PRIVKEY:-}" ]; then
+    echo "🔏 Signing SHA256SUMS with pure Go Ed25519..."
+    go run "$ROOT_DIR/scripts/sign_sha256sums.go" sign -file "$RELEASE_DIR/SHA256SUMS"
+fi
 
 echo "🛡️  Executing Mandatory Post-Packaging Desensitization & Size-Gate Audit..."
 python3 "$ROOT_DIR/scripts/audit_release_artifacts.py" "$RELEASE_DIR" --expected-version "$VERSION" --size-gate

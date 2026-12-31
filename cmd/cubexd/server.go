@@ -1155,6 +1155,10 @@ type Server struct {
 	bandwidthProber    *probe.BandwidthProber
 	bandwidthProbeMu   sync.Mutex
 	bandwidthInitOnce  sync.Once
+	traceSessMu        sync.Mutex
+	traceSess          *activeTraceSession
+	chainExitLastAt    map[string]time.Time
+	chainExitMu        sync.Mutex
 	staleFlowKiller    *dataplane.StaleFlowKiller
 	circuitBreaker     *probe.PassiveCircuitBreaker
 	failOpenCtrl       *dataplane.FailOpenController

@@ -28,26 +28,56 @@ import (
 )
 
 
-func (s *Server) getLiveMemoryMetrics() (appRSS float64, coreRSS float64, totalOverhead float64) {
+type liveMemSnapshot struct {
+	appVmRSS  float64
+	coreVmRSS float64
+	corePID   int
+	memSource string
+	tsUnixNs  int64
+}
 
-	appRSS = getProcessRSS()
+var (
+	liveMemCacheMu sync.Mutex
+	liveMemCache   liveMemSnapshot
+)
 
-	if s.engMgr != nil {
-
-		coreRSS = s.engMgr.GetCoreMemoryRSS()
-
-	} else {
-
-		coreRSS = 18.2
-
+func (s *Server) getLiveMemorySnapshot() liveMemSnapshot {
+	nowNs := time.Now().UnixNano()
+	liveMemCacheMu.Lock()
+	if liveMemCache.tsUnixNs > 0 && nowNs-liveMemCache.tsUnixNs < int64(2*time.Second) {
+		snap := liveMemCache
+		liveMemCacheMu.Unlock()
+		return snap
 	}
+	liveMemCacheMu.Unlock()
 
-	// Total resident overhead is strictly the sum of active proxy engine core RSS and cubexd control plane RSS
+	appRSS, appSrc := getProcessVmRSS()
+	var coreRSS float64
+	var corePID int
+	coreSrc := "unavailable"
+	if s.engMgr != nil {
+		coreRSS, corePID, coreSrc = s.engMgr.GetCoreMemorySnapshot()
+	}
+	src := "unavailable"
+	if appSrc == "procfs" || coreSrc == "procfs" {
+		src = "procfs"
+	}
+	snap := liveMemSnapshot{
+		appVmRSS:  appRSS,
+		coreVmRSS: coreRSS,
+		corePID:   corePID,
+		memSource: src,
+		tsUnixNs:  nowNs,
+	}
+	liveMemCacheMu.Lock()
+	liveMemCache = snap
+	liveMemCacheMu.Unlock()
+	return snap
+}
 
-	totalOverhead = appRSS + coreRSS
-
-	return
-
+func (s *Server) getLiveMemoryMetrics() (appRSS float64, coreRSS float64, totalOverhead float64) {
+	snap := s.getLiveMemorySnapshot()
+	return snap.appVmRSS, snap.coreVmRSS, snap.appVmRSS + snap.coreVmRSS
 }
 
 
@@ -154,42 +184,32 @@ func (s *Server) handleJitterRadarProbe(w http.ResponseWriter, r *http.Request) 
 // 维度三：AI 全维网络健康周报
 
 
-func getProcessRSS() float64 {
-	// On Linux, read /proc/self/status for RssAnon (actual physical resident heap/stack memory)
-	if data, err := os.ReadFile("/proc/self/status"); err == nil {
-		lines := strings.Split(string(data), "\n")
-		var rssAnon, vmRss float64
-		for _, line := range lines {
-			if strings.HasPrefix(line, "RssAnon:") {
-				fields := strings.Fields(line)
-				if len(fields) >= 2 {
-					if kb, err := strconv.ParseFloat(fields[1], 64); err == nil && kb > 0 {
-						rssAnon = kb / 1024.0
-					}
-				}
-			} else if strings.HasPrefix(line, "VmRSS:") {
-				fields := strings.Fields(line)
-				if len(fields) >= 2 {
-					if kb, err := strconv.ParseFloat(fields[1], 64); err == nil && kb > 0 {
-						vmRss = kb / 1024.0
+func getProcessVmRSS() (float64, string) {
+	if runtime.GOOS == "linux" {
+		if data, err := os.ReadFile("/proc/self/status"); err == nil {
+			for _, line := range strings.Split(string(data), "\n") {
+				if strings.HasPrefix(line, "VmRSS:") {
+					fields := strings.Fields(line)
+					if len(fields) >= 2 {
+						if kb, pErr := strconv.ParseFloat(fields[1], 64); pErr == nil && kb >= 0 {
+							return kb / 1024.0, "procfs"
+						}
 					}
 				}
 			}
 		}
-		if rssAnon > 0 {
-			return rssAnon
-		}
-		if vmRss > 0 {
-			return vmRss
-		}
 	}
+	return 0, "unavailable"
+}
 
+func getProcessRSS() float64 {
+	v, src := getProcessVmRSS()
+	if src == "procfs" {
+		return v
+	}
 	var m runtime.MemStats
-
 	runtime.ReadMemStats(&m)
-
 	return float64(m.Alloc) / (1024 * 1024)
-
 }
 
 
@@ -332,7 +352,10 @@ func (s *Server) recordTrafficSample(coreOutbound, coreInbound int64) (int64, in
 
 func (s *Server) handleTelemetryTraffic(w http.ResponseWriter, r *http.Request) {
 
-	memMB, coreMem, totalOverhead := s.getLiveMemoryMetrics()
+	memSnap := s.getLiveMemorySnapshot()
+	memMB := memSnap.appVmRSS
+	coreMem := memSnap.coreVmRSS
+	totalOverhead := memMB + coreMem
 
 	clashBase, clashSecret := s.resolveClashAPIBaseAndSecret()
 
@@ -381,6 +404,14 @@ func (s *Server) handleTelemetryTraffic(w http.ResponseWriter, r *http.Request) 
 		"core_memory_mb": coreMem,
 
 		"app_memory_mb": memMB,
+
+		"app_vmrss_mb": memSnap.appVmRSS,
+
+		"core_vmrss_mb": memSnap.coreVmRSS,
+
+		"core_pid": memSnap.corePID,
+
+		"mem_source": memSnap.memSource,
 
 		"rss_mb": memMB + coreMem,
 

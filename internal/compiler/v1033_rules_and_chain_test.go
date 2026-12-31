@@ -81,7 +81,7 @@ func TestV1033_EmptyRulesDirGracefulDegradationDualCore(t *testing.T) {
 		}
 	}
 
-	// Real sing-box v1.14.11 check with completely empty rules dir must succeed (0 ERROR / 0 WARN)
+	// Real sing-box v1.14.13 check with completely empty rules dir must succeed (0 ERROR / 0 WARN)
 	if sbBin := findRepoBin(t, "sing-box.exe"); sbBin != "" {
 		cfgPath := filepath.Join(t.TempDir(), "sb_empty_rules.json")
 		_ = os.WriteFile(cfgPath, sbBytes, 0644)

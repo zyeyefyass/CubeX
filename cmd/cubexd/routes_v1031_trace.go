@@ -132,24 +132,46 @@ func domainMatchesPattern(domain, pattern string) bool {
 	return d == p || strings.HasSuffix(d, "."+p)
 }
 
+// extractChainEndpoints 统一解析双核 Clash API /connections 的 chains 数组：
+// 实测 Mihomo v1.19.36 与 sing-box v1.14.13 均为 [leaf_node, ..., top_group]。
+func extractChainEndpoints(chains []string) (leafNode, topGroup string) {
+	if len(chains) == 0 {
+		return "", ""
+	}
+	leafNode = strings.TrimSpace(chains[0])
+	topGroup = strings.TrimSpace(chains[len(chains)-1])
+	return leafNode, topGroup
+}
+
 type engineConnItem struct {
 	ID          string   `json:"id"`
 	Host        string   `json:"host"`
 	DstIP       string   `json:"dst_ip"`
 	DstPort     string   `json:"dst_port"`
 	SrcIP       string   `json:"src_ip"`
+	SrcPort     string   `json:"src_port,omitempty"`
 	Network     string   `json:"network"`
+	ConnType    string   `json:"conn_type,omitempty"`
 	Rule        string   `json:"rule"`
 	RulePayload string   `json:"rule_payload"`
 	Outbound    string   `json:"outbound"`
+	LeafNode    string   `json:"leaf_node"`
+	TopGroup    string   `json:"top_group"`
 	Chains      []string `json:"chains"`
 	Upload      int64    `json:"upload"`
 	Download    int64    `json:"download"`
 	Start       string   `json:"start"`
+	StartTime   time.Time `json:"-"`
 	IsFakeIP    bool     `json:"is_fakeip"`
 }
 
-func (s *Server) fetchClashConnectionsRaw(ctx context.Context, timeout time.Duration) ([]engineConnItem, error) {
+type clashConnectionsSnapshot struct {
+	DownloadTotal int64
+	UploadTotal   int64
+	Items         []engineConnItem
+}
+
+func (s *Server) fetchClashConnectionsSnapshot(ctx context.Context, timeout time.Duration) (*clashConnectionsSnapshot, error) {
 	clashPort := 9090
 	clashSecret := ""
 	if s.engMgr != nil {
@@ -183,11 +205,15 @@ func (s *Server) fetchClashConnectionsRaw(ctx context.Context, timeout time.Dura
 		return nil, fmt.Errorf("内核连接接口返回异常状态 HTTP %d", resp.StatusCode)
 	}
 	var cr struct {
-		Connections []struct {
+		DownloadTotal int64 `json:"downloadTotal"`
+		UploadTotal   int64 `json:"uploadTotal"`
+		Connections   []struct {
 			ID       string `json:"id"`
 			Metadata struct {
 				Network         string `json:"network"`
+				Type            string `json:"type"`
 				SourceIP        string `json:"sourceIP"`
+				SourcePort      string `json:"sourcePort"`
 				DestinationIP   string `json:"destinationIP"`
 				DestinationPort string `json:"destinationPort"`
 				Host            string `json:"host"`
@@ -205,9 +231,12 @@ func (s *Server) fetchClashConnectionsRaw(ctx context.Context, timeout time.Dura
 	}
 	items := make([]engineConnItem, 0, len(cr.Connections))
 	for _, c := range cr.Connections {
-		out := ""
-		if len(c.Chains) > 0 {
-			out = c.Chains[0]
+		leaf, top := extractChainEndpoints(c.Chains)
+		var st time.Time
+		if c.Start != "" {
+			if parsed, pErr := time.Parse(time.RFC3339Nano, c.Start); pErr == nil {
+				st = parsed
+			}
 		}
 		items = append(items, engineConnItem{
 			ID:          c.ID,
@@ -215,18 +244,35 @@ func (s *Server) fetchClashConnectionsRaw(ctx context.Context, timeout time.Dura
 			DstIP:       c.Metadata.DestinationIP,
 			DstPort:     c.Metadata.DestinationPort,
 			SrcIP:       c.Metadata.SourceIP,
+			SrcPort:     c.Metadata.SourcePort,
 			Network:     c.Metadata.Network,
+			ConnType:    c.Metadata.Type,
 			Rule:        c.Rule,
 			RulePayload: c.RulePayload,
-			Outbound:    out,
+			Outbound:    leaf,
+			LeafNode:    leaf,
+			TopGroup:    top,
 			Chains:      c.Chains,
 			Upload:      c.Upload,
 			Download:    c.Download,
 			Start:       c.Start,
+			StartTime:   st,
 			IsFakeIP:    isFakeIPStr(c.Metadata.DestinationIP),
 		})
 	}
-	return items, nil
+	return &clashConnectionsSnapshot{
+		DownloadTotal: cr.DownloadTotal,
+		UploadTotal:   cr.UploadTotal,
+		Items:         items,
+	}, nil
+}
+
+func (s *Server) fetchClashConnectionsRaw(ctx context.Context, timeout time.Duration) ([]engineConnItem, error) {
+	snap, err := s.fetchClashConnectionsSnapshot(ctx, timeout)
+	if err != nil {
+		return nil, err
+	}
+	return snap.Items, nil
 }
 
 func (s *Server) handleEngineConnections(w http.ResponseWriter, r *http.Request) {
