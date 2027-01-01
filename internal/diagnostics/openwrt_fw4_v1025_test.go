@@ -91,8 +91,10 @@ func TestOpenWrtFW4_LocateLANByNameNeverMutateZone0Wan(t *testing.T) {
 	if uciState["firewall.cubex_bypass.dest_ip"] != "198.18.0.0/15" || uciState["firewall.cubex_bypass.no_flow_offload"] != "1" {
 		t.Fatalf("missing cubex_bypass fw4 properties: %+v", uciState)
 	}
-	if uciState["firewall.cubex_fakeip_hairpin.target"] != "MASQUERADE" {
-		t.Fatalf("missing cubex_fakeip_hairpin MASQUERADE: %+v", uciState)
+	for key := range uciState {
+		if strings.HasPrefix(key, "firewall.cubex_fakeip_hairpin") {
+			t.Fatalf("unexpected Fake-IP SNAT configuration: %s", key)
+		}
 	}
 
 	// Backup file must preserve prior REJECT value
@@ -104,5 +106,22 @@ func TestOpenWrtFW4_LocateLANByNameNeverMutateZone0Wan(t *testing.T) {
 	after := checkOpenWrtFW4ForwardWithDeps(context.Background(), deps)
 	if !after.Passed {
 		t.Fatalf("expected OpenWrt fw4 check to PASS after fix, got: %+v", after)
+	}
+
+	// Repairing an unrelated forwarding problem must preserve both operator choices.
+	const section = "firewall.cubex_fakeip_hairpin"
+	for _, enabled := range []string{"0", "1"} {
+		uciState[section] = "nat"
+		uciState[section+".target"] = "MASQUERADE"
+		uciState[section+".enabled"] = enabled
+		uciState[section+".src_ip"] = "192.0.2.10"
+		delete(uciState, "firewall.cubex_bypass.target")
+		result := autoFixOpenWrtFW4ForwardWithDeps(context.Background(), deps, backupDir, DoctorAutoFixItemResult{})
+		if result.Status != "fixed" || uciState["firewall.cubex_bypass.target"] != "ACCEPT" {
+			t.Fatalf("forwarding repair failed: %+v", result)
+		}
+		if uciState[section+".enabled"] != enabled || uciState[section+".src_ip"] != "192.0.2.10" || uciState[section+".target"] != "MASQUERADE" {
+			t.Fatalf("repair changed existing Fake-IP NAT policy (enabled=%s): %+v", enabled, uciState)
+		}
 	}
 }

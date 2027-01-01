@@ -478,13 +478,7 @@ if command -v uci >/dev/null 2>&1; then
     uci set firewall.cubex_bypass.target='ACCEPT'
     if [ "$_OW_IS_FW4" -eq 1 ]; then
         uci set firewall.cubex_bypass.no_flow_offload='1'
-        uci -q delete firewall.cubex_fakeip_hairpin || true
-        uci set firewall.cubex_fakeip_hairpin=nat
-        uci set firewall.cubex_fakeip_hairpin.name='CubeX-FakeIP-Hairpin'
-        uci set firewall.cubex_fakeip_hairpin.src='lan'
-        uci set firewall.cubex_fakeip_hairpin.dest_ip='198.18.0.0/15'
-        uci set firewall.cubex_fakeip_hairpin.proto='all'
-        uci set firewall.cubex_fakeip_hairpin.target='MASQUERADE'
+        # Leave Fake-IP SNAT to the operator so SRC-IP-CIDR can see clients.
     fi
     uci commit firewall >/dev/null 2>&1 || true
     _OW_FW_RELOAD=1

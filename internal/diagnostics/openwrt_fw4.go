@@ -113,13 +113,6 @@ func checkOpenWrtFW4ForwardWithDeps(ctx context.Context, deps openwrtFW4Deps) Ch
 		issues = append(issues, "缺少 firewall.cubex_bypass (198.18.0.0/15 ACCEPT) 放行规则")
 	}
 
-	if deps.isFW4Host != nil && deps.isFW4Host(ctx) {
-		hairpinTarget, _ := deps.runUCICmd(ctx, "-q", "get", "firewall.cubex_fakeip_hairpin.target")
-		if strings.TrimSpace(hairpinTarget) != "MASQUERADE" {
-			issues = append(issues, "缺少 fw4 下的 firewall.cubex_fakeip_hairpin 对称回环规则")
-		}
-	}
-
 	if len(issues) == 0 {
 		item.Passed = true
 		item.Detail = "OpenWrt LAN 区域转发与 198.18.0.0/15 fw4 放行规则均已正确就绪"
@@ -171,16 +164,8 @@ func autoFixOpenWrtFW4ForwardWithDeps(ctx context.Context, deps openwrtFW4Deps, 
 		{"set", "firewall.cubex_bypass.target=ACCEPT"},
 	}
 	if deps.isFW4Host != nil && deps.isFW4Host(ctx) {
-		cmds = append(cmds,
-			[]string{"set", "firewall.cubex_bypass.no_flow_offload=1"},
-			[]string{"-q", "delete", "firewall.cubex_fakeip_hairpin"},
-			[]string{"set", "firewall.cubex_fakeip_hairpin=nat"},
-			[]string{"set", "firewall.cubex_fakeip_hairpin.name=CubeX-FakeIP-Hairpin"},
-			[]string{"set", "firewall.cubex_fakeip_hairpin.src=lan"},
-			[]string{"set", "firewall.cubex_fakeip_hairpin.dest_ip=198.18.0.0/15"},
-			[]string{"set", "firewall.cubex_fakeip_hairpin.proto=all"},
-			[]string{"set", "firewall.cubex_fakeip_hairpin.target=MASQUERADE"},
-		)
+		// Fake-IP SNAT is optional. Recreating it would override explicit opt-outs.
+		cmds = append(cmds, []string{"set", "firewall.cubex_bypass.no_flow_offload=1"})
 	}
 	for _, args := range cmds {
 		if len(args) > 0 && args[0] == "-q" {
@@ -204,7 +189,7 @@ func autoFixOpenWrtFW4ForwardWithDeps(ctx context.Context, deps openwrtFW4Deps, 
 
 	res.Status = "fixed"
 	if lanFound {
-		res.Message = "已按 name='lan'（zone[" + strconv.Itoa(lanIdx) + "]）备份原转发策略并放行 198.18.0.0/15 fw4 转发与 Hairpin NAT。"
+		res.Message = "已按 name='lan'（zone[" + strconv.Itoa(lanIdx) + "]）备份原转发策略并放行 198.18.0.0/15 fw4 转发。"
 	} else {
 		res.Message = "未匹配到 name='lan' 区域（安全拒绝盲改 @zone[0]），已幂等补齐 firewall.cubex_bypass 与 198.18.0.0/15 fw4 规则并重载防火墙。"
 	}
