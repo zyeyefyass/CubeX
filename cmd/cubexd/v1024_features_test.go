@@ -98,13 +98,25 @@ func TestV1024_SubAutoUpdateToggleAndCronSkip(t *testing.T) {
 		t.Fatalf("expected ExistingNode preserved when auto cron skipped sub")
 	}
 
-	// Manual UpdateAllSubscriptions still syncs enabled sub even when auto_update=false
+	// Manual UpdateAllSubscriptions still fetches enabled sub even when auto_update=false;
+	// in an isolated temp dir without a core binary, v10.3.8 atomically rolls back instead of swallowing reload failure.
 	_, _, err = srv.UpdateAllSubscriptions()
-	if err != nil {
-		t.Fatalf("manual UpdateAllSubscriptions failed: %v", err)
-	}
 	if atomic.LoadInt32(&hits) != 1 {
 		t.Fatalf("expected manual sync to fetch sub once, got hits=%d", hits)
+	}
+	if err != nil {
+		if !strings.Contains(err.Error(), "目标内核二进制缺失") {
+			t.Fatalf("manual UpdateAllSubscriptions unexpected error: %v", err)
+		}
+		foundExistingAfterRollback := false
+		for _, p := range srv.engMgr.GetIR().Proxies {
+			if p.Name == "[FrozenSub] ExistingNode" {
+				foundExistingAfterRollback = true
+			}
+		}
+		if !foundExistingAfterRollback {
+			t.Fatalf("expected ExistingNode restored after reload-failure atomic rollback")
+		}
 	}
 }
 

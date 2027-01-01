@@ -1651,9 +1651,20 @@ func (s *Server) handleBackupImport(w http.ResponseWriter, r *http.Request) {
 
 	}
 
+	rawBody, err := io.ReadAll(io.LimitReader(r.Body, backup.MaxBackupUploadBytes+1))
+	if err != nil || len(rawBody) > backup.MaxBackupUploadBytes {
+		http.Error(w, "backup payload invalid or too large", http.StatusBadRequest)
+		return
+	}
+	if backup.IsPrivacyDiagnosticBundle(rawBody) {
+		w.WriteHeader(http.StatusBadRequest)
+		sendJSON(w, map[string]any{"status": "error", "error": "该文件为零隐私社区诊断包（restorable=false），仅用于排障反馈，禁止作为配置备份恢复"})
+		return
+	}
+
 	var b backup.BackupData
 
-	if err := json.NewDecoder(r.Body).Decode(&b); err != nil {
+	if err := json.Unmarshal(rawBody, &b); err != nil {
 
 		http.Error(w, err.Error(), http.StatusBadRequest)
 

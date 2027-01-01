@@ -27,14 +27,7 @@ RUN GOARM_VAL="" && \
     if [ "${TARGETARCH}" = "arm" ] && [ "${TARGETVARIANT}" = "v7" ]; then GOARM_VAL="7"; fi && \
     CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} GOARM=${GOARM_VAL} \
     go build -trimpath \
-      -gcflags="./...=-l" \
-      -gcflags="golang.org/x/...=-l" \
-      -gcflags="gopkg.in/...=-l" \
-      -gcflags="archive/...=-l" \
-      -gcflags="crypto/tls/...=-l" \
-      -gcflags="crypto/x509/...=-l" \
-      -gcflags="crypto/internal/fips140/...=-l" \
-      -gcflags="net/http/...=-l" \
+      -gcflags=all=-l \
       -ldflags="-s -w -buildid=" -o /out/cubexd ./cmd/cubexd
 
 # Stage 2.5: Select Single-Arch Pre-Compiled Cores (prevents leaking all-arch binaries into runtime layers)

@@ -24,6 +24,7 @@ import (
 	"github.com/zyeyefyass/CubeX/internal/config"
 	"github.com/zyeyefyass/CubeX/internal/diagnostics"
 	"github.com/zyeyefyass/CubeX/internal/netutil"
+	"github.com/zyeyefyass/CubeX/internal/perf"
 	"github.com/zyeyefyass/CubeX/internal/schema"
 )
 
@@ -86,6 +87,7 @@ func newActiveRateTracker() *activeRateTracker {
 func (s *Server) registerV994Routes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/v1/config/fakeip-filter", s.handleConfigFakeIPFilter)
 	mux.HandleFunc("/api/v1/diagnostics/three-light-check", s.handleThreeLightCheck)
+	mux.HandleFunc("/api/v1/diagnostics/privacy-bundle", s.handlePrivacyDiagnosticBundle)
 	mux.HandleFunc("/api/v1/system/backup/export", s.handleSystemBackupExport)
 	mux.HandleFunc("/api/v1/system/backup/import", s.handleSystemBackupImport)
 	mux.HandleFunc("/api/v1/system/backup/v2/export", s.handleSystemBackupV2Export)
@@ -957,6 +959,79 @@ func (s *Server) handleSystemBackupImport(w http.ResponseWriter, r *http.Request
 		"ok":             true,
 		"restored_items": restoredItems,
 	})
+}
+
+func (s *Server) handlePrivacyDiagnosticBundle(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	memSnap := s.getLiveMemorySnapshot()
+	in := backup.PrivacyBundleInput{
+		DataDir:     s.dataDir(),
+		Version:     version,
+		AppVmRSSMB:  memSnap.appVmRSS,
+		CoreVmRSSMB: memSnap.coreVmRSS,
+		TotalRAMMB:  int(perf.DetectTotalRAMMb()),
+	}
+	if s.engMgr != nil {
+		in.ActiveEngine = string(s.engMgr.GetActiveEngine())
+		if ir := s.engMgr.GetIR(); ir != nil {
+			in.ProxyMode = string(ir.Meta.ProxyMode)
+			if ir.DNS.EnableFakeIP {
+				in.DNSMode = "fake-ip"
+			} else {
+				in.DNSMode = "real-ip"
+			}
+			caps := s.buildCapabilitiesPayload(ir)
+			if cv, ok := caps["core_versions"].(map[string]string); ok {
+				in.CoreVersions = cv
+			} else if cvAny, ok := caps["core_versions"].(map[string]any); ok {
+				m := make(map[string]string, len(cvAny))
+				for k, v := range cvAny {
+					m[k] = fmt.Sprintf("%v", v)
+				}
+				in.CoreVersions = m
+			}
+		}
+	}
+	if s.webhookMgr != nil {
+		mc := s.webhookMgr.GetMaskedConfig()
+		in.WebhookEnabled = mc.Enabled
+		in.WebhookHasSec = mc.HasSecret
+		in.WebhookCooldown = mc.CooldownMinutes
+		in.WebhookRecords = len(s.webhookMgr.GetHistory())
+	}
+	if s.logBuffer != nil {
+		rawLogs := s.logBuffer.GetLogs(40)
+		in.RecentLogs = make([]backup.PrivacyLogEntry, 0, len(rawLogs))
+		for _, entry := range rawLogs {
+			in.RecentLogs = append(in.RecentLogs, backup.PrivacyLogEntry{
+				Time:    entry.Timestamp,
+				Level:   entry.Level,
+				Source:  entry.Module,
+				Message: entry.Message,
+			})
+		}
+	}
+	if s.rosMgr != nil {
+		if cfg := s.rosMgr.GetConfig(); cfg != nil {
+			in.ExtraSecrets = append(in.ExtraSecrets, cfg["host"], cfg["user"], cfg["password"])
+		}
+	}
+
+	raw, _, err := backup.BuildPrivacyDiagnosticBundle(in)
+	if err != nil {
+		w.WriteHeader(http.StatusInternalServerError)
+		sendJSON(w, map[string]any{"ok": false, "error": err.Error()})
+		return
+	}
+	filename := fmt.Sprintf("cubex-privacy-diagnostics-%s-%s.json", time.Now().Format("20060102-150405"), version)
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="%s"`, filename))
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(raw)
 }
 
 func (s *Server) handleSystemBackupV2Export(w http.ResponseWriter, r *http.Request) {

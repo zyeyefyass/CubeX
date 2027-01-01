@@ -1570,7 +1570,7 @@ func (m *Manager) TriggerROSFirmwareUpgrade() error {
 // ──────────────────────────────────────────────
 
 func (m *Manager) getLocalPanelVersion() string {
-	return "v10.3.7"
+	return "v10.3.8"
 
 }
 
@@ -2513,8 +2513,12 @@ func (m *Manager) downloadFileContext(ctx context.Context, rawURL, destPath stri
 	isGeoOrDBPayload := strings.HasSuffix(targetBase, ".srs") || strings.HasSuffix(targetBase, ".mrs") ||
 		strings.HasSuffix(targetBase, ".dat") || strings.HasSuffix(targetBase, ".metadb") ||
 		strings.HasSuffix(targetBase, ".mmdb")
+	isChecksumOrMetaPayload := targetBase == "sha256sums" ||
+		strings.HasSuffix(targetBase, ".sha256sums") ||
+		strings.HasSuffix(targetBase, ".sha256sum") ||
+		strings.HasSuffix(targetBase, ".sig")
 	isLargeDatabase := targetBase == "geoip.metadb" || targetBase == "geosite.dat" || targetBase == "geoip.dat"
-	isBinaryPackage := !isGeoOrDBPayload && (strings.Contains(targetBase, "cubexd") || strings.Contains(targetBase, "cubex") ||
+	isBinaryPackage := !isGeoOrDBPayload && !isChecksumOrMetaPayload && (strings.Contains(targetBase, "cubexd") || strings.Contains(targetBase, "cubex") ||
 		strings.Contains(targetBase, "mihomo") || strings.Contains(targetBase, "sing-box") ||
 		strings.HasSuffix(targetBase, ".zip") || strings.HasSuffix(targetBase, ".tar") || strings.HasSuffix(targetBase, ".gz"))
 

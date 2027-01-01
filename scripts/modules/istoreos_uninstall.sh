@@ -91,7 +91,8 @@ if [ -f /etc/nftables.d/10-cubex-offload-exempt.nft ] || [ -f /etc/nftables.d/20
     _NFT_REMOVED=1
 fi
 
-rm -f /usr/share/luci/menu.d/luci-app-cubex.json \
+rm -f /usr/libexec/cubex-luci-direct \
+      /usr/share/luci/menu.d/luci-app-cubex.json \
       /usr/share/rpcd/acl.d/luci-app-cubex.json \
       /www/luci-static/resources/view/cubex/dashboard.js \
       /usr/bin/cubex \
@@ -223,6 +224,7 @@ if [ -f /etc/sysupgrade.conf ]; then
         skip { next }
         index($0, idir) > 0 { next }
         index($0, "luci-app-cubex") > 0 { next }
+        index($0, "/usr/libexec/cubex-luci-direct") > 0 { next }
         index($0, "/etc/init.d/cubex") > 0 { next }
         index($0, "/etc/sysctl.d/99-cubex.conf") > 0 { next }
         index($0, "/etc/nftables.d/10-cubex") > 0 { next }

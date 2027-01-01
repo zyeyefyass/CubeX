@@ -498,6 +498,9 @@ func NewServer(dir string, listenAddr string) (*Server, error) {
 		},
 		func(active schema.EngineType, detail string) {
 			srv.logBuffer.Add("WARN", "WATCHDOG", fmt.Sprintf("⚠️ 引擎 %s 上游节点链路异常（内核与国内直连正常），交由 EWMA/熔断调度处理: %s", active, detail))
+			if strings.Contains(detail, "抑制双核轮切") && srv.webhookMgr != nil {
+				srv.webhookMgr.EmitAsync(webhook.EventRegionFailover, "上游节点全灭（已抑制切核）", fmt.Sprintf("引擎 %s: %s", active, detail))
+			}
 			if srv.ewmaSched != nil {
 				SafeGo("WatchdogRegionEscape", func() {
 					escCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)

@@ -2464,6 +2464,28 @@ func (s *Server) updateAllSubscriptionsWithOptions(isAutoCron bool) (int, int, [
 	if ir == nil {
 		return 0, 0, nil, fmt.Errorf("IR not initialized")
 	}
+	prevSubs := make([]schema.Subscription, len(ir.Subscriptions))
+	copy(prevSubs, ir.Subscriptions)
+	prevProxies := make([]schema.ProxyNode, len(ir.Proxies))
+	copy(prevProxies, ir.Proxies)
+	rollbackSubState := func(reason string, reloadErr error) {
+		ir.Subscriptions = prevSubs
+		ir.Proxies = prevProxies
+		s.invalidateChangedNodeHealth(ir)
+		schema.SyncAllStrategyGroups(ir)
+		s.engMgr.UpdateIR(ir)
+		msg := fmt.Sprintf("订阅同步重载失败，已原子回滚至更新前可用节点: %v", reloadErr)
+		if reason != "" {
+			msg = fmt.Sprintf("订阅同步重载失败 (%s)，已原子回滚至更新前可用节点: %v", reason, reloadErr)
+		}
+		if s.logBuffer != nil {
+			s.logBuffer.Add("WARN", "SUB_ROLLBACK", msg)
+		}
+		log.Printf("🛡️ [SubRollback] %s", msg)
+		if s.webhookMgr != nil {
+			s.webhookMgr.EmitAsync("sub_update_failed", "订阅更新重载失败已回滚", msg)
+		}
+	}
 
 	fetcher := s.newSubFetcher()
 	totalNodes := 0
@@ -2608,13 +2630,14 @@ func (s *Server) updateAllSubscriptionsWithOptions(isAutoCron bool) (int, int, [
 				schema.SyncAllStrategyGroups(ir)
 				s.engMgr.UpdateIR(ir)
 				_, err := s.engMgr.SwitchEngine(s.engMgr.GetActiveEngine())
+				if err != nil {
+					rollbackSubState("autoSyncGuard", err)
+				}
 				return err
 			},
 		)
 		if guardErr != nil {
-			ir.Subscriptions = nextSubs
-			s.engMgr.UpdateIR(ir)
-			return subsUpdated, totalNodes, failedItems, guardErr
+			return 0, len(ir.Proxies), failedItems, guardErr
 		}
 		if report != nil {
 			switch report.Outcome {
@@ -2643,7 +2666,10 @@ func (s *Server) updateAllSubscriptionsWithOptions(isAutoCron bool) (int, int, [
 		s.invalidateChangedNodeHealth(ir)
 		schema.SyncAllStrategyGroups(ir)
 		s.engMgr.UpdateIR(ir)
-		_, _ = s.engMgr.SwitchEngine(s.engMgr.GetActiveEngine())
+		if _, reloadErr := s.engMgr.SwitchEngine(s.engMgr.GetActiveEngine()); reloadErr != nil {
+			rollbackSubState("manualSync", reloadErr)
+			return 0, len(ir.Proxies), failedItems, reloadErr
+		}
 		s.scheduleBackgroundSubNodesProbe(updatedSubIDs)
 	}
 

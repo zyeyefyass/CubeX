@@ -866,8 +866,16 @@
                 <CbxIcon name="clipboard" :size="12" />
                 <span>{{ app.copyingDoctorCard ? '生成中...' : '复制脱敏报告' }}</span>
               </button>
+              <button type="button" data-testid="download-privacy-bundle-btn" @click="app.downloadPrivacyBundle()" :disabled="app.downloadingPrivacyBundle"
+                class="px-3 py-1.5 rounded-lg cbx-btn-primary text-xs font-semibold flex items-center gap-1.5 cursor-pointer disabled:opacity-50 whitespace-nowrap">
+                <CbxIcon name="download" :size="12" />
+                <span>{{ app.downloadingPrivacyBundle ? '导出中...' : '导出零隐私诊断包' }}</span>
+              </button>
             </div>
           </div>
+          <p class="text-[11px] cbx-text-muted leading-relaxed">
+            隐私声明：诊断包仅包含版本、运行计数、内存与经二次洗刷的摘要日志，彻底剔除订阅地址、密码、UUID、私钥、Webhook、MAC、设备名与所有 IP（不可用于恢复配置，上限 512 KiB）。
+          </p>
           <ol v-if="app.doctorReport?.summary_stages?.length" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2">
             <li v-for="st in app.doctorReport.summary_stages" :key="st.id"
               class="p-2.5 rounded-xl border min-w-0 space-y-1"

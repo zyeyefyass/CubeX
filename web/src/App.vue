@@ -11216,6 +11216,7 @@ const filteredGeodataFiles = computed(() => {
 const doctorReport = ref(null)
 const doctorBannerDismissed = ref(false)
 const copyingDoctorCard = ref(false)
+const downloadingPrivacyBundle = ref(false)
 const loadingDoctorSummary = ref(false)
 const requiredDoctorAlerts = computed(() => {
   const checks = doctorReport.value?.checks || []
@@ -11254,6 +11255,32 @@ async function copyDoctorCard() {
     showToast('❌ 获取诊断报告失败: ' + (e?.message || '网络异常'), true)
   } finally {
     copyingDoctorCard.value = false
+  }
+}
+
+async function downloadPrivacyBundle() {
+  if (downloadingPrivacyBundle.value) return
+  downloadingPrivacyBundle.value = true
+  try {
+    const res = await apiFetch('/api/v1/diagnostics/privacy-bundle', { timeoutMs: 12000 })
+    if (!res.ok) {
+      const errText = await res.text().catch(() => '')
+      throw new Error(errText || `HTTP ${res.status}`)
+    }
+    const blob = await res.blob()
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = `cubex-privacy-diagnostics-${new Date().toISOString().slice(0, 10)}.json`
+    document.body.appendChild(a)
+    a.click()
+    a.remove()
+    setTimeout(() => URL.revokeObjectURL(url), 1000)
+    showToast('已下载零隐私社区诊断包（不含任何账号、密码、订阅或内网 IP）')
+  } catch (e) {
+    showToast('❌ 导出零隐私诊断包失败: ' + (e?.message || '网络异常'), true)
+  } finally {
+    downloadingPrivacyBundle.value = false
   }
 }
 
@@ -23510,7 +23537,7 @@ function closeRuleTraceModal() {
 provide('cubexApp', reactive({
   needsAuthUnlock, colorMode, toggleColorMode, showToast, isBackendOnline, checkBackendHeartbeat, activeEngine, adblockStats, addFakeIpFilter, addWhitelistItem, aiActionResult, aiActions, aiConfig, aiLoading, aiPresetQuestions, aiPrompt, aiProviders, aiReply, authState, batchAddingNodes, batchImportingSubs, batchNodeText, batchSubText, chaosDrillReport, chaosReportModal, checkHostUpgrade, checkingGeoUpgrade, checkingHostUpgrade, cleanActionLabelMap, cleaningRosFirewall, clearSystemLogs, closeHostPreviewModal, closePortableExportModal, confirmSystemReboot, copyDiagnosticMarkdown, copyText, coreUpgradeFrozen, coreUpgradeLog, creatingGithubIssue, customNodes, deleteDnsRewriteRule, deleteNode, deleteSourceItem, deleteSubscription, diagnosticModal, displayedLogs, dnsBlockedLastY, dnsBlockedPath, dnsFilterStats, dnsLatencyLastY, dnsLatencyPath, dnsQueryLastY, dnsQueryPath, dnsRewriteConfig, editingDnsRewriteRule, editingRuleSource, executeAIAction, executeHostUpgrade, executingAIActionId, executingHostUpgrade, executionModal, exportBackup, exportingBackup, fakeIpBuiltinCount, fakeIpBuiltinEnabled, fakeIpFilters, fakeIpLoading, fetchDnsFilterStats, fetchRouterHardware, fetchSystemLogs, filterConfig, filteredGeodataFiles, formatExpire, geoAutoUpdateEnabled, geoUpdateLog, geodataFilterCategory, geodataFilterEngine, geodataLastUpdateText, geodataSearchQuery, geodataStatus, formatNodeDelayLabel, getNodeDelayClass, getNodeDelayTooltip, getSubRegions, hasAnyUpdate, healingSteps, hostBadge, hostConfig, hostInfo, hostLastExecution, hostPreviewModal, portableExportModal, openPortableExportModal, rotatePortableSubToken, togglePortableSubEnabled, hostUpgradeDetails, hostUpgradeResult, localRuntimeDisplay, importBackup, importingBackup, inspectAndCleanReapplyRos, ir, isHotRestarting, isIKuai, isOpenWrt, isProbingAll, isRouterOS, isSubDrawerExpanded, isUpdatingSource, lockConsoleNow, logContainerRef, logFilterLevel, logFilterModule, logSearchQuery, minimalGroupsBusy, newFakeIpInput, newWhitelistDomain, openAddDnsRewriteModal, openAddSourceModal, openEditDnsRewriteModal, openEditSourceModal, openGitHubIssuePrompt, openHostPreviewModal, openProbeModal, openSourcePreview, openSubRollbackDialog, openUpgradeModal, onHostPlatformChange, panelUpgradeLog, parsedBatchNodes, parsedBatchSubs, previewingSource, probeAllFourDimensions, probeChecked, probeLastTime, refreshSourceItem, removeFakeIpFilter, removeWhitelistItem, resetDnsRewriteDefaults, routerHW, routerHWMemoryDisplay, runSecurityAudit, runSubSpeedTest, saveAIConfig, saveDnsRewriteRule, saveFilterAutoUpdate, saveRuleSource, savingAndLinkingHost, savingAndLinkingStage, securityAudit, selectAIProvider, sendAIChat, setNodeAsPrimaryOutbound, showAISettingsModal, showAuthManageModal, showDnsRewriteModal, showImportModal, showLogsModal, showGuideModal, lastSpeedTestErrorSummary, showProbeModal, showGeodataDetailModal, showRuleSourceModal, showSourcePreviewModal, saveCredentialsAndLinkHost, SUB_ERR_LABELS, subBatchFailures, subHealthMap, subMetaMap, subModalTab, subNodesMap, subQuotaMap, subSnapshotCounts, subSpeedTesting, submitBatchNodes, submitBatchSubs, systemOverview, systemStatus, toggleCoreUpgradeFreeze, toggleDnsRewriteMaster, toggleDnsRewriteRule, toggleFakeIpBuiltin, toggleFilterMaster, toggleGeoAutoUpdate, toggleMinimalGroups, toggleSourceItem, toggleSubAutoUpdate, toggleSubDrawer, toggleSubscription, triggerFastSelfHeal, triggerHotRestart, triggerWANHeal, triggerQuickAIPrompt, updateAllSubscriptions, updateDetailText, updateGeoData, updateSubscription, updateSummaryText, updatingGeo, upgradeCore, upgradePanel, upgradingCoreMihomo, upgradingCoreSingbox, upgradingPanel, uploadToGithubIssue, withdrawHostBypass, withdrawingHostBypass, manualSelectedNodeName, toggleNodeDisabled, savingTunStack, saveTunStackSetting,
   storageReport, storageLoading, cleaningStorage, storageLastResult, fetchStorageReport, cleanSafeStorage,
-  doctorReport, loadingDoctorSummary, copyingDoctorCard, fetchDoctorSummary, copyDoctorCard,
+  doctorReport, loadingDoctorSummary, copyingDoctorCard, fetchDoctorSummary, copyDoctorCard, downloadingPrivacyBundle, downloadPrivacyBundle,
   capabilitiesLoaded, showManualCoreGuide, ruleTraceModal, openRuleTraceModal, closeRuleTraceModal,
   noAAAADomains, newNoAAAAInput, addNoAAAADomain, removeNoAAAADomain, ecsEnabled, ecsSubnet, ecsDetecting, ecsSaving, detectECSSubnet, saveECSConfig,
   backupMigrationModal, openBackupMigrationModal, closeBackupMigrationModal,

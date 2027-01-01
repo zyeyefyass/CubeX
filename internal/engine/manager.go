@@ -2923,6 +2923,10 @@ func (m *Manager) StartEndToEndWatchdog() {
 				if active == "" || ir == nil || len(ir.Proxies) == 0 {
 					continue
 				}
+				if shouldSkipWatchdogProbe(ir, time.Now().Unix()) {
+					failCount = 0
+					continue
+				}
 
 				proxyURL, err := url.Parse(config.ResolveMixedProxyURL(ir.Network.MixedPort))
 				if err != nil {
@@ -2989,6 +2993,14 @@ func (m *Manager) StartEndToEndWatchdog() {
 						domesticOK := probeDirectConnectivity()
 						action := decideWatchdogTimeoutAction(failCount, coreAlive, domesticOK)
 						switch action {
+						case "wan_down_hold":
+							if failCount == 3 || failCount >= 6 {
+								m.log("WARN", "WATCHDOG", "⚠️ 检测到国内直连也不可达（疑似 WAN 断网），保持当前引擎不切换、不改动规则")
+							}
+							if failCount >= 6 {
+								failCount = 0
+							}
+							continue
 						case "upstream_stall":
 							m.cbMu.RLock()
 							upCb := m.onUpstreamStall
@@ -3025,6 +3037,36 @@ func (m *Manager) StartEndToEndWatchdog() {
 	})
 }
 
+func shouldSkipWatchdogProbe(ir *schema.ConfigIR, nowUnix int64) bool {
+	if ir == nil {
+		return true
+	}
+	if ir.Meta.ProxyMode == schema.ModeDirect {
+		return true
+	}
+	if ir.Meta.DirectUntilUnix > nowUnix {
+		return true
+	}
+	if ir.FamilyScenes != nil && ir.FamilyScenes.NewDevicesDefaultDirect {
+		hasProxied := false
+		for _, p := range ir.DevicePolicies {
+			mode := strings.ToLower(strings.TrimSpace(p.Mode))
+			if mode == "proxy" || mode == "media" || mode == "node" || (mode == "rule" && !p.BypassAdblock) {
+				hasProxied = true
+				break
+			}
+			if strings.TrimSpace(p.BoundNode) != "" && mode != "bypass" && mode != "direct" {
+				hasProxied = true
+				break
+			}
+		}
+		if !hasProxied {
+			return true
+		}
+	}
+	return false
+}
+
 func decideWatchdogTimeoutAction(failCount int, coreAlive, domesticOK bool) string {
 	if failCount < 3 {
 		return "none"
@@ -3032,16 +3074,13 @@ func decideWatchdogTimeoutAction(failCount int, coreAlive, domesticOK bool) stri
 	if !coreAlive {
 		return "switch_engine"
 	}
-	if domesticOK {
-		if failCount < 6 {
-			return "upstream_stall"
-		}
-		return "suppress_switch"
+	if !domesticOK {
+		return "wan_down_hold"
 	}
-	if failCount >= 6 {
-		return "switch_engine"
+	if failCount < 6 {
+		return "upstream_stall"
 	}
-	return "none"
+	return "suppress_switch"
 }
 
 func probeDirectConnectivity() bool {

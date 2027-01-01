@@ -389,6 +389,9 @@ func ImportPortableBackup(dataDir string, raw []byte, passphrase string, validat
 	if len(raw) > MaxPortableBackupBytes {
 		return res, fmt.Errorf("备份文件超过 8 MiB 安全上限")
 	}
+	if IsPrivacyDiagnosticBundle(raw) {
+		return res, fmt.Errorf("该文件为零隐私社区诊断包（restorable=false），仅用于排障反馈，禁止作为配置备份恢复")
+	}
 
 	var bundle CubexPortableBackup
 	if err := json.Unmarshal(raw, &bundle); err != nil {

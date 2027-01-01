@@ -635,8 +635,40 @@ service_triggers() {
 EOF
 chmod 755 /etc/init.d/cubex
 
-istore_msg "[3/5] Installing LuCI 21.02+ menu, rpcd ACL, and dashboard redirect..."
-mkdir -p /usr/share/luci/menu.d /usr/share/rpcd/acl.d /www/luci-static/resources/view/cubex
+istore_msg "[3/5] Installing LuCI 21.02+ menu, minimal rpcd ACL, and fallback dashboard..."
+mkdir -p /usr/share/luci/menu.d /usr/share/rpcd/acl.d /www/luci-static/resources/view/cubex /usr/libexec
+
+cat <<EOF > /usr/libexec/cubex-luci-direct
+#!/bin/sh
+# Fixed parameterless safe action: restore direct network without arbitrary command execution
+set --
+_PORT="${APP_PORT}"
+if [ -r "${INSTALL_DIR}/data/console-port" ]; then
+    _PF=\$(head -n 1 "${INSTALL_DIR}/data/console-port" 2>/dev/null | tr -d ' \r\n' || true)
+    case "\$_PF" in
+        ""|*[!0-9]*) ;;
+        *) [ "\$_PF" -ge 1 ] && [ "\$_PF" -le 65535 ] && _PORT="\$_PF" ;;
+    esac
+fi
+if command -v wget >/dev/null 2>&1; then
+    wget -q -T 3 --post-data="" -O /dev/null "http://127.0.0.1:\${_PORT}/api/v1/netstack/bypass" 2>/dev/null || true
+elif command -v curl >/dev/null 2>&1; then
+    curl -fsS -m 3 -X POST "http://127.0.0.1:\${_PORT}/api/v1/netstack/bypass" >/dev/null 2>&1 || true
+fi
+if command -v uci >/dev/null 2>&1; then
+    _SRVS=\$(uci -q get dhcp.@dnsmasq[0].server 2>/dev/null || true)
+    case "\$_SRVS" in
+        *127.0.0.1*)
+            uci -q delete dhcp.@dnsmasq[0].server 2>/dev/null || true
+            uci set dhcp.@dnsmasq[0].noresolv='0' 2>/dev/null || true
+            uci commit dhcp >/dev/null 2>&1 || true
+            /etc/init.d/dnsmasq restart >/dev/null 2>&1 || true
+            ;;
+    esac
+fi
+printf '%s\n' "direct_restored"
+EOF
+chmod 755 /usr/libexec/cubex-luci-direct
 
 cat <<'EOF' > /usr/share/luci/menu.d/luci-app-cubex.json
 {
@@ -658,13 +690,14 @@ chmod 644 /usr/share/luci/menu.d/luci-app-cubex.json
 cat <<'EOF' > /usr/share/rpcd/acl.d/luci-app-cubex.json
 {
   "luci-app-cubex": {
-    "description": "Grant UCI and service access for CubeX LuCI menu",
+    "description": "Least-privilege status, service control, and fixed direct-restore access for CubeX LuCI fallback page",
     "read": {
       "ubus": {
         "service": [ "list" ]
       },
       "file": {
-        "/etc/init.d/cubex": [ "exec" ]
+        "/etc/init.d/cubex": [ "exec" ],
+        "/usr/libexec/cubex-luci-direct": [ "exec" ]
       }
     },
     "write": {
@@ -680,20 +713,78 @@ chmod 644 /usr/share/rpcd/acl.d/luci-app-cubex.json
 cat <<EOF > /www/luci-static/resources/view/cubex/dashboard.js
 'use strict';
 'require view';
+'require rpc';
+'require fs';
+'require ui';
+
+var callServiceList = rpc.declare({
+	object: 'service',
+	method: 'list',
+	params: ['name'],
+	expect: { '': {} }
+});
 
 return view.extend({
-	render: function () {
+	load: function () {
+		return callServiceList('cubex').catch(function () { return {}; });
+	},
+	render: function (res) {
+		var running = false;
+		try {
+			var inst = res && res.cubex && res.cubex.instances;
+			if (inst) {
+				Object.keys(inst).forEach(function (k) {
+					if (inst[k] && inst[k].running) running = true;
+				});
+			}
+		} catch (e) {}
+
 		var targetUrl = window.location.protocol + '//' + window.location.hostname + ':${APP_PORT}/';
+		var runAction = function (path, args, label) {
+			return fs.exec(path, args).then(function () {
+				ui.addNotification(null, E('p', {}, label + ' ' + _('succeeded.')), 'info');
+				window.setTimeout(function () { window.location.reload(); }, 1000);
+			}).catch(function (err) {
+				ui.addNotification(null, E('p', {}, label + ': ' + (err && err.message ? err.message : String(err))), 'danger');
+			});
+		};
+
 		return E('div', { 'class': 'cbi-map' }, [
 			E('h2', {}, _('CubeX Gateway Console')),
 			E('div', { 'class': 'cbi-section' }, [
+				E('p', {}, [
+					_('Service Status') + ': ',
+					E('strong', { 'style': running ? 'color:#16a34a' : 'color:#dc2626' }, running ? _('Running') : _('Stopped'))
+				]),
 				E('p', {}, _('CubeX Web Dashboard runs on dedicated port :${APP_PORT}.')),
-				E('a', {
-					'class': 'cbi-button cbi-button-apply',
-					'href': targetUrl,
-					'target': '_blank',
-					'rel': 'noopener noreferrer'
-				}, _('Open CubeX Console (:${APP_PORT})'))
+				E('div', { 'style': 'display:flex;flex-wrap:wrap;gap:8px;margin-top:12px;' }, [
+					E('a', {
+						'class': 'cbi-button cbi-button-apply',
+						'href': targetUrl,
+						'target': '_blank',
+						'rel': 'noopener noreferrer'
+					}, _('Open CubeX Console (:${APP_PORT})')),
+					E('button', {
+						'type': 'button',
+						'class': 'cbi-button cbi-button-action',
+						'click': function () { return runAction('/etc/init.d/cubex', ['start'], _('Start')); }
+					}, _('Start')),
+					E('button', {
+						'type': 'button',
+						'class': 'cbi-button cbi-button-neutral',
+						'click': function () { return runAction('/etc/init.d/cubex', ['stop'], _('Stop')); }
+					}, _('Stop')),
+					E('button', {
+						'type': 'button',
+						'class': 'cbi-button cbi-button-action',
+						'click': function () { return runAction('/etc/init.d/cubex', ['restart'], _('Restart')); }
+					}, _('Restart')),
+					E('button', {
+						'type': 'button',
+						'class': 'cbi-button cbi-button-reset',
+						'click': function () { return runAction('/usr/libexec/cubex-luci-direct', [], _('Restore Direct')); }
+					}, _('Restore Direct'))
+				])
 			])
 		]);
 	},
@@ -734,6 +825,7 @@ ${INSTALL_DIR}/install.manifest.json
 ${INSTALL_DIR}/uninstall.sh
 /etc/init.d/cubex
 /etc/sysctl.d/99-cubex.conf
+/usr/libexec/cubex-luci-direct
 /usr/share/luci/menu.d/luci-app-cubex.json
 /usr/share/rpcd/acl.d/luci-app-cubex.json
 /www/luci-static/resources/view/cubex/dashboard.js
