@@ -21,7 +21,17 @@ var TelegramOfficialIPv4CIDRs = []string{
 	"185.76.151.0/24",
 }
 
-// ValidateTelegramCIDRs 校验 Telegram CIDR 列表格式合法且无重复项。
+// TelegramOfficialIPv6CIDRs 是 Telegram 官方公布的核心直连数据中心 IPv6 CIDR 列表。
+// 来源：https://core.telegram.org/resources/cidr.txt （2027-01-02 实时核验固化）。
+var TelegramOfficialIPv6CIDRs = []string{
+	"2001:b28:f23c::/48",
+	"2001:b28:f23d::/48",
+	"2001:b28:f23f::/48",
+	"2001:67c:4e8::/48",
+	"2a0a:f280::/32",
+}
+
+// ValidateTelegramCIDRs 校验 Telegram IPv4 CIDR 列表格式合法且无重复项。
 func ValidateTelegramCIDRs(cidrs []string) error {
 	seen := make(map[string]struct{}, len(cidrs))
 	for _, raw := range cidrs {
@@ -36,6 +46,27 @@ func ValidateTelegramCIDRs(cidrs []string) error {
 		norm := ipNet.String()
 		if _, dup := seen[norm]; dup {
 			return fmt.Errorf("duplicate telegram cidr %q", norm)
+		}
+		seen[norm] = struct{}{}
+	}
+	return nil
+}
+
+// ValidateTelegramIPv6CIDRs 校验 Telegram IPv6 CIDR 列表格式合法且无重复项。
+func ValidateTelegramIPv6CIDRs(cidrs []string) error {
+	seen := make(map[string]struct{}, len(cidrs))
+	for _, raw := range cidrs {
+		c := strings.TrimSpace(raw)
+		if c == "" {
+			return fmt.Errorf("empty telegram ipv6 cidr entry")
+		}
+		ip, ipNet, err := net.ParseCIDR(c)
+		if err != nil || ip == nil || ip.To4() != nil || ipNet == nil || !strings.Contains(c, ":") {
+			return fmt.Errorf("invalid ipv6 telegram cidr %q: %v", raw, err)
+		}
+		norm := ipNet.String()
+		if _, dup := seen[norm]; dup {
+			return fmt.Errorf("duplicate telegram ipv6 cidr %q", norm)
 		}
 		seen[norm] = struct{}{}
 	}

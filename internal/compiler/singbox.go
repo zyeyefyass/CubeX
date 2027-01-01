@@ -2365,9 +2365,10 @@ func BuildSingBoxWithResolvConfAndSlot(ir *schema.ConfigIR, resolvConfPath strin
 
 	if !portableActive && hasProxyPath && validOutbounds[schema.ProbeSlotGroupName] {
 		// 控制面双栈环回隔离规则：仅 127.0.0.0/8 与 ::1/128 访问抽检端点走隔离槽位，零影响局域网终端
+		probeDomains := append([]string(nil), schema.ProbeSlotDomains...)
 		routeRules = append(routeRules, map[string]any{
 			"source_ip_cidr": []string{"127.0.0.0/8", "::1/128"},
-			"domain":         []string{"speed.cloudflare.com", "cloudflare.com"},
+			"domain":         probeDomains,
 			"outbound":       schema.ProbeSlotGroupName,
 		})
 	}
@@ -3088,6 +3089,12 @@ func BuildSingBoxWithResolvConfAndSlot(ir *schema.ConfigIR, resolvConfPath strin
 	for _, grp := range []string{"GitHub & Docker", "Telegram", "Twitter (X)", "Netflix & 流媒体", "Apple 服务", "Microsoft", "Spotify", "Steam 游戏"} {
 		if validOutbounds[grp] && !ir.IsGroupRuleRoutingDisabled(grp) {
 			routeRules = appendSingboxBizRule(routeRules, activeSRSByGroup, grp, sharedBizSuffixes[grp], nil)
+			if grp == "Telegram" && net.IPv6 {
+				routeRules = append(routeRules, map[string]any{
+					"ip_cidr":  append([]string(nil), schema.TelegramOfficialIPv6CIDRs...),
+					"outbound": "Telegram",
+				})
+			}
 		}
 	}
 

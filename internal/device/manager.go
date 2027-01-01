@@ -38,17 +38,19 @@ type HostRouterDevice struct {
 
 // DevicePolicy defines the routing strategy for a device.
 type DevicePolicy struct {
-	Mode          string `json:"mode"`                      // "rule" | "bypass" | "node" | "media"
-	BoundNode     string `json:"bound_node"`                // specific node or proxy group
-	LastIP        string `json:"last_ip,omitempty"`         // last observed LAN IPv4 for MAC-keyed offline recovery
-	SceneTag      string `json:"scene_tag,omitempty"`       // "proxy" | "gaming" | "nas" | "nas_media" | "office"
-	BypassAdblock bool   `json:"bypass_adblock,omitempty"`  // true: emit DIRECT rule ahead of all adblock rules
+	Mode          string   `json:"mode"`                      // "rule" | "bypass" | "node" | "media"
+	BoundNode     string   `json:"bound_node"`                // specific node or proxy group
+	LastIP        string   `json:"last_ip,omitempty"`         // last observed LAN IPv4 for MAC-keyed offline recovery
+	IPv6s         []string `json:"ipv6s,omitempty"`           // explicit static IPv6 / ULA bindings
+	SceneTag      string   `json:"scene_tag,omitempty"`       // "proxy" | "gaming" | "nas" | "nas_media" | "office"
+	BypassAdblock bool     `json:"bypass_adblock,omitempty"`  // true: emit DIRECT rule ahead of all adblock rules
 }
 
 // Device represents an identified LAN endpoint.
 type Device struct {
-	IP            string `json:"ip"`
-	MAC           string `json:"mac"`
+	IP            string   `json:"ip"`
+	IPv6s         []string `json:"ipv6s,omitempty"`
+	MAC           string   `json:"mac"`
 	HostName      string `json:"hostname"`
 	Name          string `json:"name"` // User custom alias or fallback
 	IsCustom      bool   `json:"is_custom"`
@@ -346,10 +348,23 @@ func (m *Manager) SetPolicyWithScene(ip, mac, mode, boundNode, sceneTag string, 
 		m.store.Policies = make(map[string]DevicePolicy)
 	}
 
+	var prevIPv6s []string
+	if ip != "" {
+		if old, ok := m.store.Policies[ip]; ok && len(old.IPv6s) > 0 {
+			prevIPv6s = append([]string(nil), old.IPv6s...)
+		}
+	}
+	if len(prevIPv6s) == 0 && mac != "" {
+		if old, ok := m.store.Policies[mac]; ok && len(old.IPv6s) > 0 {
+			prevIPv6s = append([]string(nil), old.IPv6s...)
+		}
+	}
+
 	policy := DevicePolicy{
 		Mode:          mode,
 		BoundNode:     boundNode,
 		LastIP:        ip,
+		IPv6s:         prevIPv6s,
 		SceneTag:      sceneTag,
 		BypassAdblock: bypassAdblock,
 	}
@@ -403,6 +418,57 @@ func (m *Manager) SetDeviceMode(ip, mac, mode string) error {
 		mode = "bypass"
 	}
 	return m.SetPolicy(ip, mac, mode, "")
+}
+
+// SetDeviceIPv6s validates and persists explicit static IPv6/ULA bindings for a device.
+// Strictly rejects link-local, loopback, unspecified, multicast, and IPv4 values.
+func (m *Manager) SetDeviceIPv6s(ip, mac string, rawIPv6s []string) ([]string, error) {
+	seen := make(map[string]struct{}, len(rawIPv6s))
+	cleaned := make([]string, 0, len(rawIPv6s))
+	for _, raw := range rawIPv6s {
+		s := strings.TrimSpace(raw)
+		if s == "" {
+			continue
+		}
+		norm, ok := schema.NormalizeAllowedIPv6CIDR(s)
+		if !ok {
+			return nil, fmt.Errorf("无效的 IPv6 地址或网段 %q（仅允许全球单播或 fc00::/7 ULA，禁止链路本地/环回/未指定/组播）", s)
+		}
+		if _, dup := seen[norm]; dup {
+			continue
+		}
+		seen[norm] = struct{}{}
+		cleaned = append(cleaned, norm)
+	}
+
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	ip = strings.TrimSpace(ip)
+	mac = strings.ToUpper(strings.TrimSpace(mac))
+	if m.store.Policies == nil {
+		m.store.Policies = make(map[string]DevicePolicy)
+	}
+	update := func(key string) {
+		pol := m.store.Policies[key]
+		if pol.Mode == "" {
+			pol.Mode = "rule"
+		}
+		if ip != "" && pol.LastIP == "" {
+			pol.LastIP = ip
+		}
+		pol.IPv6s = cleaned
+		m.store.Policies[key] = pol
+	}
+	if ip != "" {
+		update(ip)
+	}
+	if mac != "" && mac != "-" {
+		update(mac)
+	}
+	if err := m.saveStoreLocked(); err != nil {
+		return nil, err
+	}
+	return cleaned, nil
 }
 
 // ToggleDeviceProxy switches a single device between CubeX proxy acceleration and router direct.
@@ -810,12 +876,14 @@ func (m *Manager) GetDevices() []Device {
 			d.Mode = pol.Mode
 			d.BoundNode = pol.BoundNode
 			d.SceneTag = pol.SceneTag
+			d.IPv6s = append([]string(nil), pol.IPv6s...)
 			d.BypassAdblock = pol.BypassAdblock || strings.EqualFold(pol.SceneTag, "office")
 		} else if d.MAC != "" {
 			if pol, ok := m.store.Policies[d.MAC]; ok {
 				d.Mode = pol.Mode
 				d.BoundNode = pol.BoundNode
 				d.SceneTag = pol.SceneTag
+				d.IPv6s = append([]string(nil), pol.IPv6s...)
 				d.BypassAdblock = pol.BypassAdblock || strings.EqualFold(pol.SceneTag, "office")
 			}
 		}
@@ -870,6 +938,7 @@ func (m *Manager) GetDevices() []Device {
 						dev.Mode = pol.Mode
 						dev.BoundNode = pol.BoundNode
 						dev.SceneTag = pol.SceneTag
+						dev.IPv6s = append([]string(nil), pol.IPv6s...)
 						dev.BypassAdblock = pol.BypassAdblock || strings.EqualFold(pol.SceneTag, "office")
 						if dev.IP == "-" && pol.LastIP != "" && pol.LastIP != "-" {
 							dev.IP = pol.LastIP
@@ -906,6 +975,7 @@ func (m *Manager) GetDevices() []Device {
 						dev.Mode = pol.Mode
 						dev.BoundNode = pol.BoundNode
 						dev.SceneTag = pol.SceneTag
+						dev.IPv6s = append([]string(nil), pol.IPv6s...)
 						dev.BypassAdblock = pol.BypassAdblock || strings.EqualFold(pol.SceneTag, "office")
 						if dev.IP == "-" && pol.LastIP != "" && pol.LastIP != "-" {
 							dev.IP = pol.LastIP
@@ -934,6 +1004,7 @@ func (m *Manager) GetDevices() []Device {
 				HostName:      name,
 				Mode:          pol.Mode,
 				BoundNode:     pol.BoundNode,
+				IPv6s:         append([]string(nil), pol.IPv6s...),
 				SceneTag:      pol.SceneTag,
 				BypassAdblock: pol.BypassAdblock || strings.EqualFold(pol.SceneTag, "office"),
 				Source:        "已保存策略",

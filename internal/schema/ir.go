@@ -46,6 +46,19 @@ const (
 	ProbeSlotGroupName = "cubex-probe-slot"
 )
 
+// ProbeSlotDomains defines the read-only hostnames routed via cubex-probe-slot
+// exclusively for loopback (127.0.0.0/8, ::1/128) control-plane speed, exit, and reachability checks.
+var ProbeSlotDomains = []string{
+	"speed.cloudflare.com",
+	"cloudflare.com",
+	"api.openai.com",
+	"chatgpt.com",
+	"claude.ai",
+	"gemini.google.com",
+	"www.youtube.com",
+	"www.netflix.com",
+}
+
 // ConfigIR is the Universal Intermediate Representation for CubeX.
 // Both Mihomo YAML and sing-box v1.14+ JSON are compiled from this single source of truth.
 type ConfigIR struct {
@@ -724,13 +737,54 @@ type Rule struct {
 }
 
 type DevicePolicy struct {
-	IP            string `json:"ip" yaml:"ip"`
-	MAC           string `json:"mac,omitempty" yaml:"mac,omitempty"`
-	Name          string `json:"name,omitempty" yaml:"name,omitempty"`
-	Mode          string `json:"mode" yaml:"mode"` // rule / bypass / node / media
-	BoundNode     string `json:"bound_node,omitempty" yaml:"bound_node,omitempty"`
-	SceneTag      string `json:"scene_tag,omitempty" yaml:"scene_tag,omitempty"`           // proxy / gaming / nas / nas_media / office
-	BypassAdblock bool   `json:"bypass_adblock,omitempty" yaml:"bypass_adblock,omitempty"` // true: place DIRECT rule before all adblock rules
+	IP            string   `json:"ip" yaml:"ip"`
+	IPv6s         []string `json:"ipv6s,omitempty" yaml:"ipv6s,omitempty"`
+	MAC           string   `json:"mac,omitempty" yaml:"mac,omitempty"`
+	Name          string   `json:"name,omitempty" yaml:"name,omitempty"`
+	Mode          string   `json:"mode" yaml:"mode"` // rule / bypass / node / media
+	BoundNode     string   `json:"bound_node,omitempty" yaml:"bound_node,omitempty"`
+	SceneTag      string   `json:"scene_tag,omitempty" yaml:"scene_tag,omitempty"`           // proxy / gaming / nas / nas_media / office
+	BypassAdblock bool     `json:"bypass_adblock,omitempty" yaml:"bypass_adblock,omitempty"` // true: place DIRECT rule before all adblock rules
+}
+
+// NormalizeAllowedIPv6CIDR validates a user-bound device IPv6 address or CIDR.
+// Strictly rejects IPv4, link-local (fe80::/10), loopback (::1/128), unspecified (::/128),
+// and multicast (ff00::/8). Allows only global unicast or fc00::/7 ULA entries.
+func NormalizeAllowedIPv6CIDR(raw string) (string, bool) {
+	s := strings.Trim(strings.TrimSpace(raw), "[]")
+	if s == "" || !strings.Contains(s, ":") {
+		return "", false
+	}
+	var ip net.IP
+	var canonical string
+	if strings.Contains(s, "/") {
+		parsedIP, ipNet, err := net.ParseCIDR(s)
+		if err != nil || parsedIP == nil || ipNet == nil || parsedIP.To4() != nil {
+			return "", false
+		}
+		ip = ipNet.IP.To16()
+		ones, bits := ipNet.Mask.Size()
+		if bits != 128 || ones <= 0 {
+			return "", false
+		}
+		canonical = ipNet.String()
+	} else {
+		parsedIP := net.ParseIP(s)
+		if parsedIP == nil || parsedIP.To4() != nil {
+			return "", false
+		}
+		ip = parsedIP.To16()
+		canonical = ip.String() + "/128"
+	}
+	if ip == nil || ip.IsUnspecified() || ip.IsLoopback() || ip.IsMulticast() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() {
+		return "", false
+	}
+	isULA := (ip[0] & 0xfe) == 0xfc
+	isGlobal := (ip[0] & 0xe0) == 0x20
+	if !isULA && !isGlobal {
+		return "", false
+	}
+	return canonical, true
 }
 
 type Profile struct {

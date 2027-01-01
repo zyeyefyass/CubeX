@@ -2061,6 +2061,7 @@ func (s *Server) syncDevicePoliciesToIR(ir *schema.ConfigIR) {
 		dp := schema.DevicePolicy{
 			Mode:          pol.Mode,
 			BoundNode:     pol.BoundNode,
+			IPv6s:         append([]string(nil), pol.IPv6s...),
 			SceneTag:      pol.SceneTag,
 			BypassAdblock: pol.BypassAdblock || strings.EqualFold(pol.SceneTag, "office"),
 		}
@@ -2116,13 +2117,14 @@ func (s *Server) handleDeviceToggle(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req struct {
-		IP            string `json:"ip"`
-		MAC           string `json:"mac"`
-		Enable        bool   `json:"enable"`
-		Mode          string `json:"mode,omitempty"`       // "proxy" | "media" | "direct" | "node"
-		BoundNode     string `json:"bound_node,omitempty"` // specific proxy group / node when mode == "node"
-		SceneTag      string `json:"scene_tag,omitempty"`  // "proxy" | "gaming" | "nas" | "nas_media" | "office"
-		BypassAdblock bool   `json:"bypass_adblock,omitempty"`
+		IP            string    `json:"ip"`
+		MAC           string    `json:"mac"`
+		Enable        bool      `json:"enable"`
+		Mode          string    `json:"mode,omitempty"`       // "proxy" | "media" | "direct" | "node"
+		BoundNode     string    `json:"bound_node,omitempty"` // specific proxy group / node when mode == "node"
+		SceneTag      string    `json:"scene_tag,omitempty"`  // "proxy" | "gaming" | "nas" | "nas_media" | "office"
+		BypassAdblock bool      `json:"bypass_adblock,omitempty"`
+		IPv6s         *[]string `json:"ipv6s,omitempty"` // optional static IPv6/ULA bindings (nil keeps existing)
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
@@ -2131,6 +2133,14 @@ func (s *Server) handleDeviceToggle(w http.ResponseWriter, r *http.Request) {
 	if s.devMgr == nil {
 		http.Error(w, "device manager not initialized", http.StatusInternalServerError)
 		return
+	}
+
+	if req.IPv6s != nil {
+		if _, v6Err := s.devMgr.SetDeviceIPv6s(req.IP, req.MAC, *req.IPv6s); v6Err != nil {
+			w.WriteHeader(http.StatusBadRequest)
+			sendJSON(w, map[string]any{"status": "error", "error": v6Err.Error()})
+			return
+		}
 	}
 
 	rawMode := strings.ToLower(strings.TrimSpace(req.Mode))

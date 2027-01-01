@@ -1570,7 +1570,7 @@ func (m *Manager) TriggerROSFirmwareUpgrade() error {
 // ──────────────────────────────────────────────
 
 func (m *Manager) getLocalPanelVersion() string {
-	return "v10.3.8"
+	return "v10.4.0"
 
 }
 
@@ -2032,8 +2032,6 @@ func fetchGitHubLatestTagWithProxy(repo, proxyURLStr string) (string, error) {
 		metaURLs := []string{
 
 			"https://gh-proxy.com/https://raw.githubusercontent.com/" + repo + "/main/meta.json",
-
-			"https://ghfast.top/https://raw.githubusercontent.com/" + repo + "/main/meta.json",
 
 			"https://ghproxy.net/https://raw.githubusercontent.com/" + repo + "/main/meta.json",
 
@@ -2716,7 +2714,6 @@ func domesticGitHubDownloadCandidates(cleanGitHubURL string) []string {
 	}
 	out = append(out,
 		"https://gh-proxy.com/"+cleanGitHubURL,
-		"https://ghfast.top/"+cleanGitHubURL,
 		cleanGitHubURL,
 	)
 	return out

@@ -37,7 +37,23 @@ type NodeTriangleMetrics struct {
 	TotalScore     float64 `json:"total_score"` // 0.0 ~ 100.0
 	Grade          string  `json:"grade"`       // "S", "A+", "A", "B", "C"
 	LastEvalAt     int64   `json:"last_eval_at"`
+
+	// v10.3.9 融合熔断器与迟滞劣化状态（全 omitempty，100% 兼容历史快照）
+	CircuitState     string `json:"circuit_state,omitempty"`     // "closed" | "open" | "half_open"
+	ConsecutiveFails int    `json:"consecutive_fails,omitempty"` // 连续失败次数
+	Degraded         bool   `json:"degraded,omitempty"`          // 迟滞确认劣化标记
+	DegradeReason    string `json:"degrade_reason,omitempty"`    // 劣化原因说明
+	ProtectedRef     bool   `json:"protected_ref,omitempty"`     // 是否被链式代理或单设备绑定引用
+	FailStreak       int    `json:"fail_streak,omitempty"`       // 连续探测失败计数（>=3 触发劣化）
+	RecoverStreak    int    `json:"recover_streak,omitempty"`    // 连续探测成功计数（>=3 解除劣化）
 }
+
+const (
+	// DegradeFailStreakThreshold 连续探测失败达标阈值（防单次抖动误降权）
+	DegradeFailStreakThreshold = 3
+	// DegradeRecoverStreakThreshold 连续探测成功回正阈值（迟滞防乒乓）
+	DegradeRecoverStreakThreshold = 3
+)
 
 // TriangleEngine manages stability triangle scores across all proxy nodes.
 type TriangleEngine struct {
@@ -419,4 +435,190 @@ func (te *TriangleEngine) DeleteNode(nodeName string) {
 	te.mu.Lock()
 	delete(te.nodes, nodeName)
 	te.mu.Unlock()
+}
+
+// RecordProbeOutcome updates hysteresis degradation counters after a probe attempt.
+// Requires DegradeFailStreakThreshold consecutive failures to mark degraded, and
+// DegradeRecoverStreakThreshold consecutive successes to recover.
+func (te *TriangleEngine) RecordProbeOutcome(nodeName string, success bool, delayMs int) {
+	if nodeName == "" {
+		return
+	}
+	te.mu.Lock()
+	m, ok := te.nodes[nodeName]
+	if !ok {
+		m = &NodeTriangleMetrics{}
+		te.nodes[nodeName] = m
+	}
+	if success {
+		m.FailStreak = 0
+		m.RecoverStreak++
+		if m.Degraded && m.RecoverStreak >= DegradeRecoverStreakThreshold {
+			m.Degraded = false
+			m.DegradeReason = ""
+		}
+		if delayMs > 0 {
+			safeDelay := uint16(delayMs)
+			if delayMs > 65535 {
+				safeDelay = 65535
+			}
+			if m.lastDelay > 0 {
+				var diff uint16
+				if safeDelay > m.lastDelay {
+					diff = safeDelay - m.lastDelay
+				} else {
+					diff = m.lastDelay - safeDelay
+				}
+				m.Jitters[m.JitterIdx] = diff
+				m.JitterIdx = (m.JitterIdx + 1) % 10
+				if m.JitterCount < 10 {
+					m.JitterCount++
+				}
+			}
+			m.lastDelay = safeDelay
+			m.Delays[m.DelayIdx] = safeDelay
+			m.DelayIdx = (m.DelayIdx + 1) % 10
+			if m.DelayCount < 10 {
+				m.DelayCount++
+			}
+			te.evaluateNodeLocked(m)
+		}
+	} else {
+		m.RecoverStreak = 0
+		m.FailStreak++
+		if m.FailStreak >= DegradeFailStreakThreshold {
+			m.Degraded = true
+			if m.DegradeReason == "" {
+				m.DegradeReason = "连续多次探测超时或失败"
+			}
+		}
+	}
+	te.mu.Unlock()
+}
+
+// IsNodeDegraded reports whether the node is marked degraded by hysteresis probes or circuit breaker state.
+func (te *TriangleEngine) IsNodeDegraded(nodeName string, cb *PassiveCircuitBreaker) bool {
+	return te.EvaluateCompositeScore(nodeName, cb, false).Degraded
+}
+
+func gradeFromScore(score float64) string {
+	switch {
+	case score >= 90.0:
+		return "S 极致稳定"
+	case score >= 80.0:
+		return "A+ 极高品质"
+	case score >= 70.0:
+		return "A 优质推荐"
+	case score >= 60.0:
+		return "B 普通可用"
+	default:
+		return "C 波动劣化 (建议避让)"
+	}
+}
+
+// EvaluateCompositeScore fuses TriangleEngine telemetry with PassiveCircuitBreaker state
+// and returns a normalized 0-100 score, grade, degraded flag, and protected-reference flag.
+func (te *TriangleEngine) EvaluateCompositeScore(nodeName string, cb *PassiveCircuitBreaker, protected bool) NodeTriangleMetrics {
+	stat := te.GetNodeScore(nodeName)
+	stat.CircuitState = "closed"
+	stat.ProtectedRef = protected
+
+	var fails int
+	if cb != nil {
+		cb.mu.RLock()
+		t, ok := cb.trackers[nodeName]
+		cb.mu.RUnlock()
+		if ok && t != nil {
+			fails = int(t.ConsecutiveFails.Load())
+			switch CircuitState(t.State.Load()) {
+			case StateOpen:
+				if time.Now().UnixMilli() < t.QuarantineUntil.Load() {
+					stat.CircuitState = "open"
+					stat.Degraded = true
+					stat.DegradeReason = "被动熔断隔离中"
+					if stat.TotalScore > 35.0 {
+						stat.TotalScore = 35.0
+					}
+				} else {
+					stat.CircuitState = "half_open"
+					if stat.TotalScore > 65.0 {
+						stat.TotalScore = 65.0
+					}
+				}
+			case StateHalfOpen:
+				stat.CircuitState = "half_open"
+				if stat.TotalScore > 65.0 {
+					stat.TotalScore = 65.0
+				}
+			}
+		}
+	}
+
+	if fails > stat.FailStreak {
+		stat.ConsecutiveFails = fails
+	} else {
+		stat.ConsecutiveFails = stat.FailStreak
+	}
+	if stat.CircuitState == "closed" && fails > 0 {
+		penalty := float64(fails) * 8.0
+		if penalty > 40.0 {
+			penalty = 40.0
+		}
+		stat.TotalScore -= penalty
+		if stat.TotalScore < 0 {
+			stat.TotalScore = 0
+		}
+	}
+	if stat.CircuitState == "closed" && stat.Degraded {
+		if stat.TotalScore > 55.0 {
+			stat.TotalScore = 55.0
+		}
+		if stat.DegradeReason == "" {
+			stat.DegradeReason = "连续多次探测超时或失败"
+		}
+	}
+	stat.TotalScore = math.Round(stat.TotalScore*10) / 10
+	stat.Grade = gradeFromScore(stat.TotalScore)
+	return stat
+}
+
+// FilterDegradedCandidates filters degraded nodes for automatic selection groups while:
+// 1. Never removing protected nodes (chained proxy relays/landings or per-device node bindings);
+// 2. Keeping at least minFloor candidates as a hard safety floor;
+// 3. Falling back to the full candidate slice when all candidates are degraded.
+func FilterDegradedCandidates(
+	candidates []string,
+	isDegraded func(string) bool,
+	isProtected func(string) bool,
+	minFloor int,
+) (effective []string, filtered []string, fallbackAll bool) {
+	if len(candidates) == 0 || isDegraded == nil {
+		return candidates, nil, false
+	}
+	if minFloor <= 0 {
+		minFloor = 1
+	}
+	if len(candidates) <= minFloor {
+		return candidates, nil, false
+	}
+	effective = make([]string, 0, len(candidates))
+	filtered = make([]string, 0)
+	for _, c := range candidates {
+		if isDegraded(c) && (isProtected == nil || !isProtected(c)) {
+			filtered = append(filtered, c)
+			continue
+		}
+		effective = append(effective, c)
+	}
+	if len(effective) == 0 {
+		return candidates, nil, true
+	}
+	// If remaining count drops below hard floor, restore degraded candidates up to minFloor.
+	for i := 0; i < len(filtered) && len(effective) < minFloor; i++ {
+		effective = append(effective, filtered[i])
+	}
+	if len(effective) >= len(candidates) {
+		return candidates, nil, true
+	}
+	return effective, filtered, false
 }

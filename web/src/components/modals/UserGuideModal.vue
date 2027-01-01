@@ -40,6 +40,11 @@
 
         <!-- Body -->
         <div class="p-4 sm:p-6 overflow-y-auto space-y-4 text-xs leading-relaxed">
+          <!-- Positioning Note -->
+          <div class="px-3.5 py-2.5 rounded-xl border text-[11px] cbx-text-sub leading-relaxed" style="border-color: var(--cbx-border-soft); background: var(--cbx-surface-card);">
+            <strong class="cbx-text-main">产品定位：</strong>CubeX 是轻量级双核透明旁路网关，<strong>不是 DHCP 服务器，也不是双宽带负载均衡器</strong>；全家默认网关保持主路由不变，国内流量直连不经代理。
+          </div>
+
           <!-- Section 1: Quick Start -->
           <section class="p-4 rounded-xl border space-y-2.5" style="border-color: var(--cbx-border); background: var(--cbx-surface-sub);">
             <div class="text-xs sm:text-sm font-bold cbx-text-main flex items-center gap-2">

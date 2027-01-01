@@ -10,6 +10,7 @@ CubeX 全平台最新 1 版本强制存留门禁守护脚本 (Strict 1-Version R
 """
 
 import argparse
+import datetime
 import os
 import sys
 import json
@@ -20,6 +21,12 @@ import subprocess
 MAX_VERSIONS = 1
 MIN_RELEASE_ASSETS = int(os.environ.get("CUBEX_RETENTION_MIN_ASSETS", "17"))
 REPO = "zyeyefyass/CubeX"
+DOCKERHUB_REPO = os.environ.get("DOCKERHUB_USERNAME") or "fyasshole"
+METRICS_FILE = os.path.join(
+    os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+    "scratch",
+    "release_download_metrics.jsonl",
+)
 
 # 可选里程碑常驻白名单（全平台统一仅保留最新 1 个正式版）
 PINNED_RELEASES = frozenset()
@@ -172,7 +179,64 @@ def fetch_github_releases():
         return json.loads(resp.read().decode('utf-8'))
 
 
-def prune_github_releases(dry_run=False):
+def fetch_dockerhub_pull_count(d_user=None, repo="cubex", timeout=10):
+    """只读查询 Docker Hub 仓库总 pull_count；网络异常或超时降级返回 None，绝不阻断清算。"""
+    owner = (d_user or DOCKERHUB_REPO or "fyasshole").strip()
+    url = f"https://hub.docker.com/v2/repositories/{owner}/{repo}/"
+    try:
+        req = urllib.request.Request(url, headers={"User-Agent": "CubeX-Retention-Manager"})
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+        val = data.get("pull_count")
+        if val is None:
+            return None
+        return int(val)
+    except Exception:
+        return None
+
+
+def build_release_metrics_record(release, dockerhub_pull_count=None, recorded_at=None):
+    """从即将淘汰的 GitHub Release 对象构建单行 JSON 统计快照。"""
+    ts = recorded_at or datetime.datetime.now(datetime.timezone.utc).isoformat()
+    assets_out = []
+    total = 0
+    for asset in (release or {}).get("assets") or []:
+        if not isinstance(asset, dict):
+            continue
+        raw_dl = asset.get("download_count")
+        if raw_dl is None:
+            raw_dl = asset.get("downloadCount", 0)
+        try:
+            dl = int(raw_dl or 0)
+        except (TypeError, ValueError):
+            dl = 0
+        assets_out.append({
+            "name": str(asset.get("name") or ""),
+            "downloadCount": dl,
+        })
+        total += dl
+    return {
+        "tag_name": str((release or {}).get("tag_name") or ""),
+        "release_id": (release or {}).get("id"),
+        "published_at": str((release or {}).get("published_at") or (release or {}).get("created_at") or ""),
+        "recorded_at": ts,
+        "assets": assets_out,
+        "total_downloads": total,
+        "dockerhub_pull_count": dockerhub_pull_count,
+    }
+
+
+def append_release_metrics(record, metrics_path=METRICS_FILE):
+    """自动创建父目录并以 UTF-8 单行 JSONL 追加写入历史下载量台账。"""
+    parent = os.path.dirname(os.path.abspath(metrics_path))
+    if parent:
+        os.makedirs(parent, exist_ok=True)
+    line = json.dumps(record, ensure_ascii=False, separators=(",", ":")) + "\n"
+    with open(metrics_path, "a", encoding="utf-8", newline="\n") as f:
+        f.write(line)
+
+
+def prune_github_releases(dry_run=False, metrics_path=METRICS_FILE):
     pinned = get_pinned_tags()
     print(f"🔍 [1/3] Checking GitHub Releases for {REPO} (Retention Limit: {MAX_VERSIONS}, Pinned: {sorted(pinned)})...")
     url = f"https://api.github.com/repos/{REPO}/releases?per_page=100"
@@ -199,12 +263,23 @@ def prune_github_releases(dry_run=False):
         return kept_tags
 
     print(f"   🚨 Pruning {len(to_prune)} older GitHub releases beyond latest {MAX_VERSIONS} (excluding pinned):")
-    for r in to_prune:
-        if r.get('tag_name') in pinned:
-            continue
+    prune_targets = [r for r in to_prune if r.get('tag_name') not in pinned]
+    dockerhub_pull_count = None
+    if not dry_run and prune_targets:
+        dockerhub_pull_count = fetch_dockerhub_pull_count()
+        print(f"   📊 Docker Hub pull_count snapshot: {dockerhub_pull_count if dockerhub_pull_count is not None else 'null (degraded)'}")
+
+    for r in prune_targets:
         if dry_run:
-            print(f"   [DRY-RUN] Would delete release ID {r['id']} ({r['tag_name']})")
+            preview = build_release_metrics_record(r, dockerhub_pull_count=None)
+            print(f"   [DRY-RUN] Would archive metrics ({preview['total_downloads']} downloads) and delete release ID {r['id']} ({r['tag_name']})")
             continue
+        try:
+            record = build_release_metrics_record(r, dockerhub_pull_count=dockerhub_pull_count)
+            append_release_metrics(record, metrics_path=metrics_path)
+            print(f"   📊 Archived download metrics for {r['tag_name']} (total={record['total_downloads']}, assets={len(record['assets'])}) -> {metrics_path}")
+        except Exception as e:
+            print(f"   ⚠️ Failed to archive download metrics for {r['tag_name']} (continuing deletion): {e}")
         del_url = f"https://api.github.com/repos/{REPO}/releases/{r['id']}"
         del_req = urllib.request.Request(del_url, headers=HEADERS, method='DELETE')
         try:

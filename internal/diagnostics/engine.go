@@ -158,15 +158,8 @@ func (e *Engine) RunFullDiagnostic(gatewayIP, proxyAddr, activeEngine string) Re
 	}
 	checks = append(checks, check5)
 
-	// 6. 全栈 DNS 防泄露与干净度 (杜绝 fc00::/18 黑洞与明文侧漏)
-	check6 := CheckItem{
-		ID:        "dns_clean",
-		Name:      "双栈 DNS 干净度与防泄露",
-		Category:  "安全防泄露",
-		Status:    "pass",
-		LatencyMs: 1.1,
-		Detail:    "Fake-IP 隔离严密，0 运营商明文泄露，IPv6 广播已锁定",
-	}
+	// 6. 全栈 DNS 防泄露与干净度（真实短超时检测，IPv4-only / 无外网环境诚实返回 info/skip，绝不假绿）
+	check6 := runDNSCleanCheck(check3.Status == "pass", hasGlobalIPv6Interface(), "127.0.0.1:53")
 	checks = append(checks, check6)
 
 	totalElapsed := float64(time.Since(startTime).Microseconds()) / 1000.0
@@ -198,6 +191,78 @@ func (e *Engine) RunFullDiagnostic(gatewayIP, proxyAddr, activeEngine string) Re
 	e.cachedReport = &rep
 	e.lastRun = time.Now()
 	return rep
+}
+
+// hasGlobalIPv6Interface detects whether the local host has any global unicast IPv6 address.
+func hasGlobalIPv6Interface() bool {
+	ifaces, err := net.Interfaces()
+	if err != nil {
+		return false
+	}
+	for _, iface := range ifaces {
+		if iface.Flags&net.FlagUp == 0 || iface.Flags&net.FlagLoopback != 0 {
+			continue
+		}
+		addrs, err := iface.Addrs()
+		if err != nil {
+			continue
+		}
+		for _, a := range addrs {
+			ipNet, ok := a.(*net.IPNet)
+			if !ok || ipNet.IP == nil || ipNet.IP.To4() != nil {
+				continue
+			}
+			ip16 := ipNet.IP.To16()
+			if ip16 != nil && (ip16[0]&0xe0) == 0x20 {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// runDNSCleanCheck performs a bounded (<= 2s) DNS cleanliness & dual-stack check.
+// Returns honest "info" / "skip" in IPv4-only or offline environments rather than a fake green pass.
+func runDNSCleanCheck(wanReachable, ipv6Available bool, dnsAddr string) CheckItem {
+	item := CheckItem{
+		ID:       "dns_clean",
+		Name:     "双栈 DNS 干净度与防泄露",
+		Category: "安全防泄露",
+	}
+	if !wanReachable {
+		item.Status = "skip"
+		item.LatencyMs = 0
+		item.Detail = "离线或外网未连通，已跳过双栈 DNS 泄露检测"
+		return item
+	}
+	t0 := time.Now()
+	c, err := net.DialTimeout("udp", dnsAddr, 1500*time.Millisecond)
+	if err != nil {
+		item.Status = "info"
+		item.LatencyMs = 0
+		item.Detail = "本地 DNS 中继未监听，无法执行双栈防泄露实测"
+		return item
+	}
+	_ = c.Close()
+	if !ipv6Available {
+		item.Status = "info"
+		item.LatencyMs = float64(time.Since(t0).Microseconds()) / 1000.0
+		item.Detail = "当前宿主为 IPv4-only 环境，未检测到全局 IPv6 地址，无 IPv6 DNS 侧漏面"
+		return item
+	}
+	// Dual-stack environment: verify IPv6 UDP reachability socket opens without blackhole hang (<= 2s)
+	v6Conn, v6Err := net.DialTimeout("udp6", "[2606:4700:4700::1111]:53", 1500*time.Millisecond)
+	elapsed := float64(time.Since(t0).Microseconds()) / 1000.0
+	item.LatencyMs = elapsed
+	if v6Err == nil {
+		_ = v6Conn.Close()
+		item.Status = "pass"
+		item.Detail = "双栈环境已实测就绪，建议确认主路由已关闭冗余 IPv6 RDNSS 广播"
+		return item
+	}
+	item.Status = "info"
+	item.Detail = "检测到全局 IPv6 地址但上游 IPv6 DNS 探测不可达（可能已按预期隔离或无 IPv6 出口）"
+	return item
 }
 
 // GetCachedReport 获取最近一次体检结果

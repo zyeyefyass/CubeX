@@ -479,6 +479,12 @@ func NewServer(dir string, listenAddr string) (*Server, error) {
 		}
 	})
 	srv.ewmaSched.SetCircuitBreaker(srv.circuitBreaker)
+	srv.ewmaSched.SetDegradeHooks(srv.triangleEngine, func() map[string]bool {
+		if srv.engMgr == nil {
+			return nil
+		}
+		return collectProtectedProxyNames(srv.engMgr.GetIR())
+	})
 	srv.coordinator = NewRuntimeCoordinator(srv.engMgr, srv.rosMgr, srv.ewmaSched)
 	srv.upstreamReg = upstream.NewRegistry(4, 30*time.Second)
 	srv.registerDefaultUpstreamProviders()

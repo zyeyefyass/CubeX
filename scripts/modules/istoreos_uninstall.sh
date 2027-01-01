@@ -106,7 +106,7 @@ rmdir /www/luci-static/resources/view/cubex 2>/dev/null || true
 printf '%s\n' "[CubeX] Restoring network and firewall rules..."
 if command -v uci >/dev/null 2>&1; then
     _UCI_FW_CHANGED=0
-    for _fw_key in cubex_bypass cubex_fakeip_hairpin cubex_dnat cubex_hairpin cubex_dns_redir_udp cubex_dns_redir_tcp cubex_tproxy; do
+    for _fw_key in cubex_bypass cubex_fakeip_hairpin cubex_dnat cubex_hairpin cubex_dns_redir_udp cubex_dns_redir_tcp cubex_dns_hairpin_udp cubex_dns_hairpin_tcp cubex_tproxy; do
         if uci -q get "firewall.${_fw_key}" >/dev/null 2>&1; then
             uci -q delete "firewall.${_fw_key}" || true
             _UCI_FW_CHANGED=1

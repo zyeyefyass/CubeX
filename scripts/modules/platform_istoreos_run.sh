@@ -122,7 +122,7 @@ if [ "$ACTION_MODE" = "uninstall" ]; then
     rmdir /www/luci-static/resources/view/cubex 2>/dev/null || true
     if command -v uci >/dev/null 2>&1; then
         _FB_FW_CHG=0
-        for _fb_fk in cubex_bypass cubex_fakeip_hairpin cubex_dnat cubex_hairpin cubex_dns_redir_udp cubex_dns_redir_tcp cubex_tproxy; do
+        for _fb_fk in cubex_bypass cubex_fakeip_hairpin cubex_dnat cubex_hairpin cubex_dns_redir_udp cubex_dns_redir_tcp cubex_dns_hairpin_udp cubex_dns_hairpin_tcp cubex_tproxy; do
             if uci -q get "firewall.${_fb_fk}" >/dev/null 2>&1; then
                 uci -q delete "firewall.${_fb_fk}" || true
                 _FB_FW_CHG=1
@@ -474,13 +474,7 @@ if command -v uci >/dev/null 2>&1; then
     uci set firewall.cubex_bypass.target='ACCEPT'
     if [ "$_OW_IS_FW4" -eq 1 ]; then
         uci set firewall.cubex_bypass.no_flow_offload='1'
-        uci -q delete firewall.cubex_fakeip_hairpin || true
-        uci set firewall.cubex_fakeip_hairpin=nat
-        uci set firewall.cubex_fakeip_hairpin.name='CubeX-FakeIP-Hairpin'
-        uci set firewall.cubex_fakeip_hairpin.src='lan'
-        uci set firewall.cubex_fakeip_hairpin.dest_ip='198.18.0.0/15'
-        uci set firewall.cubex_fakeip_hairpin.proto='all'
-        uci set firewall.cubex_fakeip_hairpin.target='MASQUERADE'
+        # Leave Fake-IP SNAT to the operator so SRC-IP-CIDR can see clients.
     fi
     uci commit firewall >/dev/null 2>&1 || true
     _OW_FW_RELOAD=1

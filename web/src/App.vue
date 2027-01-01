@@ -1132,6 +1132,32 @@
                   </select>
                 </div>
 
+                <!-- 可选固定 IPv6 / ULA 白名单绑定（默认折叠降噪） -->
+                <details v-if="dev.ip && dev.ip !== '-'" class="mt-1.5 text-[11px] cbx-text-muted">
+                  <summary class="cursor-pointer select-none hover:cbx-text-main inline-flex items-center gap-1">
+                    <span>固定 IPv6 绑定{{ (dev.ipv6s && dev.ipv6s.length) ? ` (${dev.ipv6s.length})` : '' }}</span>
+                  </summary>
+                  <div class="mt-1.5 flex flex-col sm:flex-row gap-1.5">
+                    <input
+                      type="text"
+                      :value="deviceIPv6Drafts[dev.ip] ?? (dev.ipv6s || []).join(', ')"
+                      @input="deviceIPv6Drafts[dev.ip] = $event.target.value"
+                      placeholder="例：fd00::10 或 2001:db8::/64（多个用逗号分隔）"
+                      aria-label="固定 IPv6 或 ULA 地址"
+                      class="flex-1 min-w-0 px-2 py-1 rounded-lg border font-mono text-[11px]"
+                      style="background: var(--cbx-surface-card); border-color: var(--cbx-border); color: var(--cbx-text-main);"
+                    />
+                    <button
+                      type="button"
+                      @click="saveDeviceIPv6s(dev)"
+                      :disabled="togglingClientIP === dev.ip"
+                      class="px-2.5 py-1 rounded-lg border cbx-btn-ghost font-semibold cursor-pointer whitespace-nowrap shrink-0 disabled:opacity-50"
+                    >
+                      保存 IPv6
+                    </button>
+                  </div>
+                </details>
+
                 <!-- 实时验档诊断内联回显 -->
                 <div
                   v-if="deviceVerifyResults[dev.ip]"
@@ -2384,15 +2410,15 @@
                               <span v-if="triangleScores[node.name]"
                                 @click.stop="openIPPerspective(node.name)"
                                 class="text-[11px] px-1.5 py-0.2 rounded font-mono font-black border cursor-pointer hover:scale-105 active:scale-95 transition font-tabular"
-                                :class="triangleScores[node.name].total_score < 60
-                                  ? 'cbx-badge-danger animate-pulse'
+                                :class="(triangleScores[node.name].degraded || triangleScores[node.name].total_score < 60)
+                                  ? 'cbx-badge-danger'
                                   : (triangleScores[node.name].total_score >= 90
                                     ? 'cbx-badge-warn'
                                     : (triangleScores[node.name].total_score >= 80
                                       ? 'cbx-badge-info'
                                       : 'cbx-badge-ok'))"
-                                :title="'稳定三角综合评分: ' + Math.round(triangleScores[node.name].total_score) + '分 | 点击透视四宫格'">
-                                {{ Math.round(triangleScores[node.name].total_score) }}分
+                                :title="'综合评分: ' + Math.round(triangleScores[node.name].total_score) + '分' + (triangleScores[node.name].degraded ? ' · 已劣化' : '') + (triangleScores[node.name].protected_ref ? ' · 受保护引用' : '') + ' | 点击透视'">
+                                {{ Math.round(triangleScores[node.name].total_score) }}分{{ triangleScores[node.name].degraded ? '·劣' : '' }}
                               </span>
                               <span v-else-if="nodeScores[node.name]" class="text-[11px] px-1 py-0.2 rounded border font-mono font-bold shrink-0" :class="nodeScores[node.name].grade.startsWith('S') ? 'cbx-badge-warn' : (nodeScores[node.name].grade.startsWith('A') ? 'cbx-badge-info' : 'cbx-btn-ghost')">
                                 {{ nodeScores[node.name].grade.split(' ')[0] }}
@@ -2888,15 +2914,15 @@
                           <span v-if="triangleScores[node.name]"
                             @click.stop="openIPPerspective(node.name)"
                             class="text-[11px] px-1.5 py-0.2 rounded font-mono font-black border cursor-pointer hover:scale-105 active:scale-95 transition font-tabular"
-                            :class="triangleScores[node.name].total_score < 60
-                              ? 'cbx-badge-danger animate-pulse'
+                            :class="(triangleScores[node.name].degraded || triangleScores[node.name].total_score < 60)
+                              ? 'cbx-badge-danger'
                               : (triangleScores[node.name].total_score >= 90
                                 ? 'cbx-badge-warn'
                                 : (triangleScores[node.name].total_score >= 80
                                   ? 'cbx-badge-info'
                                   : 'cbx-badge-ok'))"
-                            :title="'稳定三角综合评分: ' + Math.round(triangleScores[node.name].total_score) + '分 | 点击透视四宫格'">
-                            {{ Math.round(triangleScores[node.name].total_score) }}分
+                            :title="'综合评分: ' + Math.round(triangleScores[node.name].total_score) + '分' + (triangleScores[node.name].degraded ? ' · 已劣化' : '') + (triangleScores[node.name].protected_ref ? ' · 受保护引用' : '') + ' | 点击透视'">
+                            {{ Math.round(triangleScores[node.name].total_score) }}分{{ triangleScores[node.name].degraded ? '·劣' : '' }}
                           </span>
                           <span
                             :class="['px-1.5 py-0.2 rounded font-bold text-[11px] font-tabular inline-flex items-center whitespace-nowrap', getNodePillClass(node.delay, false, node.delay_status)]"
@@ -14494,6 +14520,41 @@ async function setClientMode(client, targetMode, boundNode = '', sceneTag = '') 
   } finally {
     togglingClientIP.value = ''
     targetTogglingMode.value = ''
+  }
+}
+
+const deviceIPv6Drafts = ref({})
+
+async function saveDeviceIPv6s(dev) {
+  if (!dev || !dev.ip || dev.ip === '-' || togglingClientIP.value) return
+  togglingClientIP.value = dev.ip
+  const raw = deviceIPv6Drafts.value[dev.ip] ?? (dev.ipv6s || []).join(', ')
+  const list = String(raw).split(/[,，\s]+/).map(s => s.trim()).filter(Boolean)
+  try {
+    const res = await apiFetch('/api/v1/host/router/clients/toggle', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        ip: dev.ip,
+        mac: dev.mac,
+        mode: dev.mode || 'rule',
+        bound_node: dev.bound_node || '',
+        scene_tag: dev.scene_tag || '',
+        bypass_adblock: Boolean(dev.bypass_adblock),
+        ipv6s: list
+      })
+    })
+    const data = await res.json().catch(() => ({}))
+    if (res.ok && (data.status === 'ok' || data.status === 'saved' || data.status === 'saved_with_warning')) {
+      dev.ipv6s = list
+      showToast(list.length ? `已绑定 ${list.length} 条固定 IPv6 地址` : '已清空固定 IPv6 绑定')
+    } else {
+      showToast(data.error || '保存 IPv6 绑定失败', true)
+    }
+  } catch (e) {
+    showToast('保存 IPv6 绑定失败: ' + (e?.message || e), true)
+  } finally {
+    togglingClientIP.value = ''
   }
 }
 

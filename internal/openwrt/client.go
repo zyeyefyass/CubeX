@@ -918,13 +918,13 @@ uci set firewall.cubex_bypass.proto='all'
 uci set firewall.cubex_bypass.target='ACCEPT'
 if [ "$IS_FW4" = "1" ]; then
     uci set firewall.cubex_bypass.no_flow_offload='1'
-    uci -q delete firewall.cubex_fakeip_hairpin || true
-    uci set firewall.cubex_fakeip_hairpin=nat
-    uci set firewall.cubex_fakeip_hairpin.name='CubeX-FakeIP-Hairpin'
-    uci set firewall.cubex_fakeip_hairpin.src='lan'
-    uci set firewall.cubex_fakeip_hairpin.dest_ip='198.18.0.0/15'
-    uci set firewall.cubex_fakeip_hairpin.proto='all'
-    uci set firewall.cubex_fakeip_hairpin.target='MASQUERADE'
+    # Fake-IP SNAT hides the client from SRC-IP-CIDR. Preserve existing operator policy.
+    if [ "$(uci -q get firewall.cubex_fakeip_hairpin.target || true)" = 'MASQUERADE' ]; then
+        case "$(uci -q get firewall.cubex_fakeip_hairpin.enabled || true)" in
+            0|off|false|no|disabled) ;;
+            *) echo "CUBEX_FAKEIP_SNAT:enabled" ;;
+        esac
+    fi
 else
     uci -q delete firewall.cubex_fakeip_hairpin || true
 fi
@@ -969,7 +969,10 @@ fi
 		"✓ [OpenWrt] 锁定 LAN 区域转发策略为 ACCEPT",
 		fmt.Sprintf("✓ [OpenWrt] 检测并适配底座防火墙: %s", fwMode),
 		"✓ [OpenWrt] 注入 198.18.0.0/15 极速放行链，免除连接跟踪无效包丢弃",
-		"✓ [OpenWrt] 加固 Flow Offloading 快路径豁免链，确保 100% 规则分流命中",
+		"✓ [OpenWrt] 加固 Flow Offloading 快路径豁免链",
+	}
+	if strings.Contains(out, "CUBEX_FAKEIP_SNAT:enabled") {
+		logs = append(logs, "⚠ [OpenWrt] 已保留现有 CubeX-FakeIP-Hairpin，源地址伪装可能导致按设备分流失效。请先确认回程路由再决定是否禁用。")
 	}
 	return logs, nil
 }

@@ -22,7 +22,6 @@ import (
 
 // DefaultDomesticMirrors 为纯国内无代理环境下的 GitHub 发行资产加速镜像候选列表
 var DefaultDomesticMirrors = []string{
-	"https://ghfast.top",
 	"https://ghproxy.net",
 	"https://gh-proxy.com",
 	"DIRECT",

@@ -293,15 +293,16 @@
 
                   class="p-3 rounded-xl cbx-sub-card flex items-center justify-between gap-3 transition"
 
-                  :style="{ borderColor: chk.status === 'pass' ? 'var(--cbx-accent-border)' : 'var(--cbx-warn-border)' }">
+                  :style="{ borderColor: chk.status === 'pass' ? 'var(--cbx-accent-border)' : ((chk.status === 'info' || chk.status === 'skip') ? 'var(--cbx-border)' : 'var(--cbx-warn-border)') }">
 
                   <div class="min-w-0 flex-1">
 
                     <div class="flex items-center gap-2 flex-wrap">
 
-                      <span :style="{ color: chk.status === 'pass' ? 'var(--cbx-ok-fg)' : 'var(--cbx-warn-fg)' }" class="inline-flex items-center text-xs font-bold">
+                      <span :style="{ color: chk.status === 'pass' ? 'var(--cbx-ok-fg)' : ((chk.status === 'info' || chk.status === 'skip') ? 'var(--cbx-text-muted)' : 'var(--cbx-warn-fg)') }" class="inline-flex items-center text-xs font-bold">
 
                         <span v-if="chk.status === 'pass'">✓</span>
+                        <span v-else-if="chk.status === 'info' || chk.status === 'skip'">•</span>
                         <CbxIcon v-else name="alert" :size="13" />
 
                       </span>
@@ -318,9 +319,9 @@
 
                   <div class="text-right shrink-0">
 
-                    <span class="text-[11px] font-mono font-bold font-tabular" :style="{ color: chk.status === 'pass' ? 'var(--cbx-accent-fg)' : 'var(--cbx-warn-fg)' }">
+                    <span class="text-[11px] font-mono font-bold font-tabular" :style="{ color: chk.status === 'pass' ? 'var(--cbx-accent-fg)' : ((chk.status === 'info' || chk.status === 'skip') ? 'var(--cbx-text-muted)' : 'var(--cbx-warn-fg)') }">
 
-                      {{ chk.latency_ms >= 999 ? '超时' : `${chk.latency_ms}ms` }}
+                      {{ (chk.status === 'skip' || chk.latency_ms <= 0) ? (chk.status === 'skip' ? '已跳过' : '--') : (chk.latency_ms >= 999 ? '超时' : `${chk.latency_ms}ms`) }}
 
                     </span>
 

@@ -15,7 +15,7 @@
 <a href="#"><img src="https://img.shields.io/badge/断网保底-秒级自动切回原网-7B2CBF?style=for-the-badge&logo=shield" alt="Fail-Open" /></a>
 <a href="#"><img src="https://img.shields.io/badge/双核切换-Mihomo_%C3%97_sing--box-0077B6?style=for-the-badge&logo=go" alt="Dual-Core" /></a>
 <a href="#"><img src="https://img.shields.io/badge/一键体检-网络故障秒查清-10B981?style=for-the-badge&logo=checkmarx" alt="Doctor" /></a>
-<a href="https://github.com/zyeyefyass/CubeX/releases/latest"><img src="https://img.shields.io/badge/Version-v10.3.8-007AFF?style=for-the-badge&logo=github" alt="Version" /></a>
+<a href="https://github.com/zyeyefyass/CubeX/releases/latest"><img src="https://img.shields.io/badge/Version-v10.4.0-007AFF?style=for-the-badge&logo=github" alt="Version" /></a>
 
 </p>
 
@@ -34,7 +34,7 @@
 | **🧩 OpenWrt / iStoreOS** | **无 Docker 首选** Releases 离线 `.run`（网页端上传或 `sh cubex_istoreos_*_amd64.run`，卸载自动还原系统网络设置不断网）；**已装 Docker** 在 SSH 运行 `install.sh` |
 | **🐳 飞牛 fnOS (.fpk / Docker)** | 应用中心手动安装 `.fpk`（数据统一挂到 `/app/store`）；Docker：`docker run -d --name cubex --restart unless-stopped --network host --privileged --cap-add=NET_ADMIN --device /dev/net/tun:/dev/net/tun -v /vol1/1000/docker/cubex:/app/store fyasshole/cubex:latest` |
 | **📶 RouterOS v7 (单机容器)** | `/tool fetch url="https://gh-proxy.com/https://raw.githubusercontent.com/zyeyefyass/CubeX/main/setup-routeros-v7.rsc" mode=https dst-path=setup-routeros-v7.rsc; /import setup-routeros-v7.rsc`（也支持在浏览器输入 `http://你的设备IP:2026/deploy` 一键推送，联动前需先在主后台设好登录密码） |
-| **🧭 爱快 iKuai (原生容器 / 虚拟机)** | **原生容器（推荐）**：无代理环境下载 `CubeX-v10.3.8-docker-amd64.tar.gz` 在爱快网页后台离线导入，挂载 `-v /docker/cubex:/app/store`；**虚拟机**：在爱快新建 Debian/Alpine 虚拟机后在 SSH 内运行 `install.sh`（爱快物理机不开放命令行权限） |
+| **🧭 爱快 iKuai (原生容器 / 虚拟机)** | **原生容器（推荐）**：无代理环境下载 `CubeX-v10.4.0-docker-amd64.tar.gz` 在爱快网页后台离线导入，挂载 `-v /docker/cubex:/app/store`；**虚拟机**：在爱快新建 Debian/Alpine 虚拟机后在 SSH 内运行 `install.sh`（爱快物理机不开放命令行权限） |
 
 ```sh
 # PVE / Debian / Alpine / Ubuntu 一键安装（点击右侧按钮即可完整复制）
@@ -80,7 +80,7 @@ curl -fsSL https://gh-proxy.com/https://raw.githubusercontent.com/zyeyefyass/Cub
 
 > **俗话说得好：白嫖一时爽，一直白嫖一直爽……但白嫖也要有自我修养！** 😆
 >
-> CubeX 纯自主研发、纯 Go 单二进制、嵌入双核无感热备、千兆跑满仅占 35MB 物理内存，且 **100% 纯净合规、零冗余组件、零商业收费**。作者为了调优多宿主底座兼容性与秒级逃生，熬过了无数个通宵。
+> CubeX 纯自主研发、纯 Go 单二进制、嵌入双核无感热备、千兆跑满仅占 35MB 物理内存，坚持 **核心永久开源免费（Open Core）、官方纯净双核、Ed25519 防篡改**。作者为了调优多宿主底座兼容性与秒级逃生，熬过了无数个通宵。
 >
 > 如果这个项目切实解决了你家里 **“旁路由总死机断网、DNS老泄露、被家人抱怨拔插头”** 的终极大痛点，让你的家庭重归和睦，**请务必动动发财的小手，去作者的官方视频捧个场，来个一键三连（点赞 · 转发 · 订阅/关注）！** 你的每一次互动，都是支持本项目持续迭代与高质量维护的最大动力！
 
@@ -378,7 +378,8 @@ curl -fsSL https://gh-proxy.com/https://raw.githubusercontent.com/zyeyefyass/Cub
 >
 > | 这次升级了什么？ | 小白也能看懂的真实体验 |
 > | :--- | :--- |
-> | **按设备白名单代理双核重构、转发器自动豁免与全链路诚实归因（v10.3.7）** | 正式落地 `NewDevicesDefaultDirect` 按设备白名单双核双层对称重构（维持 `Mihomo v1.19.36` × `sing-box v1.14.13`）：仅显式勾选设备走代理，新入网及未授权设备默认兜底直连且优先于 `global` 全局模式；`sing-box` DNS 层自动豁免回环、默认网关、`CUBEX_OPENWRT_SHIM_IP` 与宿主 IP 防止 OpenWrt `dnsmasq` 共享缓存断网，`Mihomo` 经反向匹配与反向池保底；黑/白切换零脏数据 100% 可逆、0 台白名单安全回落直连并高亮一键加本机、支持 MAC 漂移 30 秒防抖、随身导出彻底剥离家庭白名单，并在设备列表/反查/会话/日志全链路诚实标注「白名单兜底直连」 |
+> | **Open Core 社区里程碑：OpenWrt `fw4` 源 IP 修复、0–100 节点评分、真实按需透视与 IPv6 白名单对齐（v10.4.0）** | 整合社区 PR #37（关闭 Issue #36）尊重管理员 `fw4` 配置不再强建隐藏真实源 IP 的全段 `MASQUERADE`，补齐 `cubex_dns_hairpin` 卸载对称并清理 `ghfast.top` 死镜像；新增纯控制面 0–100 节点综合评分与迟滞回正/链式豁免保底；彻底清除假 ISP/ASN/`fraudScore`/假解锁字段，改用双核共享 `cubex-probe-slot` 探测表按需真实透视；支持白名单设备固定 IPv6/ULA 绑定与官方 5 段 Telegram IPv6 对齐，完善 `dns_clean` 真实分级检测与系统页轻量「开源社区与支持」入口 |
+| **按设备白名单代理双核重构、转发器自动豁免与全链路诚实归因（v10.3.7）** | 正式落地 `NewDevicesDefaultDirect` 按设备白名单双核双层对称重构（维持 `Mihomo v1.19.36` × `sing-box v1.14.13`）：仅显式勾选设备走代理，新入网及未授权设备默认兜底直连且优先于 `global` 全局模式；`sing-box` DNS 层自动豁免回环、默认网关、`CUBEX_OPENWRT_SHIM_IP` 与宿主 IP 防止 OpenWrt `dnsmasq` 共享缓存断网，`Mihomo` 经反向匹配与反向池保底；黑/白切换零脏数据 100% 可逆、0 台白名单安全回落直连并高亮一键加本机、支持 MAC 漂移 30 秒防抖、随身导出彻底剥离家庭白名单，并在设备列表/反查/会话/日志全链路诚实标注「白名单兜底直连」 |
 > | **纯净 `sing-box v1.14.13`、零容器会话排错台、真实 `VmRSS` 拆解、链式出口快检与 Ed25519 验签（v10.3.6）** | 内置升级官方纯净 `sing-box v1.14.13` × `Mihomo v1.19.36` 修复尾点域名绕过漏洞（`CVE-2026-161951`）；新增零容器 30 秒 / 60 秒终端会话录制排错台，自动标红跨出口风控分裂并提供带公共后缀保护的一键取后缀纠偏；概览页拆解展示 `cubexd` 与活跃内核真实 `VmRSS` 内存，连接日志支持二级折叠视图；链式代理支持一键测试落地连通性与出口地区；发布校验文件 `SHA256SUMS` 内嵌纯 Go 标准库 Ed25519 签章，面板在线升级强制防篡改验签 |
 > | **OpenWrt 同机 Macvlan 修复、纯 `dnsmasq` 故障切换与 TikTok 规则纠偏（v10.3.5）** | 整合社区 PR #34 彻底修复 OpenWrt / iStoreOS 同机主路由部署 Docker Macvlan 的隔离与 DNS 回程问题（修复 Issue #33），支持 `CUBEX_SHIM_IP` 冲突覆盖与卸载对称清理；旁路 DNS 收敛为纯 `dnsmasq` 上游切换并精准清除旧版 Option 6 残留，故障切换自动刷新缓存且自动换代旧看门狗（修复 Issue #35）；内置 TikTok 规则复用 AI 策略组不再误走港澳节点，且国内抖音直连不受影响 |
 > | **OpenWrt / 宿主 SSH 流式下发修复、纯标准库通用 Webhook 告警与抄作业卡加固（v10.3.4）** | 修复 OpenWrt Dropbear `9,000 B` 命令长度限制导致开启 Telegram 9 段路由报 `String too long / EOF` 并误判 Padavan 的问题（修复 Issue #32），全部长脚本统一改为 `sh -s` + `StdinPipe()` 流式执行并做好超时回收；新增纯 Go 标准库通用 HTTP POST JSON Webhook 告警（覆盖订阅失败、跨区逃生、磁盘瘦身、崩溃自愈，支持签名校验与防重定向/SSRF，零外部通讯平台模板），并同步接入 `.cubex-backup.json` 加密备份；加固异构主路由纯旁路「手动抄作业卡」排障指引 |
@@ -1004,6 +1005,20 @@ CubeX 会全自动通过 API / SSH 驱动双核热重载与底层全链路自愈
 
 1. **国内直连正常但分流代理出口不通**：请按一键体检给出的分层顺序逐项排查——① 检查【应用分流】是否已导入有效节点且未默认选中空组或直连；② 检查 `net.ipv4.ip_forward=1` 与主路由 `198.18.0.0/15` 静态回指路由是否生效；③ 核查宿主 `/etc/resolv.conf` 是否触发 DNS 自环（可在安装时加 `CUBEX_FIX_DNS=1` 处理）以及主路由备用 DNS 是否留空防抢答；
 2. **53 端口被其他程序占用**：一键体检会直接报出是哪个程序占了 53 端口和它的编号，按界面提示运行 `ss -lntup 'sport = :53' && kill -TERM <程序编号>` 关掉它，再点重启或切换一下内核就立刻恢复。
+
+---
+
+<a id="community-support"></a>
+
+## 💬 社区交流与 1 对 1 技术支持
+
+CubeX 坚持 **核心永久开源免费（Open Core）· 官方纯净双核 · Ed25519 防篡改**。欢迎通过以下官方渠道反馈问题、查阅变更或交流部署经验：
+
+- **GitHub 项目主页**：[https://github.com/zyeyefyass/CubeX](https://github.com/zyeyefyass/CubeX)
+- **版本更新日志**：[https://github.com/zyeyefyass/CubeX/releases/latest](https://github.com/zyeyefyass/CubeX/releases/latest)
+- **问题反馈（Issues）**：[https://github.com/zyeyefyass/CubeX/issues](https://github.com/zyeyefyass/CubeX/issues)
+- **社区讨论（Discussions）**：[https://github.com/zyeyefyass/CubeX/discussions](https://github.com/zyeyefyass/CubeX/discussions)
+- **1 对 1 技术支持 / 定制交流**：入口预留中，如有官方社群或直连支持方式将于本节更新（当前请优先通过 GitHub Issues / Discussions 提交脱敏诊断信息与日志）。
 
 ---
 

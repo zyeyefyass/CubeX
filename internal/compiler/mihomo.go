@@ -2105,13 +2105,13 @@ func BuildMihomoWithSlot(ir *schema.ConfigIR, slot *SlotCompileOptions) ([]byte,
 	}
 
 	if !portableActive && hasProxyPath && validTargets[schema.ProbeSlotGroupName] {
-		// 控制面双栈环回隔离规则：仅命中本机 127.0.0.0/8 与 ::1/128 访问抽检端点的 CONNECT 流，零影响局域网客户端
-		rulesList = append(rulesList,
-			fmt.Sprintf("AND,((SRC-IP-CIDR,127.0.0.0/8,no-resolve),(DOMAIN,speed.cloudflare.com)),%s", schema.ProbeSlotGroupName),
-			fmt.Sprintf("AND,((SRC-IP-CIDR,::1/128,no-resolve),(DOMAIN,speed.cloudflare.com)),%s", schema.ProbeSlotGroupName),
-			fmt.Sprintf("AND,((SRC-IP-CIDR,127.0.0.0/8,no-resolve),(DOMAIN,cloudflare.com)),%s", schema.ProbeSlotGroupName),
-			fmt.Sprintf("AND,((SRC-IP-CIDR,::1/128,no-resolve),(DOMAIN,cloudflare.com)),%s", schema.ProbeSlotGroupName),
-		)
+		// 控制面双栈环回隔离规则：仅命中本机 127.0.0.0/8 与 ::1/128 访问抽检端点的流，零影响局域网客户端
+		for _, dom := range schema.ProbeSlotDomains {
+			rulesList = append(rulesList,
+				fmt.Sprintf("AND,((SRC-IP-CIDR,127.0.0.0/8,no-resolve),(DOMAIN,%s)),%s", dom, schema.ProbeSlotGroupName),
+				fmt.Sprintf("AND,((SRC-IP-CIDR,::1/128,no-resolve),(DOMAIN,%s)),%s", dom, schema.ProbeSlotGroupName),
+			)
+		}
 	}
 	if portableActive {
 		// 随身便携模式显式放行全部局域网网段，防止回到家中 Wi-Fi 时发生内网流量回流环路
@@ -2609,7 +2609,11 @@ func BuildMihomoWithSlot(ir *schema.ConfigIR, slot *SlotCompileOptions) ([]byte,
 			}
 
 			if br.group == "Telegram" {
-
+				if net.IPv6 {
+					for _, tgV6 := range schema.TelegramOfficialIPv6CIDRs {
+						rulesList = append(rulesList, fmt.Sprintf("IP-CIDR6,%s,Telegram,no-resolve", tgV6))
+					}
+				}
 				if _, hasTgIP := ruleProviders["telegram_ip_mrs"]; !hasTgIP && !hasCNIPMRS && hasGeoIPData {
 
 					rulesList = append(rulesList, "GEOIP,telegram,Telegram")

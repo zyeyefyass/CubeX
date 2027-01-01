@@ -66,19 +66,17 @@ TAG = get_tag()
 
 RELEASE_TITLE = f"CubeX {TAG}"
 
-RELEASE_BODY = f"""## CubeX {TAG} 修复在线热更校验、工具链无损瘦身、智能看门狗与零隐私诊断包
+RELEASE_BODY = f"""## CubeX {TAG} Open Core 社区里程碑 · OpenWrt fw4 源 IP 修复、0–100 节点评分、真实按需透视与 IPv6 双栈白名单
 
-> [!IMPORTANT]
-> **一次性过渡升级提醒（现网 `v10.3.6` / `v10.3.7` 用户必读）**：因旧版在线热更存在误拦截 `SHA256SUMS` 校验文件（提示小于 5 MiB）的已修复缺陷，本次请通过一键安装脚本、Docker 拉取或手动替换完成一次性过渡升级；自 **`{TAG}`** 起，控制台在线热更与 Ed25519 防篡改验签彻底恢复正常。
-
-本次更新保持双核官方纯净 **`Mihomo v1.19.36`** × **`sing-box v1.14.13`** 与 17 项标准资产契约（内置生产 Ed25519 公钥不变）：
+> [!NOTE]
+> **CubeX 坚持核心永久开源免费（Open Core）· 官方纯净双核 · Ed25519 防篡改**。本次更新保持双核官方纯净 **`Mihomo v1.19.36`** × **`sing-box v1.14.13`** 与 17 项标准资产契约（内置生产 Ed25519 公钥不变）。
 
 ### 本版更新重点
-* **修复在线热更 `SHA256SUMS` 误拦（P0）**：豁免校验清单与签名元数据后缀，同时保留异常小二进制包拦截保护，补齐端到端签名下载验真单测。
-* **工具链无损瘦身与构建对齐**：`Go >= 1.27` 构建自动注入 `GOEXPERIMENT=nojsonv2`（`Go 1.26` 保持默认），`Dockerfile` 对齐 `-gcflags=all=-l`；`cubexd-linux-amd64` 静态体积压回 **`12.22 MiB`**（净省 `360 KiB`，`arm64` / `armv7` 各省 `320 KiB`）。
-* **WAN 断网判别智能看门狗与订阅热更原子回滚**：国内直连也断开（疑似 WAN 断网）时稳态保持不误切核，跳过 `direct` / 定时临时直通 / 0 台白名单态；订阅重载失败自动回滚至更新前可用节点并异步派发 Webhook 告警。
-* **`cubex` CLI 离线自救与 OpenWrt 最小权限 LuCI 兜底页**：新增 `cubex rollback`、`cubex port <端口>` 与 `cubex reset-password` 离线自救命令；增强 LuCI 21.02+ 状态页与无参数「恢复直连」安全动作（Docker 版按需安装，卸载对称清理）。
-* **一键导出「零隐私社区诊断包」与防误恢复门禁**：五段体检页新增导出按钮（`<= 512 KiB`），白名单投影叠加精确敏感值及正则/`netip` 二次洗刷，彻底剔除订阅、密码、UUID、私钥、Webhook、MAC、设备名与所有 IP，并在全部备份恢复入口显式拒收。
+* **整合社区 PR #37 修复 OpenWrt `fw4` 真实源 IP 隐藏与卸载对称（关闭 Issue #36 · 感谢 `@kanhuiji100`）**：尊重管理员既有 `fw4` 配置，不再强建覆盖 `198.18.0.0/15` 的全段 `MASQUERADE`（存量未禁用仅给温和风险提示），同时补齐 `cubex_dns_hairpin_{{udp,tcp}}` 卸载对称清理并移除失效镜像 `ghfast.top`。
+* **纯控制面 0–100 节点综合评分与迟滞回正保底**：融合三维健康探针与熔断状态输出 0–100 评分与分级标记（`S / A+ / A / B / C`），仅作用于 `urltest` / `fallback` 自动优选组并启用迟滞回正与保底机制，绝不误摘除链式代理或单设备绑定节点。
+* **真实按需节点透视与清除启发式假字段**：彻底移除按节点名猜测的假 ISP/ASN、`fraudScore` 与假解锁标签；双核共享唯一 `ProbeSlotDomains` 探测表确保 `cubex-probe-slot` 精准测到指定节点，按需点击真实探测（1h 缓存、10s 冷却、随身导出自动剥离、纯文字地区）。
+* **白名单设备固定 IPv6/ULA 绑定与官方 5 段 Telegram IPv6 对齐**：`DevicePolicy.IPv6s` 支持显式绑定合法全球单播/ULA（拒绝链路本地/环回/未指定/组播，随身导出剥离）；内置官方 5 段 Telegram IPv6 CIDR，仅宿主启用 IPv6 时对称下发双核规则。
+* **真实分级 `dns_clean` 检测与开源社区支持入口**：`dns_clean` 体检改用短超时真实分级检测（隔离/IPv4-only 环境诚实返回提示，不假绿不阻塞）；系统页新增轻量「开源社区与支持」链接行，支持单版本清算前自动留存历史下载指标台账。
 
 ---
 
@@ -563,6 +561,7 @@ def build_dockerhub_description(tag: str, highlights: str = "") -> tuple[str, st
 
     full_desc = f"""# CubeX · 全自动宿主共生双核网关
 
+> **核心永久开源免费（Open Core）· 官方纯净双核 · Ed25519 防篡改**
 > **核心架构卖点：原生联动底座下，终端网关和 DNS 永远指向主路由，全屋永不断线。**
 > 面向 **RouterOS / 爱快 iKuai / OpenWrt 原生联动底座**：无需改动手机、电脑或电视的任何默认网关与 DHCP DNS；结合 Fake-IP（`198.18.0.0/15`）精准分流、双核心（`sing-box v1.14+` ⇄ `mihomo`）毫秒热切熔断，以及主路由看门狗断流逃生与自愈回切机制，彻底告别传统旁路由升级、重启或宕机导致的全屋断网隐患。（面向小米 / TP-Link / ASUS 等普通家用硬路由时，终端网关仍指主路由，仅需在 DHCP 指定首选 DNS 并配置静态回指路由。）
 
@@ -764,6 +763,16 @@ sh /tmp/install.sh --platform=openwrt-docker --uninstall --purge
    - **原生联动底座（RouterOS / 爱快 iKuai / OpenWrt）**：在【宿主共生】填写主路由凭据并点击 **【立即自愈】**。系统自动下发 `198.18.0.0/15` 回指、主路由 DNS 分流与看门狗逃生，**全屋终端网关与 DNS 永远保持指向主路由，无需修改 DHCP**；
    - **普通家用硬路由（小米 / TP-Link / 华硕 ASUS 等）**：终端默认网关仍指向主路由，登录硬路由后台将局域网 DHCP **首选 DNS** 指向 `<CubeX IP>`（备用 DNS 留空防抢答），并添加静态路由 `198.18.0.0/15 → <CubeX IP>`；若固件提示 `/15` 掩码或网段非法，拆分为 **`198.18.0.0/16`（掩码 `255.255.0.0`）+ `198.19.0.0/16`（掩码 `255.255.0.0`）** 两条添加；若固件完全屏蔽静态路由，可在需分流的指定终端手动将网关与 DNS 指向 `<CubeX IP>` 或使用混合代理端口 `7890`。
 3. **导入配置并核验运行**：导入订阅或自建节点并选择策略组出站节点；如宿主机启用了 DHCP 续租，请确认其自身 `/etc/resolv.conf` 指向主路由或公共 DNS。
+
+---
+
+## 社区交流与 1 对 1 技术支持
+
+- **GitHub 主页**：[https://github.com/zyeyefyass/CubeX](https://github.com/zyeyefyass/CubeX)
+- **版本更新日志**：[https://github.com/zyeyefyass/CubeX/releases/latest](https://github.com/zyeyefyass/CubeX/releases/latest)
+- **问题反馈（Issues）**：[https://github.com/zyeyefyass/CubeX/issues](https://github.com/zyeyefyass/CubeX/issues)
+- **社区讨论（Discussions）**：[https://github.com/zyeyefyass/CubeX/discussions](https://github.com/zyeyefyass/CubeX/discussions)
+- **1 对 1 技术支持**：入口预留中，当前请优先通过上方 GitHub Issues / Discussions 联系。
 
 ---
 

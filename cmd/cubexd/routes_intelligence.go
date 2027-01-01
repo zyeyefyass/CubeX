@@ -63,6 +63,31 @@ func (s *Server) registerV97Routes(mux *http.ServeMux) {
 // 1. Stable Triangle Score Engine Handlers
 // --------------------------------------------------------------------------
 
+// collectProtectedProxyNames returns proxy names referenced by chained proxies
+// (both relay targets and landing nodes) or explicit per-device node bindings.
+func collectProtectedProxyNames(ir *schema.ConfigIR) map[string]bool {
+	if ir == nil {
+		return nil
+	}
+	protected := make(map[string]bool)
+	for _, p := range ir.Proxies {
+		if t := schema.ExtractProxyDialerTarget(p); t != "" {
+			protected[t] = true
+			if p.Name != "" {
+				protected[p.Name] = true
+			}
+		}
+	}
+	for _, d := range ir.DevicePolicies {
+		if strings.EqualFold(strings.TrimSpace(d.Mode), "node") {
+			if b := strings.TrimSpace(d.BoundNode); b != "" {
+				protected[b] = true
+			}
+		}
+	}
+	return protected
+}
+
 func (s *Server) handleProxyTriangleScores(w http.ResponseWriter, r *http.Request) {
 	if s.triangleEngine == nil {
 		sendJSON(w, map[string]any{"ok": false, "error": "triangle engine not initialized"})
@@ -76,6 +101,7 @@ func (s *Server) handleProxyTriangleScores(w http.ResponseWriter, r *http.Reques
 	}
 
 	targetNode := strings.TrimSpace(r.URL.Query().Get("node"))
+	protected := collectProtectedProxyNames(ir)
 
 	// Seed latest delay cache into triangle engine if delay is available
 	s.delayCacheMu.RLock()
@@ -94,7 +120,7 @@ func (s *Server) handleProxyTriangleScores(w http.ResponseWriter, r *http.Reques
 	}
 
 	if targetNode != "" {
-		stat := s.triangleEngine.GetNodeScore(targetNode)
+		stat := s.triangleEngine.EvaluateCompositeScore(targetNode, s.circuitBreaker, protected[targetNode])
 		sendJSON(w, map[string]any{
 			"ok":      true,
 			"weights": weights,
@@ -105,11 +131,14 @@ func (s *Server) handleProxyTriangleScores(w http.ResponseWriter, r *http.Reques
 	}
 
 	allScores := s.triangleEngine.GetAllScores()
+	for name := range allScores {
+		allScores[name] = s.triangleEngine.EvaluateCompositeScore(name, s.circuitBreaker, protected[name])
+	}
 
 	// Ensure all current proxies are represented in result
 	for _, p := range ir.Proxies {
 		if _, exists := allScores[p.Name]; !exists {
-			allScores[p.Name] = s.triangleEngine.GetNodeScore(p.Name)
+			allScores[p.Name] = s.triangleEngine.EvaluateCompositeScore(p.Name, s.circuitBreaker, protected[p.Name])
 		}
 	}
 
@@ -899,10 +928,179 @@ func (s *Server) handleRuleOverrideTarget(w http.ResponseWriter, r *http.Request
 // 5. Four-Quadrant IP Quality & Residential Risk Perspective
 // --------------------------------------------------------------------------
 
-// handleProxyIPPerspective: On-demand 250ms debounce lazy loaded IP perspective
-// [Gemini 4.0 Instruction 4]:
-// - Never batch-scan all nodes on page load
-// - 1-hour in-memory cache to prevent redundant queries
+// plainTextRegionFromCode converts ISO country code to plain Chinese text (zero flag emojis).
+var plainTextRegionMap = map[string]string{
+	"HK": "中国香港", "TW": "中国台湾", "MO": "中国澳门", "CN": "中国内地",
+	"JP": "日本", "SG": "新加坡", "US": "美国", "KR": "韩国",
+	"GB": "英国", "UK": "英国", "DE": "德国", "FR": "法国", "NL": "荷兰",
+	"CA": "加拿大", "AU": "澳大利亚", "RU": "俄罗斯", "IN": "印度", "MY": "马来西亚",
+	"TH": "泰国", "VN": "越南", "PH": "菲律宾", "ID": "印度尼西亚", "TR": "土耳其",
+}
+
+func plainTextRegionFromCode(code string) string {
+	c := strings.ToUpper(strings.TrimSpace(code))
+	if name, ok := plainTextRegionMap[c]; ok {
+		return name
+	}
+	if c == "" {
+		return "未探测"
+	}
+	return c
+}
+
+type perspectiveUnlockTarget struct {
+	Label string
+	URL   string
+}
+
+var perspectiveUnlockTargets = []perspectiveUnlockTarget{
+	{Label: "OpenAI API", URL: "https://api.openai.com/v1/models"},
+	{Label: "Claude", URL: "https://claude.ai/"},
+	{Label: "Gemini", URL: "https://gemini.google.com/"},
+	{Label: "YouTube", URL: "https://www.youtube.com/generate_204"},
+	{Label: "Netflix", URL: "https://www.netflix.com/title/80018499"},
+}
+
+const (
+	perspectiveProbeTimeout = 5 * time.Second
+	perspectiveMaxBodyBytes = 64 * 1024
+)
+
+func isDisallowedProbeHost(host string) bool {
+	h := strings.Trim(strings.TrimSpace(host), "[]")
+	if h == "" {
+		return true
+	}
+	lh := strings.ToLower(h)
+	if lh == "localhost" || strings.HasSuffix(lh, ".localhost") || strings.HasSuffix(lh, ".local") {
+		return true
+	}
+	if ip := net.ParseIP(h); ip != nil {
+		return ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || ip.IsUnspecified() || ip.IsMulticast()
+	}
+	return false
+}
+
+func (s *Server) runNodePerspectiveProbe(ctx context.Context, ir *schema.ConfigIR, targetNode *schema.ProxyNode) (exitIP, loc, colo string, unlock []map[string]any, probeErr string) {
+	if ir == nil || targetNode == nil {
+		return "", "", "", nil, "节点不存在或尚未保存"
+	}
+	if isDisallowedProbeHost(targetNode.Server) {
+		return "", "", "", nil, "目标节点地址不支持出口探测（私网/回环/链路本地地址）"
+	}
+
+	clashPort := 9090
+	mixedPort := 7890
+	if ir.Network.ClashAPIPort > 0 {
+		clashPort = ir.Network.ClashAPIPort
+	}
+	if ir.Network.MixedPort > 0 {
+		mixedPort = ir.Network.MixedPort
+	}
+
+	s.bandwidthProbeMu.Lock()
+	defer s.bandwidthProbeMu.Unlock()
+
+	clashClient := clashapi.NewClient(config.ResolveClashAPIBase(clashPort), ir.Network.ClashSecret, nil)
+	restoreTarget := s.resolveProbeSlotRestoreTarget(ir)
+
+	swCtx, swCancel := context.WithTimeout(ctx, 2*time.Second)
+	swErr := clashClient.SwitchProxy(swCtx, schema.ProbeSlotGroupName, targetNode.Name)
+	swCancel()
+	if swErr != nil {
+		return "", "", "", nil, "切换探测槽位失败，请确认内核已运行且已应用最新配置"
+	}
+
+	defer func() {
+		resetCtx, resetCancel := context.WithTimeout(context.Background(), 2*time.Second)
+		_ = clashClient.SwitchProxy(resetCtx, schema.ProbeSlotGroupName, restoreTarget)
+		resetCancel()
+	}()
+
+	proxyURL, err := url.Parse(config.ResolveMixedProxyURL(mixedPort))
+	if err != nil {
+		return "", "", "", nil, "本地混合代理地址无效"
+	}
+	probeClient := &http.Client{
+		Transport: &http.Transport{
+			Proxy:               http.ProxyURL(proxyURL),
+			DisableKeepAlives:   true,
+			TLSHandshakeTimeout: 4 * time.Second,
+		},
+		Timeout: perspectiveProbeTimeout,
+		CheckRedirect: func(req *http.Request, via []*http.Request) error {
+			if len(via) >= 2 || (req.URL.Scheme != "http" && req.URL.Scheme != "https") || isDisallowedProbeHost(req.URL.Hostname()) {
+				return http.ErrUseLastResponse
+			}
+			return nil
+		},
+	}
+
+	// 1. Exit IP / region probe via cloudflare.com/cdn-cgi/trace
+	tCtx, tCancel := context.WithTimeout(ctx, perspectiveProbeTimeout)
+	tReq, _ := http.NewRequestWithContext(tCtx, http.MethodGet, chainExitTraceURL, nil)
+	tResp, tErr := probeClient.Do(tReq)
+	if tErr == nil {
+		raw, _ := io.ReadAll(io.LimitReader(tResp.Body, perspectiveMaxBodyBytes))
+		netutil.DrainAndCloseBody(tResp)
+		if tResp.StatusCode == http.StatusOK {
+			exitIP, loc, colo = parseCloudflareTrace(string(raw))
+		} else {
+			probeErr = fmt.Sprintf("出口端点返回 HTTP %d", tResp.StatusCode)
+		}
+	} else {
+		probeErr = "出口探测超时或连接失败"
+	}
+	tCancel()
+
+	// 2. Lightweight AI / streaming reachability checks (bounded <= 5s, <= 64 KiB, zero credential headers)
+	unlock = make([]map[string]any, len(perspectiveUnlockTargets))
+	var wg sync.WaitGroup
+	for i, tgt := range perspectiveUnlockTargets {
+		idx, target := i, tgt
+		wg.Add(1)
+		SafeGo("PerspectiveUnlockProbe", func() {
+			defer wg.Done()
+			start := time.Now()
+			rCtx, rCancel := context.WithTimeout(ctx, perspectiveProbeTimeout)
+			defer rCancel()
+			req, reqErr := http.NewRequestWithContext(rCtx, http.MethodGet, target.URL, nil)
+			if reqErr != nil {
+				unlock[idx] = map[string]any{"name": target.Label, "status": "error", "detail": "请求无效", "latency_ms": 0}
+				return
+			}
+			resp, doErr := probeClient.Do(req)
+			lat := time.Since(start).Milliseconds()
+			if doErr != nil {
+				unlock[idx] = map[string]any{"name": target.Label, "status": "fail", "detail": "超时/不可达", "latency_ms": lat}
+				return
+			}
+			_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, perspectiveMaxBodyBytes))
+			netutil.DrainAndCloseBody(resp)
+			code := resp.StatusCode
+			st := "reachable"
+			detail := fmt.Sprintf("可达 (HTTP %d)", code)
+			switch {
+			case code == http.StatusForbidden || code == http.StatusUnavailableForLegalReasons:
+				st = "restricted"
+				detail = fmt.Sprintf("受限 (HTTP %d)", code)
+			case code == http.StatusUnauthorized && target.Label == "OpenAI API":
+				// Unauthenticated /v1/models returning 401 confirms API endpoint is reachable without region block.
+				st = "reachable"
+				detail = "可达 (401 需密钥)"
+			case code >= 500:
+				st = "restricted"
+				detail = fmt.Sprintf("异常 (HTTP %d)", code)
+			}
+			unlock[idx] = map[string]any{"name": target.Label, "status": st, "detail": detail, "latency_ms": lat}
+		})
+	}
+	wg.Wait()
+	return exitIP, loc, colo, unlock, probeErr
+}
+
+// handleProxyIPPerspective returns honest telemetry & on-demand real exit/reachability probe results.
+// Never synthesizes fake ISP/ASN, fake fraudScore, or fake streaming claims from node names.
 func (s *Server) handleProxyIPPerspective(w http.ResponseWriter, r *http.Request) {
 	nodeName := strings.TrimSpace(r.URL.Query().Get("node"))
 	if nodeName == "" {
@@ -910,9 +1108,8 @@ func (s *Server) handleProxyIPPerspective(w http.ResponseWriter, r *http.Request
 		return
 	}
 
-	// Check 1-hour cache unless force refresh requested
-	forceRefresh := r.URL.Query().Get("refresh") == "1" || r.URL.Query().Get("force") == "1"
-	if !forceRefresh {
+	doProbe := r.URL.Query().Get("probe") == "1" || r.URL.Query().Get("refresh") == "1" || r.URL.Query().Get("force") == "1"
+	if !doProbe {
 		ipPerspectiveMu.RLock()
 		cached, found := ipPerspectiveCache[nodeName]
 		ipPerspectiveMu.RUnlock()
@@ -922,13 +1119,18 @@ func (s *Server) handleProxyIPPerspective(w http.ResponseWriter, r *http.Request
 		}
 	}
 
-	// Compute Quadrant Data
-	// Quadrant 1: Latency & Jitter
+	var ir *schema.ConfigIR
+	if s.engMgr != nil {
+		ir = s.engMgr.GetIR()
+	}
+	protected := collectProtectedProxyNames(ir)
+
+	// Quadrant 1: Real composite score (TriangleEngine + CircuitBreaker)
 	stat := probe.NodeTriangleMetrics{
-		TotalScore:    75.0,
-		Grade:         "A",
-		MedianDelayMs: 60,
-		MeanJitterMs:  5,
+		TotalScore:   75.0,
+		Grade:        "A 优质推荐",
+		CircuitState: "closed",
+		ProtectedRef: protected[nodeName],
 	}
 	if s.triangleEngine != nil {
 		s.delayCacheMu.RLock()
@@ -936,79 +1138,84 @@ func (s *Server) handleProxyIPPerspective(w http.ResponseWriter, r *http.Request
 			s.triangleEngine.RecordLatency(nodeName, entry.result.Delay)
 		}
 		s.delayCacheMu.RUnlock()
-		stat = s.triangleEngine.GetNodeScore(nodeName)
+		stat = s.triangleEngine.EvaluateCompositeScore(nodeName, s.circuitBreaker, protected[nodeName])
 	}
 
-	// Quadrant 2: Bandwidth & Throughput
+	// Quadrant 2: Real passive/active throughput
 	bwMbps := float64(stat.PeakBandwidthKbps) / 1000.0
-	unmeasured := (stat.SampledBytes == 0)
+	unmeasured := stat.SampledBytes == 0
 
-	// Quadrant 3: IP, ASN & Location extraction from node tags and metadata
-	lowerName := strings.ToLower(nodeName)
-	region := "国际"
-	regionCode := "UN"
-	isp := "Cloud Transit Tier-1"
-	asn := "AS13335"
-
-	if strings.Contains(lowerName, "香港") || strings.Contains(lowerName, "hk") {
-		region = "中国香港"
-		regionCode = "HK"
-		isp = "HKBN / HKT Broadband"
-		asn = "AS9269"
-	} else if strings.Contains(lowerName, "日本") || strings.Contains(lowerName, "jp") || strings.Contains(lowerName, "tokyo") {
-		region = "日本东京"
-		regionCode = "JP"
-		isp = "NTT Communications"
-		asn = "AS2914"
-	} else if strings.Contains(lowerName, "美国") || strings.Contains(lowerName, "us") {
-		region = "美国加州"
-		regionCode = "US"
-		isp = "Cogent / Hurricane Electric"
-		asn = "AS6939"
-	} else if strings.Contains(lowerName, "新加坡") || strings.Contains(lowerName, "sg") {
-		region = "新加坡"
-		regionCode = "SG"
-		isp = "Singtel"
-		asn = "AS7473"
-	} else if strings.Contains(lowerName, "台湾") || strings.Contains(lowerName, "tw") {
-		region = "中国台湾"
-		regionCode = "TW"
-		isp = "Chunghwa Telecom"
-		asn = "AS3462"
-	}
-
-	// Quadrant 4: Cleanliness & Native/Residential Risk Assessment
-	ipType := "Hosting"
-	fraudScore := 25
-	trustLevel := "Medium"
+	// Quadrant 3 & 4: Honest "未探测" defaults unless explicitly probed via cubex-probe-slot
+	probed := false
+	exitIP := ""
+	region := "未探测"
+	regionCode := ""
+	colo := ""
+	asn := "未探测"
+	isp := "未探测"
+	ipType := "未探测"
+	trustLevel := "未探测"
+	var fraudScore any = nil
 	riskFlags := []string{}
+	unlockChecks := []map[string]any{}
+	probeError := ""
+	probedAt := ""
 
-	if strings.Contains(lowerName, "原生") || strings.Contains(lowerName, "home") || strings.Contains(lowerName, "res") {
-		ipType = "Residential"
-		fraudScore = 3
-		trustLevel = "Native"
-		riskFlags = append(riskFlags, "原生住宅IP", "流媒体全解锁")
-	} else if strings.Contains(lowerName, "专线") || strings.Contains(lowerName, "iepl") || strings.Contains(lowerName, "iplc") {
-		ipType = "Commercial"
-		fraudScore = 8
-		trustLevel = "High"
-		riskFlags = append(riskFlags, "企业BGP专线", "极速低抖动")
-	} else {
-		ipType = "Hosting"
-		fraudScore = 35
-		trustLevel = "Medium"
-		riskFlags = append(riskFlags, "标准云机房中继")
+	if doProbe {
+		var targetNode *schema.ProxyNode
+		if ir != nil {
+			for i := range ir.Proxies {
+				if ir.Proxies[i].Name == nodeName {
+					cp := ir.Proxies[i]
+					targetNode = &cp
+					break
+				}
+			}
+		}
+		if targetNode == nil {
+			w.WriteHeader(http.StatusNotFound)
+			sendJSON(w, map[string]any{"ok": false, "error": "请先保存节点后再执行真实探测"})
+			return
+		}
+		// Enforce 10s per-node cooldown
+		now := time.Now()
+		s.chainExitMu.Lock()
+		if s.chainExitLastAt == nil {
+			s.chainExitLastAt = make(map[string]time.Time)
+		}
+		if last, ok := s.chainExitLastAt[nodeName]; ok && now.Sub(last) < chainExitCooldown {
+			waitSec := int((chainExitCooldown - now.Sub(last)).Seconds() + 0.9)
+			s.chainExitMu.Unlock()
+			w.WriteHeader(http.StatusTooManyRequests)
+			sendJSON(w, map[string]any{"ok": false, "error": fmt.Sprintf("探测过于频繁，请 %d 秒后再试", waitSec)})
+			return
+		}
+		s.chainExitLastAt[nodeName] = now
+		s.chainExitMu.Unlock()
+
+		var loc string
+		exitIP, loc, colo, unlockChecks, probeError = s.runNodePerspectiveProbe(r.Context(), ir, targetNode)
+		if exitIP != "" || loc != "" {
+			probed = true
+			regionCode = loc
+			region = plainTextRegionFromCode(loc)
+			probedAt = time.Now().Format(time.RFC3339)
+		}
 	}
 
-	// Assemble 4 quadrants
 	result := map[string]any{
-		"ok":   true,
-		"node": nodeName,
+		"ok":     true,
+		"node":   nodeName,
+		"probed": probed,
 		"quadrant_1_latency": map[string]any{
 			"latency_median_ms": stat.MedianDelayMs,
 			"jitter_avg_ms":     stat.MeanJitterMs,
 			"stability_grade":   stat.Grade,
 			"samples":           stat.DelayCount,
+			"circuit_state":     stat.CircuitState,
+			"degraded":          stat.Degraded,
+			"degrade_reason":    stat.DegradeReason,
+			"protected_ref":     stat.ProtectedRef,
 		},
 		"quadrant_2_bandwidth": map[string]any{
 			"bandwidth_mbps": bwMbps,
@@ -1016,27 +1223,35 @@ func (s *Server) handleProxyIPPerspective(w http.ResponseWriter, r *http.Request
 			"burst_ready":    true,
 		},
 		"quadrant_3_asn": map[string]any{
+			"probed":       probed,
+			"exit_ip":      exitIP,
 			"region":       region,
 			"country_code": regionCode,
+			"colo":         colo,
 			"asn":          asn,
 			"isp":          isp,
+			"probed_at":    probedAt,
 		},
 		"quadrant_4_cleanliness": map[string]any{
+			"probed":      false,
 			"ip_type":     ipType,
 			"fraud_score": fraudScore,
 			"trust_level": trustLevel,
 			"risk_flags":  riskFlags,
 		},
+		"unlock_checks": unlockChecks,
+		"probe_error":   probeError,
 		"overall_score": stat.TotalScore,
 	}
 
-	// Cache for 1 hour
-	ipPerspectiveMu.Lock()
-	ipPerspectiveCache[nodeName] = ipPerspectiveEntry{
-		data:      result,
-		expiresAt: time.Now().Add(1 * time.Hour),
+	if probed {
+		ipPerspectiveMu.Lock()
+		ipPerspectiveCache[nodeName] = ipPerspectiveEntry{
+			data:      result,
+			expiresAt: time.Now().Add(1 * time.Hour),
+		}
+		ipPerspectiveMu.Unlock()
 	}
-	ipPerspectiveMu.Unlock()
 
 	sendJSON(w, result)
 }

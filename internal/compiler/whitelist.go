@@ -72,15 +72,20 @@ func CollectWhitelistDeviceCIDRs(ir *schema.ConfigIR) []string {
 		if !IsDevicePolicyWhitelisted(dev) {
 			continue
 		}
-		cidr, ok := normalizeDeviceCIDR(dev.IP)
-		if !ok {
-			continue
+		if cidr, ok := normalizeDeviceCIDR(dev.IP); ok {
+			if _, dup := seen[cidr]; !dup {
+				seen[cidr] = struct{}{}
+				out = append(out, cidr)
+			}
 		}
-		if _, dup := seen[cidr]; dup {
-			continue
+		for _, rawV6 := range dev.IPv6s {
+			if v6CIDR, ok := schema.NormalizeAllowedIPv6CIDR(rawV6); ok {
+				if _, dup := seen[v6CIDR]; !dup {
+					seen[v6CIDR] = struct{}{}
+					out = append(out, v6CIDR)
+				}
+			}
 		}
-		seen[cidr] = struct{}{}
-		out = append(out, cidr)
 	}
 	sort.Strings(out)
 	return out

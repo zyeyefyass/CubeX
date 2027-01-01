@@ -91,8 +91,10 @@ func TestOpenWrtFW4_LocateLANByNameNeverMutateZone0Wan(t *testing.T) {
 	if uciState["firewall.cubex_bypass.dest_ip"] != "198.18.0.0/15" || uciState["firewall.cubex_bypass.no_flow_offload"] != "1" {
 		t.Fatalf("missing cubex_bypass fw4 properties: %+v", uciState)
 	}
-	if uciState["firewall.cubex_fakeip_hairpin.target"] != "MASQUERADE" {
-		t.Fatalf("missing cubex_fakeip_hairpin MASQUERADE: %+v", uciState)
+	for key := range uciState {
+		if strings.HasPrefix(key, "firewall.cubex_fakeip_hairpin") {
+			t.Fatalf("unexpected Fake-IP SNAT configuration: %s", key)
+		}
 	}
 
 	// Backup file must preserve prior REJECT value
@@ -104,5 +106,56 @@ func TestOpenWrtFW4_LocateLANByNameNeverMutateZone0Wan(t *testing.T) {
 	after := checkOpenWrtFW4ForwardWithDeps(context.Background(), deps)
 	if !after.Passed {
 		t.Fatalf("expected OpenWrt fw4 check to PASS after fix, got: %+v", after)
+	}
+
+	// Verify all 5 Fake-IP SNAT policy states: absent (above), enabled=0, enabled=1, default (unset), and fw3 mode.
+	const section = "firewall.cubex_fakeip_hairpin"
+	cases := []struct {
+		name     string
+		fw4      bool
+		target   string
+		enabled  string
+		setEn    bool
+		wantWarn bool
+	}{
+		{name: "fw4_disabled_0", fw4: true, target: "MASQUERADE", enabled: "0", setEn: true, wantWarn: false},
+		{name: "fw4_enabled_1", fw4: true, target: "MASQUERADE", enabled: "1", setEn: true, wantWarn: true},
+		{name: "fw4_default_enabled", fw4: true, target: "MASQUERADE", setEn: false, wantWarn: true},
+		{name: "fw3_skip_snat_warn", fw4: false, target: "MASQUERADE", enabled: "1", setEn: true, wantWarn: false},
+	}
+	for _, tc := range cases {
+		for k := range uciState {
+			if strings.HasPrefix(k, section) {
+				delete(uciState, k)
+			}
+		}
+		uciState[section] = "nat"
+		uciState[section+".target"] = tc.target
+		uciState[section+".src_ip"] = "192.0.2.10"
+		if tc.setEn {
+			uciState[section+".enabled"] = tc.enabled
+		}
+		tcDeps := deps
+		fw4Flag := tc.fw4
+		tcDeps.isFW4Host = func(context.Context) bool { return fw4Flag }
+
+		fixRes := autoFixOpenWrtFW4ForwardWithDeps(context.Background(), tcDeps, backupDir, DoctorAutoFixItemResult{ID: "openwrt_fw4_forward"})
+		if fixRes.Status != "fixed" {
+			t.Fatalf("%s: unexpected fix status: %+v", tc.name, fixRes)
+		}
+		if uciState[section+".src_ip"] != "192.0.2.10" || uciState[section+".target"] != tc.target {
+			t.Fatalf("%s: repair mutated existing Fake-IP NAT policy: %+v", tc.name, uciState)
+		}
+		if tc.setEn && uciState[section+".enabled"] != tc.enabled {
+			t.Fatalf("%s: repair mutated enabled=%q -> %q", tc.name, tc.enabled, uciState[section+".enabled"])
+		}
+		chk := checkOpenWrtFW4ForwardWithDeps(context.Background(), tcDeps)
+		if !chk.Passed {
+			t.Fatalf("%s: expected PASS (gentle warning only), got: %+v", tc.name, chk)
+		}
+		gotWarn := strings.Contains(chk.Detail, "MASQUERADE")
+		if gotWarn != tc.wantWarn {
+			t.Fatalf("%s: warn=%v want=%v detail=%q", tc.name, gotWarn, tc.wantWarn, chk.Detail)
+		}
 	}
 }

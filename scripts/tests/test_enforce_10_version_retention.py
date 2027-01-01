@@ -151,6 +151,125 @@ class TestRetentionPolicy(unittest.TestCase):
                 with self.assertRaises(RuntimeError):
                     ret.prune_git_tags(keep_tags=["v10.2.6"], dry_run=False)
 
+    def test_build_and_append_release_metrics_jsonl(self):
+        import json
+        import tempfile
+
+        rel = {
+            "id": 77,
+            "tag_name": "v10.3.8",
+            "published_at": "2027-01-01T00:00:00Z",
+            "assets": [
+                {"name": "cubexd-linux-amd64", "download_count": 120},
+                {"name": "install.sh", "downloadCount": 45},
+                {"name": "SHA256SUMS"},
+            ],
+        }
+        rec1 = ret.build_release_metrics_record(rel, dockerhub_pull_count=9001, recorded_at="2027-01-02T00:00:00+00:00")
+        rec2 = ret.build_release_metrics_record(
+            {**rel, "id": 78, "tag_name": "v10.3.9"},
+            dockerhub_pull_count=None,
+            recorded_at="2027-01-03T00:00:00+00:00",
+        )
+        self.assertEqual(rec1["total_downloads"], 165)
+        self.assertEqual(rec1["dockerhub_pull_count"], 9001)
+        self.assertEqual(rec1["assets"][0], {"name": "cubexd-linux-amd64", "downloadCount": 120})
+        self.assertEqual(rec1["assets"][1], {"name": "install.sh", "downloadCount": 45})
+        self.assertEqual(rec1["assets"][2], {"name": "SHA256SUMS", "downloadCount": 0})
+        self.assertIsNone(rec2["dockerhub_pull_count"])
+
+        with tempfile.TemporaryDirectory() as tmp:
+            metrics_path = os.path.join(tmp, "nested", "release_download_metrics.jsonl")
+            ret.append_release_metrics(rec1, metrics_path=metrics_path)
+            ret.append_release_metrics(rec2, metrics_path=metrics_path)
+            with open(metrics_path, "r", encoding="utf-8") as f:
+                lines = [ln.strip() for ln in f if ln.strip()]
+            self.assertEqual(len(lines), 2)
+            parsed1 = json.loads(lines[0])
+            parsed2 = json.loads(lines[1])
+            self.assertEqual(parsed1["tag_name"], "v10.3.8")
+            self.assertEqual(parsed1["total_downloads"], 165)
+            self.assertEqual(parsed2["tag_name"], "v10.3.9")
+            self.assertIsNone(parsed2["dockerhub_pull_count"])
+
+    def test_fetch_dockerhub_pull_count_degrades_on_timeout(self):
+        import io
+        import json
+        from unittest import mock
+
+        resp_ok = mock.MagicMock()
+        resp_ok.__enter__.return_value = io.BytesIO(json.dumps({"pull_count": 4321}).encode("utf-8"))
+        with mock.patch("urllib.request.urlopen", return_value=resp_ok):
+            self.assertEqual(ret.fetch_dockerhub_pull_count(d_user="fyasshole", timeout=2), 4321)
+
+        with mock.patch("urllib.request.urlopen", side_effect=TimeoutError("timed out")):
+            self.assertIsNone(ret.fetch_dockerhub_pull_count(d_user="fyasshole", timeout=2))
+
+    def test_prune_archives_metrics_even_when_dockerhub_times_out(self):
+        import io
+        import json
+        import tempfile
+        from unittest import mock
+
+        releases = [
+            {
+                "id": 200,
+                "tag_name": "v10.4.0",
+                "draft": False,
+                "published_at": "2027-01-02T00:00:00Z",
+                "assets": [{"name": "a", "state": "uploaded", "download_count": 10}],
+            },
+            {
+                "id": 199,
+                "tag_name": "v10.3.8",
+                "draft": False,
+                "published_at": "2027-01-01T00:00:00Z",
+                "assets": [
+                    {"name": "cubexd-linux-amd64", "state": "uploaded", "download_count": 300},
+                    {"name": "install.sh", "state": "uploaded", "downloadCount": 25},
+                ],
+            },
+        ]
+        events = []
+
+        def fake_urlopen(req, timeout=20):
+            url = req.full_url if hasattr(req, "full_url") else str(req)
+            method = req.get_method() if hasattr(req, "get_method") else "GET"
+            events.append((method, url))
+            if method == "GET" and "api.github.com/repos/" in url:
+                m = mock.MagicMock()
+                m.__enter__.return_value = io.BytesIO(json.dumps(releases).encode("utf-8"))
+                return m
+            if "hub.docker.com/v2/repositories/" in url:
+                raise TimeoutError("docker hub unreachable")
+            if method == "DELETE" and url.endswith("/releases/199"):
+                m = mock.MagicMock()
+                m.__enter__.return_value = mock.MagicMock(status=204)
+                return m
+            raise AssertionError(f"unexpected urlopen: {method} {url}")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            metrics_path = os.path.join(tmp, "metrics.jsonl")
+            with mock.patch.object(ret, "get_pinned_tags", return_value={"v10.4.0"}):
+                with mock.patch("urllib.request.urlopen", side_effect=fake_urlopen):
+                    kept = ret.prune_github_releases(dry_run=False, metrics_path=metrics_path)
+            self.assertEqual(kept, ["v10.4.0"])
+            self.assertTrue(os.path.exists(metrics_path))
+            with open(metrics_path, "r", encoding="utf-8") as f:
+                saved = [json.loads(ln) for ln in f if ln.strip()]
+            self.assertEqual(len(saved), 1)
+            self.assertEqual(saved[0]["tag_name"], "v10.3.8")
+            self.assertEqual(saved[0]["total_downloads"], 325)
+            self.assertIsNone(saved[0]["dockerhub_pull_count"])
+            self.assertIn(("DELETE", f"https://api.github.com/repos/{ret.REPO}/releases/199"), events)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            dry_metrics = os.path.join(tmp, "dry.jsonl")
+            with mock.patch.object(ret, "get_pinned_tags", return_value={"v10.4.0"}):
+                with mock.patch("urllib.request.urlopen", side_effect=fake_urlopen):
+                    ret.prune_github_releases(dry_run=True, metrics_path=dry_metrics)
+            self.assertFalse(os.path.exists(dry_metrics))
+
 
 if __name__ == "__main__":
     unittest.main()

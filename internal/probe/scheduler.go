@@ -61,6 +61,8 @@ type EWMAScheduler struct {
 	everSucceeded    bool
 	lastErrLogAt     time.Time
 	circuitBreaker   *PassiveCircuitBreaker
+	triangleEngine   *TriangleEngine
+	protectedNodes   func() map[string]bool
 	onSwitch         func(ev SwitchEvent)
 }
 
@@ -85,6 +87,15 @@ func (s *EWMAScheduler) SetCircuitBreaker(cb *PassiveCircuitBreaker) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.circuitBreaker = cb
+}
+
+// SetDegradeHooks injects the composite scoring engine and protected-node lookup
+// (chain relays/landings and per-device node bindings must never be silently pruned).
+func (s *EWMAScheduler) SetDegradeHooks(te *TriangleEngine, protectedFn func() map[string]bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.triangleEngine = te
+	s.protectedNodes = protectedFn
 }
 
 // NewEWMAScheduler constructs an initialized EWMAScheduler.
@@ -290,6 +301,12 @@ func (s *EWMAScheduler) runSingleCycle(ctx context.Context) {
 
 			delayMs, ok := s.probeNodeDelay(ctx, node)
 			s.ewma.RecordSample(node, delayMs, ok)
+			s.mu.Lock()
+			te := s.triangleEngine
+			s.mu.Unlock()
+			if te != nil {
+				te.RecordProbeOutcome(node, ok, delayMs)
+			}
 		}(nodeName)
 	}
 	wg.Wait()
@@ -371,12 +388,19 @@ func (s *EWMAScheduler) EvaluateAndSwitchGroup(ctx context.Context, groupName, c
 	effectiveCandidates := candidates
 	s.mu.Lock()
 	cb := s.circuitBreaker
+	te := s.triangleEngine
+	protFn := s.protectedNodes
 	s.mu.Unlock()
+
+	var protectedMap map[string]bool
+	if protFn != nil {
+		protectedMap = protFn()
+	}
 
 	if cb != nil {
 		filtered := make([]string, 0, len(candidates))
 		for _, c := range candidates {
-			if !cb.IsNodeQuarantined(c) {
+			if !cb.IsNodeQuarantined(c) || (protectedMap != nil && protectedMap[c]) {
 				filtered = append(filtered, c)
 			}
 		}
@@ -391,6 +415,15 @@ func (s *EWMAScheduler) EvaluateAndSwitchGroup(ctx context.Context, groupName, c
 				cb.ResetNode(rankedAll[0].NodeName)
 			}
 		}
+	}
+
+	if te != nil && len(effectiveCandidates) > 1 {
+		effectiveCandidates, _, _ = FilterDegradedCandidates(
+			effectiveCandidates,
+			func(name string) bool { return te.IsNodeDegraded(name, cb) },
+			func(name string) bool { return protectedMap != nil && protectedMap[name] },
+			2,
+		)
 	}
 
 	ranked := s.ewma.RankNodes(effectiveCandidates)

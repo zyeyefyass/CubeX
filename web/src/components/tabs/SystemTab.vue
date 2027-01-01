@@ -1302,6 +1302,65 @@
           </div>
         </details>
       </section>
+
+      <!-- 开源社区与支持（轻量外链，零虚假群号，零打扰） -->
+      <section
+        data-testid="community-support-card"
+        aria-labelledby="community-support-heading"
+        class="p-4 sm:p-5 cbx-card flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between"
+      >
+        <div class="flex items-start sm:items-center gap-3 min-w-0">
+          <div class="w-9 h-9 cbx-sub-card flex items-center justify-center shrink-0 cbx-text-sub">
+            <CbxIcon name="globe" :size="18" />
+          </div>
+          <div class="min-w-0 space-y-0.5">
+            <h4 id="community-support-heading" class="text-sm font-extrabold cbx-text-main tracking-wide">
+              开源社区与支持
+            </h4>
+            <p class="text-[11px] cbx-text-sub leading-relaxed">
+              核心引擎与控制台永久开源免费（Open Core），欢迎反馈问题、查阅变更或参与社区交流。
+            </p>
+          </div>
+        </div>
+        <nav aria-label="官方社区入口" class="flex flex-wrap items-center gap-2 shrink-0">
+          <a
+            href="https://github.com/zyeyefyass/CubeX"
+            target="_blank"
+            rel="noopener noreferrer"
+            class="cbx-community-link inline-flex items-center gap-1.5 min-h-[28px] px-2.5 py-1 rounded-lg border text-xs font-semibold transition-colors"
+          >
+            <span>GitHub 主页</span>
+            <CbxIcon name="external" :size="12" />
+          </a>
+          <a
+            href="https://github.com/zyeyefyass/CubeX/releases/latest"
+            target="_blank"
+            rel="noopener noreferrer"
+            class="cbx-community-link inline-flex items-center gap-1.5 min-h-[28px] px-2.5 py-1 rounded-lg border text-xs font-semibold transition-colors"
+          >
+            <span>版本更新日志</span>
+            <CbxIcon name="external" :size="12" />
+          </a>
+          <a
+            href="https://github.com/zyeyefyass/CubeX/issues"
+            target="_blank"
+            rel="noopener noreferrer"
+            class="cbx-community-link inline-flex items-center gap-1.5 min-h-[28px] px-2.5 py-1 rounded-lg border text-xs font-semibold transition-colors"
+          >
+            <span>问题反馈 (Issues)</span>
+            <CbxIcon name="external" :size="12" />
+          </a>
+          <a
+            href="https://github.com/zyeyefyass/CubeX/discussions"
+            target="_blank"
+            rel="noopener noreferrer"
+            class="cbx-community-link inline-flex items-center gap-1.5 min-h-[28px] px-2.5 py-1 rounded-lg border text-xs font-semibold transition-colors"
+          >
+            <span>社区讨论 (Discussions)</span>
+            <CbxIcon name="external" :size="12" />
+          </a>
+        </nav>
+      </section>
     </div>
   </div>
 </template>
@@ -1524,5 +1583,18 @@ async function refreshHW() {
 .cbx-webhook-input:user-invalid,
 .cbx-webhook-input[aria-invalid="true"] {
   border-color: var(--cbx-danger-fg);
+}
+.cbx-community-link {
+  background: var(--cbx-surface-card);
+  border-color: var(--cbx-border-soft);
+  color: var(--cbx-text-sub);
+}
+.cbx-community-link:hover {
+  color: var(--cbx-accent-fg);
+  border-color: var(--cbx-accent-fg);
+}
+.cbx-community-link:focus-visible {
+  outline: 2px solid var(--cbx-accent-fg);
+  outline-offset: 2px;
 }
 </style>
