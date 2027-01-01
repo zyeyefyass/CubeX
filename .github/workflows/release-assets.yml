@@ -150,6 +150,76 @@ jobs:
               subprocess.run(["docker", "rmi", local_tag, ref], check=False)
           PY
 
+      - name: Sync Latest cubexd Assets & Compile cubex CLI from Tag Source
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ inputs.tag }}
+          RELEASE_ID: ${{ inputs.release_id }}
+          REPO: ${{ github.repository }}
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          import subprocess
+          import urllib.request
+
+          tok = os.environ["GITHUB_TOKEN"]
+          repo = os.environ["REPO"]
+          rel_id = os.environ["RELEASE_ID"]
+          tag = os.environ["TAG"]
+          os.makedirs("dist", exist_ok=True)
+
+          req = urllib.request.Request(
+              f"https://api.github.com/repos/{repo}/releases/{rel_id}/assets?per_page=100",
+              headers={"Authorization": f"token {tok}", "Accept": "application/vnd.github.v3+json"},
+          )
+          with urllib.request.urlopen(req, timeout=30) as resp:
+              cloud_assets = json.loads(resp.read().decode("utf-8"))
+          cloud_map = {a["name"]: a for a in cloud_assets}
+
+          for arch in ("amd64", "arm64", "armv7"):
+              name = f"cubexd-linux-{arch}"
+              if name not in cloud_map:
+                  raise RuntimeError(f"Missing {name} on Release {rel_id}")
+              a = cloud_map[name]
+              if a.get("state") != "uploaded":
+                  raise RuntimeError(f"{name} not uploaded: state={a.get('state')}")
+              dl_req = urllib.request.Request(
+                  a["url"],
+                  headers={"Authorization": f"token {tok}", "Accept": "application/octet-stream"},
+              )
+              dst = os.path.join("dist", name)
+              with urllib.request.urlopen(dl_req, timeout=120) as r:
+                  data = r.read()
+              with open(dst, "wb") as f:
+                  f.write(data)
+              os.chmod(dst, 0o755)
+              assert len(data) == a["size"], f"Size mismatch for {name}: {len(data)} != {a['size']}"
+              print(f"Synced {name} from Release ({len(data):,} bytes)")
+
+          ldflags = f"-s -w -buildid= -X main.version={tag}"
+          for goarch, goarm, out_name in (
+              ("amd64", "", "dist/cubex-linux-amd64"),
+              ("arm64", "", "dist/cubex-linux-arm64"),
+              ("arm", "7", "dist/cubex-linux-armv7"),
+          ):
+              env = os.environ.copy()
+              env["CGO_ENABLED"] = "0"
+              env["GOOS"] = "linux"
+              env["GOARCH"] = goarch
+              if goarm:
+                  env["GOARM"] = goarm
+              else:
+                  env.pop("GOARM", None)
+              subprocess.run(
+                  ["go", "build", "-trimpath", "-tags=nethttpomithttp2", "-gcflags=all=-l", f"-ldflags={ldflags}", "-o", out_name, "./cmd/cubex"],
+                  env=env,
+                  check=True,
+              )
+              os.chmod(out_name, 0o755)
+              print(f"Compiled {out_name} from {tag} ({os.path.getsize(out_name):,} bytes)")
+          PY
+
       - name: Build 4 Container Offline Archives (ROS + Docker)
         run: |
           python3 scripts/build_oci.py --arch all --format all
